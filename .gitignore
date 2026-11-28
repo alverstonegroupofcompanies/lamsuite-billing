@@ -14,6 +14,7 @@ backend/bootstrap/cache/*
 backend/storage/framework/cache/*
 backend/storage/framework/sessions/*
 backend/storage/framework/views/*
+backend/storage/framework/testing/
 backend/.env
 backend/.phpunit.result.cache
 *.sqlite

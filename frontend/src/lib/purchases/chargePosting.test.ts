@@ -312,6 +312,54 @@ describe("Purchase bill charges on the till (PUR-010..PUR-017, SYNC-007)", () =>
     ).rejects.toThrow(/below zero/);
   });
 
+  it("spreads an assessable ledger into the goods and stores the rule it was priced under", async () => {
+    await chargeHeadsStore.upsertHead({
+      name: "Handling (assessable)",
+      code: "HANDLE",
+      ledger_type: "expense",
+      gst_percent: 18,
+      include_in_assessable: true,
+      default_treatment: "add_to_cost",
+      default_spread_method: "value",
+      default_itc_eligibility: "eligible",
+      allowed_sign: "positive",
+      is_active: true,
+    });
+
+    const { purchaseId } = await purchaseService.recordInwardPurchaseBill(
+      doc({
+        charges: [
+          { external_id: "chg-HANDLE-100", head_code: "HANDLE", amount: 100, gst_percent: 18 },
+        ],
+      })
+    );
+
+    // Goods 10,000 + handling 100, taxed at the item's 12%: 10,100 + 1,212 — never the ledger's 18%.
+    const header = await sqliteStorage.findById<any>("purchase_documents", purchaseId);
+    expect(header.grand_total).toBe(11312);
+    expect(header.tax_total).toBe(1212);
+
+    const rows = await charges(purchaseId);
+    expect(rows[0].include_in_assessable).toBe(1);
+    expect(rows[0].treatment).toBe("add_to_cost");
+    expect(rows[0].gst_percent).toBe(0);
+    expect(rows[0].taxable_amount).toBe(100);
+    expect(rows[0].allocated_amount).toBe(100);
+
+    const items = (await sqliteStorage.findAll<any>("purchase_items")).filter((i) => i.purchase_id === purchaseId);
+    expect(items[0].taxable_amount).toBe(10100);
+    expect(items[0].landed_unit_cost).toBe(101);
+
+    // The server re-prices the same payload, so the rule travels with the charge row (SYNC-007).
+    const payload = await queuedPurchasePayload(purchaseId);
+    expect(payload.charges[0]).toMatchObject({
+      head_code: "HANDLE",
+      amount: 100,
+      include_in_assessable: 1,
+      treatment: "add_to_cost",
+    });
+  });
+
   it("leaves an untouched bill priced exactly as it was before charges existed", async () => {
     const totals = purchaseService.calculateDocumentTotals([line()], false, { freight_charges: 50 });
     expect(totals.grandTotal).toBe(11250);

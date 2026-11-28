@@ -115,6 +115,16 @@ export const salesRegisterColumns: ReportColumn<SalesRegisterRow>[] = [
     totalType: "sum",
   },
   {
+    id: "charges_amount",
+    header: "Charges (₹)",
+    accessor: (r) => r.charges_amount,
+    align: "right",
+    width: 100,
+    format: "currency",
+    isDefaultVisible: false,
+    totalType: "sum",
+  },
+  {
     id: "round_off",
     header: "Round Off (₹)",
     accessor: (r) => r.round_off,

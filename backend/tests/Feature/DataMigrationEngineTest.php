@@ -10,6 +10,7 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
+use App\Models\SyncEvent;
 use App\Models\User;
 use App\Services\Migration\MigrationDiagnosticsService;
 use App\Services\Migration\MigrationPipelineRunner;
@@ -244,6 +245,53 @@ class DataMigrationEngineTest extends TestCase
         $this->assertEquals(1, Product::where('store_id', $this->store->id)->count());
         $this->assertEquals(2, ProductBatch::where('product_id', $product->id)->count());
         $this->assertEquals(1, Invoice::where('invoice_number', 'INV-2026-001')->count());
+    }
+
+    /**
+     * A till only asks for a catalog when a sync event says one moved, so a run
+     * that commits rows without the notice leaves every open terminal showing
+     * an empty Masters screen until someone restarts it.
+     */
+    public function test_committed_run_notifies_counters_to_pull_the_new_catalog(): void
+    {
+        $runner = new MigrationPipelineRunner();
+        $run = MigrationRun::create([
+            'store_id' => $this->store->id,
+            'run_uuid' => (string)Str::uuid(),
+            'source_type' => 'file',
+            'status' => 'running',
+        ]);
+
+        $runner->execute($run, $this->sampleSource, false);
+
+        $notice = SyncEvent::where('store_id', $this->store->id)
+            ->where('entity_type', 'product')
+            ->where('entity_id', 'catalog')
+            ->sole();
+
+        $this->assertSame('resolved', $notice->status);
+        $this->assertSame($run->run_uuid, $notice->client_data['run_uuid']);
+        $this->assertSame(1, $notice->client_data['products']);
+        $this->assertSame(2, $notice->client_data['batches']);
+    }
+
+    public function test_dry_run_reports_without_notifying_counters(): void
+    {
+        $runner = new MigrationPipelineRunner();
+        $run = MigrationRun::create([
+            'store_id' => $this->store->id,
+            'run_uuid' => (string)Str::uuid(),
+            'source_type' => 'file',
+            'status' => 'running',
+        ]);
+
+        $stats = $runner->execute($run, $this->sampleSource, true);
+
+        $this->assertSame(1, $stats['products']);
+        $this->assertSame(0, SyncEvent::where('store_id', $this->store->id)
+            ->where('entity_type', 'product')
+            ->where('entity_id', 'catalog')
+            ->count());
     }
 
     public function test_reconciliation_verifies_financials_to_paisa(): void

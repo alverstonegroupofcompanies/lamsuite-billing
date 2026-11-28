@@ -139,6 +139,8 @@ class PurchaseChargeService
                 ]);
             }
 
+            $assessable = $this->assessableFor($head, $raw);
+
             $resolved[] = [
                 'charge_id' => (string) ($raw['external_id'] ?? 'C' . ($idx + 1)),
                 'external_id' => ($raw['external_id'] ?? null) ?: null,
@@ -150,9 +152,14 @@ class PurchaseChargeService
                 'amount' => $amount,
                 'gst_percent' => round((float) ($raw['gst_percent'] ?? 0), 2),
                 'cess_percent' => round((float) ($raw['cess_percent'] ?? 0), 2),
-                'treatment' => $this->choice($raw['treatment'] ?? null, $this->preset($head, 'default_treatment'), self::TREATMENTS, 'add_to_cost'),
+                // An assessable charge joins the goods' taxable value, so it is always an
+                // add-to-cost and the goods are taxed at their own rate (never the charge's).
+                'treatment' => $assessable
+                    ? 'add_to_cost'
+                    : $this->choice($raw['treatment'] ?? null, $this->preset($head, 'default_treatment'), self::TREATMENTS, 'add_to_cost'),
                 'spread_method' => $this->choice($raw['spread_method'] ?? null, $this->preset($head, 'default_spread_method'), self::SPREADS, 'value'),
                 'itc_eligibility' => $this->choice($raw['itc_eligibility'] ?? null, $this->preset($head, 'default_itc_eligibility'), self::ITC, 'eligible'),
+                'include_in_assessable' => $assessable,
                 'is_rcm' => (bool) ($raw['is_rcm'] ?? false),
                 'paid_separately' => (bool) ($raw['paid_separately'] ?? false),
                 'paid_to_label' => $raw['paid_to_label'] ?? null,
@@ -350,6 +357,7 @@ class PurchaseChargeService
                     'is_rcm' => (bool) $calculated['is_rcm'],
                     'paid_separately' => (bool) $calculated['paid_separately'],
                     'in_payable' => (bool) $calculated['in_payable'],
+                    'include_in_assessable' => (bool) ($calculated['include_in_assessable'] ?? false),
                     'paid_to_label' => $calculated['paid_to_label'],
                     'place_of_supply' => $resolved['place_of_supply'] ?? ($result['place_of_supply'] ?? null),
                     'sac_code' => $calculated['sac_code'],
@@ -613,6 +621,20 @@ class PurchaseChargeService
         $value = $config[$key] ?? null;
 
         return $value === null || $value === '' ? null : (string) $value;
+    }
+
+    /**
+     * Tally-style "include in assessable value": the payload may state it (the till stores it
+     * on the charge row), otherwise it comes from the ledger's own config. Either way the answer
+     * is written onto the posted charge, so editing the ledger later cannot restate the bill.
+     */
+    private function assessableFor(MasterLookup $head, array $raw): bool
+    {
+        if (array_key_exists('include_in_assessable', $raw) && $raw['include_in_assessable'] !== null) {
+            return filter_var($raw['include_in_assessable'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return filter_var($this->preset($head, 'include_in_assessable') ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
     private function choice(?string $payload, ?string $fallback, array $allowed, string $default): string

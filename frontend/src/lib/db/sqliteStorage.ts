@@ -819,6 +819,74 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE products ADD COLUMN schedule_code TEXT;
     `,
   },
+  {
+    version: 16,
+    name: "purchase_charge_include_in_assessable",
+    sql: `
+      -- Stored with the bill, not re-read from today's head config: flipping the switch on a
+      -- ledger must never restate a bill that has already been printed.
+      ALTER TABLE purchase_charges ADD COLUMN include_in_assessable INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    version: 17,
+    name: "invoice_income_charges",
+    sql: `
+      -- EXP-02 on the sale side: an income ledger billed under the item table. A charge is
+      -- money, never stock, so nothing here touches the shelf.
+      CREATE TABLE IF NOT EXISTS invoice_charges (
+        id TEXT PRIMARY KEY,
+        external_id TEXT NOT NULL UNIQUE,
+        store_id TEXT NOT NULL,
+        invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL DEFAULT 1,
+        head_code TEXT NOT NULL,
+        head_name TEXT NOT NULL,
+        note TEXT,
+        spread_method TEXT NOT NULL DEFAULT 'value',
+        spread_basis_used TEXT NOT NULL DEFAULT 'value',
+        include_in_assessable INTEGER NOT NULL DEFAULT 0,
+        place_of_supply TEXT,
+        sac_code TEXT,
+        amount REAL NOT NULL DEFAULT 0,
+        gst_percent REAL NOT NULL DEFAULT 0,
+        taxable_amount REAL NOT NULL DEFAULT 0,
+        cgst_amount REAL NOT NULL DEFAULT 0,
+        sgst_amount REAL NOT NULL DEFAULT 0,
+        igst_amount REAL NOT NULL DEFAULT 0,
+        cess_amount REAL NOT NULL DEFAULT 0,
+        total_amount REAL NOT NULL DEFAULT 0,
+        allocated_amount REAL NOT NULL DEFAULT 0,
+        reversed_amount REAL NOT NULL DEFAULT 0,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_by TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_invoice_charges_doc ON invoice_charges(invoice_id);
+      CREATE INDEX IF NOT EXISTS idx_invoice_charges_head ON invoice_charges(store_id, head_code);
+
+      CREATE TABLE IF NOT EXISTS invoice_charge_allocations (
+        id TEXT PRIMARY KEY,
+        external_id TEXT NOT NULL UNIQUE,
+        store_id TEXT NOT NULL,
+        invoice_charge_id TEXT NOT NULL REFERENCES invoice_charges(id) ON DELETE CASCADE,
+        invoice_item_id TEXT NOT NULL REFERENCES invoice_items(id) ON DELETE CASCADE,
+        basis_amount REAL NOT NULL DEFAULT 0,
+        basis_share REAL NOT NULL DEFAULT 0,
+        allocated_amount REAL NOT NULL DEFAULT 0,
+        is_remainder_paisa INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS invoice_charge_alloc_charge_line_unique
+        ON invoice_charge_allocations(invoice_charge_id, invoice_item_id);
+      CREATE INDEX IF NOT EXISTS idx_invoice_charge_allocations_line
+        ON invoice_charge_allocations(store_id, invoice_item_id);
+    `,
+  },
 ];
 
 let mockDb: MockSqliteDatabase | null = null;
@@ -956,12 +1024,6 @@ export class SqliteStorageService {
         // No store context: never pull (the server would fall back to another store).
         return { populated: false, count: 0, source: "no_active_store" };
       }
-      if (typeof window !== "undefined" && window.localStorage) {
-        if (window.localStorage.getItem(`catalog_wiped_${activeId}`) === "true") {
-          return { populated: false, count: 0, source: "deliberately_empty" };
-        }
-      }
-
       // P-STORE-SCOPE: rows without store_id are legacy pre-scope data on this
       // device — adopt them into the active store so they stay self-describing.
       const adoptLegacyRows = async (table: "products" | "product_batches") => {
@@ -987,32 +1049,22 @@ export class SqliteStorageService {
       // 1. Try pulling master delta from backend/cloud server
       try {
         const { cloudDeltaSyncService } = await import("../sync/cloudDeltaSyncService");
-        const { API_BASE_URL } = await import("../../config/env");
-        const syncRes = await cloudDeltaSyncService.pullMasterDelta({
-          fetchMasterDeltas: async (wm) => {
-            const res = await fetch(`${API_BASE_URL}/api/sync/pull/deltas?store_id=${encodeURIComponent(activeId)}&since_watermark=${wm}`, {
-              headers: { "X-Store-Id": activeId, "Store-Id": activeId },
-              signal: AbortSignal.timeout(1500),
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            return res.json();
-          },
-        });
+        const { masterDeltaClient } = await import("../sync/masterDeltaFetch");
+        const syncRes = await cloudDeltaSyncService.pullMasterDelta(masterDeltaClient(activeId));
         if (syncRes.appliedProducts > 0) {
           return { populated: true, count: syncRes.appliedProducts, source: "cloud_sync" };
         }
         if (syncRes.resetProducts) {
-          // The server says this store's catalog was deliberately reset.
-          // Do not seed demo products; re-arm the local marker too.
-          try {
-            if (typeof window !== "undefined" && window.localStorage) {
-              window.localStorage.setItem(`catalog_wiped_${activeId}`, "true");
-            }
-          } catch {}
+          // The server says this store's catalog was deliberately reset, and it
+          // answered the pull with nothing. That is the store's real state, so
+          // report it without caching a marker: a marker kept a till from ever
+          // asking again after its owner re-imported the catalog over the reset.
           return { populated: false, count: 0, source: "deliberately_empty" };
         }
-      } catch {
-        // Offline or backend unavailable
+      } catch (err) {
+        // Offline, unclaimed counter, or a refused credential — all visible here
+        // rather than swallowed, because each one leaves this till unable to bill.
+        console.warn(`Catalog pull failed for store ${activeId}:`, err);
       }
 
       // P-STORE-SCOPE: never fabricate a demo catalog inside a real store.

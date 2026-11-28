@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { Building2, KeyRound, AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
 import { cloudDeltaSyncService } from "../lib/sync/cloudDeltaSyncService";
-import { API_BASE_URL, getResolvedApiBaseUrl, setApiBaseUrl } from "../config/env";
+import { masterDeltaClient } from "../lib/sync/masterDeltaFetch";
+import { getResolvedApiBaseUrl, setApiBaseUrl } from "../config/env";
 import { APP_VERSION } from "../config/version";
 
 interface StoreSetupPageProps {
@@ -53,13 +54,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
       setProgressStep("Fetching this store's master catalog...");
       setProgressPercent(85);
       try {
-        const syncRes = await cloudDeltaSyncService.pullMasterDelta({
-          fetchMasterDeltas: async (wm) => {
-            const res = await fetch(`${API_BASE_URL}/api/sync/pull/deltas?store_id=${profile.store_id}&since_watermark=${wm}`);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            return res.json();
-          },
-        });
+        const syncRes = await cloudDeltaSyncService.pullMasterDelta(masterDeltaClient(profile.store_id));
         const totalFetched = (syncRes.appliedProducts || 0) + (syncRes.appliedBatches || 0) + (syncRes.appliedParties || 0);
         if (totalFetched > 0) {
           setProgressStep(`Ingested ${totalFetched} items from backend server.`);

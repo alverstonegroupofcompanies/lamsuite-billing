@@ -31,6 +31,7 @@ class PurchaseCharge extends Model
         'is_rcm',
         'paid_separately',
         'in_payable',
+        'include_in_assessable',
         'paid_to_label',
         'place_of_supply',
         'sac_code',
@@ -54,6 +55,7 @@ class PurchaseCharge extends Model
         'is_rcm' => 'boolean',
         'paid_separately' => 'boolean',
         'in_payable' => 'boolean',
+        'include_in_assessable' => 'boolean',
         'amount' => 'decimal:2',
         'gst_percent' => 'decimal:2',
         'taxable_amount' => 'decimal:2',
@@ -99,6 +101,15 @@ class PurchaseCharge extends Model
     public function isInPayable(): bool
     {
         return (bool) $this->in_payable;
+    }
+
+    /**
+     * Whether this line was spread into each goods line's taxable value and taxed at the item's
+     * own rate. Read from the row, never re-derived from the ledger's current config (PUR-016).
+     */
+    public function isInAssessableValue(): bool
+    {
+        return (bool) $this->include_in_assessable;
     }
 
     /** The GST this charge line carried, in all four components. */

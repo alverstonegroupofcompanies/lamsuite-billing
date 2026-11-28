@@ -338,10 +338,7 @@ class DeviceSessionController
         }
 
         $store = Store::find($session->store_id);
-        $lastReset = AuditLog::where('store_id', $session->store_id)
-            ->where('action', 'remote_store_reset')
-            ->latest('id')
-            ->first();
+        $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore($session->store_id ? (int) $session->store_id : null);
 
         // CNT-01: a heartbeat is the only moment the store hears from a counter,
         // so it is what the counter's presence history is built from.
@@ -361,8 +358,8 @@ class DeviceSessionController
             'permission_profile_version' => $counter
                 ? (int) ($counter->permission_profile_version ?? \App\Support\Counter\CounterProfile::VERSION)
                 : null,
-            'last_reset_at' => $lastReset ? $lastReset->created_at->toIso8601String() : null,
-            'last_reset_options' => $lastReset ? ($lastReset->new_values['options'] ?? null) : null,
+            'last_reset_at' => $resetNotice['reset_at'],
+            'last_reset_options' => $resetNotice['options'],
             'public_ip' => $session->public_ip,
             'last_seen' => $session->last_active_at?->toIso8601String(),
             'last_active' => $session->last_active_at?->toIso8601String(),

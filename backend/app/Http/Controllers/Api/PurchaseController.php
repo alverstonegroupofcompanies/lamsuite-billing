@@ -107,6 +107,7 @@ class PurchaseController
             'charges.*.treatment' => 'nullable|in:add_to_cost,expense',
             'charges.*.spread_method' => 'nullable|in:value,quantity,weight',
             'charges.*.itc_eligibility' => 'nullable|in:eligible,ineligible,blocked,partial',
+            'charges.*.include_in_assessable' => 'nullable|boolean',
             'charges.*.is_rcm' => 'nullable|boolean',
             'charges.*.paid_separately' => 'nullable|boolean',
             'charges.*.paid_to_label' => 'nullable|string|max:120',

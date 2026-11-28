@@ -336,6 +336,132 @@ describe("InvoiceManagementService", () => {
     expect(reversalTx.qty_delta).toBe(30); // 2 packs * 15 restored
   });
 
+  it("re-posts the revised income ledgers, and a revision that sends none drops them (EXP-02)", async () => {
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 100 });
+
+    const invoice: InvoiceRecord = {
+      id: "inv_chg_edit",
+      module_key: "invoice",
+      invoice_number: "INV-7777",
+      invoice_date: todayStr,
+      customer_name: "Charge Customer",
+      customer_phone: "9876543210",
+      subtotal: 30,
+      discount_total: 0,
+      tax_total: 180,
+      round_off: 0,
+      grand_total: 207,
+      paid_amount: 207,
+      payment_mode: "Cash",
+      status: "issued",
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    };
+    await sqliteStorage.insertRecord("invoices", invoice.id, invoice as unknown as Record<string, unknown>);
+    await sqliteStorage.insertRecord("invoice_items", "item_chg_1", {
+      id: "item_chg_1",
+      invoice_id: "inv_chg_edit",
+      product_id: "prod_dolo_650",
+      product_name: "Dolo 650 Tablet",
+      batch_no: "DL650-B1",
+      expiry_date: "2027-12-31",
+      qty: 1,
+      loose_qty: 0,
+      units_per_pack: 15,
+      unit_price: 30,
+      gst_percent: 12,
+      total_amount: 30,
+    } as unknown as Record<string, unknown>);
+
+    // The bill was posted with a ₹100 courier line; the till's own row id and external id.
+    await sqliteStorage.insertRecord("invoice_charges", "chg_inv_chg_edit_ext_old", {
+      id: "chg_inv_chg_edit_ext_old",
+      external_id: "ext_old",
+      invoice_id: "inv_chg_edit",
+      seq: 1,
+      head_code: "COURIER",
+      head_name: "Courier Charges Collected",
+      amount: 100,
+      gst_percent: 18,
+      include_in_assessable: 0,
+      total_amount: 118,
+      allocated_amount: 100,
+      source: "manual",
+    } as unknown as Record<string, unknown>);
+
+    const revisedLines: PosCartLine[] = [
+      {
+        id: "cart_line_chg",
+        product: dummyProduct,
+        selectedBatch: { ...dummyBatch, stock_qty: 100 },
+        qty: 1,
+        loose_qty: 0,
+        unit_price: 30,
+        rate_basis: "sel_rate",
+        discount_percent: 0,
+        discount_amount: 0,
+        calculated: {
+          gross_amount: 30,
+          discount_amount: 0,
+          net_amount: 30,
+          taxable_amount: 26.79,
+          cgst_amount: 1.61,
+          sgst_amount: 1.61,
+          igst_amount: 0,
+          total_tax: 3.21,
+          total_amount: 30,
+        },
+      },
+    ];
+
+    // The cashier raised the courier charge to ₹150 on the edit screen.
+    await invoiceManagementService.saveInvoiceEdit("inv_chg_edit", {
+      lines: revisedLines,
+      customerName: "Charge Customer",
+      customerPhone: "9876543210",
+      charges: [
+        {
+          external_id: "ext_old",
+          seq: 1,
+          head_code: "COURIER",
+          head_name: "Courier Charges Collected",
+          note: null,
+          amount: 150,
+          gst_percent: 18,
+          treatment: "add_to_cost",
+          spread_method: "value",
+          include_in_assessable: false,
+          place_of_supply: null,
+          sac_code: "996812",
+          source: "manual",
+        },
+      ],
+    });
+
+    let rows = await invoiceManagementService.getInvoiceChargeRows("inv_chg_edit");
+    expect(rows.length).toBe(1);
+    // The row keeps its identity and takes the revised money: ₹150 + 18% = ₹177.
+    expect(rows[0].id).toBe("chg_inv_chg_edit_ext_old");
+    expect(rows[0].amount).toBe(150);
+    expect(rows[0].total_amount).toBe(177);
+    let details = await invoiceManagementService.getInvoiceWithDetails("inv_chg_edit");
+    expect(details?.invoice.grand_total).toBe(207); // ₹30 goods + ₹177 courier
+
+    // A revision that sends no ledgers removed them: no row may survive.
+    await invoiceManagementService.saveInvoiceEdit("inv_chg_edit", {
+      lines: revisedLines,
+      customerName: "Charge Customer",
+      customerPhone: "9876543210",
+      charges: [],
+    });
+
+    rows = await invoiceManagementService.getInvoiceChargeRows("inv_chg_edit");
+    expect(rows.length).toBe(0);
+    details = await invoiceManagementService.getInvoiceWithDetails("inv_chg_edit");
+    expect(details?.invoice.grand_total).toBe(30);
+  });
+
   it("cancels invoice: restores batch stock, marks invoice cancelled, and retains record for audit/reports", async () => {
     const now = Date.now();
     const formatYmdKolkata = (d: Date) => {

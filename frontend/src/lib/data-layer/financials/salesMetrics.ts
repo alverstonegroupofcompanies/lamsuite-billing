@@ -62,6 +62,8 @@ export interface SalesRegisterRow {
   sgst_amount: number;
   igst_amount: number;
   tax_total: number;
+  /** EXP-02: own-rate income ledgers billed on the sale, in the grand total but outside the goods tax. */
+  charges_amount: number;
   round_off: number;
   grand_total: number;
   status: string;
@@ -104,6 +106,25 @@ export function round2(num: number): number {
 }
 
 export class SalesMetricsService {
+  /**
+   * The income-ledger rows of every invoice, grouped by invoice id. Only the
+   * own-rate rows matter to the reports: an assessable charge is already spread
+   * into the item values, so counting it again would tax the same rupee twice.
+   */
+  private async ownRateChargesByInvoice(): Promise<Map<string, Record<string, any>[]>> {
+    const rows = await sqliteStorage
+      .findAll<Record<string, any>>("invoice_charges")
+      .catch(() => []);
+    const map = new Map<string, Record<string, any>[]>();
+    for (const row of rows) {
+      if (Number(row.include_in_assessable)) continue;
+      if (Math.abs(Number(row.total_amount) || 0) < 0.005) continue;
+      const key = String(row.invoice_id);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(row);
+    }
+    return map;
+  }
   /**
    * Helper to normalize payment mode category
    */
@@ -359,6 +380,7 @@ export class SalesMetricsService {
       invoice_date: toStoreDateString(inv.invoice_date),
     }));
     const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
+    const chargesByInvoice = await this.ownRateChargesByInvoice();
 
     // Group items by invoice_id
     const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
@@ -435,6 +457,9 @@ export class SalesMetricsService {
         sgst_amount: round2(sgst),
         igst_amount: round2(igst),
         tax_total: round2(cgst + sgst + igst),
+        charges_amount: round2(
+          (chargesByInvoice.get(inv.id) || []).reduce((sum, row) => sum + (Number(row.total_amount) || 0), 0)
+        ),
         round_off: round2(Number(inv.round_off) || 0),
         grand_total: round2(Number(inv.grand_total) || 0),
         status: inv.status || "issued",
@@ -588,6 +613,7 @@ export class SalesMetricsService {
     }
 
     const filteredItems = allItems.filter((it) => validInvoicesMap.has(it.invoice_id));
+    const chargesByInvoice = await this.ownRateChargesByInvoice();
 
     // Group items by (hsn_code, gst_percent)
     const map = new Map<string, HsnSummaryRow>();
@@ -634,6 +660,48 @@ export class SalesMetricsService {
       rec.central_tax += cgst;
       rec.state_tax += sgst;
       rec.integrated_tax += igst;
+    }
+
+    // EXP-02: a ledger taxed at its own rate is its own SAC row. Rows carry their
+    // own sign (a return reversal is negative), so no module sign applies.
+    for (const [invoiceId, chargeRows] of chargesByInvoice) {
+      if (!validInvoicesMap.has(invoiceId)) continue;
+
+      for (const row of chargeRows) {
+        const sac = String(row.sac_code || "").trim() || "OTHER";
+        const rate = Math.round(Number(row.gst_percent) || 0);
+        const key = `${sac}_${rate}`;
+
+        const taxable = Number(row.taxable_amount) || 0;
+        const cgst = Number(row.cgst_amount) || 0;
+        const sgst = Number(row.sgst_amount) || 0;
+        const igst = Number(row.igst_amount) || 0;
+        const cess = Number(row.cess_amount) || 0;
+
+        if (!map.has(key)) {
+          map.set(key, {
+            hsn_code: sac,
+            description: String(row.head_name || "Income Ledger"),
+            uqc: "OTH",
+            total_qty: 0,
+            total_value: 0,
+            taxable_value: 0,
+            gst_rate: rate,
+            integrated_tax: 0,
+            central_tax: 0,
+            state_tax: 0,
+            cess_amount: 0,
+          });
+        }
+
+        const rec = map.get(key)!;
+        rec.total_value += Number(row.total_amount) || taxable + cgst + sgst + igst + cess;
+        rec.taxable_value += taxable;
+        rec.central_tax += cgst;
+        rec.state_tax += sgst;
+        rec.integrated_tax += igst;
+        rec.cess_amount += cess;
+      }
     }
 
     const result = Array.from(map.values()).map((r) => ({

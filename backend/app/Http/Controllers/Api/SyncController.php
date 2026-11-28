@@ -37,6 +37,7 @@ use App\Services\Purchase\PurchaseChargeReversalService;
 use App\Services\Purchase\PurchaseChargeService;
 use App\Services\Purchase\PurchasePostingService;
 use App\Services\Sales\SalesReturnPricingService;
+use App\Services\Sales\InvoiceChargeService;
 use App\Services\CounterSequenceService;
 use App\Services\StockAdjustmentService;
 use App\Services\Tax\MrpCeiling;
@@ -475,12 +476,38 @@ class SyncController
         // of trusting a header a revision can leave stale (or re-based into the wrong tax mode).
         // A credit note is not re-priced: it reverses the invoice it credits, so its money is
         // always a proportional share of what that bill charged.
-        $reversalDoc = ($this->syncedDocumentStockDirection($inv) ?? 0) > 0
+        $isSyncedReturn = ($this->syncedDocumentStockDirection($inv) ?? 0) > 0;
+        $reversalDoc = $isSyncedReturn
             ? $this->reverseSyncedReturnFromOriginal($inv, $storeId, $invoice)
             : null;
-        $engineDoc = $reversalDoc ?? $this->recalculateInvoiceFromLines($inv, $storeId, $matchedParty);
+
+        // EXP-02: the income ledgers the counter collected on this sale. A debit note is not
+        // re-priced from its payload — it gives back the bill it credits — so only a sale
+        // resolves charge lines against this store's own heads (rule R12).
+        $chargeService = app(InvoiceChargeService::class);
+        $payloadCharges = isset($inv['charges']) && is_array($inv['charges']) ? array_values($inv['charges']) : [];
+        $engineCharges = (!$isSyncedReturn && $payloadCharges !== [])
+            ? $chargeService->resolveForStore($storeId, $payloadCharges, $inv['place_of_supply'] ?? null)
+            : [];
+
+        if ($reversalDoc !== null) {
+            // EXP-02: the income ledgers billed on the sale come back with the note.
+            $engineCharges = $reversalDoc['charge_lines'] ?? [];
+        }
+
+        $engineDoc = $reversalDoc ?? $this->recalculateInvoiceFromLines($inv, $storeId, $matchedParty, $engineCharges);
         $syncNote = null;
         $engineLines = null;
+
+        if ($engineCharges !== [] && $engineDoc === null) {
+            throw new \InvalidArgumentException(
+                'This invoice carries charge lines but no priceable item lines; the server cannot price the charges.'
+            );
+        }
+
+        if ($engineDoc !== null && !$isSyncedReturn && $engineCharges !== []) {
+            $chargeService->assertStaysPayable($engineDoc);
+        }
 
         if ($engineDoc !== null) {
             // One paisa per line of legitimate CGST/SGST split drift, plus the usual paisa margin.
@@ -732,6 +759,7 @@ class SyncController
         if (!empty($inv['items']) && is_array($inv['items'])) {            // Delete previous synced items to maintain idempotent consistency
             InvoiceItem::where('invoice_id', $invoice->id)->delete();
 
+            $syncedItemIds = [];
             foreach ($inv['items'] as $idx => $item) {
                 $productId = $item['product_id'] ?? null;
                 if ($productId && !is_numeric($productId)) {
@@ -751,7 +779,7 @@ class SyncController
                 // the header are stored, so header and lines can never disagree on the server.
                 $calc = $engineLines[$idx] ?? null;
 
-                InvoiceItem::create([
+                $createdItem = InvoiceItem::create([
                     'invoice_id' => $invoice->id,
                     'product_id' => $productId,
                     'product_name' => $item['product_name'] ?? 'Item',
@@ -783,7 +811,25 @@ class SyncController
                     'tax_amount' => $calc ? $calc['total_tax'] : ($item['tax_amount'] ?? ($item['total_tax'] ?? 0)),
                     'total_amount' => $calc ? $calc['total_amount'] : ($item['total_amount'] ?? ($item['grand_total'] ?? 0)),
                 ]);
+
+                $syncedItemIds[(string) $idx] = (int) $createdItem->id;
             }
+        }
+
+        // EXP-02: income ledgers billed on this sale and the shares they attribute to its lines.
+        // The server re-prices the till's own charge lines with the shared engine, so the row it
+        // files is the same paisa the operator was shown offline (SYNC-007). Stock never moves.
+        if (!empty($inv['items']) && $engineDoc !== null
+            && ($engineCharges !== [] || \App\Models\InvoiceCharge::where('invoice_id', $invoice->id)->exists())) {
+            $chargeService->post(
+                $invoice,
+                $engineCharges,
+                $engineLines ?? [],
+                $engineDoc,
+                $syncedItemIds,
+                $request->user()?->id,
+                $externalId
+            );
         }
 
         // Ingest tender lines so offline references reconcile and gift cards redeem. Only a
@@ -1104,6 +1150,8 @@ class SyncController
             $returnedInThisNote[$lineKey] = ($returnedInThisNote[$lineKey] ?? 0) + $returnBase;
 
             $lines[] = [
+                // The charge poster keys its spread basis by line id, exactly as the engine does.
+                'line_id' => (string) count($lines),
                 'allocated_bill_discount' => 0.0,
                 'discount_amount' => $credit['discount_amount'],
                 'taxable_amount' => $credit['taxable_amount'],
@@ -1138,11 +1186,128 @@ class SyncController
             return null;
         }
 
+        [$chargeLines, $chargeRows] = $this->reverseOriginalCharges($storeId, $original, $current, $totals);
+        foreach ($chargeRows as $row) {
+            // The rows are stored negative so reports subtract them; the note's own
+            // header stays a positive credit, like every other figure on it.
+            $totals['taxable_subtotal'] -= $row['taxable_amount'];
+            $totals['cgst_total'] -= $row['cgst_amount'];
+            $totals['sgst_total'] -= $row['sgst_amount'];
+            $totals['igst_total'] -= $row['igst_amount'];
+            $totals['cess_total'] -= $row['cess_amount'];
+            $totals['total_tax'] -= $row['cgst_amount'] + $row['sgst_amount'] + $row['igst_amount'] + $row['cess_amount'];
+            $totals['grand_total'] -= $row['total_amount'];
+        }
+        foreach ($totals as $key => $value) {
+            $totals[$key] = round($value, 2);
+        }
+
         // A credit note is settled by the sale it reverses, so it is never rupee-rounded.
         return array_merge($totals, [
             'round_off' => 0.0,
             'lines' => $lines,
+            'charges' => $chargeRows,
+            'charge_lines' => $chargeLines,
         ]);
+    }
+
+    /**
+     * EXP-02 on the way back: the income ledgers billed on a sale come back with its credit
+     * note, pro-rata to the value this note returns, and never below what earlier notes
+     * already gave back. Rows are stored negative, so every report that reads charge rows
+     * subtracts them without a special case.
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>}  [resolved, calculated]
+     */
+    private function reverseOriginalCharges(int $storeId, Invoice $original, ?Invoice $current, array $totals): array
+    {
+        $original->loadMissing('charges');
+
+        $charges = $original->charges
+            ->filter(fn ($charge) => !(bool) $charge->include_in_assessable && abs((float) $charge->total_amount) >= 0.005)
+            ->values();
+        if ($charges->isEmpty()) {
+            return [[], []];
+        }
+
+        $originalTaxable = (float) $original->taxable_subtotal;
+        if ($originalTaxable <= 0) {
+            $originalTaxable = (float) $original->items()->sum('taxable_amount');
+        }
+        $returned = (float) ($totals['taxable_subtotal'] ?? 0);
+        if ($originalTaxable <= 0 || $returned <= 0) {
+            return [[], []];
+        }
+
+        $share = min(1.0, $returned / $originalTaxable);
+
+        // What prior notes already credited for this bill, per ledger.
+        $prior = \App\Models\InvoiceCharge::where('store_id', $storeId)
+            ->where('source', 'return_reversal')
+            ->where('note', 'orig:' . $original->id)
+            ->when($current, fn ($q) => $q->where('invoice_id', '!=', $current->id))
+            ->get()
+            ->groupBy('head_code')
+            ->map(fn ($rows) => (float) $rows->sum('amount'));
+
+        $resolved = [];
+        $calculated = [];
+
+        foreach ($charges as $charge) {
+            $already = (float) ($prior[$charge->head_code] ?? 0);
+            $remaining = (float) $charge->amount + $already;
+            if ($remaining <= 0.005) {
+                continue;
+            }
+
+            $amount = round(-1 * min($remaining, (float) $charge->amount * $share), 2);
+            if (abs($amount) < 0.005) {
+                continue;
+            }
+
+            $factor = $amount / (float) $charge->amount;
+            $cgst = round((float) $charge->cgst_amount * $factor, 2);
+            $sgst = round((float) $charge->sgst_amount * $factor, 2);
+            $igst = round((float) $charge->igst_amount * $factor, 2);
+            $cess = round((float) $charge->cess_amount * $factor, 2);
+            $taxable = round((float) $charge->taxable_amount * $factor, 2);
+
+            $resolved[] = [
+                'charge_id' => 'REV' . (count($resolved) + 1),
+                'external_id' => null,
+                'seq' => count($resolved) + 1,
+                'head_code' => $charge->head_code,
+                'head_name' => $charge->head_name,
+                'note' => 'orig:' . $original->id,
+                'sac_code' => $charge->sac_code,
+                'amount' => $amount,
+                'gst_percent' => (float) $charge->gst_percent,
+                'cess_percent' => 0,
+                'treatment' => 'add_to_cost',
+                'spread_method' => 'value',
+                'include_in_assessable' => false,
+                'place_of_supply' => $original->place_of_supply,
+                'source' => 'return_reversal',
+            ];
+
+            $calculated[] = [
+                'allocations' => [],
+                'spread_method' => 'value',
+                'spread_basis_used' => 'value',
+                'include_in_assessable' => false,
+                'sac_code' => $charge->sac_code,
+                'amount' => $amount,
+                'gst_rate' => (float) $charge->gst_percent,
+                'taxable_amount' => $taxable,
+                'cgst_amount' => $cgst,
+                'sgst_amount' => $sgst,
+                'igst_amount' => $igst,
+                'cess_amount' => $cess,
+                'total_amount' => round($taxable + $cgst + $sgst + $igst + $cess, 2),
+            ];
+        }
+
+        return [$resolved, $calculated];
     }
 
     /** The invoice a synced credit note says it credits, if this store holds it. */
@@ -1251,7 +1416,7 @@ class SyncController
      * Re-price a synced bill from its own line records with the authoritative tax engine.
      * Returns null when the payload has no priceable lines, leaving the till's figures alone.
      */
-    private function recalculateInvoiceFromLines(array $inv, int $storeId, ?Party $party): ?array
+    private function recalculateInvoiceFromLines(array $inv, int $storeId, ?Party $party, array $charges = []): ?array
     {
         $items = $inv['items'] ?? null;
         if (!is_array($items) || $items === []) {
@@ -1321,6 +1486,7 @@ class SyncController
             'gst_type' => $gstType,
             'is_composition' => in_array($gstType, ['composition', 'no_tax', 'unregistered'], true),
             'lines' => $lines,
+            'charges' => $charges,
             'bill_discount' => [
                 'type' => !empty($inv['bill_discount_percent']) ? 'percent' : 'amount',
                 'value' => (float) (!empty($inv['bill_discount_percent'])
@@ -1850,6 +2016,11 @@ class SyncController
         $code = $lookup['code'] ?? ($lookup['symbol'] ?? null);
         $name = trim((string)($lookup['name'] ?? 'Unnamed'));
 
+        $config = $lookup['config'] ?? (isset($lookup['precision']) ? ['precision' => $lookup['precision']] : null);
+        if ($type === 'charge_head' && is_array($config)) {
+            $config = $this->normalizeChargeHeadConfig($config);
+        }
+
         $record = MasterLookup::updateOrCreate(
             [
                 'store_id' => $storeId,
@@ -1859,7 +2030,7 @@ class SyncController
             [
                 'code' => $code,
                 'description' => $lookup['description'] ?? null,
-                'config' => $lookup['config'] ?? (isset($lookup['precision']) ? ['precision' => $lookup['precision']] : null),
+                'config' => $config,
                 'is_active' => isset($lookup['is_active']) ? (bool)$lookup['is_active'] : true,
             ]
         );
@@ -1870,6 +2041,36 @@ class SyncController
         ]);
 
         return $record;
+    }
+
+    /**
+     * The admin API rejects an invalid charge head preset, but a till sync must not
+     * fail a batch over one field. Coerce to the same vocabulary instead, so the
+     * server never stores a value the till would read back with another meaning.
+     */
+    private function normalizeChargeHeadConfig(array $config): array
+    {
+        if (array_key_exists('ledger_type', $config)
+            && !in_array($config['ledger_type'], ['expense', 'income'], true)) {
+            $config['ledger_type'] = 'expense';
+        }
+
+        if (array_key_exists('gst_percent', $config)) {
+            $rate = is_numeric($config['gst_percent']) ? (float) $config['gst_percent'] : 0.0;
+            $config['gst_percent'] = round(max(0.0, min(100.0, $rate)), 4);
+        }
+
+        if (array_key_exists('include_in_assessable', $config)) {
+            $config['include_in_assessable'] = filter_var(
+                $config['include_in_assessable'],
+                FILTER_VALIDATE_BOOLEAN
+            );
+            if ($config['include_in_assessable'] === true) {
+                $config['default_treatment'] = 'add_to_cost';
+            }
+        }
+
+        return $config;
     }
 
     /**
@@ -3488,19 +3689,29 @@ class SyncController
             ->take(5)
             ->get();
 
-        $lastReset = \App\Models\AuditLog::where('store_id', $store?->id)
-            ->where('action', 'remote_store_reset')
-            ->latest('id')
-            ->first();
-        $lastResetAt = $lastReset ? $lastReset->created_at->toIso8601String() : null;
+        // RST-01: the notice keeps its transactional scopes but loses the catalog
+        // ones once the store's masters postdate it, and the store_reset events are
+        // downgraded to match — otherwise an event re-wipes what this payload brings.
+        $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore($store?->id);
+        if ($resetNotice['catalog_superseded']) {
+            $storeEvents = $storeEvents->map(function (SyncEvent $event) {
+                if ($event->entity_type !== 'store_reset') {
+                    return $event;
+                }
+                $event->client_data = app(\App\Services\Store\RemoteResetNotice::class)
+                    ->downgradeEventPayload($event->client_data);
+
+                return $event;
+            });
+        }
 
         return response()->json([
             'watermark' => (int) (microtime(true) * 1000),
             'store_id' => $store?->id,
             'is_active' => $store ? (bool)$store->is_active : true,
             'store_version' => $store ? (int)$store->version : 1,
-            'last_reset_at' => $lastResetAt,
-            'last_reset_options' => $lastReset ? ($lastReset->new_values['options'] ?? null) : null,
+            'last_reset_at' => $resetNotice['reset_at'],
+            'last_reset_options' => $resetNotice['options'],
             'sync_events' => $storeEvents,
             'products' => $products,
             'batches' => $batches,

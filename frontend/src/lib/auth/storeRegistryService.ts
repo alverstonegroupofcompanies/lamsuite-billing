@@ -560,11 +560,6 @@ export class StoreRegistryService {
     }
     if (resetProducts) {
       tablesToClear.push("products", "product_batches");
-      if (typeof window !== "undefined" && window.localStorage) {
-        try {
-          window.localStorage.setItem(`catalog_wiped_${storeId}`, "true");
-        } catch {}
-      }
     }
     if (resetCustomers) {
       tablesToClear.push(

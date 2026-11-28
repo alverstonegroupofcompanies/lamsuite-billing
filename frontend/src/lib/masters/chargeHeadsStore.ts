@@ -8,12 +8,23 @@ import type {
 
 export type ChargeHeadAllowedSign = "positive" | "negative" | "both";
 
+/**
+ * EXP-02: a ledger's direction. An expense head is offered on a purchase bill,
+ * an income head on a sale — the direction belongs to the ledger, not the row.
+ */
+export type ChargeHeadLedgerType = "expense" | "income";
+
 export interface ChargeHeadMaster {
   id: string;
   type: "charge_head";
   name: string;
   code: string;
   sac_code?: string;
+  ledger_type: ChargeHeadLedgerType;
+  /** Own GST rate for the charge line, in percent. 0 means the charge is untaxed. */
+  gst_percent: number;
+  /** Yes: the charge joins the items' taxable value and GST is charged at the item rate. */
+  include_in_assessable: boolean;
   default_treatment: ChargeTreatment;
   default_spread_method: ChargeSpreadMethod;
   default_itc_eligibility: ChargeItcEligibility;
@@ -33,6 +44,9 @@ export const DEFAULT_CHARGE_HEADS: Omit<
     name: "Freight",
     code: "FREIGHT",
     sac_code: "996731",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
     default_treatment: "add_to_cost",
     default_spread_method: "value",
     default_itc_eligibility: "eligible",
@@ -43,6 +57,9 @@ export const DEFAULT_CHARGE_HEADS: Omit<
   {
     name: "Packing",
     code: "PACKING",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
     default_treatment: "add_to_cost",
     default_spread_method: "value",
     default_itc_eligibility: "eligible",
@@ -53,6 +70,9 @@ export const DEFAULT_CHARGE_HEADS: Omit<
   {
     name: "Loading/Unloading",
     code: "LOADING",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
     default_treatment: "add_to_cost",
     default_spread_method: "quantity",
     default_itc_eligibility: "eligible",
@@ -63,6 +83,9 @@ export const DEFAULT_CHARGE_HEADS: Omit<
   {
     name: "Insurance",
     code: "INSURANCE",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
     default_treatment: "add_to_cost",
     default_spread_method: "value",
     default_itc_eligibility: "eligible",
@@ -73,6 +96,36 @@ export const DEFAULT_CHARGE_HEADS: Omit<
   {
     name: "Other",
     code: "OTHER",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
+    default_treatment: "expense",
+    default_spread_method: "value",
+    default_itc_eligibility: "eligible",
+    allowed_sign: "both",
+    is_active: true,
+    seeded: true,
+  },
+  {
+    name: "Courier Charges Collected",
+    code: "COURIER",
+    sac_code: "996812",
+    ledger_type: "income",
+    gst_percent: 18,
+    include_in_assessable: false,
+    default_treatment: "expense",
+    default_spread_method: "value",
+    default_itc_eligibility: "eligible",
+    allowed_sign: "both",
+    is_active: true,
+    seeded: true,
+  },
+  {
+    name: "Other Income",
+    code: "OTHERINC",
+    ledger_type: "income",
+    gst_percent: 18,
+    include_in_assessable: false,
     default_treatment: "expense",
     default_spread_method: "value",
     default_itc_eligibility: "eligible",
@@ -98,6 +151,7 @@ const ITC_VALUES: ChargeItcEligibility[] = [
   "partial",
 ];
 const SIGNS: ChargeHeadAllowedSign[] = ["positive", "negative", "both"];
+const LEDGER_TYPES: ChargeHeadLedgerType[] = ["expense", "income"];
 
 export class ChargeHeadsStore {
   private activeStoreId(): string {
@@ -125,8 +179,18 @@ export class ChargeHeadsStore {
       name: String(row.name || "").trim(),
       code,
       sac_code: (row.sac_code ?? cfg.sac_code) ? String(row.sac_code ?? cfg.sac_code) : undefined,
+      ledger_type: this.oneOf(row.ledger_type ?? cfg.ledger_type, LEDGER_TYPES, "expense"),
+      gst_percent: this.rate(row.gst_percent ?? cfg.gst_percent),
+      include_in_assessable:
+        (row.include_in_assessable ?? cfg.include_in_assessable) === true ||
+        (row.include_in_assessable ?? cfg.include_in_assessable) === 1,
       default_treatment: this.oneOf(
-        row.default_treatment ?? cfg.default_treatment,
+        // An assessable charge is spread into the items' value, so it can only be
+        // a cost addition; the two settings never disagree on the way out either.
+        (row.include_in_assessable ?? cfg.include_in_assessable) === true ||
+          (row.include_in_assessable ?? cfg.include_in_assessable) === 1
+          ? "add_to_cost"
+          : row.default_treatment ?? cfg.default_treatment,
         TREATMENTS,
         "add_to_cost"
       ),
@@ -145,6 +209,13 @@ export class ChargeHeadsStore {
       store_id: row.store_id ? String(row.store_id) : undefined,
       seeded: (row.seeded ?? cfg.seeded) === true || (row.seeded ?? cfg.seeded) === 1,
     };
+  }
+
+  /** GST rate as the store writes it: 0–100, four decimals, unreadable values read as 0. */
+  private rate(value: unknown): number {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.min(100, Math.max(0, n)) * 10000) / 10000;
   }
 
   private oneOf<T extends string>(
@@ -172,6 +243,29 @@ export class ChargeHeadsStore {
       throw new Error(`Charge head preset must be one of: ${allowed.join(", ")}.`);
     }
     return value;
+  }
+
+  /**
+   * The charge line's own GST rate. Blank keeps the stored rate (or 0); anything
+   * outside 0–100 is refused rather than silently clamped.
+   */
+  private pickRate(
+    value: number | string | null | undefined,
+    fallbackValue?: number
+  ): number {
+    if (value === undefined || value === null || (value as string | number) === "") {
+      return this.rate(fallbackValue ?? 0);
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      throw new Error("Charge head GST percent must be a number between 0 and 100.");
+    }
+    return Math.round(n * 10000) / 10000;
+  }
+
+  private pickBoolean(value: unknown, fallbackValue?: boolean): boolean {
+    if (value === undefined || value === null) return fallbackValue ?? false;
+    return value === true || value === 1;
   }
 
   /**
@@ -243,6 +337,14 @@ export class ChargeHeadsStore {
   async getHeadById(id: string): Promise<ChargeHeadMaster | null> {
     const heads = await this.getAllHeads(false);
     return heads.find((h) => h.id === id) || null;
+  }
+
+  /** Active ledgers offered in one direction's charges section. */
+  async getHeadsForDirection(
+    direction: ChargeHeadLedgerType
+  ): Promise<ChargeHeadMaster[]> {
+    const heads = await this.getAllHeads(true);
+    return heads.filter((h) => h.is_active && h.ledger_type === direction);
   }
 
   /** Head by name or code, case-insensitive — how the POS grid resolves a typed head. */
@@ -353,6 +455,12 @@ export class ChargeHeadsStore {
       name,
       code,
       sac_code: this.normalizeSac(head.sac_code ?? existing?.sac_code),
+      ledger_type: this.pick(head.ledger_type, existing?.ledger_type, LEDGER_TYPES, "expense"),
+      gst_percent: this.pickRate(head.gst_percent, existing?.gst_percent),
+      include_in_assessable: this.pickBoolean(
+        head.include_in_assessable,
+        existing?.include_in_assessable
+      ),
       default_treatment: this.pick(head.default_treatment, existing?.default_treatment, TREATMENTS, "add_to_cost"),
       default_spread_method: this.pick(head.default_spread_method, existing?.default_spread_method, SPREAD_METHODS, "value"),
       default_itc_eligibility: this.pick(
@@ -368,12 +476,21 @@ export class ChargeHeadsStore {
       seeded: head.seeded ?? existing?.seeded ?? false,
     };
 
+    if (fullHead.include_in_assessable) {
+      // An assessable charge is spread into the items' value, so it can only be a
+      // cost addition; the same rule the admin API applies.
+      fullHead.default_treatment = "add_to_cost";
+    }
+
     const row = {
       ...fullHead,
       is_active: fullHead.is_active ? 1 : 0,
       // The server keeps presets under config; the till row stays flat for the grid.
       config: {
         sac_code: fullHead.sac_code ?? null,
+        ledger_type: fullHead.ledger_type,
+        gst_percent: fullHead.gst_percent,
+        include_in_assessable: fullHead.include_in_assessable,
         default_treatment: fullHead.default_treatment,
         default_spread_method: fullHead.default_spread_method,
         default_itc_eligibility: fullHead.default_itc_eligibility,

@@ -181,6 +181,32 @@ final class OutwardSalesService
     }
 
     /**
+     * EXP-02: the taxable value of income ledgers taxed at their own rate. Their GST
+     * rides in the invoice header totals, so the declaration must carry their base
+     * beside it; an assessable charge already sits inside the item values above.
+     */
+    public function chargeTaxableBase(Invoice $invoice): float
+    {
+        $charges = $invoice->relationLoaded('charges') ? $invoice->charges : $invoice->charges()->get();
+
+        $paise = 0;
+        foreach ($charges as $charge) {
+            if ((bool) $charge->include_in_assessable) {
+                continue;
+            }
+            $paise += Money::paise($charge->taxable_amount);
+        }
+
+        return Money::toFloat($paise);
+    }
+
+    /** The whole document's taxable value: goods plus own-rate ledgers. */
+    public function declaredTaxableBase(Invoice $invoice): float
+    {
+        return Money::toFloat(Money::paise($this->taxableBase($invoice)) + Money::paise($this->chargeTaxableBase($invoice)));
+    }
+
+    /**
      * Line-level GST totals and rate slabs, returns subtracted at source.
      *
      * @return array{

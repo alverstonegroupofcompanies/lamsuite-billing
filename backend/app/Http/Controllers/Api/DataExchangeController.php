@@ -237,8 +237,8 @@ class DataExchangeController
             'purchase_charges' => [
                 'fields' => [
                     'purchase_reference', 'charge_head', 'amount', 'gst_percent', 'treatment',
-                    'spread_method', 'itc_eligibility', 'is_rcm', 'paid_separately', 'paid_to',
-                    'note',
+                    'spread_method', 'itc_eligibility', 'include_in_assessable', 'is_rcm',
+                    'paid_separately', 'paid_to', 'note',
                 ],
                 'sample' => [
                     'purchase_reference' => 'PUR-1001',
@@ -248,6 +248,7 @@ class DataExchangeController
                     'treatment' => 'expense',
                     'spread_method' => 'value',
                     'itc_eligibility' => 'eligible',
+                    'include_in_assessable' => false,
                 ],
             ],
         ];

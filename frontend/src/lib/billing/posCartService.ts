@@ -24,6 +24,11 @@ import {
 } from "./pharmacistGate";
 import { companySettingsService } from "../settings/companySettingsService";
 import { findMrpBreach, mrpCeilingEnforced } from "./mrpCeiling";
+import {
+  invoiceChargePayload,
+  type InvoiceChargeDraft,
+  type ResolvedInvoiceCharge,
+} from "./invoiceCharges";
 import { storeToday, toStoreDateString, getStoreTimezone } from "../dateTimeUtils";
 
 export interface PosCartLine {
@@ -81,9 +86,38 @@ export class PosCartService {
   private prescriptionMeta: PosPrescriptionMeta = {};
   private priceListItems: Record<string, { rate: number; discount_percent: number; min_qty: number }> = {};
   private priceListName: string | null = null;
+  /** EXP-02: income ledgers keyed below this bill, already resolved against this store's heads. */
+  private charges: ResolvedInvoiceCharge[] = [];
+  /** The screen's editable ledger rows; they live here too, so every cart reset clears them. */
+  private chargeDrafts: InvoiceChargeDraft[] = [];
 
   getLines(): PosCartLine[] {
     return [...this.lines];
+  }
+
+  getCharges(): ResolvedInvoiceCharge[] {
+    return [...this.charges];
+  }
+
+  getChargeDrafts(): InvoiceChargeDraft[] {
+    return this.chargeDrafts.map((d) => ({ ...d }));
+  }
+
+  setChargeDrafts(drafts: InvoiceChargeDraft[]) {
+    this.chargeDrafts = (drafts || []).map((d) => ({ ...d }));
+  }
+
+  getPlaceOfSupply(): string {
+    return this.placeOfSupply;
+  }
+
+  /**
+   * The billing screen resolves the keyed rows against the store's income heads and hands them
+   * here; totals, the integrity check and the saved bill all read this one list, so the screen
+   * can never show a charge the document does not carry.
+   */
+  setCharges(charges: ResolvedInvoiceCharge[]) {
+    this.charges = (charges || []).map((c, idx) => ({ ...c, seq: idx + 1 }));
   }
 
   setStoreTaxSettings(config: {
@@ -692,6 +726,8 @@ export class PosCartService {
     this.prescriptionMeta = {};
     this.taxModeOverride = null;
     this.gstTypeOverride = null;
+    this.charges = [];
+    this.chargeDrafts = [];
   }
 
   addItem(product: ProductItem, batch: ProductBatch, qty = 1, looseQty = 0) {
@@ -727,7 +763,10 @@ export class PosCartService {
       },
       this.isInterState,
       this.manualRoundOff === null,
-      this.manualRoundOff
+      this.manualRoundOff,
+      undefined,
+      undefined,
+      this.charges
     );
   }
 
@@ -782,10 +821,18 @@ export class PosCartService {
     // Safety net: integrity check verifying invoice totals equal sum of lines
     const sumLineTotals = linesToFinalize.reduce((acc, l) => acc + (l.calculated?.total_amount || 0), 0);
     const billDiscount = totals.bill_discount_amount || 0;
-    const expectedNet = sumLineTotals - billDiscount + (totals.round_off || 0);
+    // EXP-02: a charged bill's money sits partly outside the cart lines. An assessable charge
+    // is folded into the engine's line totals, so those are the ones to sum; a charge taxed at
+    // its own rate stays on its own SAC row and enters through charge_total.
+    const lineSum =
+      this.charges.length > 0 && totals.lines && totals.lines.length === linesToFinalize.length
+        ? totals.lines.reduce((acc, l) => acc + (Number(l.total_amount) || 0), 0)
+        : sumLineTotals;
+    const chargePayable = totals.charge_total || 0;
+    const expectedNet = lineSum - billDiscount + chargePayable + (totals.round_off || 0);
     if (Math.abs(expectedNet - totals.grand_total) > 0.05) {
       throw new Error(
-        `Invoice integrity violation: Line sum (₹${sumLineTotals.toFixed(2)}) minus discount (₹${billDiscount.toFixed(2)}) plus round-off (₹${(totals.round_off || 0).toFixed(2)}) does not match grand total (₹${totals.grand_total.toFixed(2)})`
+        `Invoice integrity violation: Line sum (₹${lineSum.toFixed(2)}) minus discount (₹${billDiscount.toFixed(2)}) plus charges (₹${chargePayable.toFixed(2)}) plus round-off (₹${(totals.round_off || 0).toFixed(2)}) does not match grand total (₹${totals.grand_total.toFixed(2)})`
       );
     }
     // A retried save reuses the identity the grant was bound to; a new bill gets
@@ -851,6 +898,7 @@ export class PosCartService {
       round_off: totals.round_off,
       grand_total: totals.grand_total,
       is_inter_state: this.isInterState,
+      ...(this.charges.length > 0 ? { charges: invoiceChargePayload(this.charges) } : {}),
       ...(options?.approvalToken
         ? { approval_token: options.approvalToken, approval_reason: options.approvalReason }
         : {}),

@@ -127,7 +127,7 @@ describe("Purchase charge schema v9 (PUR-011, PUR-017, NFR-DATA-01)", () => {
 
   it("advances the declared schema to the newest migration", async () => {
     expect(chargeSchema.version).toBe(9);
-    expect(latest.version).toBe(15);
+    expect(latest.version).toBe(17);
 
     await sqliteStorage.initDatabase();
     expect(await sqliteStorage.getDatabaseVersion()).toBe(latest.version);

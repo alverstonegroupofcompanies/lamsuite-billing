@@ -14,8 +14,20 @@ export interface CloudDeltaApiClient {
   fetchMasterDeltas(sinceWatermark: number): Promise<MasterDeltaResponse>;
 }
 
+export interface MasterDeltaPullResult {
+  success: boolean;
+  appliedProducts: number;
+  appliedBatches: number;
+  appliedParties: number;
+  newWatermark: number;
+  lastResetAt: string | null;
+  resetProducts: boolean;
+  resetCustomers: boolean;
+}
+
 export class CloudDeltaSyncService {
   private lastWatermark = 0;
+  private inFlight: Promise<MasterDeltaPullResult> | null = null;
 
   getWatermark(): number {
     return this.lastWatermark;
@@ -25,16 +37,23 @@ export class CloudDeltaSyncService {
     this.lastWatermark = watermark;
   }
 
-  async pullMasterDelta(apiClient: CloudDeltaApiClient): Promise<{
-    success: boolean;
-    appliedProducts: number;
-    appliedBatches: number;
-    appliedParties: number;
-    newWatermark: number;
-    lastResetAt: string | null;
-    resetProducts: boolean;
-    resetCustomers: boolean;
-  }> {
+  /**
+   * Opening a store fires several pulls at once. Two of them interleaving a reset
+   * with the other's ingest leaves a till with products and no batches, so a burst
+   * shares one pull.
+   */
+  async pullMasterDelta(apiClient: CloudDeltaApiClient): Promise<MasterDeltaPullResult> {
+    if (this.inFlight) return this.inFlight;
+    const run = this.applyDelta(apiClient);
+    this.inFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (this.inFlight === run) this.inFlight = null;
+    }
+  }
+
+  private async applyDelta(apiClient: CloudDeltaApiClient): Promise<MasterDeltaPullResult> {
     const delta = await apiClient.fetchMasterDeltas(this.lastWatermark);
 
     let appliedProducts = 0;
@@ -46,6 +65,40 @@ export class CloudDeltaSyncService {
     const deltaStoreId = String(
       (delta as any).store_id || storeRegistryService.getActiveStore()?.id || ""
     );
+
+    // 0. A remote reset clears this till's local rows before the payload lands.
+    //
+    // It has to come first: the server answers a pull with the store as it is now,
+    // so a reset notice that predates the import (the common case after a
+    // re-import over a reset) applied afterwards would delete the very products,
+    // batches and parties the same response carried.
+    if ((delta as any).last_reset_at) {
+      try {
+        const storeId = String((delta as any).store_id || deltaStoreId || storeRegistryService.getActiveStore()?.id || "");
+        await storeRegistryService.applyRemoteResetOnce(
+          storeId,
+          (delta as any).last_reset_at,
+          (delta as any).last_reset_options || undefined
+        );
+      } catch (_) {}
+    }
+
+    if (Array.isArray((delta as any).sync_events)) {
+      for (const ev of (delta as any).sync_events) {
+        if (ev.entity_type === "store_reset") {
+          try {
+            const storeId = String(ev.store_id || ev.entity_id || deltaStoreId || "");
+            const payload = typeof ev.client_data === "string" ? JSON.parse(ev.client_data) : ev.client_data;
+            await storeRegistryService.applyRemoteResetOnce(
+              storeId,
+              null,
+              payload?.options,
+              ev.id
+            );
+          } catch (_) {}
+        }
+      }
+    }
 
     // 1. Ingest Products
     if (Array.isArray(delta.products) && delta.products.length > 0) {
@@ -119,7 +172,7 @@ export class CloudDeltaSyncService {
       } catch (_) {}
     }
 
-    // 5. Ingest Store Status & Reset Events
+    // 5. Ingest Store Status (reset notices were applied before the ingest)
     if ((delta as any).is_active !== undefined) {
       try {
         const { storeRegistryService } = await import("../auth/storeRegistryService");
@@ -130,37 +183,6 @@ export class CloudDeltaSyncService {
           await companySettingsService.updateLocalFromRemote({ is_active: Boolean((delta as any).is_active) });
         }
       } catch (_) {}
-    }
-
-    if ((delta as any).last_reset_at) {
-      try {
-        const { storeRegistryService } = await import("../auth/storeRegistryService");
-        const activeStore = storeRegistryService.getActiveStore();
-        const storeId = String((delta as any).store_id || activeStore?.id || "");
-        await storeRegistryService.applyRemoteResetOnce(
-          storeId,
-          (delta as any).last_reset_at,
-          (delta as any).last_reset_options || undefined
-        );
-      } catch (_) {}
-    }
-
-    if (Array.isArray((delta as any).sync_events)) {
-      for (const ev of (delta as any).sync_events) {
-        if (ev.entity_type === "store_reset") {
-          try {
-            const storeId = String(ev.store_id || ev.entity_id || "");
-            const { storeRegistryService } = await import("../auth/storeRegistryService");
-            const payload = typeof ev.client_data === "string" ? JSON.parse(ev.client_data) : ev.client_data;
-            await storeRegistryService.applyRemoteResetOnce(
-              storeId,
-              null,
-              payload?.options,
-              ev.id
-            );
-          } catch (_) {}
-        }
-      }
     }
 
     // 6. Update watermark

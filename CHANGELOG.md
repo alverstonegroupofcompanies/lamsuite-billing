@@ -1,5 +1,96 @@
 # Changelog
 
+## 2.3.1 — 2026-11-28
+
+### Income ledgers on sales invoices (Release B)
+
+A sale can now collect money below the item table the way a purchase bill can pay it: an income
+ledger — courier collected, delivery, packing, other income — sits under the goods, is priced by the
+same tax engine, and lands in the customer's payable. An expense ledger is refused on a sale, because a
+bill that charges the customer cannot also book a cost. When a sale comes back, its ledgers come back
+with it.
+
+1. **The billing screen** — an "Additional Charges / Ledgers" section under the item grid: pick an
+   income ledger, key an amount or a percentage of the goods value, and the row shows the ledger's GST.
+   The screen prices every keystroke through the shared engine, so the total bar, the printed bill and
+   the stored row cannot disagree.
+2. **One pricing engine, both sides** — a ledger taxed at its own rate bills at its GST into the
+   payable on its own SAC row; a ledger marked "include in assessable value" is spread into the items
+   and taxed at their rate (Release A's rule). `invoice_charges` rows (till migration 17, server
+   migration `2026_11_28_130000`) store the exact figures, an assessable ledger among them is inside
+   the item values and stays there. The server prices an invoice POST and a sync push identically, and
+   a re-push rewrites the same rows instead of duplicating them.
+3. **Printed bills** — A4, thermal and PDF total blocks print each own-rate ledger's name and amount.
+   An assessable ledger is already inside the goods and is never named a second time.
+4. **Reports** — GSTR-1's B2CS (and B2B) taxable value carries the own-rate ledger's base beside its
+   tax, so the table foots to the amount invoiced; the HSN summary publishes each ledger as its own SAC
+   line (till, admin Table 12, and the Excel export); the sales register gains a Charges column.
+5. **Returns give the ledger back** — a credit note reverses the income ledgers pro-rata to the value
+   it returns and never below what earlier notes already gave back. The rows are stored negative
+   (`source = return_reversal`) on the note, so every report subtracts them without a special case, and
+   the note's own header and refund grow by the reversal. The server builds the same rows for a synced
+   note from the bill it holds; the till builds them from the bill it holds, and the queued payload
+   carries them.
+6. **Tests** — new coverage on both sides: charge pricing, printed output (assessable never named,
+   own-rate always named), HSN SAC lines, GSTR-1 B2CS base, the sales register column, and the
+   pro-rata return (including the second-note cap and the synced credit note). Suites: till 1,335,
+   server 1,321.
+
+### Tally-style ledgers on supplier bills (Release A)
+
+A purchase bill can now carry accounting ledgers — freight, packing, loading, a courier charge — the
+way TallyPrime does it: the lines below the item table are ledgers, not stock, and each ledger says how
+it is taxed. A ledger marked "include in assessable value" does not get a GST rate of its own; its money
+joins every item's taxable value and the goods are taxed at the item's own rate, which is the rule a
+courier or freight bill-inward actually follows.
+
+1. **Ledger master** — a charge head is now a ledger: `ledger_type` (expense/income), an applicable GST
+   rate (0/5/12/18/28), a SAC code and the "include in assessable value" switch, stored in the head's
+   own config. The till's Masters screen and the admin panel both edit them; six expense ledgers ship as
+   defaults and `masters:add-income-ledgers` seeds the income pair (courier collected, other income).
+2. **Spread & recompute** — both GST engines (till and server, paisa-identical) price an assessable
+   charge by adding its share to each line's taxable value and recomputing that line's GST at the item
+   rate. Inclusive lines re-split their tax, the allocation is taken over pre-charge bases so a later
+   charge cannot drift, and a bill with no lines falls back to the legacy own-rate line rather than
+   losing the money.
+3. **The bill itself** — an "Additional Charges / Ledgers" block sits under the item table: pick an
+   expense ledger, key an amount or a percentage of the goods value, and the row shows the ledger's GST
+   and the CGST/SGST (or IGST) the engine charged. It edits the same rows Alt+F's keyboard grid does, so
+   the two screens cannot disagree, and the total bar's Charges figure follows.
+4. **Stored with the bill** — `purchase_charges.include_in_assessable` (till migration 16, server
+   migration `2026_11_28_120000`) records the rule the bill was priced under, on both write paths, so
+   flipping a ledger's switch later never restates a printed bill (PUR-016). Re-pricing an assessable
+   bill on the server puts the same taxable value and tax on each item row the till holds.
+5. **Tests** — statutory and assessable vectors unchanged (38 till engine tests, 1,600 server
+   assertions), plus new coverage for the spread (till and PHP), the posted row and its rule, the
+   inline ledger block (4 DOM tests) and the grid preset (2). Suites: till 1,319, server 1,311, admin
+   127.
+
+### Panel edits and catalog pulls reach the till
+
+Edits made in the admin panel never reached an open till: the server bumped a store version the till
+did not poll, and every master pull went out with a store id and no credential, so the server refused
+it and the caller swallowed the refusal. A migrated store could sit billing against an empty catalog,
+and a rate changed in the panel stayed stale until the next boot.
+
+1. **Notices on the edit** — `MasterSyncNotifier` publishes a `product` or `party` event on the store's
+   own channel after every panel create, update, archive, batch change, bulk edit and import — one event
+   per bulk operation, never one per row, and none when the write failed. A master-lookup edit stays out
+   of the product stream.
+2. **One authenticated pull** — `masterDeltaFetch` is now the single master-delta client: it sends the
+   workstation's own counter credential, scopes the request to the store being pulled, withholds a token
+   that belongs to a different store, and raises the server's refusal instead of returning an empty
+   catalog. Boot, store setup and the poll beat all use it.
+3. **Reset notices** — `RemoteResetNotice` tells a till its store was wiped, and stops wiping a catalog
+   that has since been reimported over the reset; a pull downgrades its own reset events once masters
+   postdate the reset, so a stale marker cannot empty a live catalog.
+4. **Polls and ordering** — the poll runs on its own beat as well as on an SSE notice, stays quiet until
+   a store is open and while offline, and treats an unclaimed workstation as normal. The boot pull now
+   applies the reset before it ingests, shares one pull across the boot burst, and leaves the pulled
+   catalog in place instead of wiping what it had just imported.
+5. **Tests** — four new till suites (delta client, reset ordering, poll beat, catalog pull) and nine
+   server tests pin each of these.
+
 ## 2.3.0 — 2026-11-27
 
 The admin panel had two kinds of tables: the ones with an editor behind every row, and the lists that

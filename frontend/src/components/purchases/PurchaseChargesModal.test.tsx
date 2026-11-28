@@ -29,6 +29,7 @@ const draft = (over: Partial<ChargeDraftRow> = {}): ChargeDraftRow => ({
   paid_separately: false,
   paid_to_label: "",
   note: "",
+  include_in_assessable: false,
   touched: ["head_code", "amount"],
   source: "manual",
   ...over,

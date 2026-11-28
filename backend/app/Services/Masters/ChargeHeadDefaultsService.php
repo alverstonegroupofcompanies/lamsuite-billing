@@ -17,18 +17,33 @@ class ChargeHeadDefaultsService
 {
     public const DEFAULT_CHARGE_HEADS = [
         ['name' => 'Freight', 'code' => 'FREIGHT', 'sac_code' => '996731',
+            'ledger_type' => 'expense', 'gst_percent' => 0, 'include_in_assessable' => false,
             'default_treatment' => 'add_to_cost', 'default_spread_method' => 'value',
             'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'positive'],
         ['name' => 'Packing', 'code' => 'PACKING', 'sac_code' => null,
+            'ledger_type' => 'expense', 'gst_percent' => 0, 'include_in_assessable' => false,
             'default_treatment' => 'add_to_cost', 'default_spread_method' => 'value',
             'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'positive'],
         ['name' => 'Loading/Unloading', 'code' => 'LOADING', 'sac_code' => null,
+            'ledger_type' => 'expense', 'gst_percent' => 0, 'include_in_assessable' => false,
             'default_treatment' => 'add_to_cost', 'default_spread_method' => 'quantity',
             'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'positive'],
         ['name' => 'Insurance', 'code' => 'INSURANCE', 'sac_code' => null,
+            'ledger_type' => 'expense', 'gst_percent' => 0, 'include_in_assessable' => false,
             'default_treatment' => 'add_to_cost', 'default_spread_method' => 'value',
             'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'positive'],
         ['name' => 'Other', 'code' => 'OTHER', 'sac_code' => null,
+            'ledger_type' => 'expense', 'gst_percent' => 0, 'include_in_assessable' => false,
+            'default_treatment' => 'expense', 'default_spread_method' => 'value',
+            'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'both'],
+        // Income ledgers for the sales side (EXP-02). An income charge is taxed at
+        // its own SAC rate by default; Include in Assessable Value stays off.
+        ['name' => 'Courier Charges Collected', 'code' => 'COURIER', 'sac_code' => '996812',
+            'ledger_type' => 'income', 'gst_percent' => 18, 'include_in_assessable' => false,
+            'default_treatment' => 'expense', 'default_spread_method' => 'value',
+            'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'both'],
+        ['name' => 'Other Income', 'code' => 'OTHERINC', 'sac_code' => null,
+            'ledger_type' => 'income', 'gst_percent' => 18, 'include_in_assessable' => false,
             'default_treatment' => 'expense', 'default_spread_method' => 'value',
             'default_itc_eligibility' => 'eligible', 'allowed_sign' => 'both'],
     ];
@@ -71,6 +86,55 @@ class ChargeHeadDefaultsService
                 'code' => $def['code'],
                 'config' => [
                     'sac_code' => $def['sac_code'],
+                    'ledger_type' => $def['ledger_type'],
+                    'gst_percent' => $def['gst_percent'],
+                    'include_in_assessable' => $def['include_in_assessable'],
+                    'default_treatment' => $def['default_treatment'],
+                    'default_spread_method' => $def['default_spread_method'],
+                    'default_itc_eligibility' => $def['default_itc_eligibility'],
+                    'allowed_sign' => $def['allowed_sign'],
+                    'seeded' => true,
+                ],
+                'is_active' => true,
+            ]);
+
+            $seeded[] = $def['name'];
+        }
+
+        return $seeded;
+    }
+
+    /**
+     * EXP-02 upgrade step: stores created before income ledgers existed gain the
+     * seeded income set. Only income defaults are touched, so a head the owner
+     * deleted on purpose is not resurrected, and existing expense heads keep
+     * their config exactly as saved.
+     *
+     * @return string[] names that were created
+     */
+    public function seedIncomeDefaultsForStore(int $storeId): array
+    {
+        $existing = $this->headNames($storeId);
+
+        $seeded = [];
+        foreach (self::DEFAULT_CHARGE_HEADS as $def) {
+            if (($def['ledger_type'] ?? 'expense') !== 'income') {
+                continue;
+            }
+            if (in_array(mb_strtolower($def['name']), $existing, true)) {
+                continue;
+            }
+
+            MasterLookup::create([
+                'store_id' => $storeId,
+                'type' => 'charge_head',
+                'name' => $def['name'],
+                'code' => $def['code'],
+                'config' => [
+                    'sac_code' => $def['sac_code'],
+                    'ledger_type' => $def['ledger_type'],
+                    'gst_percent' => $def['gst_percent'],
+                    'include_in_assessable' => $def['include_in_assessable'],
                     'default_treatment' => $def['default_treatment'],
                     'default_spread_method' => $def['default_spread_method'],
                     'default_itc_eligibility' => $def['default_itc_eligibility'],

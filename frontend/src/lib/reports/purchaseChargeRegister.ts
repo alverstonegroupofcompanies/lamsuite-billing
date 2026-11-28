@@ -30,6 +30,8 @@ export interface PurchaseChargeRecord {
   is_rcm?: number | boolean;
   paid_separately?: number | boolean;
   in_payable?: number | boolean;
+  /** Priced into each goods line's taxable value at the item's own rate, not its own. */
+  include_in_assessable?: number | boolean;
   paid_to_label?: string | null;
   sac_code?: string | null;
   place_of_supply?: string | null;

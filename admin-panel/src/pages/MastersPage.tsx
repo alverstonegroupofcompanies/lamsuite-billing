@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { ConflictModal } from "../components/ConflictModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CopyProductsModal } from "../components/masters/CopyProductsModal";
+import { PartyLedgerModal } from "../components/PartyLedgerModal";
 import { GST_STATE_OPTIONS, isStateCode, stateCodeFromGstin } from "../lib/gstStates";
 import {
   Package,
@@ -129,8 +130,6 @@ export const MastersPage: React.FC = () => {
 
   // Ledger Modal State
   const [selectedLedgerParty, setSelectedLedgerParty] = useState<Party | null>(null);
-  const [ledgerData, setLedgerData] = useState<any | null>(null);
-  const [isLedgerLoading, setIsLedgerLoading] = useState(false);
 
   // Optimistic Locking conflict modal state
   const [conflictState, setConflictState] = useState<{
@@ -488,21 +487,9 @@ export const MastersPage: React.FC = () => {
     });
   };
 
-  const openLedger = async (party: Party) => {
+  const openLedger = (party: Party) => {
+    if (party.type !== "customer" && party.type !== "supplier") return;
     setSelectedLedgerParty(party);
-    setIsLedgerLoading(true);
-    try {
-      const endpoint =
-        party.type === "supplier"
-          ? `/admin/suppliers/${party.id}/ledger`
-          : `/admin/customers/${party.id}/ledger`;
-      const res = await api.get(endpoint);
-      setLedgerData(res);
-    } catch (err) {
-      console.error("Failed to load party ledger:", err);
-    } finally {
-      setIsLedgerLoading(false);
-    }
   };
 
   // ----------------------------------------------------
@@ -772,6 +759,9 @@ export const MastersPage: React.FC = () => {
       // by value, creditable, positive-only. The owner loosens it deliberately, never by accident.
       if (activeTab === "charge_heads") {
         defaultConfig = {
+          ledger_type: "expense",
+          gst_percent: 0,
+          include_in_assessable: false,
           default_treatment: "add_to_cost",
           default_spread_method: "value",
           default_itc_eligibility: "eligible",
@@ -1400,8 +1390,15 @@ export const MastersPage: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  parties.map((pt) => (
-                    <tr key={pt.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                  parties.map((pt) => {
+                    const hasLedger = pt.type === "customer" || pt.type === "supplier";
+                    return (
+                    <tr
+                      key={pt.id}
+                      onClick={() => openLedger(pt)}
+                      title={hasLedger ? "Open ledger statement" : undefined}
+                      className={`hover:bg-slate-50/50 dark:hover:bg-slate-800/40 ${hasLedger ? "cursor-pointer" : ""}`}
+                    >
                       <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
                         {pt.name}
                         {pt.reg_no && <div className="text-[10px] text-slate-400 font-mono">Reg: {pt.reg_no}</div>}
@@ -1438,7 +1435,10 @@ export const MastersPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-1">
                           {(pt.type === "customer" || pt.type === "supplier") && (
                             <button
-                              onClick={() => openLedger(pt)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openLedger(pt);
+                              }}
                               className="px-2 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg transition mr-1"
                               title="View Ledger Statement"
                             >
@@ -1446,7 +1446,8 @@ export const MastersPage: React.FC = () => {
                             </button>
                           )}
                           <button
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               setEditingParty(pt);
                               setIsPartyModalOpen(true);
                             }}
@@ -1457,7 +1458,10 @@ export const MastersPage: React.FC = () => {
                           </button>
                           {hasPermission("masters", "delete") && (
                             <button
-                              onClick={() => confirmDeleteParty(pt)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                confirmDeleteParty(pt);
+                              }}
                               className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
                               title="Delete Party"
                             >
@@ -1467,7 +1471,8 @@ export const MastersPage: React.FC = () => {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1553,6 +1558,16 @@ export const MastersPage: React.FC = () => {
                         )}
                         {activeTab === "charge_heads" && (
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="capitalize">{l.config?.ledger_type ?? "expense"}</span>
+                            <span aria-hidden>|</span>
+                            <span>GST {l.config?.gst_percent ?? 0}%</span>
+                            {l.config?.include_in_assessable && (
+                              <>
+                                <span aria-hidden>|</span>
+                                <span>in assessable value</span>
+                              </>
+                            )}
+                            <span aria-hidden>|</span>
                             <span className="capitalize">{l.config?.default_treatment ?? "add_to_cost"}</span>
                             <span aria-hidden>|</span>
                             <span>spread {l.config?.default_spread_method ?? "value"}</span>
@@ -2433,19 +2448,92 @@ export const MastersPage: React.FC = () => {
               {activeTab === "charge_heads" && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
+                    <label htmlFor="head-ledger-type" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Ledger type
+                    </label>
+                    <select
+                      id="head-ledger-type"
+                      value={editingLookup.config?.ledger_type || "expense"}
+                      onChange={(e) =>
+                        setEditingLookup({
+                          ...editingLookup,
+                          config: { ...editingLookup.config, ledger_type: e.target.value },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      <option value="expense">Expense — purchase side</option>
+                      <option value="income">Income — sales side</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="head-gst" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Applicable GST %
+                    </label>
+                    <input
+                      id="head-gst"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={0.01}
+                      value={editingLookup.config?.gst_percent ?? 0}
+                      disabled={editingLookup.config?.include_in_assessable === true}
+                      onChange={(e) =>
+                        setEditingLookup({
+                          ...editingLookup,
+                          config: {
+                            ...editingLookup.config,
+                            gst_percent: e.target.value === "" ? 0 : Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:bg-slate-100 dark:disabled:bg-slate-900"
+                    />
+                  </div>
+                  <label className="col-span-2 flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingLookup.config?.include_in_assessable)}
+                      onChange={(e) =>
+                        setEditingLookup({
+                          ...editingLookup,
+                          config: {
+                            ...editingLookup.config,
+                            include_in_assessable: e.target.checked,
+                            ...(e.target.checked ? { default_treatment: "add_to_cost" } : {}),
+                          },
+                        })
+                      }
+                      className="mt-0.5 rounded text-brand-600"
+                    />
+                    <span>
+                      <span className="block font-medium text-slate-700 dark:text-slate-300">
+                        Include in assessable value
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                        Yes: spread over the items and taxed at each item's rate. No: taxed at the GST % above.
+                      </span>
+                    </span>
+                  </label>
+                  <div>
                     <label htmlFor="head-treatment" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Default treatment
                     </label>
                     <select
                       id="head-treatment"
-                      value={editingLookup.config?.default_treatment || "add_to_cost"}
+                      value={
+                        editingLookup.config?.include_in_assessable
+                          ? "add_to_cost"
+                          : editingLookup.config?.default_treatment || "add_to_cost"
+                      }
+                      disabled={editingLookup.config?.include_in_assessable === true}
                       onChange={(e) =>
                         setEditingLookup({
                           ...editingLookup,
                           config: { ...editingLookup.config, default_treatment: e.target.value },
                         })
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:bg-slate-100 dark:disabled:bg-slate-900"
                     >
                       <option value="add_to_cost">Add to cost (landed cost)</option>
                       <option value="expense">Expense (to the register)</option>
@@ -2992,97 +3080,7 @@ export const MastersPage: React.FC = () => {
       {/* PARTY LEDGER STATEMENT MODAL                                                       */}
       {/* ---------------------------------------------------------------------------------- */}
       {selectedLedgerParty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-3xl w-full p-6 space-y-4 my-8">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                  {selectedLedgerParty.name} — Ledger Statement
-                </h3>
-                <p className="text-xs text-slate-400 capitalize">
-                  {selectedLedgerParty.type} | Phone: {selectedLedgerParty.phone || "—"} | GSTIN: {selectedLedgerParty.gstin || "Unregistered"}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setSelectedLedgerParty(null);
-                  setLedgerData(null);
-                }}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold">Opening Balance</span>
-                <div className="text-sm font-bold font-mono">
-                  {formatINR(ledgerData?.opening_balance ?? selectedLedgerParty.opening_balance)}
-                </div>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold">Current Outstanding Balance</span>
-                <div className="text-sm font-bold font-mono text-brand-600 dark:text-brand-400">
-                  {formatINR(ledgerData?.current_balance ?? selectedLedgerParty.current_balance)}
-                </div>
-              </div>
-            </div>
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-80 overflow-y-auto">
-              <table className="w-full text-xs text-left text-slate-600 dark:text-slate-300">
-                <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 uppercase text-[10px] font-semibold sticky top-0 border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">Document Type</th>
-                    <th className="px-3 py-2">Doc Number</th>
-                    <th className="px-3 py-2 text-right">Debit (₹)</th>
-                    <th className="px-3 py-2 text-right">Credit (₹)</th>
-                    <th className="px-3 py-2 text-right">Balance (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-                  {isLedgerLoading ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400 font-sans">
-                        Loading ledger transactions...
-                      </td>
-                    </tr>
-                  ) : !ledgerData?.transactions?.length ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400 font-sans">
-                        No transactions found for this party.
-                      </td>
-                    </tr>
-                  ) : (
-                    ledgerData.transactions.map((tx: any, idx: number) => (
-                      <tr key={idx} className="hover:bg-slate-50/50">
-                        <td className="px-3 py-2 text-[11px] font-sans">{tx.doc_date}</td>
-                        <td className="px-3 py-2 font-sans font-medium">{tx.type}</td>
-                        <td className="px-3 py-2 font-bold text-slate-900 dark:text-white">{tx.doc_number}</td>
-                        <td className="px-3 py-2 text-right text-red-600">{tx.debit > 0 ? formatINR(tx.debit) : "—"}</td>
-                        <td className="px-3 py-2 text-right text-emerald-600">{tx.credit > 0 ? formatINR(tx.credit) : "—"}</td>
-                        <td className="px-3 py-2 text-right font-bold">{formatINR(tx.running_balance)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => {
-                  setSelectedLedgerParty(null);
-                  setLedgerData(null);
-                }}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold rounded-xl text-slate-700 dark:text-slate-300"
-              >
-                Close Statement
-              </button>
-            </div>
-          </div>
-        </div>
+        <PartyLedgerModal party={selectedLedgerParty} onClose={() => setSelectedLedgerParty(null)} />
       )}
 
       {/* ---------------------------------------------------------------------------------- */}

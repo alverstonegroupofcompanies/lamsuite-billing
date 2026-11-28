@@ -9,6 +9,13 @@ import type { PosCartLine } from "./posCartService";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
 import { cashShiftService } from "./cashShiftService";
+import {
+  cacheServerInvoiceCharges,
+  chargesFromPayload,
+  invoiceChargePayload,
+  postInvoiceCharges,
+  type ResolvedInvoiceCharge,
+} from "./invoiceCharges";
 import { companySettingsService } from "../settings/companySettingsService";
 import { addDaysToDateString, formatInStoreTZ, getStoreTimezone, storeToday } from "../dateTimeUtils";
 
@@ -508,6 +515,15 @@ export class InvoiceManagementService {
               }
             }
 
+            if (mirrorAllowed && Array.isArray(sinv.charges) && sinv.charges.length > 0) {
+              await cacheServerInvoiceCharges(
+                sinv.charges,
+                invoiceKey,
+                String(sinv.store_id),
+                (id) => id
+              );
+            }
+
             if (Array.isArray(sinv.payments)) {
               for (let idx = 0; idx < sinv.payments.length; idx++) {
                 const p = sinv.payments[idx];
@@ -693,6 +709,18 @@ export class InvoiceManagementService {
   }
 
   /**
+   * EXP-02: the income-ledger rows this bill already carries, in billing order. The edit screen
+   * reloads them into the cart and the revision re-prices them, so a revision never drops money
+   * the customer was charged.
+   */
+  async getInvoiceChargeRows(invoiceId: string): Promise<Record<string, any>[]> {
+    const rows = await sqliteStorage.findAll<Record<string, any>>("invoice_charges").catch(() => []);
+    return rows
+      .filter((row) => String(row.invoice_id) === String(invoiceId))
+      .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+  }
+
+  /**
    * Save an edited invoice:
    * 1. Reverses original stock deductions in ledger
    * 2. Recalculates GST and totals with the store's tax profile
@@ -714,6 +742,8 @@ export class InvoiceManagementService {
       reason?: string;
       operatorUser?: string;
       approval?: InvoiceEditApproval;
+      /** The income-ledger rows as revised on screen; absent reloads the bill's stored rows. */
+      charges?: ResolvedInvoiceCharge[];
     }
   ): Promise<{ success: boolean; invoiceId: string }> {
     const existing = await this.getInvoiceWithDetails(originalInvoiceId);
@@ -790,6 +820,12 @@ export class InvoiceManagementService {
       rate_basis: l.rate_basis,
     }));
 
+    // EXP-02: the income ledgers this bill already carries are part of what is being revised;
+    // dropping them here would silently unbill money the customer was charged. The screen
+    // hands over the rows as revised; only a caller that sends none reloads the stored ones.
+    const revisionCharges =
+      payload.charges ?? chargesFromPayload(await this.getInvoiceChargeRows(originalInvoice.id));
+
     // A revision has to be re-priced with the store's own GST profile. Hard-coding a mode here
     // silently re-bases every exclusive-mode bill to inclusive the moment a cashier edits it.
     const storeSettings = companySettingsService.getSettings();
@@ -799,11 +835,13 @@ export class InvoiceManagementService {
       gstType: storeSettings.gst_type,
       customerGstin: payload.customerGstin ?? originalInvoice.customer_gstin ?? null,
       placeOfSupply: originalInvoice.place_of_supply ?? null,
-    }, false, true);
+    }, false, true, undefined, undefined, undefined, revisionCharges);
 
     // 3. APPLY NEW ITEMS & DEDUCT NEW STOCK
+    const revisionItemIds: string[] = [];
     for (const line of payload.lines) {
       const lineItemId = `inv_item_${now}_${Math.random().toString(16).slice(2, 6)}`;
+      revisionItemIds.push(lineItemId);
       await sqliteStorage.insertRecord("invoice_items", lineItemId, {
         id: lineItemId,
         invoice_id: originalInvoice.id,
@@ -858,6 +896,19 @@ export class InvoiceManagementService {
         created_at: now,
       });
     }
+
+    // Called even when the revision carries none: a charge the cashier removed has to leave
+    // no row behind, so the poster deletes what this revision did not send.
+    const itemIdsByLine: Record<string, string> = {};
+    revisionItemIds.forEach((id, idx) => {
+      itemIdsByLine[String(idx)] = id;
+    });
+    await postInvoiceCharges({
+      invoiceId: originalInvoice.id,
+      charges: revisionCharges,
+      result: totals as any,
+      itemIdsByLine,
+    });
 
     // 4. RE-BOOK THE MONEY AGAINST THE REVISED PAYABLE
     // The edit screen charges one payable in one mode, so the tenders collected under the old
@@ -980,6 +1031,7 @@ export class InvoiceManagementService {
         tax_amount: line.calculated.total_tax,
         total_amount: line.calculated.total_amount,
       })),
+      ...(revisionCharges.length > 0 ? { charges: invoiceChargePayload(revisionCharges) } : {}),
     });
 
     return { success: true, invoiceId: originalInvoice.id };

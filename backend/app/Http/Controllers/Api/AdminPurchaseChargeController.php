@@ -164,6 +164,7 @@ class AdminPurchaseChargeController
             'paid_separately' => (bool) $charge->paid_separately,
             'paid_to_label' => $charge->paid_to_label,
             'in_payable' => $charge->isInPayable(),
+            'include_in_assessable' => $charge->isInAssessableValue(),
             'amount' => (float) $charge->amount,
             'gst_percent' => (float) $charge->gst_percent,
             'taxable_amount' => (float) $charge->taxable_amount,

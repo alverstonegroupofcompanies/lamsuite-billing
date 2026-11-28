@@ -1,5 +1,7 @@
 import {
   calculateDocumentTaxes,
+  type TaxEngineCalculatedCharge,
+  type TaxEngineChargeInput,
   type TaxEngineDocumentInput,
   type TaxEngineCalculatedLine,
   type RateBasis,
@@ -53,6 +55,10 @@ export interface InvoiceTotals {
   net_before_round: number;
   round_off: number;
   grand_total: number;
+  /** EXP-02: money billed through income ledgers below the item table. */
+  charge_taxable_total?: number;
+  charge_total?: number;
+  charges?: TaxEngineCalculatedCharge[];
   lines?: TaxEngineCalculatedLine[];
   is_composition?: boolean;
   gst_type?: string;
@@ -224,7 +230,8 @@ export function calculateInvoiceTotals(
   autoRoundOff = true,
   manualRoundOff?: number | null,
   storeState = "32",
-  gstType?: "regular" | "composition" | "no_tax" | "unregistered"
+  gstType?: "regular" | "composition" | "no_tax" | "unregistered",
+  charges: TaxEngineChargeInput[] = []
 ): InvoiceTotals {
   const opts: BillingTaxOptions = typeof taxModeOrOptions === "object"
     ? taxModeOrOptions
@@ -258,6 +265,7 @@ export function calculateInvoiceTotals(
       cess_percent: l.cess_percent,
       is_tax_inclusive: l.is_tax_inclusive,
     })),
+    charges: charges.length > 0 ? charges : undefined,
     bill_discount: billDiscount,
     auto_round_off: autoRoundOff,
     manual_round_off: manualRoundOff,
@@ -276,6 +284,9 @@ export function calculateInvoiceTotals(
     net_before_round: doc.net_before_round,
     round_off: doc.round_off,
     grand_total: doc.grand_total,
+    charge_taxable_total: doc.charge_taxable_total,
+    charge_total: doc.charge_total,
+    charges: doc.charges,
     lines: doc.lines,
     is_composition: doc.is_composition,
     gst_type: doc.gst_type,

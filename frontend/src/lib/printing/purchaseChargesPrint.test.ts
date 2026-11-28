@@ -184,4 +184,62 @@ describe("purchase document printing with charges (PUR-009)", () => {
       "paid separately"
     );
   });
+
+  it("never reprints an assessable charge whose money is already inside the item values (EXP-02)", () => {
+    // The assessable freight was spread into the line taxable and taxed at the item
+    // rate, so printing it as a charge line too would charge the same rupee twice.
+    const assessableFreight = {
+      head_code: "FREIGHT",
+      head_name: "Freight",
+      amount: 200,
+      taxable_amount: 0,
+      total_tax: 0,
+      total_amount: 200,
+      include_in_assessable: true,
+      in_payable: true,
+    };
+
+    const a4 = printedText(printingEngine.generateInvoiceHtml(purchaseDoc([assessableFreight])));
+    expect(a4).not.toContain("Freight — taxable");
+    expect(a4).toContain("Grand Total: ₹ 1320.00");
+
+    const thermal = printingEngine.generateThermalInvoiceHtml(purchaseDoc([assessableFreight]));
+    expect(thermal).not.toContain("Freight:");
+  });
+
+  it("prints only the own-rate charge when an assessable one shares the bill", () => {
+    const assessableFreight = {
+      head_code: "FREIGHT",
+      head_name: "Freight",
+      amount: 200,
+      taxable_amount: 0,
+      total_tax: 0,
+      total_amount: 200,
+      include_in_assessable: true,
+      in_payable: true,
+    };
+
+    const reprinted = printedText(
+      printingEngine.generateInvoiceHtml(purchaseDoc([assessableFreight, COURIER]))
+    );
+    expect(reprinted).not.toContain("Freight — taxable");
+    expect(reprinted).toContain("Courier — paid separately, outside this bill: ₹ 23.60");
+
+    // An own-rate charge that stayed in the payable is named in the thermal totals box.
+    const packaging = {
+      head_code: "PACK",
+      head_name: "Packaging",
+      amount: 50,
+      gst_rate: 18,
+      taxable_amount: 50,
+      cgst_amount: 4.5,
+      sgst_amount: 4.5,
+      total_tax: 9,
+      total_amount: 59,
+      in_payable: true,
+    };
+    const thermal = printingEngine.generateThermalInvoiceHtml(purchaseDoc([assessableFreight, packaging]));
+    expect(thermal).not.toContain("Freight:");
+    expect(thermal).toContain("Packaging:");
+  });
 });

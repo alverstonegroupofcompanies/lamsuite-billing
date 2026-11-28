@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
 use App\Services\Gst\PartyStateResolver;
+use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Masters\UnitDefaultsService;
 use App\Services\Masters\ChargeHeadDefaultsService;
 use App\Services\Stock\StockLedgerService;
@@ -22,8 +23,10 @@ use Illuminate\Validation\ValidationException;
 
 class AdminMasterController
 {
-    public function __construct(private StockLedgerService $stockLedger)
-    {
+    public function __construct(
+        private StockLedgerService $stockLedger,
+        private MasterSyncNotifier $mastersChanged
+    ) {
     }
 
     /**
@@ -151,6 +154,7 @@ class AdminMasterController
         });
 
         AuditLog::log('create_product', 'Product', (string)$product->id, null, $product->toArray(), $product->store_id);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'created');
 
         return response()->json($product->fresh()->load('batches'), 201);
     }
@@ -216,6 +220,7 @@ class AdminMasterController
         $product->update($validated);
 
         AuditLog::log('update_product', 'Product', (string)$product->id, $oldValues, $product->toArray(), $product->store_id);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id);
 
         return response()->json($product->load('batches'));
     }
@@ -234,6 +239,7 @@ class AdminMasterController
         if ($hasInvoices || $hasPurchases) {
             $product->update(['is_active' => false, 'version' => $product->version + 1]);
             AuditLog::log('deactivate_product', 'Product', (string)$id, $oldData, $product->toArray(), $product->store_id);
+            $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $id, 'archived');
             return response()->json([
                 'success' => true,
                 'deactivated' => true,
@@ -245,6 +251,7 @@ class AdminMasterController
         $product->delete();
 
         AuditLog::log('delete_product', 'Product', (string)$id, $oldData, null, $product->store_id);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $id, 'deleted');
 
         return response()->json(['success' => true, 'message' => 'Product deleted successfully.']);
     }
@@ -317,6 +324,7 @@ class AdminMasterController
         });
 
         AuditLog::log('update_batch', 'ProductBatch', (string)$batch->id, $oldData, $batch->toArray(), $batch->store_id);
+        $this->mastersChanged->notify((int) $batch->store_id, 'product', (string) $batch->product_id, 'batch_updated');
 
         return response()->json($batch->load('product'));
     }
@@ -346,6 +354,7 @@ class AdminMasterController
             });
 
             AuditLog::log('zero_batch_stock', 'ProductBatch', (string)$id, $oldData, $batch->toArray(), $storeId);
+            $this->mastersChanged->notify((int) $storeId, 'product', (string) $batch->product_id, 'batch_updated');
             return response()->json([
                 'success' => true,
                 'deactivated' => true,
@@ -363,6 +372,7 @@ class AdminMasterController
         });
 
         AuditLog::log('delete_batch', 'ProductBatch', (string)$id, $oldData, null, $storeId);
+        $this->mastersChanged->notify((int) $storeId, 'product', (string) $productId, 'batch_deleted');
 
         return response()->json(['success' => true, 'message' => 'Batch deleted successfully.']);
     }
@@ -409,6 +419,7 @@ class AdminMasterController
         });
 
         AuditLog::log('add_batch', 'ProductBatch', (string)$batch->id, null, $batch->toArray(), $product->store_id);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_added');
 
         return response()->json($batch, 201);
     }
@@ -457,6 +468,7 @@ class AdminMasterController
             DB::commit();
 
             AuditLog::log('bulk_edit_products', 'Product', 'bulk', null, ['count' => $count, 'action' => $validated['action']]);
+            $this->mastersChanged->notify((int) $storeId, 'product', 'catalog', 'bulk_update');
 
             return response()->json(['success' => true, 'updated_count' => $count]);
         } catch (\Throwable $e) {
@@ -713,6 +725,9 @@ class AdminMasterController
     private function chargeHeadConfig(array $config, array $existing = []): array
     {
         $enums = [
+            // EXP-02: an expense head is selectable on a purchase bill, an income
+            // head on a sale. The direction is the ledger's, not the row's.
+            'ledger_type' => ['expense', 'income'],
             'default_treatment' => ['add_to_cost', 'expense'],
             'default_spread_method' => ['value', 'quantity', 'weight'],
             'default_itc_eligibility' => ['eligible', 'ineligible', 'blocked', 'partial'],
@@ -729,6 +744,28 @@ class AdminMasterController
                 abort(422, "Charge head {$key} must be one of: " . implode(', ', $allowed) . '.');
             }
             $clean[$key] = $config[$key];
+        }
+
+        if (array_key_exists('gst_percent', $config)) {
+            $rate = $config['gst_percent'];
+            if ($rate === '' || $rate === null || !is_numeric($rate)
+                || (float) $rate < 0 || (float) $rate > 100) {
+                abort(422, 'Charge head gst_percent must be a number between 0 and 100.');
+            }
+            $clean['gst_percent'] = round((float) $rate, 4);
+        }
+
+        if (array_key_exists('include_in_assessable', $config)) {
+            if (!is_bool($config['include_in_assessable'])) {
+                abort(422, 'Charge head include_in_assessable is yes or no.');
+            }
+            $clean['include_in_assessable'] = $config['include_in_assessable'];
+        }
+
+        if (($clean['include_in_assessable'] ?? ($existing['include_in_assessable'] ?? false)) === true) {
+            // An assessable charge is spread into the items' value, so it can only
+            // be a cost addition; the two settings cannot disagree.
+            $clean['default_treatment'] = 'add_to_cost';
         }
 
         if (array_key_exists('sac_code', $config)) {
@@ -928,6 +965,7 @@ class AdminMasterController
         $party = Party::create($validated);
 
         AuditLog::log('create_party', 'Party', (string)$party->id, null, $party->toArray(), $party->store_id);
+        $this->mastersChanged->notify((int) $party->store_id, 'party', (string) $party->id, 'created');
 
         return response()->json($party, 201);
     }
@@ -975,6 +1013,7 @@ class AdminMasterController
         $party->update($validated);
 
         AuditLog::log('update_party', 'Party', (string)$party->id, null, $party->toArray(), $party->store_id);
+        $this->mastersChanged->notify((int) $party->store_id, 'party', (string) $party->id);
 
         return response()->json($party);
     }
@@ -1024,6 +1063,7 @@ class AdminMasterController
         if ($hasInvoices || $hasPurchases || abs((float)$party->current_balance) > 0.01) {
             $party->update(['is_active' => false, 'version' => $party->version + 1]);
             AuditLog::log('deactivate_party', 'Party', (string)$id, $oldData, $party->toArray(), $party->store_id);
+            $this->mastersChanged->notify((int) $party->store_id, 'party', (string) $id, 'archived');
             return response()->json([
                 'success' => true,
                 'deactivated' => true,
@@ -1033,6 +1073,7 @@ class AdminMasterController
 
         $party->delete();
         AuditLog::log('delete_party', 'Party', (string)$id, $oldData, null, $party->store_id);
+        $this->mastersChanged->notify((int) $party->store_id, 'party', (string) $id, 'deleted');
 
         return response()->json(['success' => true, 'message' => 'Party record deleted successfully.']);
     }
@@ -1095,6 +1136,13 @@ class AdminMasterController
             ]);
 
             DB::commit();
+
+            $this->mastersChanged->notify(
+                (int) $primary->store_id,
+                $validated['entity_type'] === 'party' ? 'party' : 'product',
+                (string) $validated['primary_id'],
+                'merged'
+            );
 
             return response()->json(['success' => true, 'message' => 'Duplicate record merged successfully.']);
         } catch (\Throwable $e) {
@@ -1199,6 +1247,15 @@ class AdminMasterController
         });
 
         AuditLog::log('import_master', 'Product', 'bulk', null, ['count' => count($validRows)], $validated['store_id']);
+        if (count($validRows) > 0) {
+            $this->mastersChanged->notify(
+                (int) $validated['store_id'],
+                'product',
+                'catalog',
+                'bulk_update',
+                ['source' => 'masters_import', 'products' => count($validRows)]
+            );
+        }
 
         return response()->json([
             'success' => true,

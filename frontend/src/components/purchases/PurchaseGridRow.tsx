@@ -78,7 +78,6 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   // Input refs for keyboard loop across the entry row
   const expiryInputRef = useRef<HTMLInputElement>(null);
   const mfgInputRef = useRef<HTMLInputElement>(null);
-  const qtyInputRef = useRef<HTMLInputElement>(null);
   const mrpInputRef = useRef<HTMLInputElement>(null);
   const rateInputRef = useRef<HTMLInputElement>(null);
   const discInputRef = useRef<HTMLInputElement>(null);
@@ -414,8 +413,11 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                       if (res.isValid) {
                         onFieldChange?.("expiry_date", res.isoDate);
                       }
-                      qtyInputRef.current?.focus();
-                      qtyInputRef.current?.select();
+                      const qtyPack = document.getElementById(
+                        `purchase-qty-${idx}-pack`
+                      ) as HTMLInputElement | null;
+                      qtyPack?.focus();
+                      qtyPack?.select();
                     }
                   }}
                   placeholder="MM/YY"
@@ -483,46 +485,24 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             }}
           >
             {isDraft && line ? (
-              <div className="flex items-center gap-1 justify-center">
-                <input
-                  ref={qtyInputRef}
-                  type="text"
-                  value={line.pack_qty ?? line.qty ?? 1}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    if (raw.includes("+")) {
-                      const parts = raw.split("+");
-                      const packs = parseFloat(parts[0]) || 0;
-                      const extra = parseFloat(parts[1]) || 0;
-                      onFieldChange?.("pack_qty", packs);
-                      if (extra > 0) {
-                        onFieldChange?.("free_qty", extra);
-                      }
-                    } else {
-                      onFieldChange?.("pack_qty", parseFloat(raw) || 0);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      mrpInputRef.current?.focus();
-                      mrpInputRef.current?.select();
-                    }
-                  }}
-                  className="w-14 text-center font-mono font-bold text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
-                  placeholder="Packs"
-                />
-                {(line.units_per_pack || 1) > 1 && (
-                  <input
-                    type="number"
-                    value={line.loose_qty || 0}
-                    onChange={(e) => onFieldChange?.("loose_qty", Math.max(0, parseInt(e.target.value, 10) || 0))}
-                    className="w-11 text-center font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
-                    placeholder="Loose"
-                    title="Loose Units"
-                  />
-                )}
-              </div>
+              <SmartQtyInput
+                inputId={`purchase-qty-${idx}`}
+                packs={line.pack_qty ?? line.qty ?? 1}
+                loose={line.loose_qty || 0}
+                unitsPerPack={line.units_per_pack || 1}
+                packName={(line.units_per_pack || 1) > 1 ? "strip" : "pc"}
+                looseName={(line.units_per_pack || 1) > 1 ? "tabl" : "pc"}
+                allowLoose={(line.units_per_pack || 1) > 1}
+                onFocusInput={onSelectRow}
+                onChange={(packs, loose) => {
+                  onFieldChange?.("pack_qty", packs);
+                  onFieldChange?.("loose_qty", loose);
+                }}
+                onEnter={() => {
+                  mrpInputRef.current?.focus();
+                  mrpInputRef.current?.select();
+                }}
+              />
             ) : isCellEditing && line ? (
               <input
                 type="number"
@@ -561,6 +541,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
           >
             {isDraft && line ? (
               <SmartQtyInput
+                inputId={`purchase-free-qty-${idx}`}
                 packs={line.free_qty || 0}
                 loose={line.free_loose_qty || 0}
                 unitsPerPack={line.units_per_pack || 1}

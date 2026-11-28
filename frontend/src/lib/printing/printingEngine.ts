@@ -143,6 +143,12 @@ export interface PurchaseChargePrintLine {
   total_amount?: number | null;
   paid_separately?: boolean | number | null;
   in_payable?: boolean | number | null;
+  /**
+   * Yes means the charge was spread into the item values and taxed at the item rate, so its
+   * money is already inside the printed taxable subtotal and tax lines — printing the row as
+   * another payable line would count it twice.
+   */
+  include_in_assessable?: boolean | number | null;
 }
 
 const printFlagOn = (value: unknown): boolean => value === 1 || value === true || value === "1";
@@ -175,7 +181,10 @@ export const chargeInPayable = (charge: PurchaseChargePrintLine): boolean =>
 
 /** The charges a document owns: a row of zero rupees names nothing and is left off the paper. */
 export function printChargeRows(data: { charges?: PurchaseChargePrintLine[] | null }): PurchaseChargePrintLine[] {
-  return (data.charges || []).filter((charge) => Math.abs(chargeTotalOf(charge)) >= 0.005);
+  return (data.charges || [])
+    .filter((charge) => Math.abs(chargeTotalOf(charge)) >= 0.005)
+    // An assessable charge's money is inside the item values and tax already printed above.
+    .filter((charge) => !printFlagOn(charge.include_in_assessable));
 }
 
 const sumBy = (rows: PurchaseChargePrintLine[], pick: (row: PurchaseChargePrintLine) => number): number =>
@@ -1645,6 +1654,7 @@ export class PrintingEngine {
     <div class="flex-between"><span>SGST:</span><span>₹${sgstTotal.toFixed(2)}</span></div>
     `}
     ${cessTotal > 0 ? `<div class="flex-between"><span>Cess:</span><span>₹${cessTotal.toFixed(2)}</span></div>` : ""}
+    ${printChargeRows(data).filter(chargeInPayable).map((row) => `<div class="flex-between"><span>${chargeName(row)}:</span><span>₹${chargeTotalOf(row).toFixed(2)}</span></div>`).join("")}
     ${data.round_off ? `<div class="flex-between"><span>Round Off:</span><span>${data.round_off > 0 ? "+" : ""}₹${data.round_off.toFixed(2)}</span></div>` : ""}
     
     <div class="double-divider"></div>
@@ -1827,6 +1837,7 @@ export class PrintingEngine {
     <div class="totals-box">
       <div style="display: flex; justify-content: space-between;"><span>Taxable:</span><span>₹${data.subtotal.toFixed(2)}</span></div>
       <div style="display: flex; justify-content: space-between;"><span>GST Total:</span><span>₹${data.tax_total.toFixed(2)}</span></div>
+      ${printChargeRows(data).filter(chargeInPayable).map((row) => `<div style="display: flex; justify-content: space-between;"><span>${chargeName(row)}:</span><span>₹${chargeTotalOf(row).toFixed(2)}</span></div>`).join("")}
       ${data.round_off ? `<div style="display: flex; justify-content: space-between;"><span>Round Off:</span><span>${data.round_off > 0 ? "+" : ""}₹${data.round_off.toFixed(2)}</span></div>` : ""}
       <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; border-top: 1.5px solid #0f172a; margin-top: 3px; padding-top: 3px; color: #1d4ed8;">
         <span>Grand Total:</span><span>₹${data.grand_total.toFixed(2)}</span>
@@ -2174,9 +2185,11 @@ export class PrintingEngine {
     doc.setFont("Roboto", "normal");
     doc.text(amountWords, colLeftX + 3 + wordsPrefixWidth, bottomY + 4.8, { maxWidth: contentWidth - wordsPrefixWidth - 6 });
 
-    // Grid Row 1 (Y: bottomY + 9mm, Height: 32mm)
+    // Grid Row 1 (Y: bottomY + 9mm, Height: 32mm, plus a line per bill charge)
     const row1Y = bottomY + 9;
-    const row1Height = 32;
+    // The charges the grand total contains must be named, or the card's own figures do not add up.
+    const payableChargeRows = printChargeRows(data).filter(chargeInPayable);
+    const row1Height = 32 + payableChargeRows.length * 4.5;
 
     // Top-Left: UPI QR Box (X: colLeftX = 12mm, Width: colLeftWidth = 106mm)
     doc.setFillColor(248, 250, 252);
@@ -2228,42 +2241,45 @@ export class PrintingEngine {
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const rightValX = colRightX + colRightWidth - 4;
 
-    doc.text("Taxable Subtotal:", colRightX + 3, row1Y + 5);
-    doc.text(`₹ ${data.subtotal.toFixed(2)}`, rightValX, row1Y + 5, { align: "right" });
+    let totalsY = row1Y + 5;
+    const totalsLine = (label: string, value: string) => {
+      doc.text(label, colRightX + 3, totalsY);
+      doc.text(value, rightValX, totalsY, { align: "right" });
+      totalsY += 4.5;
+    };
+
+    totalsLine("Taxable Subtotal:", `₹ ${data.subtotal.toFixed(2)}`);
 
     if (isInterState) {
-      doc.text("Integrated GST (IGST):", colRightX + 3, row1Y + 9.5);
-      doc.text(`₹ ${igstTotal.toFixed(2)}`, rightValX, row1Y + 9.5, { align: "right" });
+      totalsLine("Integrated GST (IGST):", `₹ ${igstTotal.toFixed(2)}`);
     } else {
-      doc.text("Central GST (CGST):", colRightX + 3, row1Y + 9.5);
-      doc.text(`₹ ${cgstTotal.toFixed(2)}`, rightValX, row1Y + 9.5, { align: "right" });
-
-      doc.text("State GST (SGST):", colRightX + 3, row1Y + 14);
-      doc.text(`₹ ${sgstTotal.toFixed(2)}`, rightValX, row1Y + 14, { align: "right" });
+      totalsLine("Central GST (CGST):", `₹ ${cgstTotal.toFixed(2)}`);
+      totalsLine("State GST (SGST):", `₹ ${sgstTotal.toFixed(2)}`);
     }
 
     if (cessTotal > 0) {
-      doc.text("Cess:", colRightX + 3, row1Y + (isInterState ? 14 : 17));
-      doc.text(`₹ ${cessTotal.toFixed(2)}`, rightValX, row1Y + (isInterState ? 14 : 17), { align: "right" });
+      totalsLine("Cess:", `₹ ${cessTotal.toFixed(2)}`);
     }
 
-    doc.text("Total Tax:", colRightX + 3, row1Y + 19);
-    doc.text(`₹ ${data.tax_total.toFixed(2)}`, rightValX, row1Y + 19, { align: "right" });
+    totalsLine("Total Tax:", `₹ ${data.tax_total.toFixed(2)}`);
+
+    for (const charge of payableChargeRows) {
+      totalsLine(`${chargeName(charge)}:`, `₹ ${chargeTotalOf(charge).toFixed(2)}`);
+    }
 
     if (data.round_off !== 0) {
       const roSign = data.round_off > 0 ? "+" : "";
-      doc.text("Round-Off:", colRightX + 3, row1Y + 22.5);
-      doc.text(`${roSign}₹ ${data.round_off.toFixed(2)}`, rightValX, row1Y + 22.5, { align: "right" });
+      totalsLine("Round-Off:", `${roSign}₹ ${data.round_off.toFixed(2)}`);
     }
 
     doc.setDrawColor(203, 213, 225);
-    doc.line(colRightX + 2, row1Y + 23.5, colRightX + colRightWidth - 2, row1Y + 23.5);
+    doc.line(colRightX + 2, totalsY - 1, colRightX + colRightWidth - 2, totalsY - 1);
 
     doc.setFont("Roboto", "bold");
     doc.setFontSize(9);
     doc.setTextColor(29, 78, 216); // blue-700
-    doc.text("Grand Total:", colRightX + 3, row1Y + 28);
-    doc.text(`₹ ${data.grand_total.toFixed(2)}`, rightValX, row1Y + 28, { align: "right" });
+    doc.text("Grand Total:", colRightX + 3, totalsY + 3.5);
+    doc.text(`₹ ${data.grand_total.toFixed(2)}`, rightValX, totalsY + 3.5, { align: "right" });
 
     // Grid Row 2 (Y: row1Y + row1Height + 3mm, Height: 24mm)
     const row2Y = row1Y + row1Height + 3;

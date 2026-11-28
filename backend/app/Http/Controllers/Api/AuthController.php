@@ -210,17 +210,14 @@ class AuthController
         if (!empty($storeCandidate)) {
             $store = is_numeric($storeCandidate) ? Store::find((int)$storeCandidate) : Store::where('code', $storeCandidate)->first();
             if ($store) {
-                $lastReset = \App\Models\AuditLog::where('store_id', $store->id)
-                    ->where('action', 'remote_store_reset')
-                    ->latest('id')
-                    ->first();
+                $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore((int) $store->id);
                 return response()->json([
                     'valid' => (bool)$store->is_active,
                     'is_active' => (bool)$store->is_active,
                     'status' => $store->is_active ? 'active' : 'disabled',
                     'store_version' => (int)$store->version,
-                    'last_reset_at' => $lastReset ? $lastReset->created_at->toIso8601String() : null,
-                    'last_reset_options' => $lastReset ? ($lastReset->new_values['options'] ?? null) : null,
+                    'last_reset_at' => $resetNotice['reset_at'],
+                    'last_reset_options' => $resetNotice['options'],
                     'license_plan' => $store->license_plan ?? 'Enterprise Retail & Pharmacy Chain',
                     'license_expires_at' => $store->license_expires_at ? $store->license_expires_at->toIso8601String() : '2027-12-31T23:59:59Z',
                     'features' => ['pos', 'purchases', 'stock', 'reports', 'multi_counter', 'lan_sync'],

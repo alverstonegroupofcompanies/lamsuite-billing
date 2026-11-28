@@ -289,6 +289,54 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
     expect(document.querySelector('[data-lock-overlay="true"]')).toBeNull();
   });
 
+  it("opens on the cached PIN when the reached server judged nothing", async () => {
+    installFetch([
+      route("/api/counter/context", 200, context()),
+      route("/api/credentials/offline-cache", 200, {
+        success: true,
+        counter_id: 12,
+        store_id: 7,
+        credentials: [{ kind: "counter_unlock", pin_set: true, algorithm: "bcrypt", hash: COUNTER_PIN_HASH }],
+      }),
+      // The till has network, but what answers is not this endpoint's verdict:
+      // a build without the route, a gateway, a server belonging to something
+      // else. That is not a wrong PIN, and it must not lock the cashier out.
+      route("/api/counter/unlock", 404, {
+        success: false,
+        code: "NOT_FOUND",
+        message: "The requested resource does not exist.",
+      }),
+    ]);
+
+    await counterLockingService.refresh();
+
+    counterLockingService.lock();
+    render(<LockOverlay />);
+
+    enterPin(COUNTER_PIN);
+    await waitFor(() => expect(counterLockingService.state().isLocked).toBe(false));
+    expect(document.querySelector('[data-lock-overlay="true"]')).toBeNull();
+  });
+
+  it("says how to fix it instead of repeating the server's error, when no PIN was cached", async () => {
+    installFetch([
+      route("/api/counter/unlock", 404, {
+        success: false,
+        code: "NOT_FOUND",
+        message: "The requested resource does not exist.",
+      }),
+    ]);
+    await counterLockingService.applyContext(context());
+
+    counterLockingService.lock();
+    render(<LockOverlay />);
+    enterPin(COUNTER_PIN);
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/connect it to the store server/i));
+    expect(screen.getByRole("alert").textContent).not.toMatch(/requested resource/i);
+    expect(counterLockingService.state().isLocked).toBe(true);
+  });
+
   it("never leaves the PIN or its hash in browser storage", async () => {
     installFetch([
       route("/api/counter/context", 200, context()),

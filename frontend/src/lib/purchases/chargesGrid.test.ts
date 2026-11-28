@@ -4,6 +4,7 @@ import {
   CHARGE_COLUMNS,
   PurchaseChargesKeyboardEngine,
   chargeRowToDraft,
+  draftsToInputs,
   legacyFreightRow,
   type ChargeColumn,
   type ChargeDraftRow,
@@ -231,6 +232,57 @@ describe("Alt+F charges grid (PUR-007)", () => {
       is_rcm: true,
       paid_separately: false,
       note: "carrier bill 88",
+    });
+  });
+
+  it("prices an assessable ledger as add-to-cost with no rate of its own", () => {
+    const assessable: ChargeHeadMaster = {
+      ...HEADS[0],
+      id: "chg_assess",
+      name: "Handling (assessable)",
+      code: "HANDLE",
+      gst_percent: 18,
+      include_in_assessable: true,
+    };
+
+    const grid = new PurchaseChargesKeyboardEngine({ heads: [assessable], rows: [] });
+    press(grid, "Insert");
+
+    // Landing on the ledger presets the whole row: the charge joins the goods value, so it
+    // carries no rate of its own and is always an add-to-cost.
+    expect(grid.activeRow).toMatchObject({
+      head_code: "HANDLE",
+      gst_percent: 0,
+      treatment: "add_to_cost",
+      include_in_assessable: true,
+    });
+
+    grid.setCellValue("100");
+    expect(grid.toInputs()[0]).toMatchObject({
+      head_code: "HANDLE",
+      amount: 100,
+      include_in_assessable: true,
+      treatment: "add_to_cost",
+    });
+  });
+
+  it("keeps the assessable rule when a posted row is read back into the grid", () => {
+    const row = chargeRowToDraft({
+      external_id: "chg-handle",
+      head_code: "HANDLE",
+      amount: 100,
+      gst_percent: 0,
+      treatment: "add_to_cost",
+      include_in_assessable: 1,
+    });
+
+    expect(row.include_in_assessable).toBe(true);
+    expect(row.external_id).toBe("chg-handle");
+    // Re-posting the bill must reuse the rule it was priced under, never today's ledger switch.
+    expect(draftsToInputs([row])[0]).toMatchObject({
+      external_id: "chg-handle",
+      include_in_assessable: true,
+      treatment: "add_to_cost",
     });
   });
 });

@@ -182,6 +182,7 @@ class MigrationPipelineRunner
                     'status' => 'completed',
                     'progress_stats' => $stats,
                 ]);
+                $this->announceMastersToTills($storeId, $runUuid, $stats);
             }
 
             return $stats;
@@ -193,6 +194,32 @@ class MigrationPipelineRunner
             ]);
             throw $e;
         }
+    }
+
+    /**
+     * Tell the counters already running that this store's masters moved.
+     *
+     * A till pulls a catalog only when a sync event says one changed, so without
+     * this notice an import is committed and stays invisible until the terminal
+     * restarts. One event is enough: the till's handler for `product` pulls
+     * products, batches and parties in the same request.
+     */
+    private function announceMastersToTills(int $storeId, string $runUuid, array $stats): void
+    {
+        app(\App\Services\Masters\MasterSyncNotifier::class)->notify(
+            $storeId,
+            'product',
+            'catalog',
+            'bulk_update',
+            [
+                'source' => 'migration',
+                'run_uuid' => $runUuid,
+                'products' => (int) ($stats['products'] ?? 0),
+                'batches' => (int) ($stats['batches'] ?? 0),
+                'parties' => (int) ($stats['parties'] ?? 0),
+                'lookups' => (int) ($stats['lookups'] ?? 0),
+            ]
+        );
     }
 
     private function mapId(int $storeId, string $runUuid, string $entityType, string|int $oldId, string|int $newId, ?string $oldUuid = null): void

@@ -1,9 +1,11 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoiceCacheIdentity";
 import { cloudDeltaSyncService } from "./cloudDeltaSyncService";
+import { masterDeltaClient } from "./masterDeltaFetch";
 import { syncQueueService, defaultBackendApiClient } from "./syncQueueService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { DeviceAuthError } from "../auth/deviceAuthFailure";
 import { counterSessionService } from "../auth/counterSessionService";
 import { API_BASE_URL } from "../../config/env";
 
@@ -293,13 +295,9 @@ export class RemoteSyncManager {
           ? window.localStorage.getItem("lamsuite_active_store_id") || ""
           : "")
       );
-      await cloudDeltaSyncService.pullMasterDelta({
-        fetchMasterDeltas: async (wm) => {
-          const storeQuery = pullStoreId ? `&store_id=${encodeURIComponent(pullStoreId)}` : "";
-          const res = await fetch(`${API_BASE_URL}/api/sync/pull/deltas?since_watermark=${wm}${storeQuery}`);
-          return res.json();
-        },
-      });
+      await cloudDeltaSyncService
+        .pullMasterDelta(masterDeltaClient(pullStoreId))
+        .catch((err) => console.warn("Delta pull after sync event failed:", err));
     } else if (syncEvt.entity_type === "counter_profile") {
       // PRF-004: the notice only says the counter's number moved. The document
       // itself is pulled from the counter's own context — a till never takes a
@@ -344,7 +342,32 @@ export class RemoteSyncManager {
           this.handleDeviceRevocation("Counter credentials revoked by administrator");
         }
       }
+      await this.pollMasterDelta();
     }, 10000);
+  }
+
+  /**
+   * The SSE notice is the fast path for a masters change, but a stream that never
+   * connected, one dropped mid-session, or a server that cannot hold a long request
+   * leaves the till on this poll alone — and the poll only pushed bills, so a catalog
+   * edited in the panel arrived no sooner than the next restart.
+   */
+  async pollMasterDelta(): Promise<void> {
+    const storeId = typeof window !== "undefined" && window.localStorage
+      ? String(window.localStorage.getItem("lamsuite_active_store_id") || "")
+      : "";
+    if (!storeId) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    try {
+      await cloudDeltaSyncService.pullMasterDelta(masterDeltaClient(storeId));
+    } catch (err: any) {
+      // An unclaimed workstation has nothing to pull and says so on every beat.
+      if (err instanceof DeviceAuthError || String(err?.message || "").includes("no counter credential")) {
+        return;
+      }
+      console.warn("Master delta poll failed:", err);
+    }
   }
 
   handleDeviceRevocation(reason: string): void {

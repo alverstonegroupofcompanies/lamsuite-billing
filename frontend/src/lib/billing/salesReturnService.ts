@@ -62,6 +62,27 @@ export interface SalesReturnItem extends SalesReturnLineInput {
   total_amount: number;
 }
 
+/** An income ledger the original bill charged, coming back with its credit note. */
+export interface ChargeReversalRow {
+  id: string;
+  external_id: string;
+  seq: number;
+  head_code: string;
+  head_name: string;
+  note: string;
+  sac_code: string | null;
+  place_of_supply: string | null;
+  gst_percent: number;
+  /** Negative: a reversal row, so every report that reads charge rows subtracts it. */
+  amount: number;
+  taxable_amount: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  cess_amount: number;
+  total_amount: number;
+}
+
 export interface SalesReturnInput {
   original_invoice_id?: string;
   original_invoice_number?: string;
@@ -427,6 +448,28 @@ export class SalesReturnService {
       totals = sumReturnCredits(credits);
     }
 
+    // EXP-02: the income ledgers billed on the sale come back with it, pro-rata to the
+    // value this note returns — and never below what earlier notes already gave back.
+    const chargeReversals = await this.reverseOriginalCharges(
+      originalInv,
+      returnId,
+      totals.taxable_subtotal
+    );
+    for (const row of chargeReversals) {
+      // Rows are stored negative, so the note's positive header grows by what the
+      // ledger gave back.
+      totals.subtotal = round2(totals.subtotal - row.taxable_amount);
+      totals.taxable_subtotal = round2(totals.taxable_subtotal - row.taxable_amount);
+      totals.cgst_total = round2(totals.cgst_total - row.cgst_amount);
+      totals.sgst_total = round2(totals.sgst_total - row.sgst_amount);
+      totals.igst_total = round2(totals.igst_total - row.igst_amount);
+      totals.cess_total = round2(totals.cess_total - row.cess_amount);
+      totals.tax_total = round2(
+        totals.tax_total - row.cgst_amount - row.sgst_amount - row.igst_amount - row.cess_amount
+      );
+      totals.grand_total = round2(totals.grand_total - row.total_amount);
+    }
+
     const returnLines: SalesReturnItem[] = [];
 
     for (let i = 0; i < input.lines.length; i++) {
@@ -617,6 +660,41 @@ export class SalesReturnService {
       await sqliteStorage.insertRecord("invoice_items", item.id, mirrorItem);
     }
 
+    // The reversal rows live on the note exactly as a sale's charge rows do, so the
+    // till's own HSN, GSTR-1 and register reports subtract them without a special case.
+    const chargeStoreId = sqliteStorage.getActiveStoreId() || "";
+    for (const row of chargeReversals) {
+      await sqliteStorage.insertRecord("invoice_charges", row.id, {
+        id: row.id,
+        external_id: row.external_id,
+        store_id: chargeStoreId,
+        invoice_id: returnId,
+        seq: row.seq,
+        head_code: row.head_code,
+        head_name: row.head_name,
+        note: row.note,
+        spread_method: "value",
+        spread_basis_used: "value",
+        include_in_assessable: 0,
+        place_of_supply: row.place_of_supply,
+        sac_code: row.sac_code,
+        amount: row.amount,
+        gst_percent: row.gst_percent,
+        taxable_amount: row.taxable_amount,
+        cgst_amount: row.cgst_amount,
+        sgst_amount: row.sgst_amount,
+        igst_amount: row.igst_amount,
+        cess_amount: row.cess_amount,
+        total_amount: row.total_amount,
+        allocated_amount: 0,
+        reversed_amount: 0,
+        source: "return_reversal",
+        created_by: null,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
     // 7. Enqueue for offline cloud sync. This has to be the credit note the reports read — the raw
     // return record has no module_key and keeps its lines under `lines`, so the server stored a
     // zero-line bill and recomputed its tax from an empty line set.
@@ -650,6 +728,26 @@ export class SalesReturnService {
         ) / 100,
         total_amount: item.total_amount,
       })),
+      // The note's own header already includes these; the server computes the same rows
+      // from the bill it holds, so they agree bill-for-bill.
+      ...(chargeReversals.length > 0
+        ? {
+            charges: chargeReversals.map((row) => ({
+              external_id: row.external_id,
+              head_code: row.head_code,
+              head_name: row.head_name,
+              note: row.note,
+              amount: row.amount,
+              gst_percent: row.gst_percent,
+              cess_percent: 0,
+              include_in_assessable: 0,
+              spread_method: "value",
+              place_of_supply: row.place_of_supply,
+              sac_code: row.sac_code,
+              source: "return_reversal",
+            })),
+          }
+        : {}),
     } as unknown as Record<string, unknown>);
 
     return {
@@ -658,6 +756,110 @@ export class SalesReturnService {
       returnNumber,
       grandTotal,
     };
+  }
+
+  /**
+   * EXP-02 on the way back: the income ledgers billed on a sale come back with its credit
+   * note, pro-rata to the value this note returns, and never below what earlier notes
+   * already gave back. The rows are negative, exactly as the server stores them.
+   */
+  async reverseOriginalCharges(
+    originalInv: InvoiceRecord | null,
+    noteId: string,
+    returnedTaxable: number
+  ): Promise<ChargeReversalRow[]> {
+    if (!originalInv) return [];
+    const originalId = String(originalInv.id);
+    const allRows = await sqliteStorage
+      .findAll<Record<string, any>>("invoice_charges")
+      .catch(() => []);
+
+    // An assessable ledger is already inside the item values; it is not a line of its own.
+    const originals = allRows.filter(
+      (row) =>
+        String(row.invoice_id) === originalId &&
+        !Number(row.include_in_assessable) &&
+        Math.abs(Number(row.total_amount) || 0) >= 0.005
+    );
+    if (originals.length === 0) return [];
+
+    let originalTaxable = Number(originalInv.taxable_subtotal) || 0;
+    if (originalTaxable <= 0) {
+      const items = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
+      originalTaxable = items
+        .filter((item) => String(item.invoice_id) === originalId)
+        .reduce((sum, item) => sum + (Number(item.taxable_amount) || 0), 0);
+    }
+    if (originalTaxable <= 0 || returnedTaxable <= 0) return [];
+
+    const share = Math.min(1, returnedTaxable / originalTaxable);
+
+    // Every other note against this bill, so a second note cannot credit what the
+    // first already gave back.
+    const invoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
+    const priorNoteIds = new Set(
+      invoices
+        .filter((note) => {
+          if (String(note.id) === String(noteId)) return false;
+          const isReturn =
+            note.module_key === "credit_note" || note.module_key === "sales_return";
+          if (!isReturn) return false;
+          return (
+            (originalInv.invoice_number &&
+              note.original_invoice_number === originalInv.invoice_number) ||
+            String((note as any).original_invoice_id || "") === originalId
+          );
+        })
+        .map((note) => String(note.id))
+    );
+
+    const prior = new Map<string, number>();
+    for (const row of allRows) {
+      if (row.source !== "return_reversal") continue;
+      if (!priorNoteIds.has(String(row.invoice_id))) continue;
+      const code = String(row.head_code);
+      prior.set(code, (prior.get(code) || 0) + (Number(row.amount) || 0));
+    }
+
+    const reversals: ChargeReversalRow[] = [];
+    for (const charge of originals) {
+      const charged = Number(charge.amount) || 0;
+      const remaining = charged + (prior.get(String(charge.head_code)) || 0);
+      if (remaining <= 0.005) continue;
+
+      const amount = round2(-1 * Math.min(remaining, charged * share));
+      if (Math.abs(amount) < 0.005) continue;
+
+      const factor = amount / (charged || 1);
+      const taxable = round2((Number(charge.taxable_amount) || 0) * factor);
+      const cgst = round2((Number(charge.cgst_amount) || 0) * factor);
+      const sgst = round2((Number(charge.sgst_amount) || 0) * factor);
+      const igst = round2((Number(charge.igst_amount) || 0) * factor);
+      const cess = round2((Number(charge.cess_amount) || 0) * factor);
+
+      reversals.push({
+        id: `chg_${noteId}_rev_${reversals.length + 1}`,
+        external_id: `rev_${noteId}_${reversals.length + 1}`,
+        seq: reversals.length + 1,
+        head_code: String(charge.head_code),
+        head_name: String(charge.head_name || charge.head_code),
+        note: `orig:${originalId}`,
+        sac_code: charge.sac_code ?? null,
+        place_of_supply: (charge.place_of_supply ?? originalInv.place_of_supply ?? null) as
+          | string
+          | null,
+        gst_percent: Number(charge.gst_percent) || 0,
+        amount,
+        taxable_amount: taxable,
+        cgst_amount: cgst,
+        sgst_amount: sgst,
+        igst_amount: igst,
+        cess_amount: cess,
+        total_amount: round2(taxable + cgst + sgst + igst + cess),
+      });
+    }
+
+    return reversals;
   }
 
   /**

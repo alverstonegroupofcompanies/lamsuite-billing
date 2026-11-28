@@ -6,6 +6,7 @@ import { Gstr3bPanel } from "../components/reports/Gstr3bPanel";
 import { Gstr9Panel } from "../components/reports/Gstr9Panel";
 import { Gstr2bPanel } from "../components/reports/Gstr2bPanel";
 import { SalespersonPanel } from "../components/reports/SalespersonPanel";
+import { PartyLedgerModal, type LedgerParty } from "../components/PartyLedgerModal";
 import {
   FileBarChart2,
   ClipboardCheck,
@@ -196,6 +197,7 @@ export const ReportsPage: React.FC = () => {
   const [matchBy, setMatchBy] = useState<"barcode" | "external_id" | "name_unit">("barcode");
   const [gstr1Report, setGstr1Report] = useState<any>(null);
   const [agingReport, setAgingReport] = useState<any>(null);
+  const [ledgerParty, setLedgerParty] = useState<LedgerParty | null>(null);
   const [pharmacyReport, setPharmacyReport] = useState<any>(null);
   const [scheduledReports, setScheduledReports] = useState<any[]>([]);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
@@ -597,7 +599,20 @@ export const ReportsPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
               {agingReport.customers?.map((c: any) => (
-                <tr key={c.id}>
+                <tr
+                  key={c.id}
+                  onClick={() =>
+                    setLedgerParty({
+                      id: c.id,
+                      type: "customer",
+                      name: c.name,
+                      phone: c.phone,
+                      current_balance: c.current_balance,
+                    })
+                  }
+                  title="Open ledger statement"
+                  className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                >
                   <td className="px-4 py-3 font-sans font-bold text-slate-900 dark:text-white">{c.name}</td>
                   <td className="px-4 py-3 text-slate-500">{c.phone}</td>
                   <td className="px-4 py-3 text-right text-emerald-600">{formatINR(c.bracket_0_30)}</td>
@@ -1036,6 +1051,8 @@ export const ReportsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {ledgerParty && <PartyLedgerModal party={ledgerParty} onClose={() => setLedgerParty(null)} />}
     </div>
   );
 };

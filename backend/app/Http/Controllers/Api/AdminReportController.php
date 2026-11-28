@@ -210,7 +210,7 @@ class AdminReportController
         $startDate = substr((string) ($request->query('start_date') ?? $request->query('from') ?? $storeToday->copy()->startOfMonth()->toDateString()), 0, 10);
         $endDate = substr((string) ($request->query('end_date') ?? $request->query('to') ?? $storeToday->toDateString()), 0, 10);
 
-        $query = Invoice::with(['items', 'payments'])
+        $query = Invoice::with(['items', 'payments', 'charges'])
             ->whereDate('invoice_date', '>=', substr($startDate, 0, 10))
             ->whereDate('invoice_date', '<=', substr($endDate, 0, 10))
             ->where('status', '!=', 'cancelled')
@@ -235,7 +235,7 @@ class AdminReportController
                 continue;
             }
 
-            $taxable = Money::paise($service->taxableBase($invoice));
+            $taxable = Money::paise($service->declaredTaxableBase($invoice));
             $tax = Money::paise($invoice->tax_total);
             $value = Money::paise($invoice->grand_total);
 
@@ -288,6 +288,32 @@ class AdminReportController
             }
 
             $sign = OutwardSalesService::sign($invoice);
+
+            // EXP-02: an income ledger taxed at its own rate is its own SAC line in Table 12.
+            // An assessable one is already inside the item values below. Stored rows carry
+            // their own sign (a reversal is negative), so no module sign applies.
+            foreach ($invoice->charges as $charge) {
+                if ((bool) $charge->include_in_assessable) {
+                    continue;
+                }
+
+                $sac = trim((string) ($charge->sac_code ?? ''));
+                if ($sac === '') {
+                    $sac = 'OTHER';
+                }
+
+                $addHsn(
+                    $sac,
+                    $charge->head_name,
+                    0.0,
+                    1,
+                    Money::paise($charge->taxable_amount),
+                    Money::paise($charge->cgst_amount),
+                    Money::paise($charge->sgst_amount),
+                    Money::paise($charge->igst_amount),
+                    Money::paise($charge->cess_amount)
+                );
+            }
 
             if ($invoice->items->isEmpty()) {
                 $tax = Money::paise($invoice->tax_total);

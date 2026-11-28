@@ -122,6 +122,12 @@ class Invoice extends Model
         return $this->hasMany(InvoiceItem::class);
     }
 
+    /** EXP-02: the income ledgers billed on this invoice, in the order they were keyed. */
+    public function charges(): HasMany
+    {
+        return $this->hasMany(InvoiceCharge::class);
+    }
+
     public function getCustomerPhoneAttribute($value): ?string
     {
         if (!empty($value)) {

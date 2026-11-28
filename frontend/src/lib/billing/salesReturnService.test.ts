@@ -628,6 +628,202 @@ describe("salesReturnService - Credit Notes & Sales Returns", () => {
 });
 
 /**
+ * EXP-02: an income ledger billed on a sale (a courier charge taxed at its own SAC rate)
+ * comes back with the credit note, pro-rata to the value the note returns.
+ */
+describe("salesReturnService - income ledgers reverse with the credit note", () => {
+  const seedBill = async (invoiceNumber: string, soldQty = 10, taxable = 1000) => {
+    const id = `inv_${invoiceNumber}`;
+    const tax = Math.round(taxable * 12) / 100;
+    await sqliteStorage.insertRecord("invoices", id, {
+      id,
+      module_key: "invoice",
+      invoice_number: invoiceNumber,
+      invoice_date: "2026-11-01",
+      customer_name: "Walk-in Customer",
+      status: "issued",
+      subtotal: taxable,
+      taxable_subtotal: taxable,
+      tax_total: tax,
+      cgst_total: tax / 2,
+      sgst_total: tax / 2,
+      grand_total: taxable + tax + 118,
+      paid_amount: taxable + tax + 118,
+      place_of_supply: "32-Kerala",
+      store_state_code: "32",
+    });
+    await sqliteStorage.insertRecord("invoice_items", `item_${invoiceNumber}`, {
+      id: `item_${invoiceNumber}`,
+      invoice_id: id,
+      product_id: "prod_dolo_sr",
+      product_name: "Dolo 650 Tablet",
+      batch_no: "DL2601",
+      qty: soldQty,
+      loose_qty: 0,
+      units_per_pack: 1,
+      unit_price: 100,
+      gst_percent: 12,
+      taxable_amount: taxable,
+      cgst_amount: tax / 2,
+      sgst_amount: tax / 2,
+      tax_amount: tax,
+      total_amount: taxable + tax,
+    });
+    // The courier the bill collected: ₹100 at its own 18%, ₹118 in the payer's hands.
+    await sqliteStorage.insertRecord("invoice_charges", `chg_${invoiceNumber}_courier`, {
+      id: `chg_${invoiceNumber}_courier`,
+      external_id: `chg_${invoiceNumber}_courier`,
+      invoice_id: id,
+      seq: 1,
+      head_code: "COURIER",
+      head_name: "Courier Charges Collected",
+      sac_code: "996812",
+      include_in_assessable: 0,
+      place_of_supply: "32-Kerala",
+      amount: 100,
+      gst_percent: 18,
+      taxable_amount: 100,
+      cgst_amount: 9,
+      sgst_amount: 9,
+      igst_amount: 0,
+      cess_amount: 0,
+      total_amount: 118,
+      allocated_amount: 100,
+      source: "manual",
+    });
+  };
+
+  const line = (soldQty: number, returnQty: number) => ({
+    product_id: "prod_dolo_sr",
+    product_name: "Dolo 650 Tablet",
+    hsn_code: "30049099",
+    batch_id: "batch_dolo_sr1",
+    batch_no: "DL2601",
+    expiry_date: "2027-10",
+    sold_qty: soldQty,
+    return_qty: returnQty,
+    unit_price: 100,
+    gst_percent: 12,
+    reason: "customer_return" as const,
+    condition: "restock" as const,
+  });
+
+  beforeEach(async () => {
+    await sqliteStorage.initDatabase();
+    await sqliteStorage.clearTable("sales_returns");
+    await sqliteStorage.clearTable("invoices");
+    await sqliteStorage.clearTable("invoice_items");
+    await sqliteStorage.clearTable("invoice_charges");
+    await sqliteStorage.clearTable("invoice_charge_allocations");
+    await sqliteStorage.clearTable("stock_transactions");
+    await sqliteStorage.clearTable("products");
+    await sqliteStorage.clearTable("product_batches");
+    await sqliteStorage.clearTable("sync_queue");
+
+    await productsStore.upsertProduct({
+      id: "prod_dolo_sr",
+      name: "Dolo 650 Tablet",
+      barcode: "8901234000111",
+      mrp: 150,
+      sel_rate: 100,
+      gst_percent: 12,
+      units_per_pack: 1,
+      is_active: true,
+    });
+    await productsStore.upsertBatch({
+      id: "batch_dolo_sr1",
+      product_id: "prod_dolo_sr",
+      batch_no: "DL2601",
+      expiry_date: "2027-10",
+      stock_qty: 100,
+      selling_rate: 100,
+    });
+  });
+
+  it("gives back half the courier when half the goods come back", async () => {
+    await seedBill("INV-EXP-1");
+
+    const created = await salesReturnService.createSalesReturn({
+      original_invoice_number: "INV-EXP-1",
+      customer_name: "Walk-in Customer",
+      refund_mode: "Cash",
+      lines: [line(10, 5)],
+    });
+
+    // Goods ₹500 + ₹60 GST; courier ₹50 + ₹9 GST; the customer gets ₹619.
+    expect(created.grandTotal).toBe(619);
+
+    const mirror = await sqliteStorage.findById<any>("invoices", created.returnId);
+    expect(mirror.taxable_subtotal).toBe(550);
+    expect(mirror.tax_total).toBe(69);
+    expect(mirror.grand_total).toBe(619);
+
+    const rows = (await sqliteStorage.findAll<any>("invoice_charges")).filter(
+      (row) => row.invoice_id === created.returnId
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      head_code: "COURIER",
+      source: "return_reversal",
+      amount: -50,
+      taxable_amount: -50,
+      cgst_amount: -4.5,
+      sgst_amount: -4.5,
+      total_amount: -59,
+    });
+
+    // The queued note carries the same lines the header charged for.
+    const queued = (await sqliteStorage.findAll<any>("sync_queue")).find(
+      (q) => q.entity_id === created.returnId
+    );
+    const payload = JSON.parse(queued.payload_json ?? queued.payload ?? "{}");
+    expect(payload.charges).toHaveLength(1);
+    expect(payload.charges[0]).toMatchObject({
+      head_code: "COURIER",
+      amount: -50,
+      gst_percent: 18,
+      source: "return_reversal",
+    });
+
+    // The sale keeps every rupee it collected.
+    const original = await sqliteStorage.findById<any>("invoices", "inv_INV-EXP-1");
+    expect(original.grand_total).toBe(1238);
+  });
+
+  it("never credits more than the bill charged across two notes", async () => {
+    await seedBill("INV-EXP-2");
+
+    const first = await salesReturnService.createSalesReturn({
+      original_invoice_number: "INV-EXP-2",
+      customer_name: "Walk-in Customer",
+      refund_mode: "Cash",
+      lines: [line(10, 5)],
+    });
+    const second = await salesReturnService.createSalesReturn({
+      original_invoice_number: "INV-EXP-2",
+      customer_name: "Walk-in Customer",
+      refund_mode: "Cash",
+      lines: [line(10, 5)],
+    });
+
+    const rows = await sqliteStorage.findAll<any>("invoice_charges");
+    const firstRow = rows.find((r) => r.invoice_id === first.returnId);
+    const secondRow = rows.find((r) => r.invoice_id === second.returnId);
+    expect(firstRow.total_amount).toBe(-59);
+    expect(secondRow.total_amount).toBe(-59);
+
+    const reversedBase = rows
+      .filter((r) => r.source === "return_reversal")
+      .reduce((sum, r) => sum + Number(r.taxable_amount), 0);
+    expect(Math.round(reversedBase * 100) / 100).toBe(-100);
+
+    // Both notes foot the same way: goods + half the courier each time.
+    expect(first.grandTotal).toBe(619);
+    expect(second.grandTotal).toBe(619);
+  });
+});
+
+/**
  * A return only ever lived in the table of the till that typed it: a legacy migration, a note
  * raised at another counter or one posted in the admin panel existed in the backend and nowhere
  * in the till. These cover the read that fixed that.

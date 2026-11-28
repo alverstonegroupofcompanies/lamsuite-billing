@@ -34,6 +34,7 @@ import { windows7PrereqService, type Windows7PrereqStatus } from "./lib/lan/wind
 import { Windows7PrereqModal } from "./components/Windows7PrereqModal";
 import { API_BASE_URL } from "./config/env";
 import { cloudDeltaSyncService } from "./lib/sync/cloudDeltaSyncService";
+import { masterDeltaClient } from "./lib/sync/masterDeltaFetch";
 import { deviceSessionService } from "./lib/devices/deviceSessionService";
 import { syncQueueService } from "./lib/sync/syncQueueService";
 import { productsStore } from "./lib/masters/productsStore";
@@ -178,16 +179,10 @@ export const App: React.FC = () => {
           // The catalog pull used to ride on the operator's sign-in. Nobody
           // signs in at the till, so it rides on opening the store.
           cloudDeltaSyncService
-            .pullMasterDelta({
-              fetchMasterDeltas: async (wm) => {
-                const res = await fetch(
-                  `${API_BASE_URL}/api/sync/pull/deltas?store_id=${activeStoreId}&since_watermark=${wm}`
-                );
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return res.json();
-              },
-            })
-            .catch(() => {});
+            .pullMasterDelta(masterDeltaClient(activeStoreId))
+            .catch((err) => {
+              console.warn(`[sync] master catalog not pulled for store ${activeStoreId}:`, err);
+            });
 
           // Fast online verification of store status and remote reset events.
           // Check every registered store so a reset clears the local DB of

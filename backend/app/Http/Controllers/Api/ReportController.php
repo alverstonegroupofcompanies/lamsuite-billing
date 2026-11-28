@@ -451,7 +451,7 @@ class ReportController
         $startDate = $request->query('start_date', Carbon::today()->startOfMonth()->toDateString());
         $endDate = $request->query('end_date', Carbon::today()->toDateString());
 
-        $invoices = Invoice::with(['items.product'])
+        $invoices = Invoice::with(['items.product', 'charges'])
             ->whereDate('invoice_date', '>=', substr($startDate, 0, 10))
             ->whereDate('invoice_date', '<=', substr($endDate, 0, 10))
             ->where('status', '!=', 'cancelled')
@@ -500,6 +500,52 @@ class ReportController
                 $hsnMap[$key]['igst_amount'] += $igst;
                 $hsnMap[$key]['cess_amount'] += $cess;
                 $hsnMap[$key]['total_tax'] += $totTax;
+            }
+
+            // EXP-02: an income ledger taxed at its own rate is its own SAC line.
+            // An assessable one is already spread into the item values above, so it
+            // must not be published a second time. Stored rows carry their own sign
+            // (a reversal is negative), so no module sign applies here.
+            foreach ($inv->charges as $charge) {
+                if ((bool) $charge->include_in_assessable) {
+                    continue;
+                }
+
+                $total = (float) $charge->total_amount;
+                if (abs($total) < 0.005) {
+                    continue;
+                }
+
+                $sac = trim((string) ($charge->sac_code ?? ''));
+                if ($sac === '') $sac = 'OTHER';
+
+                $rate = (float) ($charge->gst_percent ?? 0);
+                $key = "{$sac}_{$rate}";
+
+                if (!isset($hsnMap[$key])) {
+                    $hsnMap[$key] = [
+                        'hsn_code' => $sac,
+                        'rate' => $rate,
+                        'description' => $charge->head_name,
+                        'total_qty' => 0.0,
+                        'taxable_value' => 0.0,
+                        'cgst_amount' => 0.0,
+                        'sgst_amount' => 0.0,
+                        'igst_amount' => 0.0,
+                        'cess_amount' => 0.0,
+                        'total_tax' => 0.0,
+                    ];
+                }
+
+                $hsnMap[$key]['taxable_value'] += (float) $charge->taxable_amount;
+                $hsnMap[$key]['cgst_amount'] += (float) $charge->cgst_amount;
+                $hsnMap[$key]['sgst_amount'] += (float) $charge->sgst_amount;
+                $hsnMap[$key]['igst_amount'] += (float) $charge->igst_amount;
+                $hsnMap[$key]['cess_amount'] += (float) $charge->cess_amount;
+                $hsnMap[$key]['total_tax'] += (float) $charge->cgst_amount
+                    + (float) $charge->sgst_amount
+                    + (float) $charge->igst_amount
+                    + (float) $charge->cess_amount;
             }
         }
 
@@ -641,7 +687,7 @@ class ReportController
 
         // GSTR-1 must not lose the bills whose invoice_date is a bare date: this column is TEXT
         // and holds both shapes, so the window is compared on the date part.
-        $invoicesQuery = Invoice::with(['items', 'payments'])
+        $invoicesQuery = Invoice::with(['items', 'payments', 'charges'])
             ->whereDate('invoice_date', '>=', substr($startDate, 0, 10))
             ->whereDate('invoice_date', '<=', substr($endDate, 0, 10))
             ->where('status', '!=', 'cancelled')
@@ -671,7 +717,7 @@ class ReportController
             $targetState = !empty($inv->customer_gstin)
                 ? substr(trim($inv->customer_gstin), 0, 2)
                 : (substr(trim((string) ($inv->place_of_supply ?: $storeState)), 0, 2) ?: $storeState);
-            $taxable = $service->taxableBase($inv);
+            $taxable = $service->declaredTaxableBase($inv);
 
             if ($isReturn) {
                 $table9CreditNotes[] = [

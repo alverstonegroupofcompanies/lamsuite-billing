@@ -29,6 +29,21 @@ const NO_PIN_CACHED_MESSAGE =
 const OWNER_RESET_MESSAGE =
   "Too many wrong attempts on this counter. The store owner must reset its unlock PIN.";
 
+/**
+ * The answers `/api/counter/unlock` gives to a PIN attempt — opened, wrong,
+ * not set, locked out, or this workstation not on a counter. Anything else the
+ * server returns (an error page, a 404 from a build that has no such route, a
+ * gateway or 5xx) says nothing about the PIN, so it must not be reported as one
+ * and the cached hash has to answer instead.
+ */
+const SERVER_VERDICT_CODES = new Set([
+  "INVALID_UNLOCK_PIN",
+  "counter_unlock_locked",
+  "counter_unlock_pin_not_set",
+  "counter_pin_required",
+  "counter_unclaimed",
+]);
+
 export interface CounterContextPayload {
   counter?: { id?: number | string | null; counter_code?: string | null; counter_name?: string | null } | null;
   store?: { id?: number | string | null } | null;
@@ -338,12 +353,18 @@ export class CounterLockingService {
       });
       const body: any = await res.json().catch(() => ({}));
 
-      if (res.ok && body?.success) {
+      if (res.ok && body?.success === true) {
         this.openAgain();
         return { success: true, verifiedBy: "server" };
       }
 
-      const code = String(body?.code ?? body?.error ?? `http_${res.status}`);
+      const code = String(body?.code ?? body?.error ?? "");
+      if (!SERVER_VERDICT_CODES.has(code)) {
+        // Reached a server that judged nothing — an error page, a 404 from a
+        // build without this route, a gateway. The cached hash answers.
+        return null;
+      }
+
       const error = String(body?.error ?? body?.message ?? WRONG_PIN_MESSAGE);
 
       if (code === "counter_unlock_locked") {

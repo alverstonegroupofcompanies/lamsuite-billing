@@ -118,7 +118,10 @@ class ChargeHeadStoreScopeTest extends TestCase
         $heads = MasterLookup::where('store_id', $store->id)->where('type', 'charge_head')->get();
 
         $this->assertSame(
-            ['Freight', 'Packing', 'Loading/Unloading', 'Insurance', 'Other'],
+            [
+                'Freight', 'Packing', 'Loading/Unloading', 'Insurance', 'Other',
+                'Courier Charges Collected', 'Other Income',
+            ],
             $heads->pluck('name')->values()->all(),
             'a new store must start with the seeded charge head set'
         );
@@ -126,7 +129,15 @@ class ChargeHeadStoreScopeTest extends TestCase
         $freight = $heads->firstWhere('code', 'FREIGHT');
         $this->assertSame('add_to_cost', $freight->config['default_treatment']);
         $this->assertSame('996731', $freight->config['sac_code']);
+        $this->assertSame('expense', $freight->config['ledger_type']);
+        $this->assertSame(0, $freight->config['gst_percent']);
+        $this->assertFalse($freight->config['include_in_assessable']);
         $this->assertTrue($freight->config['seeded']);
+
+        $courier = $heads->firstWhere('code', 'COURIER');
+        $this->assertSame('income', $courier->config['ledger_type']);
+        $this->assertSame(18, $courier->config['gst_percent']);
+        $this->assertSame('996812', $courier->config['sac_code']);
 
         $this->assertSame('expense', $heads->firstWhere('code', 'OTHER')->config['default_treatment']);
         $this->assertSame('both', $heads->firstWhere('code', 'OTHER')->config['allowed_sign']);
@@ -145,13 +156,13 @@ class ChargeHeadStoreScopeTest extends TestCase
             ->assertOk()
             ->json('data');
 
-        $this->assertCount(5, $rows);
+        $this->assertCount(7, $rows);
         foreach ($rows as $row) {
             $this->assertSame((int) $this->storeA->id, (int) $row['store_id']);
         }
 
         // Idempotent: a second read creates nothing.
-        $this->assertCount(5, $this->asStoreA()->getJson('/api/admin/lookups?type=charge_head')->assertOk()->json('data'));
+        $this->assertCount(7, $this->asStoreA()->getJson('/api/admin/lookups?type=charge_head')->assertOk()->json('data'));
     }
 
     public function test_head_listing_never_shows_another_stores_heads_or_a_shared_row(): void
@@ -326,7 +337,7 @@ class ChargeHeadStoreScopeTest extends TestCase
         $this->assertNotContains('Cold Chain Freight', $heads);
 
         $stored = MasterLookup::where('store_id', $this->storeB->id)->where('type', 'charge_head')->get();
-        $this->assertCount(5, $stored);
+        $this->assertCount(7, $stored);
         $this->assertSame(0, $stored->whereNull('store_id')->count());
     }
 }

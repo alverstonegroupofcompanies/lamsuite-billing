@@ -296,6 +296,12 @@ class TaxEngine
         $calculatedLines = [];
         $lineTaxablePaiseList = [];
         $lineTotalUnitsList = [];
+        // Kept so an assessable charge can re-open a line after the charge loop (EXP-02).
+        $lineDiscountedBasePaiseList = [];
+        $lineCgstPaiseList = [];
+        $lineSgstPaiseList = [];
+        $lineIgstPaiseList = [];
+        $lineCessPaiseList = [];
         $taxableSubtotalPaise = 0;
         $cgstTotalPaise = 0;
         $sgstTotalPaise = 0;
@@ -358,6 +364,11 @@ class TaxEngine
             $taxableSubtotalPaise += $taxablePaise;
             $lineTaxablePaiseList[] = $taxablePaise;
             $lineTotalUnitsList[] = $pl['totalUnits'];
+            $lineDiscountedBasePaiseList[] = $discountedBasePaise;
+            $lineCgstPaiseList[] = $cgstPaise;
+            $lineSgstPaiseList[] = $sgstPaise;
+            $lineIgstPaiseList[] = $igstPaise;
+            $lineCessPaiseList[] = $cessPaise;
             $cgstTotalPaise += $cgstPaise;
             $sgstTotalPaise += $sgstPaise;
             $igstTotalPaise += $igstPaise;
@@ -422,6 +433,10 @@ class TaxEngine
         $goodsTotalTaxPaise = $cgstTotalPaise + $sgstTotalPaise + $igstTotalPaise + $cessTotalPaise;
         $chargeCount = count($preLines);
         $lineChargeAllocPaise = array_fill(0, $chargeCount, 0);
+        // EXP-02: assessable charge money per line, applied after the loop so every charge
+        // is spread over the same pre-charge basis and later charges cannot drift.
+        $assessableAllocPaise = array_fill(0, $chargeCount, 0);
+        $assessableTaxDeltaPaise = 0;
         $calculatedCharges = [];
         $chargeSacMap = [];
         $chargeTaxablePayablePaise = 0;
@@ -439,6 +454,44 @@ class TaxEngine
         // instead bill it into the payable — the supplier's own printed bill includes it — and
         // then it joins the goods money exactly like any other charge (CR-C-11).
         $separatelyPaidInPayable = !empty($input['separately_paid_in_payable']);
+
+        // One charge's spread basis: line values, quantities or weights. A mixed weight
+        // basis is forbidden (CR-C D1), so a single missing weight falls the whole charge
+        // back to value rather than weighting some lines zero.
+        $pickSpreadBasis = function (string $method) use ($preLines, $lineTaxablePaiseList, $lineTotalUnitsList): array {
+            $basis = [];
+            $used = 'value';
+            $fallback = null;
+            $missingWeight = [];
+
+            if ($method === 'weight') {
+                $hasWeightForAll = true;
+                foreach ($preLines as $i => $pl) {
+                    $weight = $pl['lineInput']['gross_weight_kg'] ?? null;
+                    if ($weight === null || $weight === '' || (float) $weight <= 0) {
+                        $hasWeightForAll = false;
+                        $missingWeight[] = $pl['lineInput']['line_id'] ?? ('L' . ($i + 1));
+                    }
+                    $basis[] = max(0.0, (float) $weight);
+                }
+                if ($hasWeightForAll) {
+                    $used = 'weight';
+                } else {
+                    // A mixed basis is forbidden: the whole charge falls back to value.
+                    $used = 'value';
+                    $fallback = 'missing_weight';
+                    $basis = $lineTaxablePaiseList;
+                }
+            } elseif ($method === 'quantity') {
+                $used = 'quantity';
+                $basis = $lineTotalUnitsList;
+            } else {
+                $used = 'value';
+                $basis = $lineTaxablePaiseList;
+            }
+
+            return ['basis' => $basis, 'used' => $used, 'fallback' => $fallback, 'missingWeight' => $missingWeight];
+        };
 
         foreach ($input['charges'] ?? [] as $charge) {
             $taxablePaise = self::toPaise($charge['amount'] ?? 0);
@@ -469,6 +522,66 @@ class TaxEngine
             $totalTaxPaise = $cgstPaise + $sgstPaise + $igstPaise + $cessPaise;
             $totalAmountPaise = $taxablePaise + $totalTaxPaise;
 
+            // EXP-02 "spread & recompute": the charge joins each item's taxable value and GST
+            // is charged at the item's own rate, so it is never its own taxed line and its own
+            // gst_percent is ignored. With no lines there is nothing to spread into and the
+            // money must not vanish, so it falls through to the legacy own-rate line below.
+            $includeInAssessable = filter_var($charge['include_in_assessable'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            if ($includeInAssessable && $chargeCount > 0) {
+                $assessed = $pickSpreadBasis((string) ($charge['spread_method'] ?? 'value'));
+                $split = self::allocateByBasis(abs($taxablePaise), $assessed['basis']);
+                $allocationsOut = [];
+
+                foreach ($split['allocations'] as $i => $absoluteAllocPaise) {
+                    $allocPaise = $sign * $absoluteAllocPaise;
+                    $assessableAllocPaise[$i] += $allocPaise;
+                    $allocationsOut[] = [
+                        'line_id' => $preLines[$i]['lineInput']['line_id'] ?? null,
+                        'product_id' => $preLines[$i]['lineInput']['product_id'] ?? null,
+                        'product_name' => $preLines[$i]['lineInput']['product_name'] ?? null,
+                        'allocated_amount' => self::fromPaise($allocPaise),
+                        'is_remainder_paisa' => $split['recipients'][$i],
+                    ];
+                }
+
+                $calculatedCharges[] = [
+                    'charge_id' => $charge['charge_id'] ?? null,
+                    'head_code' => $charge['head_code'] ?? null,
+                    'head_name' => $charge['head_name'] ?? null,
+                    'sac_code' => $charge['sac_code'] ?? null,
+                    'note' => $charge['note'] ?? null,
+                    'amount' => self::fromPaise($taxablePaise),
+                    'treatment' => 'add_to_cost',
+                    'spread_method' => (string) ($charge['spread_method'] ?? 'value'),
+                    'spread_basis_used' => $assessed['used'],
+                    'spread_fallback_reason' => $assessed['fallback'],
+                    'lines_without_weight' => $assessed['missingWeight'],
+                    'gst_rate' => 0.0,
+                    'cgst_rate' => 0.0,
+                    'sgst_rate' => 0.0,
+                    'igst_rate' => 0.0,
+                    'cess_rate' => 0.0,
+                    'taxable_amount' => self::fromPaise($taxablePaise),
+                    'cgst_amount' => 0.0,
+                    'sgst_amount' => 0.0,
+                    'igst_amount' => 0.0,
+                    'cess_amount' => 0.0,
+                    'total_tax' => 0.0,
+                    'total_amount' => self::fromPaise($taxablePaise),
+                    'itc_eligibility' => $charge['itc_eligibility'] ?? 'eligible',
+                    'creditable_tax' => 0.0,
+                    'non_creditable_tax' => 0.0,
+                    'include_in_assessable' => true,
+                    'is_rcm' => (bool) ($charge['is_rcm'] ?? false),
+                    'paid_separately' => (bool) ($charge['paid_separately'] ?? false),
+                    'paid_to_label' => $charge['paid_to_label'] ?? null,
+                    'in_payable' => true,
+                    'expense_posting' => 0.0,
+                    'allocations' => $allocationsOut,
+                ];
+                continue;
+            }
+
             $treatment = ($charge['treatment'] ?? 'add_to_cost') === 'expense' ? 'expense' : 'add_to_cost';
             $paidSeparately = (bool) ($charge['paid_separately'] ?? false);
             // A reversal line carries the answer the bill it gives back was posted under, so it keeps
@@ -494,34 +607,12 @@ class TaxEngine
                 // Non-creditable tax cannot be claimed back, so it is capitalised with the
                 // charge instead of being left unbooked.
                 $spreadAmountPaise = $taxablePaise + $nonCreditableTaxPaise;
-                $basis = [];
-                if ($spreadMethod === 'weight') {
-                    $hasWeightForAll = true;
-                    foreach ($preLines as $i => $pl) {
-                        $weight = $pl['lineInput']['gross_weight_kg'] ?? null;
-                        if ($weight === null || $weight === '' || (float) $weight <= 0) {
-                            $hasWeightForAll = false;
-                            $linesWithoutWeight[] = $pl['lineInput']['line_id'] ?? ('L' . ($i + 1));
-                        }
-                        $basis[] = max(0.0, (float) $weight);
-                    }
-                    if ($hasWeightForAll) {
-                        $spreadBasisUsed = 'weight';
-                    } else {
-                        // A mixed basis is forbidden: the whole charge falls back to value.
-                        $spreadBasisUsed = 'value';
-                        $spreadFallbackReason = 'missing_weight';
-                        $basis = $lineTaxablePaiseList;
-                    }
-                } elseif ($spreadMethod === 'quantity') {
-                    $spreadBasisUsed = 'quantity';
-                    $basis = $lineTotalUnitsList;
-                } else {
-                    $spreadBasisUsed = 'value';
-                    $basis = $lineTaxablePaiseList;
-                }
+                $picked = $pickSpreadBasis($spreadMethod);
+                $spreadBasisUsed = $picked['used'];
+                $spreadFallbackReason = $picked['fallback'];
+                $linesWithoutWeight = $picked['missingWeight'];
 
-                $split = self::allocateByBasis(abs($spreadAmountPaise), $basis);
+                $split = self::allocateByBasis(abs($spreadAmountPaise), $picked['basis']);
                 foreach ($split['allocations'] as $i => $absoluteAllocPaise) {
                     $allocPaise = $sign * $absoluteAllocPaise;
                     $lineChargeAllocPaise[$i] += $allocPaise;
@@ -605,6 +696,7 @@ class TaxEngine
                 'itc_eligibility' => $charge['itc_eligibility'] ?? 'eligible',
                 'creditable_tax' => self::fromPaise($creditableTaxPaise),
                 'non_creditable_tax' => self::fromPaise($nonCreditableTaxPaise),
+                'include_in_assessable' => false,
                 'is_rcm' => (bool) ($charge['is_rcm'] ?? false),
                 'paid_separately' => $paidSeparately,
                 'paid_to_label' => $charge['paid_to_label'] ?? null,
@@ -612,6 +704,99 @@ class TaxEngine
                 'expense_posting' => self::fromPaise($expensePostingPaise),
                 'allocations' => $allocationsOut,
             ];
+        }
+
+        // EXP-02: apply the assessable money to each line and recompute that line's GST at
+        // its own rate. The line's taxable value rises by its share; the tax delta lands in
+        // the goods totals and the line's own HSN bucket — never a SAC row of its own.
+        if (array_filter($assessableAllocPaise, fn ($alloc) => $alloc !== 0) !== []) {
+            foreach ($calculatedLines as $i => $line) {
+                $alloc = $assessableAllocPaise[$i];
+                if ($alloc === 0) {
+                    continue;
+                }
+
+                $pl = $preLines[$i];
+                $gstPercent = $isComposition ? 0.0 : max(0.0, (float) ($pl['lineInput']['gst_percent'] ?? $pl['lineInput']['gst_rate'] ?? 0));
+                $cessPercent = $isComposition ? 0.0 : max(0.0, (float) ($pl['lineInput']['cess_percent'] ?? $pl['lineInput']['cess_rate'] ?? 0));
+                $combinedRate = $gstPercent + $cessPercent;
+
+                $oldTaxable = $lineTaxablePaiseList[$i];
+                $oldCgst = $lineCgstPaiseList[$i];
+                $oldSgst = $lineSgstPaiseList[$i];
+                $oldIgst = $lineIgstPaiseList[$i];
+                $oldCess = $lineCessPaiseList[$i];
+
+                if ($pl['isInclusive']) {
+                    // An inclusive line's price already covers everything; the share joins the
+                    // inclusive base and is split back out at the item's rate.
+                    $newBase = max(0, $lineDiscountedBasePaiseList[$i] + $alloc);
+                    if ($combinedRate > 0) {
+                        $newTaxable = (int) round($newBase / (1 + $combinedRate / 100));
+                        $totalTax = max(0, $newBase - $newTaxable);
+                        if ($cessPercent > 0) {
+                            $newCess = (int) round(($newTaxable * $cessPercent) / 100);
+                            $newGst = max(0, $totalTax - $newCess);
+                        } else {
+                            $newCess = 0;
+                            $newGst = $totalTax;
+                        }
+                    } else {
+                        $newTaxable = $newBase;
+                        $newGst = 0;
+                        $newCess = 0;
+                    }
+                } else {
+                    $newTaxable = max(0, $oldTaxable + $alloc);
+                    $newGst = $gstPercent > 0 ? (int) round(($newTaxable * $gstPercent) / 100) : 0;
+                    $newCess = $cessPercent > 0 ? (int) round(($newTaxable * $cessPercent) / 100) : 0;
+                }
+
+                $newCgst = 0;
+                $newSgst = 0;
+                $newIgst = 0;
+                if ($isInterState) {
+                    $newIgst = $newGst;
+                } else {
+                    $newCgst = (int) round($newGst / 2);
+                    $newSgst = $newGst - $newCgst;
+                }
+
+                $taxableSubtotalPaise += $newTaxable - $oldTaxable;
+                $cgstTotalPaise += $newCgst - $oldCgst;
+                $sgstTotalPaise += $newSgst - $oldSgst;
+                $igstTotalPaise += $newIgst - $oldIgst;
+                $cessTotalPaise += $newCess - $oldCess;
+                $assessableTaxDeltaPaise +=
+                    ($newCgst + $newSgst + $newIgst + $newCess) - ($oldCgst + $oldSgst + $oldIgst + $oldCess);
+
+                $lineTaxablePaiseList[$i] = $newTaxable;
+                $lineCgstPaiseList[$i] = $newCgst;
+                $lineSgstPaiseList[$i] = $newSgst;
+                $lineIgstPaiseList[$i] = $newIgst;
+                $lineCessPaiseList[$i] = $newCess;
+
+                $hsn = trim($pl['lineInput']['hsn_code'] ?? '30049099');
+                $hsnKey = "{$hsn}_{$gstPercent}_{$cessPercent}";
+                if (isset($hsnMap[$hsnKey])) {
+                    $hsnMap[$hsnKey]['taxablePaise'] += $newTaxable - $oldTaxable;
+                    $hsnMap[$hsnKey]['cgstPaise'] += $newCgst - $oldCgst;
+                    $hsnMap[$hsnKey]['sgstPaise'] += $newSgst - $oldSgst;
+                    $hsnMap[$hsnKey]['igstPaise'] += $newIgst - $oldIgst;
+                    $hsnMap[$hsnKey]['cessPaise'] += $newCess - $oldCess;
+                }
+
+                $newTaxTotal = $newCgst + $newSgst + $newIgst + $newCess;
+                $calculatedLines[$i]['taxable_amount'] = self::fromPaise($newTaxable);
+                $calculatedLines[$i]['cgst_amount'] = self::fromPaise($newCgst);
+                $calculatedLines[$i]['sgst_amount'] = self::fromPaise($newSgst);
+                $calculatedLines[$i]['igst_amount'] = self::fromPaise($newIgst);
+                $calculatedLines[$i]['cess_amount'] = self::fromPaise($newCess);
+                $calculatedLines[$i]['total_tax'] = self::fromPaise($newTaxTotal);
+                $calculatedLines[$i]['total_amount'] = self::fromPaise($newTaxable + $newTaxTotal);
+            }
+
+            $goodsTotalTaxPaise += $assessableTaxDeltaPaise;
         }
 
         foreach ($calculatedLines as $i => $line) {

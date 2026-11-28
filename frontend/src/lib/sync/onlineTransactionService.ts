@@ -12,6 +12,11 @@ import { stateCodeOf, stateLabel } from "../gst/stateCodes";
 import { parseBusinessRuleError, type BusinessRuleErrorPayload } from "../errors/businessRuleError";
 import { billingTenderService, type PaymentTenderLine } from "../billing/billingTenderService";
 import { withoutPharmacistPin } from "../billing/pharmacistGate";
+import {
+  cacheServerInvoiceCharges,
+  chargesFromPayload,
+  postInvoiceCharges,
+} from "../billing/invoiceCharges";
 
 export type ConnectionState = "online" | "slow" | "offline";
 
@@ -88,6 +93,8 @@ export interface OnlineInvoicePayload {
   /** APR-003: the grant an approver minted for this bill, redeemed on save. */
   approval_token?: string;
   approval_reason?: string;
+  /** EXP-02: income ledgers keyed below the item table, already resolved against this store. */
+  charges?: Record<string, unknown>[];
   items: OnlineInvoiceLinePayload[];
 }
 
@@ -496,6 +503,8 @@ export class OnlineTransactionService {
       stState
     );
 
+    const chargeLines = chargesFromPayload(payload.charges);
+
     const docTaxes = calculateDocumentTaxes({
       store_state: stState,
       customer_gstin: payload.customer_gstin,
@@ -525,6 +534,7 @@ export class OnlineTransactionService {
       },
       auto_round_off: payload.manual_round_off === undefined || payload.manual_round_off === null,
       manual_round_off: payload.manual_round_off !== undefined ? payload.manual_round_off : null,
+      charges: chargeLines.length > 0 ? chargeLines : undefined,
     });
 
     const lineRecords: any[] = [];
@@ -699,6 +709,20 @@ export class OnlineTransactionService {
       });
     }
 
+    if (chargeLines.length > 0) {
+      const itemIdsByLine: Record<string, string> = {};
+      lineRecords.forEach((rec, idx) => {
+        itemIdsByLine[`L${idx}`] = rec.id;
+      });
+      await postInvoiceCharges({
+        invoiceId,
+        charges: chargeLines,
+        result: docTaxes,
+        itemIdsByLine,
+        createdBy: payload.salesperson_id || undefined,
+      });
+    }
+
     if (creditPortion > 0 && payload.customer_id) {
       const existingCust = await sqliteStorage.findById<any>("customers", payload.customer_id);
       if (existingCust) {
@@ -855,6 +879,11 @@ export class OnlineTransactionService {
           }
         }
       }
+    }
+
+    // The server's charge rows are the ones that priced the accepted bill, so the till keeps them.
+    if (serverInvoice.charges && Array.isArray(serverInvoice.charges)) {
+      await cacheServerInvoiceCharges(serverInvoice.charges, canonicalId, storeId);
     }
 
     // Upsert payments in local cache

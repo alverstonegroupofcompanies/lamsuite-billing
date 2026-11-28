@@ -179,6 +179,18 @@ export const gstr1SummaryReport: ReportModule<any, Gstr1TableRow> = {
       itemsByInvoice.get(item.invoice_id)!.push(item);
     }
 
+    const chargeRows = await sqliteStorage
+      .findAll<Record<string, any>>("invoice_charges")
+      .catch(() => []);
+    const chargesByInvoice = new Map<string, Record<string, any>[]>();
+    for (const charge of chargeRows) {
+      if (Number(charge.include_in_assessable)) continue;
+      if (Math.abs(Number(charge.total_amount) || 0) < 0.005) continue;
+      const key = String(charge.invoice_id);
+      if (!chargesByInvoice.has(key)) chargesByInvoice.set(key, []);
+      chargesByInvoice.get(key)!.push(charge);
+    }
+
     const inRange = allInvoices.filter(
       (inv) =>
         inv.status !== "cancelled" &&
@@ -234,6 +246,21 @@ export const gstr1SummaryReport: ReportModule<any, Gstr1TableRow> = {
         const taxTot = Number(inv.tax_total) || 0;
         const sub = Number(inv.subtotal) || (inv.grand_total - taxTot);
         rateMap.set(12, { taxable: sub, cgst: taxTot / 2, sgst: taxTot / 2, igst: 0 });
+      }
+
+      // EXP-02: an income ledger taxed at its own rate is a supply at that rate.
+      // Its base and tax ride in the invoice header, so without this row the table
+      // no longer adds up to the invoice value printed beside it.
+      for (const charge of chargesByInvoice.get(inv.id) || []) {
+        const r = Math.round(Number(charge.gst_percent) || 0);
+        if (!rateMap.has(r)) {
+          rateMap.set(r, { taxable: 0, cgst: 0, sgst: 0, igst: 0 });
+        }
+        const rec = rateMap.get(r)!;
+        rec.taxable += Number(charge.taxable_amount) || 0;
+        rec.cgst += Number(charge.cgst_amount) || 0;
+        rec.sgst += Number(charge.sgst_amount) || 0;
+        rec.igst += Number(charge.igst_amount) || 0;
       }
 
       for (const [rate, vals] of rateMap.entries()) {

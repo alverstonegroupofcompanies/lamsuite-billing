@@ -657,4 +657,57 @@ class PurchaseChargePostingTest extends TestCase
             'PUR-012: the expense register must hold taxable + non-creditable tax, nothing else'
         );
     }
+
+    /**
+     * Tally-style ledger with "include in assessable value": the charge joins the goods line's
+     * taxable value and GST is charged at the item's own rate (12%), never the ledger's 18%.
+     * The posted row records the rule it was priced under, because the ledger's switch may be
+     * flipped later and that must not restate this bill (PUR-016).
+     */
+    public function test_assessable_ledger_spreads_into_goods_value_and_records_its_rule(): void
+    {
+        MasterLookup::create([
+            'store_id' => $this->store->id,
+            'type' => 'charge_head',
+            'name' => 'Assessable Handling',
+            'code' => 'ASSESS',
+            'config' => [
+                'ledger_type' => 'expense',
+                'gst_percent' => 18,
+                'include_in_assessable' => true,
+                'allowed_sign' => 'positive',
+                'default_treatment' => 'add_to_cost',
+                'default_spread_method' => 'value',
+                'default_itc_eligibility' => 'eligible',
+            ],
+            'is_active' => true,
+        ]);
+
+        $purchase = $this->postBill([
+            'invoice_number' => 'CPC-ASSESS',
+            'charges' => [$this->charge('ASSESS', 100)],
+        ]);
+
+        // Goods 10,000 + handling 100, taxed at the item's 12%: 10,100 + 1,212.
+        $this->assertEqualsWithDelta(11312.0, (float) $purchase->grand_total, 0.005);
+        $this->assertEqualsWithDelta(1212.0, (float) $purchase->tax_total, 0.005);
+
+        $item = $purchase->items->first();
+        $this->assertEqualsWithDelta(10100.0, (float) $item->taxable_amount, 0.005,
+            'the charge joins the goods line\'s taxable value');
+        // The share is inside the taxable value, so the batch cost carries the same ₹1 per unit.
+        $this->assertEqualsWithDelta(101.0, (float) $item->landed_unit_cost, 0.005);
+
+        $charge = $this->chargeRow('ASSESS');
+        $this->assertNotNull($charge);
+        $this->assertTrue($charge->isInAssessableValue(),
+            'the posted row keeps the rule it was priced under');
+        $this->assertSame('add_to_cost', $charge->treatment);
+        $this->assertEqualsWithDelta(0.0, (float) $charge->gst_percent, 0.005,
+            'an assessable charge is never taxed at its own rate');
+        $this->assertEqualsWithDelta(0.0, $this->taxOf($charge), 0.005);
+        $this->assertEqualsWithDelta(100.0, (float) $charge->taxable_amount, 0.005);
+        $this->assertEqualsWithDelta(100.0, (float) $charge->allocated_amount, 0.005);
+        $this->assertTrue($charge->isInPayable());
+    }
 }

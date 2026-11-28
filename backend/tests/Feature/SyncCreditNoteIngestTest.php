@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Counter;
 use App\Models\Invoice;
+use App\Models\InvoiceCharge;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockLedgerEntry;
@@ -532,5 +533,155 @@ class SyncCreditNoteIngestTest extends TestCase
 
         $cancel = StockLedgerEntry::where('event_type', 'CREDIT_NOTE_CANCEL')->firstOrFail();
         $this->assertEqualsWithDelta(-1.0, (float) $cancel->qty_delta, 0.001);
+    }
+
+    public function test_a_credit_note_returns_the_income_ledger_pro_rata(): void
+    {
+        // Ten tablets at Rs 100.00 + 12%, courier Rs 100.00 + 18% collected on the bill.
+        $sale = $this->withHeader('X-Store-Id', $this->store->id)->postJson('/api/invoices', [
+            'counter_code' => 'C01',
+            'customer_name' => 'Return Customer',
+            'payment_mode' => 'Cash',
+            'items' => [[
+                'product_id' => $this->product->id,
+                'batch_id' => $this->batch->id,
+                'qty' => 10,
+                'units_per_pack' => 1,
+                'unit_price' => 100.00,
+                'gst_percent' => 12.00,
+            ]],
+            'charges' => [[
+                'external_id' => 'chg_cn_sale',
+                'head_code' => 'COURIER',
+                'amount' => 100,
+                'gst_percent' => 18,
+            ]],
+        ]);
+        $sale->assertStatus(201);
+        $originalId = $sale->json('invoice.id');
+
+        $note = $this->creditNote([
+            'id' => 'sr_cn_prorata',
+            'invoice_number' => 'SR-PRORATA-1',
+            'original_invoice_id' => $originalId,
+            'original_invoice_number' => $sale->json('invoice.invoice_number'),
+            'paid_amount' => 628.00,
+            'items' => [[
+                'product_id' => $this->product->id,
+                'product_name' => $this->product->name,
+                'batch_no' => 'BCH-CN-1',
+                'qty' => 5,
+                'loose_qty' => 0,
+                'units_per_pack' => 1,
+                'unit_price' => 100.00,
+                'gst_percent' => 12,
+            ]],
+        ]);
+        $this->push($note);
+
+        $stored = Invoice::where('invoice_number', 'SR-PRORATA-1')->firstOrFail();
+
+        // Half the goods come back, so half the courier comes back with them:
+        // goods ₹500 → ₹560, courier ₹50 → ₹59, note ₹619.00.
+        $this->assertEqualsWithDelta(550.00, (float) $stored->taxable_subtotal, 0.01);
+        $this->assertEqualsWithDelta(69.00, (float) $stored->tax_total, 0.01);
+        $this->assertEqualsWithDelta(619.00, (float) $stored->grand_total, 0.01);
+
+        $row = InvoiceCharge::where('invoice_id', $stored->id)->firstOrFail();
+        $this->assertSame('COURIER', $row->head_code);
+        $this->assertSame('return_reversal', $row->source);
+        $this->assertEqualsWithDelta(-50.0, (float) $row->amount, 0.01);
+        $this->assertEqualsWithDelta(-50.0, (float) $row->taxable_amount, 0.01);
+        $this->assertEqualsWithDelta(-4.5, (float) $row->cgst_amount, 0.01);
+        $this->assertEqualsWithDelta(-4.5, (float) $row->sgst_amount, 0.01);
+        $this->assertEqualsWithDelta(-59.0, (float) $row->total_amount, 0.01);
+
+        // The sale keeps every rupee it collected.
+        $original = Invoice::findOrFail($originalId);
+        $this->assertEqualsWithDelta(1000.00, (float) $original->taxable_subtotal, 0.01);
+        $this->assertEqualsWithDelta(1238.00, (float) $original->grand_total, 0.01);
+
+        // A retry is the same note, not a second reversal.
+        $this->push($note);
+        $this->assertSame(1, InvoiceCharge::where('invoice_id', $stored->id)->count());
+        $this->assertEqualsWithDelta(619.00, (float) $stored->fresh()->grand_total, 0.01);
+    }
+
+    public function test_a_second_note_never_credits_more_than_the_ledger_charged(): void
+    {
+        $sale = $this->withHeader('X-Store-Id', $this->store->id)->postJson('/api/invoices', [
+            'counter_code' => 'C01',
+            'customer_name' => 'Return Customer',
+            'payment_mode' => 'Cash',
+            'items' => [[
+                'product_id' => $this->product->id,
+                'batch_id' => $this->batch->id,
+                'qty' => 10,
+                'units_per_pack' => 1,
+                'unit_price' => 100.00,
+                'gst_percent' => 12.00,
+            ]],
+            'charges' => [[
+                'head_code' => 'COURIER',
+                'amount' => 100,
+                'gst_percent' => 18,
+            ]],
+        ]);
+        $sale->assertStatus(201);
+
+        $partial = $this->creditNote([
+            'id' => 'sr_cn_cap_1',
+            'invoice_number' => 'SR-CAP-1',
+            'original_invoice_id' => $sale->json('invoice.id'),
+            'original_invoice_number' => $sale->json('invoice.invoice_number'),
+            'items' => [[
+                'product_id' => $this->product->id,
+                'product_name' => $this->product->name,
+                'batch_no' => 'BCH-CN-1',
+                'qty' => 5,
+                'loose_qty' => 0,
+                'units_per_pack' => 1,
+                'unit_price' => 100.00,
+                'gst_percent' => 12,
+            ]],
+        ]);
+        $this->push($partial);
+
+        // The last five tablets come back too; the courier can only give back what is left.
+        $final = $this->creditNote([
+            'id' => 'sr_cn_cap_2',
+            'invoice_number' => 'SR-CAP-2',
+            'original_invoice_id' => $sale->json('invoice.id'),
+            'original_invoice_number' => $sale->json('invoice.invoice_number'),
+            'items' => [[
+                'product_id' => $this->product->id,
+                'product_name' => $this->product->name,
+                'batch_no' => 'BCH-CN-1',
+                'qty' => 5,
+                'loose_qty' => 0,
+                'units_per_pack' => 1,
+                'unit_price' => 100.00,
+                'gst_percent' => 12,
+            ]],
+        ]);
+        $this->push($final);
+
+        $first = Invoice::where('invoice_number', 'SR-CAP-1')->firstOrFail();
+        $second = Invoice::where('invoice_number', 'SR-CAP-2')->firstOrFail();
+
+        $firstCharge = InvoiceCharge::where('invoice_id', $first->id)->firstOrFail();
+        $secondCharge = InvoiceCharge::where('invoice_id', $second->id)->firstOrFail();
+        // ₹50 base + 18% each time: ₹59 back per note.
+        $this->assertEqualsWithDelta(-59.0, (float) $firstCharge->total_amount, 0.01);
+        $this->assertEqualsWithDelta(-59.0, (float) $secondCharge->total_amount, 0.01);
+
+        // The two notes together give back exactly the ₹100 the bill charged, never more.
+        $this->assertEqualsWithDelta(
+            -100.0,
+            (float) InvoiceCharge::where('source', 'return_reversal')
+                ->where('store_id', $this->store->id)
+                ->sum('taxable_amount'),
+            0.01
+        );
     }
 }

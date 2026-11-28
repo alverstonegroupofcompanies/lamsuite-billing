@@ -116,6 +116,12 @@ export interface ChargeDraftRow {
   paid_to_label: string;
   note: string;
   /**
+   * Carried from the ledger's "include in assessable value": the charge joins each line's
+   * taxable value and the goods are taxed at their own rate instead of the charge's. Stored
+   * on the row so the posted bill keeps the rule it was priced under.
+   */
+  include_in_assessable: boolean;
+  /**
    * Cells the operator set by hand. Switching head re-prices the rest of the row from the new
    * head's presets, and an override the operator typed must survive that — otherwise one Space
    * on the head silently changes what the charge does to stock or to ITC.
@@ -128,18 +134,20 @@ const newId = (): string => `chg_${Date.now()}_${Math.random().toString(16).slic
 
 /** A fresh row, preset from the head so the grid is usable with keystrokes alone. */
 export function blankChargeRow(head?: ChargeHeadMaster | null, externalId = newId()): ChargeDraftRow {
+  const assessable = head?.include_in_assessable === true;
   return {
     external_id: externalId,
     head_code: head?.code || "",
     amount: null,
-    gst_percent: 0,
-    treatment: head?.default_treatment || "add_to_cost",
+    gst_percent: assessable ? 0 : head?.gst_percent || 0,
+    treatment: assessable ? "add_to_cost" : head?.default_treatment || "add_to_cost",
     spread_method: head?.default_spread_method || "value",
     itc_eligibility: head?.default_itc_eligibility || "eligible",
     is_rcm: false,
     paid_separately: false,
     paid_to_label: "",
     note: "",
+    include_in_assessable: assessable,
     touched: [],
     source: "manual",
   };
@@ -179,6 +187,7 @@ export function chargeRowToDraft(charge: {
   paid_separately?: number | boolean | null;
   paid_to_label?: string | null;
   note?: string | null;
+  include_in_assessable?: number | boolean | null;
   source?: string | null;
 }): ChargeDraftRow {
   const on = (value: unknown) => value === 1 || value === true || value === "1";
@@ -201,6 +210,7 @@ export function chargeRowToDraft(charge: {
     paid_separately: on(charge.paid_separately),
     paid_to_label: String(charge.paid_to_label || ""),
     note: String(charge.note || ""),
+    include_in_assessable: on(charge.include_in_assessable),
     touched: [
       "head_code",
       "amount",
@@ -237,6 +247,7 @@ export function draftsToInputs(
       paid_separately: row.paid_separately,
       paid_to_label: row.paid_separately ? row.paid_to_label || null : null,
       note: row.note || null,
+      include_in_assessable: row.include_in_assessable,
       place_of_supply: placeOfSupply ?? null,
       source: row.source,
     }));
@@ -427,10 +438,23 @@ export class PurchaseChargesKeyboardEngine {
     this.touch(column);
   }
 
-  /** Where a typed head code went, so the grid can say why a keystroke did nothing. */
+  /**
+   * Where a typed head code went, so the grid can say why a keystroke did nothing. The assessable
+   * flag always follows the head: it is a property of the ledger, and an assessable charge is an
+   * add-to-cost by definition — its GST is the goods' own rate, not the charge's.
+   */
   private applyHead(row: ChargeDraftRow, head: ChargeHeadMaster): void {
     row.head_code = head.code;
-    if (!row.touched.includes("treatment")) row.treatment = head.default_treatment;
+    row.include_in_assessable = head.include_in_assessable === true;
+    if (row.include_in_assessable) {
+      row.treatment = "add_to_cost";
+      row.gst_percent = 0;
+    } else if (!row.touched.includes("gst_percent")) {
+      row.gst_percent = head.gst_percent || 0;
+    }
+    if (!row.include_in_assessable && !row.touched.includes("treatment")) {
+      row.treatment = head.default_treatment;
+    }
     if (!row.touched.includes("spread_method")) row.spread_method = head.default_spread_method;
     if (!row.touched.includes("itc_eligibility")) {
       row.itc_eligibility = head.default_itc_eligibility;

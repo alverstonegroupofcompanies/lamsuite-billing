@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Product;
+use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Stock\StockLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,8 +12,10 @@ use Illuminate\Validation\ValidationException;
 
 class ProductController
 {
-    public function __construct(private StockLedgerService $stockLedger)
-    {
+    public function __construct(
+        private StockLedgerService $stockLedger,
+        private MasterSyncNotifier $mastersChanged
+    ) {
     }
 
     public function index(Request $request): JsonResponse
@@ -56,6 +59,8 @@ class ProductController
         }
 
         $product = Product::create($validated + ['store_id' => $storeId]);
+        $this->mastersChanged->notify($storeId, 'product', (string) $product->id, 'created');
+
         return response()->json($product, 201);
     }
 
@@ -103,6 +108,8 @@ class ProductController
         }
 
         $product->update($validated);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id);
+
         return response()->json($product);
     }
 
@@ -110,6 +117,8 @@ class ProductController
     {
         $product = $this->findScopedProduct($request, $id);
         $product->update(['is_active' => false]);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'archived');
+
         return response()->json(['success' => true]);
     }
 
@@ -133,6 +142,8 @@ class ProductController
 
             return $batch;
         });
+
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_added');
 
         return response()->json($batch, 201);
     }

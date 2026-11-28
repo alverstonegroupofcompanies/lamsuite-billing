@@ -36,6 +36,18 @@ export class GstStatutoryExporter {
   ): Promise<ExportResult> {
     const invoices = await sqliteStorage.findAll<any>("invoices");
     const invoiceItems = await sqliteStorage.findAll<any>("invoice_items");
+    const invoiceCharges = await sqliteStorage.findAll<any>("invoice_charges").catch(() => []);
+
+    // EXP-02: only own-rate ledgers are supplies of their own; an assessable one is
+    // already inside the item values and would be declared twice.
+    const chargesByInvoice = new Map<string, any[]>();
+    for (const charge of invoiceCharges) {
+      if (Number(charge.include_in_assessable)) continue;
+      if (Math.abs(Number(charge.total_amount) || 0) < 0.005) continue;
+      const key = String(charge.invoice_id);
+      if (!chargesByInvoice.has(key)) chargesByInvoice.set(key, []);
+      chargesByInvoice.get(key)!.push(charge);
+    }
 
     // Filter date range
     const rangeInvoices = invoices.filter((inv) => {
@@ -82,6 +94,15 @@ export class GstStatutoryExporter {
       } else {
         const rate = inv.tax_total > 0 && inv.subtotal > 0 ? Math.round((inv.tax_total / inv.subtotal) * 100) : 0;
         rateGroups.set(rate, { taxable: Number(inv.taxable_subtotal || inv.subtotal || 0), cess: Number(inv.cess_total || 0) });
+      }
+
+      // An income ledger taxed at its own rate supplies the goods' invoice at that rate.
+      for (const charge of chargesByInvoice.get(inv.id) || []) {
+        const rate = Number(charge.gst_percent || 0);
+        const grp = rateGroups.get(rate) || { taxable: 0, cess: 0 };
+        grp.taxable += Number(charge.taxable_amount) || 0;
+        grp.cess += Number(charge.cess_amount) || 0;
+        rateGroups.set(rate, grp);
       }
 
       for (const [rate, grp] of rateGroups.entries()) {
@@ -141,6 +162,28 @@ export class GstStatutoryExporter {
       existing.sgst += Number(item.sgst_amount || 0);
       existing.igst += Number(item.igst_amount || 0);
       hsnMap.set(hsn, existing);
+    }
+
+    // EXP-02: own-rate ledgers are published in the HSN/SAC table as their own SAC line.
+    for (const inv of rangeInvoices) {
+      for (const charge of chargesByInvoice.get(inv.id) || []) {
+        const sac = String(charge.sac_code || "").trim() || "OTHER";
+        const existing = hsnMap.get(sac) || {
+          hsn: sac,
+          uqc: "OTH",
+          qty: 0,
+          taxable: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+        };
+
+        existing.taxable += Number(charge.taxable_amount) || 0;
+        existing.cgst += Number(charge.cgst_amount) || 0;
+        existing.sgst += Number(charge.sgst_amount) || 0;
+        existing.igst += Number(charge.igst_amount) || 0;
+        hsnMap.set(sac, existing);
+      }
     }
 
     // Export B2B or Full GSTR-1 dataset

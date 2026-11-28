@@ -36,6 +36,11 @@ export interface PurchaseChargeInput {
   treatment?: ChargeTreatment;
   spread_method?: ChargeSpreadMethod;
   itc_eligibility?: ChargeItcEligibility;
+  /**
+   * The ledger's "include in assessable value": the charge joins each goods line's taxable
+   * value and GST is recomputed at the item's own rate. Carried from the head unless stated.
+   */
+  include_in_assessable?: boolean;
   is_rcm?: boolean;
   paid_separately?: boolean;
   paid_to_label?: string | null;
@@ -55,6 +60,7 @@ export interface ResolvedCharge extends TaxEngineChargeInput {
   note: string | null;
   place_of_supply: string | null;
   source: ChargeSource;
+  include_in_assessable: boolean;
 }
 
 const PAISA = 0.005;
@@ -121,6 +127,10 @@ export function resolveChargesWith(
 
     const seq = resolved.length + 1;
     const externalId = raw.external_id?.trim() || `chg-${head.code}-${amount}`;
+    const includeInAssessable =
+      raw.include_in_assessable === undefined
+        ? head.include_in_assessable === true
+        : Boolean(raw.include_in_assessable);
 
     resolved.push({
       charge_id: externalId,
@@ -132,9 +142,11 @@ export function resolveChargesWith(
       amount,
       gst_percent: Number(raw.gst_percent) || 0,
       cess_percent: Number(raw.cess_percent) || 0,
-      treatment: raw.treatment ?? head.default_treatment,
+      // An assessable charge is always an add-to-cost: its GST is the goods' own rate.
+      treatment: includeInAssessable ? "add_to_cost" : raw.treatment ?? head.default_treatment,
       spread_method: raw.spread_method ?? head.default_spread_method,
       itc_eligibility: raw.itc_eligibility ?? head.default_itc_eligibility,
+      include_in_assessable: includeInAssessable,
       is_rcm: Boolean(raw.is_rcm),
       paid_separately: Boolean(raw.paid_separately),
       paid_to_label: raw.paid_to_label ?? null,
@@ -239,6 +251,7 @@ export function chargePayload(charges: ResolvedCharge[]): Record<string, unknown
     treatment: c.treatment,
     spread_method: c.spread_method,
     itc_eligibility: c.itc_eligibility,
+    include_in_assessable: c.include_in_assessable ? 1 : 0,
     is_rcm: c.is_rcm ? 1 : 0,
     paid_separately: c.paid_separately ? 1 : 0,
     paid_to_label: c.paid_to_label,
@@ -401,6 +414,8 @@ export async function postCharges(args: {
       // CR-C-11: stored with the line, never re-derived from today's policy, so turning the
       // switch on cannot restate a bill that has already been printed (PUR-016).
       in_payable: calculated.in_payable ? 1 : 0,
+      // Same rule for the ledger's assessable switch: what priced this bill is what is stored.
+      include_in_assessable: calculated.include_in_assessable ? 1 : 0,
       paid_to_label: calculated.paid_to_label,
       place_of_supply: charge.place_of_supply,
       sac_code: calculated.sac_code,
@@ -466,6 +481,15 @@ async function writeLandedCost(
       charge_allocation: allocation,
       landed_unit_cost: line.landed_unit_cost,
       effective_unit_cost: line.effective_unit_cost ?? allocation ? line.landed_unit_cost : item.effective_unit_cost,
+      // An assessable charge has already joined this line's taxable value and tax, so the row
+      // carries the engine's line figures — the same ones the server persists for this bill.
+      taxable_amount: line.taxable_amount,
+      cgst_amount: line.cgst_amount,
+      sgst_amount: line.sgst_amount,
+      igst_amount: line.igst_amount,
+      cess_amount: line.cess_amount,
+      tax_amount: line.total_tax,
+      total_amount: line.total_amount,
     });
 
     if (!item.batch_id) continue;

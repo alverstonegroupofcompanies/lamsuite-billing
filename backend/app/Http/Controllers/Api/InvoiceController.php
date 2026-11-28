@@ -267,6 +267,21 @@ class InvoiceController
             // Accepted so the master catalog keeps whatever the till printed, but
             // never the ceiling a line is measured against — that is the MRP on file.
             'items.*.mrp' => 'nullable|numeric|min:0',
+            // EXP-02: income ledgers billed below the item table. A charge is money, never a
+            // stock line; the shared tax engine prices it against the same bill.
+            'charges' => 'nullable|array',
+            'charges.*.external_id' => 'nullable|string|max:64',
+            'charges.*.seq' => 'nullable|integer|min:1',
+            'charges.*.head_code' => 'required|string|max:40',
+            'charges.*.head_name' => 'nullable|string|max:100',
+            'charges.*.note' => 'nullable|string|max:1000',
+            'charges.*.amount' => 'required|numeric',
+            'charges.*.gst_percent' => 'nullable|numeric|min:0|max:100',
+            'charges.*.cess_percent' => 'nullable|numeric|min:0|max:100',
+            'charges.*.spread_method' => 'nullable|in:value,quantity,weight',
+            'charges.*.include_in_assessable' => 'nullable|boolean',
+            'charges.*.place_of_supply' => 'nullable|string|max:10',
+            'charges.*.sac_code' => 'nullable|string|max:20',
             // APR-003..010: the grant that settles what the profile deferred.
             'approval_token' => 'nullable|string|max:128',
             'approval_reason' => 'nullable|string|max:1000',
@@ -293,7 +308,7 @@ class InvoiceController
                 return response()->json([
                     'success' => true,
                     'is_idempotent_replay' => true,
-                    'invoice' => $existing->load(['items', 'payments']),
+                    'invoice' => $existing->load(['items', 'payments', 'charges.allocations']),
                     'message' => 'Invoice retrieved via idempotency token.',
                 ], 200);
             }
@@ -737,6 +752,14 @@ class InvoiceController
                     ];
                 }
 
+                // EXP-02: a charge is only as good as the ledger it belongs to, and a ledger
+                // belongs to exactly one store (R12) — so the income lines are resolved against
+                // this store's own heads before a single row of the bill is written.
+                $chargeService = app(\App\Services\Sales\InvoiceChargeService::class);
+                $engineCharges = !empty($validated['charges'])
+                    ? $chargeService->resolveForStore((int) $storeId, $validated['charges'], $placeOfSupply['label'])
+                    : [];
+
                 $taxDoc = TaxEngine::calculateDocumentTaxes([
                     'store_state' => $storeStateCode,
                     'customer_gstin' => $party ? $party->gstin : ($validated['customer_gstin'] ?? null),
@@ -745,6 +768,7 @@ class InvoiceController
                     'gst_type' => $effectiveGstType,
                     'is_composition' => $isComposition,
                     'lines' => $engineLines,
+                    'charges' => $engineCharges,
                     'bill_discount' => [
                         'type' => !empty($validated['bill_discount_percent']) ? 'percent' : 'amount',
                         'value' => (float)(!empty($validated['bill_discount_percent']) ? $validated['bill_discount_percent'] : ($validated['bill_discount_amount'] ?? 0)),
@@ -752,6 +776,8 @@ class InvoiceController
                     'auto_round_off' => !isset($validated['manual_round_off']),
                     'manual_round_off' => isset($validated['manual_round_off']) ? (float)$validated['manual_round_off'] : null,
                 ]);
+
+                $chargeService->assertStaysPayable($taxDoc);
 
                 $calculatedSubtotal = $taxDoc['gross_subtotal'];
                 $taxableSubtotal = $taxDoc['taxable_subtotal'];
@@ -857,9 +883,10 @@ class InvoiceController
                 }
 
                 // Insert Items & Stock Ledger Entries
+                $itemIdsByLine = [];
                 foreach ($taxDoc['lines'] as $cIdx => $cItem) {
                     $pItem = $processedItems[$cIdx];
-                    InvoiceItem::create([
+                    $invoiceItem = InvoiceItem::create([
                         'invoice_id' => $invoice->id,
                         'product_id' => $pItem['product_id'],
                         'product_name' => $pItem['product_name'],
@@ -887,6 +914,8 @@ class InvoiceController
                         'total_amount' => $cItem['total_amount'],
                     ]);
 
+                    $itemIdsByLine[(string) $cIdx] = (int) $invoiceItem->id;
+
                     StockLedgerEntry::create([
                         'store_id' => $storeId,
                         'product_id' => $pItem['product_id'],
@@ -902,6 +931,19 @@ class InvoiceController
                         'balance_after' => $pItem['batch_ref']->stock_qty,
                         'idempotency_key' => $externalId ? "stk_{$externalId}_{$pItem['batch_ref']->id}" : null,
                     ]);
+                }
+
+                // EXP-02: income ledgers and the shares they attribute to these goods lines.
+                // Nothing here touches stock; the invoice totals already carry this money.
+                if ($engineCharges !== []) {
+                    $chargeService->post(
+                        $invoice,
+                        $engineCharges,
+                        $engineLines,
+                        $taxDoc,
+                        $itemIdsByLine,
+                        $request->user()?->id
+                    );
                 }
 
                 // Redeem gift card tenders atomically with the sale
@@ -1018,7 +1060,7 @@ class InvoiceController
                 );
 
                 return [
-                    'invoice' => $invoice->load(['items', 'payments', 'customer']),
+                    'invoice' => $invoice->load(['items', 'payments', 'charges.allocations', 'customer']),
                     'affected_batches' => $affectedBatchStockUpdates,
                     'temp_mapped_from' => $tempMappedFrom,
                 ];
@@ -1056,6 +1098,10 @@ class InvoiceController
                 'success' => false,
                 'error' => $e->getMessage(),
             ], 422);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            // A refused ledger is the operator's to fix (wrong direction, foreign head, an
+            // all-credit bill), so it must reach the till as a 422 with field messages.
+            throw $e;
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -1066,7 +1112,7 @@ class InvoiceController
 
     public function show(Request $request, string $id): JsonResponse
     {
-        $invoice = $this->findStoreInvoice($request, $id, ['items', 'payments', 'customer']);
+        $invoice = $this->findStoreInvoice($request, $id, ['items', 'payments', 'charges.allocations', 'customer']);
         app(ComplianceService::class)->decorate($invoice);
 
         return response()->json($invoice);

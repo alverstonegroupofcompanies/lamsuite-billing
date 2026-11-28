@@ -63,6 +63,12 @@ export interface TaxEngineChargeInput {
   treatment?: ChargeTreatment;
   spread_method?: ChargeSpreadMethod;
   itc_eligibility?: ChargeItcEligibility;
+  /**
+   * EXP-02: yes means the charge joins each item's taxable value and GST is charged
+   * at the item's own rate — the head's own gst_percent is ignored. No keeps the
+   * legacy path where the charge is taxed at its own rate as its own line.
+   */
+  include_in_assessable?: boolean;
   is_rcm?: boolean;
   paid_separately?: boolean;
   /**
@@ -109,6 +115,7 @@ export interface TaxEngineCalculatedCharge {
   itc_eligibility: ChargeItcEligibility;
   creditable_tax: number;
   non_creditable_tax: number;
+  include_in_assessable: boolean;
   is_rcm: boolean;
   paid_separately: boolean;
   paid_to_label: string | null;
@@ -465,6 +472,12 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
   const calculatedLines: TaxEngineCalculatedLine[] = [];
   const lineTaxablePaiseList: number[] = [];
   const lineTotalUnitsList: number[] = [];
+  // Kept so an assessable charge can re-open a line after the charge loop (EXP-02).
+  const lineDiscountedBasePaiseList: number[] = [];
+  const lineCgstPaiseList: number[] = [];
+  const lineSgstPaiseList: number[] = [];
+  const lineIgstPaiseList: number[] = [];
+  const lineCessPaiseList: number[] = [];
   let taxableSubtotalPaise = 0;
   let cgstTotalPaise = 0;
   let sgstTotalPaise = 0;
@@ -542,6 +555,11 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
     taxableSubtotalPaise += taxablePaise;
     lineTaxablePaiseList.push(taxablePaise);
     lineTotalUnitsList.push(pl.totalUnits);
+    lineDiscountedBasePaiseList.push(discountedBasePaise);
+    lineCgstPaiseList.push(cgstPaise);
+    lineSgstPaiseList.push(sgstPaise);
+    lineIgstPaiseList.push(igstPaise);
+    lineCessPaiseList.push(cessPaise);
     cgstTotalPaise += cgstPaise;
     sgstTotalPaise += sgstPaise;
     igstTotalPaise += igstPaise;
@@ -606,9 +624,13 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
 
   // 4. Purchase charges (CR-C): each charge is taxed by this same engine, then an
   //    add-to-cost charge is spread across this bill's item lines in whole paisa.
-  const goodsTotalTaxPaise = cgstTotalPaise + sgstTotalPaise + igstTotalPaise + cessTotalPaise;
+  let goodsTotalTaxPaise = cgstTotalPaise + sgstTotalPaise + igstTotalPaise + cessTotalPaise;
   const chargeCount = preLines.length;
   const lineChargeAllocPaise: number[] = new Array(chargeCount).fill(0);
+  // EXP-02: assessable charge money per line, applied after the loop so every charge
+  // is spread over the same pre-charge basis and later charges cannot drift.
+  const assessableAllocPaise: number[] = new Array(chargeCount).fill(0);
+  let assessableTaxDeltaPaise = 0;
   const calculatedCharges: TaxEngineCalculatedCharge[] = [];
   const chargeSacMap = new Map<string, {
     hsn: string;
@@ -636,6 +658,43 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
   // bill it into the payable — its supplier's printed bill includes it — and then it joins the
   // goods money exactly like any other charge (CR-C-11).
   const separatelyPaidInPayable = Boolean(input.separately_paid_in_payable);
+
+  // One charge's spread basis: line values, quantities or weights. A mixed weight
+  // basis is forbidden (CR-C D1), so a single missing weight falls the whole charge
+  // back to value rather than weighting some lines zero.
+  const pickSpreadBasis = (method: ChargeSpreadMethod) => {
+    let basis: number[] = [];
+    let used: SpreadBasis = "value";
+    let fallback: ChargeSpreadFallback | null = null;
+    const missingWeight: string[] = [];
+
+    if (method === "weight") {
+      let hasWeightForAll = true;
+      for (let i = 0; i < chargeCount; i++) {
+        const weight = preLines[i].lineInput.gross_weight_kg;
+        if (weight === undefined || weight === null || weight === "" || Number(weight) <= 0) {
+          hasWeightForAll = false;
+          missingWeight.push(preLines[i].lineInput.line_id || `L${i + 1}`);
+        }
+        basis.push(Math.max(0, Number(weight) || 0));
+      }
+      if (hasWeightForAll) {
+        used = "weight";
+      } else {
+        used = "value";
+        fallback = "missing_weight";
+        basis = lineTaxablePaiseList;
+      }
+    } else if (method === "quantity") {
+      used = "quantity";
+      basis = lineTotalUnitsList;
+    } else {
+      used = "value";
+      basis = lineTaxablePaiseList;
+    }
+
+    return { basis, used, fallback, missingWeight };
+  };
 
   for (const charge of input.charges || []) {
     const taxablePaise = toPaise(charge.amount);
@@ -666,6 +725,65 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
     const totalTaxPaise = cgstPaise + sgstPaise + igstPaise + cessPaise;
     const totalAmountPaise = taxablePaise + totalTaxPaise;
 
+    // EXP-02 "spread & recompute": the charge joins each item's taxable value and GST
+    // is charged at the item's own rate, so it is never its own taxed line and its own
+    // gst_percent is ignored. With no lines there is nothing to spread into and the
+    // money must not vanish, so it falls through to the legacy own-rate line below.
+    if (charge.include_in_assessable === true && chargeCount > 0) {
+      const assessed = pickSpreadBasis(charge.spread_method || "value");
+      const split = allocateByBasis(Math.abs(taxablePaise), assessed.basis);
+      const allocations: TaxEngineChargeAllocation[] = [];
+
+      for (let i = 0; i < chargeCount; i++) {
+        const allocPaise = sign * split.allocations[i];
+        assessableAllocPaise[i] += allocPaise;
+        allocations.push({
+          line_id: preLines[i].lineInput.line_id,
+          product_id: preLines[i].lineInput.product_id,
+          product_name: preLines[i].lineInput.product_name,
+          allocated_amount: fromPaise(allocPaise),
+          is_remainder_paisa: split.recipients[i],
+        });
+      }
+
+      calculatedCharges.push({
+        charge_id: charge.charge_id,
+        head_code: charge.head_code,
+        head_name: charge.head_name,
+        sac_code: charge.sac_code ?? null,
+        note: charge.note ?? null,
+        amount: fromPaise(taxablePaise),
+        treatment: "add_to_cost",
+        spread_method: charge.spread_method || "value",
+        spread_basis_used: assessed.used,
+        spread_fallback_reason: assessed.fallback,
+        lines_without_weight: assessed.missingWeight,
+        gst_rate: 0,
+        cgst_rate: 0,
+        sgst_rate: 0,
+        igst_rate: 0,
+        cess_rate: 0,
+        taxable_amount: fromPaise(taxablePaise),
+        cgst_amount: 0,
+        sgst_amount: 0,
+        igst_amount: 0,
+        cess_amount: 0,
+        total_tax: 0,
+        total_amount: fromPaise(taxablePaise),
+        itc_eligibility: charge.itc_eligibility || "eligible",
+        creditable_tax: 0,
+        non_creditable_tax: 0,
+        include_in_assessable: true,
+        is_rcm: Boolean(charge.is_rcm),
+        paid_separately: Boolean(charge.paid_separately),
+        paid_to_label: charge.paid_to_label ?? null,
+        in_payable: true,
+        expense_posting: 0,
+        allocations,
+      });
+      continue;
+    }
+
     const treatment: ChargeTreatment = charge.treatment === "expense" ? "expense" : "add_to_cost";
     const paidSeparately = Boolean(charge.paid_separately);
     // A reversal line carries the answer the bill it gives back was posted under, so it keeps that
@@ -691,34 +809,12 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
     if (treatment === "add_to_cost" && chargeCount > 0) {
       // Non-creditable tax cannot be claimed back, so it is capitalised with the charge.
       const spreadAmountPaise = taxablePaise + nonCreditableTaxPaise;
-      let basis: number[] = [];
-      if (spreadMethod === "weight") {
-        let hasWeightForAll = true;
-        for (let i = 0; i < chargeCount; i++) {
-          const weight = preLines[i].lineInput.gross_weight_kg;
-          if (weight === undefined || weight === null || weight === "" || Number(weight) <= 0) {
-            hasWeightForAll = false;
-            linesWithoutWeight.push(preLines[i].lineInput.line_id || `L${i + 1}`);
-          }
-          basis.push(Math.max(0, Number(weight) || 0));
-        }
-        if (hasWeightForAll) {
-          spreadBasisUsed = "weight";
-        } else {
-          // A mixed basis is forbidden: the whole charge falls back to value.
-          spreadBasisUsed = "value";
-          spreadFallbackReason = "missing_weight";
-          basis = lineTaxablePaiseList;
-        }
-      } else if (spreadMethod === "quantity") {
-        spreadBasisUsed = "quantity";
-        basis = lineTotalUnitsList;
-      } else {
-        spreadBasisUsed = "value";
-        basis = lineTaxablePaiseList;
-      }
+      const picked = pickSpreadBasis(spreadMethod);
+      spreadBasisUsed = picked.used;
+      spreadFallbackReason = picked.fallback;
+      linesWithoutWeight.push(...picked.missingWeight);
 
-      const split = allocateByBasis(Math.abs(spreadAmountPaise), basis);
+      const split = allocateByBasis(Math.abs(spreadAmountPaise), picked.basis);
       for (let i = 0; i < chargeCount; i++) {
         const allocPaise = sign * split.allocations[i];
         lineChargeAllocPaise[i] += allocPaise;
@@ -800,6 +896,7 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
       itc_eligibility: charge.itc_eligibility || "eligible",
       creditable_tax: fromPaise(creditableTaxPaise),
       non_creditable_tax: fromPaise(nonCreditableTaxPaise),
+      include_in_assessable: false,
       is_rcm: Boolean(charge.is_rcm),
       paid_separately: paidSeparately,
       paid_to_label: charge.paid_to_label ?? null,
@@ -807,6 +904,106 @@ export function calculateDocumentTaxes(input: TaxEngineDocumentInput): TaxEngine
       expense_posting: fromPaise(expensePostingPaise),
       allocations,
     });
+  }
+
+  // EXP-02: apply the assessable money to each line and recompute that line's GST at
+  // its own rate. The line's taxable value rises by its share; the tax delta lands in
+  // the goods totals and the line's own HSN bucket — never a SAC row of its own.
+  if (assessableAllocPaise.some((alloc) => alloc !== 0)) {
+    for (let i = 0; i < calculatedLines.length; i++) {
+      const alloc = assessableAllocPaise[i];
+      if (!alloc) continue;
+
+      const pl = preLines[i];
+      const gstPct = isComposition
+        ? 0
+        : Math.max(0, Number(pl.lineInput.gst_percent ?? (pl.lineInput as any).gst_rate) || 0);
+      const cessPct = isComposition
+        ? 0
+        : Math.max(0, Number(pl.lineInput.cess_percent ?? (pl.lineInput as any).cess_rate) || 0);
+      const combinedPct = gstPct + cessPct;
+
+      const oldTaxable = lineTaxablePaiseList[i];
+      const oldCgst = lineCgstPaiseList[i];
+      const oldSgst = lineSgstPaiseList[i];
+      const oldIgst = lineIgstPaiseList[i];
+      const oldCess = lineCessPaiseList[i];
+
+      let newTaxable: number;
+      let newGst: number;
+      let newCess: number;
+
+      if (pl.isInclusive) {
+        // An inclusive line's price already covers everything; the share joins the
+        // inclusive base and is split back out at the item's rate.
+        const newBase = Math.max(0, lineDiscountedBasePaiseList[i] + alloc);
+        if (combinedPct > 0) {
+          newTaxable = Math.round(newBase / (1 + combinedPct / 100));
+          const totalTax = Math.max(0, newBase - newTaxable);
+          if (cessPct > 0) {
+            newCess = Math.round((newTaxable * cessPct) / 100);
+            newGst = Math.max(0, totalTax - newCess);
+          } else {
+            newCess = 0;
+            newGst = totalTax;
+          }
+        } else {
+          newTaxable = newBase;
+          newGst = 0;
+          newCess = 0;
+        }
+      } else {
+        newTaxable = Math.max(0, oldTaxable + alloc);
+        newGst = gstPct > 0 ? Math.round((newTaxable * gstPct) / 100) : 0;
+        newCess = cessPct > 0 ? Math.round((newTaxable * cessPct) / 100) : 0;
+      }
+
+      let newCgst = 0;
+      let newSgst = 0;
+      let newIgst = 0;
+      if (isInterState) {
+        newIgst = newGst;
+      } else {
+        newCgst = Math.round(newGst / 2);
+        newSgst = newGst - newCgst;
+      }
+
+      taxableSubtotalPaise += newTaxable - oldTaxable;
+      cgstTotalPaise += newCgst - oldCgst;
+      sgstTotalPaise += newSgst - oldSgst;
+      igstTotalPaise += newIgst - oldIgst;
+      cessTotalPaise += newCess - oldCess;
+      assessableTaxDeltaPaise +=
+        newCgst + newSgst + newIgst + newCess - (oldCgst + oldSgst + oldIgst + oldCess);
+
+      lineTaxablePaiseList[i] = newTaxable;
+      lineCgstPaiseList[i] = newCgst;
+      lineSgstPaiseList[i] = newSgst;
+      lineIgstPaiseList[i] = newIgst;
+      lineCessPaiseList[i] = newCess;
+
+      const hsn = (pl.lineInput.hsn_code || "30049099").trim();
+      const hsnRec = hsnMap.get(`${hsn}_${gstPct}_${cessPct}`);
+      if (hsnRec) {
+        hsnRec.taxablePaise += newTaxable - oldTaxable;
+        hsnRec.cgstPaise += newCgst - oldCgst;
+        hsnRec.sgstPaise += newSgst - oldSgst;
+        hsnRec.igstPaise += newIgst - oldIgst;
+        hsnRec.cessPaise += newCess - oldCess;
+      }
+
+      const cl = calculatedLines[i];
+      const newTaxTotal = newCgst + newSgst + newIgst + newCess;
+      cl.taxable_amount = fromPaise(newTaxable);
+      cl.cgst_amount = fromPaise(newCgst);
+      cl.sgst_amount = fromPaise(newSgst);
+      cl.igst_amount = fromPaise(newIgst);
+      cl.cess_amount = fromPaise(newCess);
+      cl.total_tax = fromPaise(newTaxTotal);
+      cl.total_amount = fromPaise(newTaxable + newTaxTotal);
+    }
+
+    goodsTotalTaxPaise += assessableTaxDeltaPaise;
   }
 
   for (let i = 0; i < calculatedLines.length; i++) {

@@ -1,3 +1,4 @@
+import { removeInvoiceCharges } from "../billing/invoiceCharges";
 import { sqliteStorage } from "./sqliteStorage";
 
 /**
@@ -34,6 +35,7 @@ const isUnpushed = (row: Record<string, unknown>): boolean =>
 export async function clearInvoiceChildren(invoiceKey: string): Promise<void> {
   const key = asKey(invoiceKey);
   if (!key) return;
+  await removeInvoiceCharges(key);
   for (const table of ["invoice_items", "invoice_payments"] as const) {
     const rows = await sqliteStorage
       .findAll<Record<string, unknown>>(table)

@@ -59,6 +59,7 @@ import { chargeHeadsStore, type ChargeHeadMaster } from "../../lib/masters/charg
 import { resolveChargesWith, type ResolvedCharge } from "../../lib/purchases/chargePosting";
 import type { PurchaseChargeRecord } from "../../lib/reports/purchaseChargeRegister";
 import {
+  blankChargeRow,
   chargeRowToDraft,
   draftsToInputs,
   legacyFreightRow,
@@ -827,6 +828,68 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   const applyCharges = (rows: ChargeDraftRow[]) => {
     setChargeRows(rows);
     setIsChargesModalOpen(false);
+  };
+
+  /**
+   * The inline "Additional Charges / Ledgers" block below the items. A purchase bills expense
+   * ledgers only (an income ledger on a supplier bill would be money coming in), and each row
+   * keeps the ledger's own GST rate and assessable rule exactly as the Alt+F grid does — both
+   * edit the same `chargeRows`, so the two screens can never disagree about the bill.
+   */
+  const expenseLedgers = useMemo(
+    () =>
+      chargeHeads.filter(
+        (head) => head.is_active && (head.ledger_type ?? "expense") === "expense"
+      ),
+    [chargeHeads]
+  );
+
+  /** The goods value a ledger percentage is taken from: item value net of line discounts. */
+  const chargePercentBase = Math.max(
+    0,
+    Math.round((computedTotals.subtotal - computedTotals.discountTotal) * 100) / 100
+  );
+
+  const chargeFiguresByLedger = useMemo(() => {
+    const map = new Map<string, (typeof computedTotals.engine.charges)[number]>();
+    for (const charge of computedTotals.engine.charges) {
+      map.set(String(charge.charge_id), charge);
+    }
+    return map;
+  }, [computedTotals]);
+
+  const patchChargeRow = (index: number, patch: Partial<ChargeDraftRow>) => {
+    setChargeRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const chooseInlineLedger = (index: number, code: string) => {
+    const head = expenseLedgers.find((h) => h.code === code) || null;
+    if (!head) return;
+    setChargeRows((rows) =>
+      rows.map((row, i) => {
+        if (i !== index) return row;
+        // Same presets the grid applies on Space, so picking a ledger here prices the row the
+        // way the ledger master says — GST rate, assessable rule, treatment, spread and ITC.
+        const fresh = blankChargeRow(head, row.external_id);
+        return {
+          ...fresh,
+          amount: row.amount,
+          paid_separately: row.paid_separately,
+          paid_to_label: row.paid_to_label,
+          note: row.note,
+          touched: Array.from(new Set([...row.touched, "head_code" as const])),
+        };
+      })
+    );
+  };
+
+  const addInlineChargeRow = () => {
+    if (!expenseLedgers.length) {
+      showNotification("No expense ledger is available — add one in Masters first.", "error");
+      return;
+    }
+    const head = expenseLedgers[0];
+    setChargeRows((rows) => [...rows, blankChargeRow(head)]);
   };
 
   // Global Keyboard Navigation Listener
@@ -1848,6 +1911,162 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               />
             </tfoot>
           </table>
+        </div>
+
+        {/* Additional Charges / Ledgers — expense ledgers only, never stock lines. The same rows
+            Alt+F edits, priced by the same engine, so the bill totals below always include them. */}
+        <div
+          className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
+          data-inline-charges="true"
+          onMouseDown={() => setFocusContext("entry_row")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                Additional Charges / Ledgers
+              </span>
+              <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
+                Alt+F opens the keyboard grid
+              </span>
+              {computedTotals.chargeCount > 0 && (
+                <span className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text)]">
+                  {computedTotals.chargeCount} ledger{computedTotals.chargeCount === 1 ? "" : "s"} · ₹{" "}
+                  {computedTotals.chargeTotal.toFixed(2)}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={addInlineChargeRow}
+              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"
+            >
+              <Plus className="h-3 w-3" /> Add ledger
+            </button>
+          </div>
+
+          {chargeRows.length > 0 && (
+            <div className="max-h-44 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[var(--color-surface-subtle)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
+                  <tr>
+                    <th className="px-4 py-1 font-bold">Ledger</th>
+                    <th className="px-2 py-1 font-bold text-right w-28">Amount ₹</th>
+                    <th className="px-2 py-1 font-bold text-right w-20">% of goods</th>
+                    <th className="px-2 py-1 font-bold text-right w-20">GST</th>
+                    <th className="px-2 py-1 font-bold text-right">Tax split</th>
+                    <th className="px-2 py-1 w-8" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                  {chargeRows.map((row, index) => {
+                    const figure = chargeFiguresByLedger.get(row.external_id);
+                    const known = expenseLedgers.some((h) => h.code === row.head_code);
+                    const percent =
+                      chargePercentBase > 0 && row.amount !== null
+                        ? Math.round(((Number(row.amount) || 0) / chargePercentBase) * 10000) / 100
+                        : "";
+
+                    return (
+                      <tr key={row.external_id} className="text-[var(--color-text)]">
+                        <td className="px-4 py-1">
+                          <select
+                            aria-label={`Charge ledger row ${index + 1}`}
+                            tabIndex={-1}
+                            value={row.head_code}
+                            onChange={(e) => chooseInlineLedger(index, e.target.value)}
+                            className="w-full max-w-[220px] rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                          >
+                            {!known && <option value={row.head_code}>{row.head_code || "— pick a ledger —"}</option>}
+                            {expenseLedgers.map((head) => (
+                              <option key={head.code} value={head.code}>
+                                {head.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <input
+                            aria-label={`Charge amount row ${index + 1}`}
+                            type="number"
+                            step="0.01"
+                            tabIndex={-1}
+                            value={row.amount === null ? "" : row.amount}
+                            onChange={(e) => {
+                              const next = e.target.value === "" ? null : Number(e.target.value);
+                              patchChargeRow(index, {
+                                amount: next === null || !Number.isFinite(next) ? null : Math.round(next * 100) / 100,
+                                touched: Array.from(new Set([...row.touched, "amount" as const])),
+                              });
+                            }}
+                            className="w-24 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <input
+                            aria-label={`Charge percent row ${index + 1}`}
+                            type="number"
+                            step="0.01"
+                            tabIndex={-1}
+                            value={percent}
+                            disabled={chargePercentBase <= 0}
+                            onChange={(e) => {
+                              const p = Number(e.target.value);
+                              if (e.target.value === "" || !Number.isFinite(p)) {
+                                patchChargeRow(index, { amount: null });
+                                return;
+                              }
+                              patchChargeRow(index, {
+                                amount: Math.round(chargePercentBase * p) / 100,
+                                touched: Array.from(new Set([...row.touched, "amount" as const])),
+                              });
+                            }}
+                            placeholder="—"
+                            className="w-16 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
+                          />
+                        </td>
+                        <td className="px-2 py-1 text-right font-mono text-[11px]">
+                          {row.include_in_assessable ? (
+                            <span className="text-[var(--color-text-muted)]" title="Spread into each item's taxable value; GST is charged at the item's own rate">
+                              at item rate
+                            </span>
+                          ) : (
+                            <span>{row.gst_percent}%</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1 text-right font-mono text-[11px] text-[var(--color-text-muted)]">
+                          {row.include_in_assessable ? (
+                            <span>in goods GST</span>
+                          ) : figure ? (
+                            isInterstate ? (
+                              <span>IGST ₹ {figure.igst_amount.toFixed(2)}</span>
+                            ) : (
+                              <span>
+                                C ₹ {figure.cgst_amount.toFixed(2)} + S ₹ {figure.sgst_amount.toFixed(2)}
+                              </span>
+                            )
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={`Remove charge row ${index + 1}`}
+                            onClick={() => setChargeRows((rows) => rows.filter((_, i) => i !== index))}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Product Autocomplete Dropdown in React Portal */}

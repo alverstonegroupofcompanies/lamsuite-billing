@@ -1,6 +1,7 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { syncQueueService } from "../sync/syncQueueService";
 import { getResolvedApiBaseUrl } from "../../config/env";
+import { fetchMasterDeltas } from "../sync/masterDeltaFetch";
 import { companySettingsService } from "../settings/companySettingsService";
 import { stateCodeOf, stateLabel } from "../gst/stateCodes";
 
@@ -340,35 +341,24 @@ export class PartiesStore {
     }
 
     try {
-      const baseUrl = getResolvedApiBaseUrl();
-      const res = await fetch(
-        `${baseUrl}/api/sync/pull/deltas?store_id=${encodeURIComponent(storeId)}&since_watermark=0`,
-        {
-          headers: {
-            Accept: "application/json",
-            "X-Store-Id": storeId,
-            "Store-Id": storeId,
-          },
-        }
-      );
-      if (res.ok) {
-        const delta = await res.json();
-        const rawParties = Array.isArray(delta.parties) ? delta.parties : [];
-        for (const party of rawParties) {
-          const normalizedParty: PartyMaster = {
-            ...party,
-            id: String(party.id),
-            is_active: Boolean(party.is_active !== false),
-            credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
-            outstanding_balance: party.current_balance !== undefined ? Number(party.current_balance) : (party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : 0),
-          };
-          await this.upsertParty(normalizedParty, false);
-        }
-        if (rawParties.length > 0) {
-          return { count: rawParties.length, source: "sync_deltas" };
-        }
+      const delta = await fetchMasterDeltas(storeId, 0);
+      const rawParties = Array.isArray(delta.parties) ? delta.parties : [];
+      for (const party of rawParties) {
+        const normalizedParty: PartyMaster = {
+          ...party,
+          id: String(party.id),
+          is_active: Boolean(party.is_active !== false),
+          credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
+          outstanding_balance: party.current_balance !== undefined ? Number(party.current_balance) : (party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : 0),
+        };
+        await this.upsertParty(normalizedParty, false);
       }
-    } catch (_) {}
+      if (rawParties.length > 0) {
+        return { count: rawParties.length, source: "sync_deltas" };
+      }
+    } catch (err) {
+      console.warn("Party pull failed:", err);
+    }
 
     const local = await this.getAllParties();
     return { count: local.length, source: "sqlite_cache" };

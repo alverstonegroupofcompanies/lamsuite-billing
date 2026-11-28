@@ -4,6 +4,7 @@ import { syncQueueService } from "../sync/syncQueueService";
 import { calculateDocumentTaxes, type CompanyTaxMode } from "../tax-engine/taxEngine";
 import { stateLabel } from "../gst/stateCodes";
 import { salesReturnService } from "./salesReturnService";
+import { round2 } from "./billingCalculations";
 import {
   reverseCreditsFromOriginal,
   sumReturnCredits,
@@ -141,6 +142,26 @@ export class PosSalesReturnService {
       };
     }
 
+    // EXP-02: the income ledgers billed on the sale come back with it, pro-rata to the
+    // value this note returns (and capped by what earlier notes already gave back).
+    const chargeReversals = await salesReturnService.reverseOriginalCharges(
+      originalInv,
+      creditNoteId,
+      totals.taxable_subtotal
+    );
+    for (const row of chargeReversals) {
+      totals.subtotal = round2(totals.subtotal - row.taxable_amount);
+      totals.taxable_subtotal = round2(totals.taxable_subtotal - row.taxable_amount);
+      totals.cgst_total = round2(totals.cgst_total - row.cgst_amount);
+      totals.sgst_total = round2(totals.sgst_total - row.sgst_amount);
+      totals.igst_total = round2(totals.igst_total - row.igst_amount);
+      totals.cess_total = round2(totals.cess_total - row.cess_amount);
+      totals.tax_total = round2(
+        totals.tax_total - row.cgst_amount - row.sgst_amount - row.igst_amount - row.cess_amount
+      );
+      totals.grand_total = round2(totals.grand_total - row.total_amount);
+    }
+
     for (let i = 0; i < returnItems.length; i++) {
       const item = returnItems[i];
       const unitsPerPack = item.units_per_pack || 1;
@@ -221,6 +242,39 @@ export class PosSalesReturnService {
       await sqliteStorage.insertRecord("invoice_items", itemId, mirrorItem);
     }
 
+    const chargeStoreId = sqliteStorage.getActiveStoreId() || "";
+    for (const row of chargeReversals) {
+      await sqliteStorage.insertRecord("invoice_charges", row.id, {
+        id: row.id,
+        external_id: row.external_id,
+        store_id: chargeStoreId,
+        invoice_id: creditNoteId,
+        seq: row.seq,
+        head_code: row.head_code,
+        head_name: row.head_name,
+        note: row.note,
+        spread_method: "value",
+        spread_basis_used: "value",
+        include_in_assessable: 0,
+        place_of_supply: row.place_of_supply,
+        sac_code: row.sac_code,
+        amount: row.amount,
+        gst_percent: row.gst_percent,
+        taxable_amount: row.taxable_amount,
+        cgst_amount: row.cgst_amount,
+        sgst_amount: row.sgst_amount,
+        igst_amount: row.igst_amount,
+        cess_amount: row.cess_amount,
+        total_amount: row.total_amount,
+        allocated_amount: 0,
+        reversed_amount: 0,
+        source: "return_reversal",
+        created_by: null,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
     await syncQueueService.enqueue("invoice", creditNoteId, "create", {
       ...creditNoteRow,
       // The server reverses this note from the bill it credits, and its own id for
@@ -243,6 +297,24 @@ export class PosSalesReturnService {
         tax_amount: credits[idx].tax_amount,
         total_amount: credits[idx].total_amount,
       })),
+      ...(chargeReversals.length > 0
+        ? {
+            charges: chargeReversals.map((row) => ({
+              external_id: row.external_id,
+              head_code: row.head_code,
+              head_name: row.head_name,
+              note: row.note,
+              amount: row.amount,
+              gst_percent: row.gst_percent,
+              cess_percent: 0,
+              include_in_assessable: 0,
+              spread_method: "value",
+              place_of_supply: row.place_of_supply,
+              sac_code: row.sac_code,
+              source: "return_reversal",
+            })),
+          }
+        : {}),
     });
 
     return {

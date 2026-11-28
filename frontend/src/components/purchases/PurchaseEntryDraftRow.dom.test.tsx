@@ -260,3 +260,47 @@ describe("Purchase line margin (PUR-04)", () => {
     expect(screen.queryByText("95.6%")).not.toBeInTheDocument();
   });
 });
+
+describe("Purchase qty and free qty share the pack/loose stepper", () => {
+  const STRIP: ProductItem = {
+    id: "prod_strip",
+    name: "QA Strip 10s",
+    barcode: "8909000000010",
+    hsn_sac_code: "30049099",
+    mrp: 100,
+    sel_rate: 95,
+    gst_percent: 12,
+    units_per_pack: 10,
+    unit_name: "strip",
+    sub_unit_name: "tablet",
+    allow_loose_sale: true,
+    current_stock: 100,
+    is_active: true,
+  } as ProductItem;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mockCatalogue();
+    vi.spyOn(productsStore, "findProductByBarcode").mockImplementation(async (q: string) =>
+      q === STRIP.barcode ? STRIP : null
+    );
+  });
+
+  it("reads 2+5 as two strips plus five loose, never as free stock", async () => {
+    setup([]);
+    const input = productInput();
+    input.focus();
+    fireEvent.change(input, { target: { value: STRIP.barcode } });
+    press("Enter", {}, input);
+    await waitFor(() => expect(document.getElementById("purchase-qty-0-pack")).not.toBeNull());
+
+    const pack = document.getElementById("purchase-qty-0-pack") as HTMLInputElement;
+    const loose = document.getElementById("purchase-qty-0-loose") as HTMLInputElement;
+    expect(loose).not.toBeNull();
+
+    fireEvent.change(pack, { target: { value: "2+5" } });
+    await waitFor(() => expect(loose.value).toBe("5"));
+    expect(pack.value).toBe("2");
+    expect((document.getElementById("purchase-free-qty-0-pack") as HTMLInputElement).value).toBe("0");
+  });
+});

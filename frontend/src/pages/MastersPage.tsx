@@ -22,6 +22,7 @@ import {
   PowerOff,
   Printer,
   Receipt,
+  BookOpen,
 } from "lucide-react";
 import { productsStore, formatExpiryDisplay, isBatchExpired, type ProductItem, type ProductBatch } from "../lib/masters/productsStore";
 import { counterSessionService } from "../lib/auth/counterSessionService";
@@ -49,6 +50,7 @@ import { ImportWizardModal } from "../lib/data-exchange/ui/ImportWizardModal";
 import { ExportDialogModal } from "../lib/data-exchange/ui/ExportDialogModal";
 import { UnitAutocompleteInput } from "../components/UnitAutocompleteInput";
 import { BarcodePrintModal } from "../components/purchases/BarcodePrintModal";
+import { PartyLedgerModal } from "../components/PartyLedgerModal";
 
 const BATCH_EXPIRY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 
@@ -72,6 +74,10 @@ const CHARGE_SIGN_LABELS: Record<string, string> = {
   positive: "Charge only",
   negative: "Credit only",
   both: "Charge or credit",
+};
+const CHARGE_LEDGER_LABELS: Record<string, string> = {
+  expense: "Expense",
+  income: "Income",
 };
 
 const isBatchExpiringSoon = (expiryDate: string, months = 6): boolean => {
@@ -110,6 +116,7 @@ export const MastersPage: React.FC = () => {
   const [isPartyModalOpen, setIsPartyModalOpen] = useState(false);
   useModalEscape(isPartyModalOpen, () => setIsPartyModalOpen(false));
   const [editingParty, setEditingParty] = useState<PartyMaster | null>(null);
+  const [ledgerParty, setLedgerParty] = useState<PartyMaster | null>(null);
 
   // Discount rules state
   const [discountRules, setDiscountRules] = useState<DiscountRule[]>([]);
@@ -139,6 +146,9 @@ export const MastersPage: React.FC = () => {
     name: "",
     code: "",
     sac_code: "",
+    ledger_type: "expense",
+    gst_percent: 0,
+    include_in_assessable: false,
     default_treatment: "add_to_cost",
     default_spread_method: "value",
     default_itc_eligibility: "eligible",
@@ -434,6 +444,9 @@ export const MastersPage: React.FC = () => {
         name,
         code,
         sac_code: chargeHeadForm.sac_code?.trim() || undefined,
+        ledger_type: chargeHeadForm.ledger_type ?? "expense",
+        gst_percent: Number(chargeHeadForm.gst_percent ?? 0),
+        include_in_assessable: chargeHeadForm.include_in_assessable ?? false,
         default_treatment: chargeHeadForm.default_treatment ?? "add_to_cost",
         default_spread_method: chargeHeadForm.default_spread_method ?? "value",
         default_itc_eligibility: chargeHeadForm.default_itc_eligibility ?? "eligible",
@@ -1016,6 +1029,9 @@ export const MastersPage: React.FC = () => {
                     name: "",
                     code: "",
                     sac_code: "",
+                    ledger_type: "expense",
+                    gst_percent: 0,
+                    include_in_assessable: false,
                     default_treatment: "add_to_cost",
                     default_spread_method: "value",
                     default_itc_eligibility: "eligible",
@@ -1239,8 +1255,15 @@ export const MastersPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredParties.map((pty) => (
-                  <tr key={pty.id} className="hover:bg-canvas/50 transition-colors">
+                filteredParties.map((pty) => {
+                  const hasLedger = pty.type === "customer" || pty.type === "supplier";
+                  return (
+                  <tr
+                    key={pty.id}
+                    onClick={() => hasLedger && setLedgerParty(pty)}
+                    title={hasLedger ? "Open ledger statement" : undefined}
+                    className={`transition-colors hover:bg-canvas/50 ${hasLedger ? "cursor-pointer" : ""}`}
+                  >
                     <td className="px-4 py-2.5 font-medium text-text-main">
                       <div>{pty.name}</div>
                       {pty.address && <div className="text-[10px] text-text-muted truncate max-w-xs">{pty.address}</div>}
@@ -1270,19 +1293,36 @@ export const MastersPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-center">
-                      <button
-                        onClick={() => {
-                          setEditingParty(pty);
-                          setPartyForm({ ...pty });
-                          setIsPartyModalOpen(true);
-                        }}
-                        className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center justify-center gap-1">
+                        {hasLedger && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLedgerParty(pty);
+                            }}
+                            className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                            title="View Ledger Statement"
+                          >
+                            <BookOpen className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingParty(pty);
+                            setPartyForm({ ...pty });
+                            setIsPartyModalOpen(true);
+                          }}
+                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          title="Edit Party"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1450,7 +1490,9 @@ export const MastersPage: React.FC = () => {
             <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
               <tr>
                 <th className="px-4 py-3">Charge Head</th>
+                <th className="px-4 py-3">Ledger</th>
                 <th className="px-4 py-3">SAC / HSN</th>
+                <th className="px-4 py-3 text-right">GST %</th>
                 <th className="px-4 py-3">Treatment</th>
                 <th className="px-4 py-3">Spread By</th>
                 <th className="px-4 py-3">ITC</th>
@@ -1462,7 +1504,7 @@ export const MastersPage: React.FC = () => {
             <tbody className="divide-y divide-border-main/50 font-sans">
               {filteredChargeHeads.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-text-muted">
+                  <td colSpan={10} className="py-8 text-center text-text-muted">
                     No charge heads found. Click "Add Charge Head" to create one for this store.
                   </td>
                 </tr>
@@ -1480,8 +1522,25 @@ export const MastersPage: React.FC = () => {
                         </span>
                       </div>
                     </td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          h.ledger_type === "income"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {CHARGE_LEDGER_LABELS[h.ledger_type] || h.ledger_type}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 font-mono text-text-main">
                       {h.sac_code || <span className="text-text-muted">996799 (default)</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-text-main">
+                      {h.gst_percent ? `${h.gst_percent}%` : "—"}
+                      {h.include_in_assessable && (
+                        <div className="text-[10px] font-medium text-accent">In assessable value</div>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-text-main">
                       {CHARGE_TREATMENT_LABELS[h.default_treatment] || h.default_treatment}
@@ -1513,6 +1572,9 @@ export const MastersPage: React.FC = () => {
                               name: h.name,
                               code: h.code,
                               sac_code: h.sac_code || "",
+                              ledger_type: h.ledger_type,
+                              gst_percent: h.gst_percent,
+                              include_in_assessable: h.include_in_assessable,
                               default_treatment: h.default_treatment,
                               default_spread_method: h.default_spread_method,
                               default_itc_eligibility: h.default_itc_eligibility,
@@ -2408,14 +2470,78 @@ export const MastersPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                    Ledger Type
+                  </label>
+                  <select
+                    value={chargeHeadForm.ledger_type || "expense"}
+                    onChange={(e) =>
+                      setChargeHeadForm({ ...chargeHeadForm, ledger_type: e.target.value as ChargeHeadMaster["ledger_type"] })
+                    }
+                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                  >
+                    <option value="expense">Expense — purchase side</option>
+                    <option value="income">Income — sales side</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                    Applicable GST %
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={chargeHeadForm.gst_percent ?? 0}
+                    onChange={(e) =>
+                      setChargeHeadForm({ ...chargeHeadForm, gst_percent: e.target.value === "" ? 0 : Number(e.target.value) })
+                    }
+                    disabled={chargeHeadForm.include_in_assessable === true}
+                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-canvas disabled:text-text-muted"
+                  />
+                  <p className="mt-1 text-[10px] text-text-muted">
+                    The charge line's own tax rate (0, 5, 12, 18, 28…).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-input border border-border-main bg-canvas/40 p-2.5">
+                <input
+                  type="checkbox"
+                  id="charge_head_assessable"
+                  checked={chargeHeadForm.include_in_assessable ?? false}
+                  onChange={(e) =>
+                    setChargeHeadForm({
+                      ...chargeHeadForm,
+                      include_in_assessable: e.target.checked,
+                      default_treatment: e.target.checked ? "add_to_cost" : chargeHeadForm.default_treatment,
+                    })
+                  }
+                  className="mt-0.5 rounded border-border-main text-accent focus:ring-accent h-4 w-4"
+                />
+                <label htmlFor="charge_head_assessable" className="cursor-pointer">
+                  <span className="block text-xs font-medium text-text-main">
+                    Include in assessable value
+                  </span>
+                  <span className="block text-[10px] text-text-muted">
+                    Yes: the charge is spread across the items and taxed at each item's rate.
+                    No: the charge is taxed at its own GST % above.
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Default Treatment
                   </label>
                   <select
-                    value={chargeHeadForm.default_treatment || "add_to_cost"}
+                    value={chargeHeadForm.include_in_assessable ? "add_to_cost" : chargeHeadForm.default_treatment || "add_to_cost"}
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, default_treatment: e.target.value as ChargeHeadMaster["default_treatment"] })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    disabled={chargeHeadForm.include_in_assessable === true}
+                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none disabled:bg-canvas disabled:text-text-muted"
                   >
                     <option value="add_to_cost">Add to item cost</option>
                     <option value="expense">Book as expense</option>
@@ -2489,7 +2615,7 @@ export const MastersPage: React.FC = () => {
                   htmlFor="charge_head_active"
                   className="text-xs font-medium text-text-main cursor-pointer"
                 >
-                  Available on purchase entry
+                  Available in {chargeHeadForm.ledger_type === "income" ? "sales invoice" : "purchase bill"} charges
                 </label>
               </div>
 
@@ -2624,6 +2750,8 @@ export const MastersPage: React.FC = () => {
           onClose={() => setExportEntityId(null)}
         />
       )}
+
+      {ledgerParty && <PartyLedgerModal party={ledgerParty} onClose={() => setLedgerParty(null)} />}
     </div>
   );
 };

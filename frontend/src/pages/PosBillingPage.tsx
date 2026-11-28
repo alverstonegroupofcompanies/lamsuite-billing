@@ -102,6 +102,15 @@ import { calculateDerivedLooseRate, formatQuantityDisplay, formatExpiryDisplay }
 import { stateLabel } from "../lib/gst/stateCodes";
 import { partiesStore, type Customer, normalizeIndianPhone, isValidGstin, isValidIndianPhone } from "../lib/masters/partiesStore";
 import { salespersonStore, type SalespersonMaster } from "../lib/masters/salespersonStore";
+import { chargeHeadsStore, type ChargeHeadMaster } from "../lib/masters/chargeHeadsStore";
+import {
+  chargeDraftsFromResolved,
+  chargeInputsFromDrafts,
+  chargesFromPayload,
+  newChargeExternalId,
+  resolveInvoiceChargesWith,
+  type InvoiceChargeDraft,
+} from "../lib/billing/invoiceCharges";
 import { syncQueueService } from "../lib/sync/syncQueueService";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
@@ -174,6 +183,11 @@ export const PosBillingPage: React.FC = () => {
   // Cart & Invoice State
   const [lines, setLines] = useState<PosCartLine[]>([]);
   const [totals, setTotals] = useState<InvoiceTotals>(posCartService.getTotals());
+  // EXP-02: income ledgers billed below the goods. The rows live in the cart, so a hold,
+  // a new bill or a checkout clears them with everything else.
+  const [incomeLedgers, setIncomeLedgers] = useState<ChargeHeadMaster[]>([]);
+  const [salesChargeRows, setSalesChargeRows] = useState<InvoiceChargeDraft[]>(posCartService.getChargeDrafts());
+  const [salesChargeError, setSalesChargeError] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState("Walk-in Customer");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerGstin, setCustomerGstin] = useState("");
@@ -339,6 +353,93 @@ export const PosBillingPage: React.FC = () => {
     }
     return { ...totals, pendingLineCount: 0 };
   }, [totals, addLineMode, draftLine]);
+
+  /**
+   * EXP-02: hand the keyed ledger rows to the cart, priced by the store's own income heads.
+   * A row the store's ledgers cannot bill (say, an expense head in a stale hold) is shown
+   * as an error and is not priced, rather than silently charging money the bill cannot post.
+   */
+  const applySalesCharges = (rows: InvoiceChargeDraft[]) => {
+    posCartService.setChargeDrafts(rows);
+    setSalesChargeRows(rows);
+    if (incomeLedgers.length === 0) return;
+    try {
+      const resolved = resolveInvoiceChargesWith(
+        incomeLedgers,
+        chargeInputsFromDrafts(rows),
+        posCartService.getPlaceOfSupply() || undefined
+      );
+      posCartService.setCharges(resolved);
+      setSalesChargeError(null);
+    } catch (err) {
+      // The refused row must not leave the previous ledger's money priced in the cart.
+      posCartService.setCharges([]);
+      setSalesChargeError(err instanceof Error ? err.message : "This ledger cannot be billed on this sale.");
+    }
+    setTotals(posCartService.getTotals());
+  };
+
+  const addSalesLedgerRow = () => {
+    const used = new Set(salesChargeRows.map((row) => row.head_code));
+    const head = incomeLedgers.find((h) => !used.has(h.code)) || incomeLedgers[0] || null;
+    applySalesCharges([
+      ...salesChargeRows,
+      {
+        external_id: newChargeExternalId(),
+        head_code: head?.code || "",
+        amount: null,
+        include_in_assessable: head?.include_in_assessable === true,
+        gst_percent: head?.gst_percent ?? 0,
+        spread_method: head?.default_spread_method ?? "value",
+      },
+    ]);
+  };
+
+  const patchSalesChargeRow = (index: number, patch: Partial<InvoiceChargeDraft>) => {
+    applySalesCharges(salesChargeRows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const chooseSalesLedger = (index: number, code: string) => {
+    const head = incomeLedgers.find((h) => h.code === code);
+    patchSalesChargeRow(index, {
+      head_code: code,
+      include_in_assessable: head?.include_in_assessable === true,
+      gst_percent: head?.gst_percent ?? 0,
+      spread_method: head?.default_spread_method ?? "value",
+    });
+  };
+
+  const removeSalesChargeRow = (index: number) => {
+    applySalesCharges(salesChargeRows.filter((_, i) => i !== index));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    chargeHeadsStore
+      .getHeadsForDirection("income")
+      .then((heads) => {
+        if (!cancelled) setIncomeLedgers(heads);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // A recalled bill can arrive before the ledgers do; once they load, its rows are priced.
+  useEffect(() => {
+    if (incomeLedgers.length === 0) return;
+    const drafts = posCartService.getChargeDrafts();
+    if (drafts.length > 0) applySalesCharges(drafts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomeLedgers]);
+
+  /** The goods value a ledger percentage is taken from: item value net of line discounts. */
+  const salesChargePercentBase = useMemo(() => {
+    const lineBase = lines.reduce((acc, line) => acc + (Number(line.calculated.taxable_amount) || 0), 0);
+    const draftBase = addLineMode === "after_enter" && draftLine ? draftLine.calculated.taxable_amount : 0;
+    return Math.max(0, Math.round((lineBase + draftBase) * 100) / 100);
+  }, [lines, addLineMode, draftLine]);
 
   // Inline entry row refs
   const entryProductInputRef = useRef<HTMLInputElement>(null);
@@ -679,6 +780,17 @@ export const PosBillingPage: React.FC = () => {
       }
 
       await hydrateCartFromDocument(details.invoice, details.items, matchedCust);
+
+      // EXP-02: the bill's income-ledger rows are part of what is being revised; they are
+      // reloaded here so the screen shows them and the revision re-prices them.
+      const chargeRows = await invoiceManagementService.getInvoiceChargeRows(details.invoice.id);
+      const draftRows = chargeDraftsFromResolved(chargesFromPayload(chargeRows));
+      posCartService.setChargeDrafts(draftRows);
+      setSalesChargeRows(draftRows);
+      if (draftRows.length > 0) {
+        applySalesCharges(draftRows);
+      }
+
       showNotification(`Editing ${details.invoice.invoice_number}`);
     };
 
@@ -888,6 +1000,7 @@ export const PosBillingPage: React.FC = () => {
     setSearchParams({});
     posCartService.clearCart();
     refreshCartState();
+    setSalesChargeError(null);
     setInvoiceNumber(companySettingsService.previewNextInvoiceNumber());
     setCustomerName("Walk-in Customer");
     setCustomerPhone("");
@@ -901,6 +1014,7 @@ export const PosBillingPage: React.FC = () => {
   const refreshCartState = () => {
     setLines(posCartService.getLines());
     setTotals(posCartService.getTotals());
+    setSalesChargeRows(posCartService.getChargeDrafts());
     setHeldBillsCount(billingTenderService.listHeldBills().length);
   };
 
@@ -2895,6 +3009,7 @@ export const PosBillingPage: React.FC = () => {
         customerGstin,
         selectedCustomer,
         sourceQuotation,
+        chargeDrafts: posCartService.getChargeDrafts(),
       },
       currentLines.length,
       totals.grand_total,
@@ -2941,6 +3056,14 @@ export const PosBillingPage: React.FC = () => {
       recalledCustomer?.place_of_supply || "",
       recalledPhone
     );
+
+    // EXP-02: a held bill keeps its income ledgers; they are re-priced against this store's
+    // heads so a ledger renamed or deactivated while the bill was held cannot charge silently.
+    const recalledDrafts = (payload.chargeDrafts as InvoiceChargeDraft[]) || [];
+    posCartService.setChargeDrafts(recalledDrafts);
+    if (recalledDrafts.length > 0 && incomeLedgers.length > 0) {
+      applySalesCharges(recalledDrafts);
+    }
 
     setIsRecallModalOpen(false);
     refreshCartState();
@@ -3015,6 +3138,9 @@ export const PosBillingPage: React.FC = () => {
         paymentMode: primaryPaymentMode,
         reason: editReason || "Invoice revised from POS screen",
         operatorUser: "Counter 01",
+        // The income-ledger rows as revised on this screen; an empty list means the
+        // cashier removed them and the revision must drop them too.
+        charges: posCartService.getCharges(),
         approval: {
           id: grant.id,
           token: grant.token,
@@ -3190,6 +3316,19 @@ export const PosBillingPage: React.FC = () => {
       tax_total: activeTotals.total_tax,
       round_off: activeTotals.round_off,
       grand_total: activeTotals.grand_total,
+      // EXP-02: the income ledgers this bill charged, as the engine priced them — the grand
+      // total already contains their money, so the paper names each one or does not foot.
+      charges: (activeTotals.charges || []).map((charge) => ({
+        head_code: charge.head_code,
+        head_name: charge.head_name,
+        amount: charge.amount,
+        taxable_amount: charge.taxable_amount,
+        total_tax: charge.total_tax,
+        total_amount: charge.total_amount,
+        paid_separately: charge.paid_separately,
+        in_payable: charge.in_payable,
+        include_in_assessable: charge.include_in_assessable,
+      })),
       footer_note: settings.printing?.footerNote,
     };
   };
@@ -4288,6 +4427,172 @@ export const PosBillingPage: React.FC = () => {
           );
         })()}
 
+        {/* Additional Ledgers / Income — income ledgers only, never stock lines. These rows are
+            priced by the same engine as the totals below, so the sale bills exactly what they show. */}
+        <div
+          className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
+          data-inline-charges="true"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                Additional Ledgers / Income
+              </span>
+              {salesChargeRows.length > 0 && (
+                <span className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text)]">
+                  {salesChargeRows.length} ledger{salesChargeRows.length === 1 ? "" : "s"}
+                  {displayTotals.charge_total
+                    ? ` · ₹ ${displayTotals.charge_total.toFixed(2)}`
+                    : ""}
+                </span>
+              )}
+              {incomeLedgers.length === 0 && (
+                <span className="text-[10px] text-[var(--color-text-muted)]">
+                  No income ledgers in this store yet — add one under Charge Heads.
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={addSalesLedgerRow}
+              disabled={incomeLedgers.length === 0}
+              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Plus className="h-3 w-3" /> Add ledger
+            </button>
+          </div>
+
+          {salesChargeError && (
+            <div className="mx-4 mb-1.5 flex items-center gap-1.5 rounded-[6px] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--color-danger-text)]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {salesChargeError}
+            </div>
+          )}
+
+          {salesChargeRows.length > 0 && (
+            <div className="max-h-44 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[var(--color-surface-subtle)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
+                  <tr>
+                    <th className="px-4 py-1 font-bold">Ledger</th>
+                    <th className="px-2 py-1 font-bold text-right w-28">Amount ₹</th>
+                    <th className="px-2 py-1 font-bold text-right w-20">% of goods</th>
+                    <th className="px-2 py-1 font-bold text-right w-20">GST</th>
+                    <th className="px-2 py-1 font-bold text-right">Tax split</th>
+                    <th className="px-2 py-1 w-8" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                  {salesChargeRows.map((row, index) => {
+                    // A row still being keyed is not priced, so the engine's list is shorter;
+                    // the charge id is what ties a priced line back to its row.
+                    const figure = displayTotals.charges?.find(
+                      (c) => String(c.charge_id) === row.external_id
+                    );
+                    const known = incomeLedgers.some((h) => h.code === row.head_code);
+                    const percent =
+                      salesChargePercentBase > 0 && row.amount !== null
+                        ? Math.round(((Number(row.amount) || 0) / salesChargePercentBase) * 10000) / 100
+                        : "";
+
+                    return (
+                      <tr key={row.external_id} className="text-[var(--color-text)]">
+                        <td className="px-4 py-1">
+                          <select
+                            aria-label={`Charge ledger row ${index + 1}`}
+                            tabIndex={-1}
+                            value={row.head_code}
+                            onChange={(e) => chooseSalesLedger(index, e.target.value)}
+                            className="w-full max-w-[220px] rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                          >
+                            {!known && <option value={row.head_code}>{row.head_code || "— pick a ledger —"}</option>}
+                            {incomeLedgers.map((head) => (
+                              <option key={head.code} value={head.code}>
+                                {head.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <input
+                            aria-label={`Charge amount row ${index + 1}`}
+                            type="number"
+                            step="0.01"
+                            tabIndex={-1}
+                            value={row.amount === null ? "" : row.amount}
+                            onChange={(e) => {
+                              const next = e.target.value === "" ? null : Number(e.target.value);
+                              patchSalesChargeRow(index, {
+                                amount: next === null || !Number.isFinite(next) ? null : Math.round(next * 100) / 100,
+                              });
+                            }}
+                            className="w-24 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <input
+                            aria-label={`Charge percent row ${index + 1}`}
+                            type="number"
+                            step="0.01"
+                            tabIndex={-1}
+                            value={percent}
+                            disabled={salesChargePercentBase <= 0}
+                            onChange={(e) => {
+                              const p = Number(e.target.value);
+                              if (e.target.value === "" || !Number.isFinite(p)) {
+                                patchSalesChargeRow(index, { amount: null });
+                                return;
+                              }
+                              patchSalesChargeRow(index, { amount: Math.round(salesChargePercentBase * p) / 100 });
+                            }}
+                            placeholder="—"
+                            className="w-16 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
+                          />
+                        </td>
+                        <td className="px-2 py-1 text-right font-mono text-[11px]">
+                          {row.include_in_assessable ? (
+                            <span className="text-[var(--color-text-muted)]" title="Spread into each item's taxable value; GST is charged at the item's own rate">
+                              at item rate
+                            </span>
+                          ) : (
+                            <span>{row.gst_percent}%</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1 text-right font-mono text-[11px] text-[var(--color-text-muted)]">
+                          {row.include_in_assessable ? (
+                            <span>in goods GST</span>
+                          ) : figure ? (
+                            posCartService.getIsInterState() ? (
+                              <span>IGST ₹ {figure.igst_amount.toFixed(2)}</span>
+                            ) : (
+                              <span>
+                                C ₹ {figure.cgst_amount.toFixed(2)} + S ₹ {figure.sgst_amount.toFixed(2)}
+                              </span>
+                            )
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1 text-right">
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={`Remove charge row ${index + 1}`}
+                            onClick={() => removeSalesChargeRow(index)}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
         {/* Bottom Totals & Settlement Bar */}
         <div className="flex flex-wrap items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 gap-3">
           <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-[var(--color-text-muted)]">
@@ -4346,6 +4651,14 @@ export const PosBillingPage: React.FC = () => {
               </span>
               <span className="font-bold font-mono text-[var(--color-text)]">₹ {displayTotals.total_tax.toFixed(2)}</span>
             </div>
+            {(displayTotals.charge_total ?? 0) !== 0 && (
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Charges: </span>
+                <span className="font-bold font-mono text-[var(--color-text)]">
+                  {(displayTotals.charge_total ?? 0) >= 0 ? "+" : "-"}₹ {Math.abs(displayTotals.charge_total ?? 0).toFixed(2)}
+                </span>
+              </div>
+            )}
             <div>
               <button
                 type="button"
