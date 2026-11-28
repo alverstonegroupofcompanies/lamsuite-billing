@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.3.2 — 2026-11-28
+
+### Every counter's bills reach the register
+
+The sales register read this till's own book, and a till only ever learned about a bill another counter
+or the panel wrote when somebody opened that bill once. A store billed from two tills saw one till's
+half in its reports. Three changes close that: the list the till reads now carries each bill's income
+ledgers, the register asks the server for its window before it renders, and the ten-second beat keeps
+the book current on its own.
+
+1. **The list carries the ledgers** — `GET /api/invoices` eager-loads `charges.allocations`, so a
+   pulled bill arrives with the SAC lines the reports print and a credit note's reversal rows.
+2. **The pull asks as the counter** — the invoice list sits behind the device guard, and every till
+   caller sent only the store id, which the guard refused with 401 while the caller silently fell back
+   to its cache. One shared pull (`lib/sync/invoicePullService`) now sends the workstation's own
+   token, walks the pages of its window, and writes bills, lines, tenders and charges into the one
+   local book — leaving a bill the till has revised but not pushed alone. The bills screen and the
+   history download use the same service.
+3. **The register pulls before it renders** — opening the sales register asks the server for the
+   register's own date window first (bounded at six seconds), then answers from the local book; an
+   offline or unclaimed till still answers from what it holds.
+4. **The background beat keeps the book current** — the polling fallback also pulls bills with
+   `updated_since`: the watermark the last beat reached, a week on the first beat, and the server
+   answers movement oldest-first so the poller pages forward. A stream that never connected no longer
+   leaves another counter's day invisible.
+5. **Tests** — server: the list carries charges with their allocations; `updated_since` answers only
+   movement, oldest-first, while the default stays newest-first. Till: the pull asks with the counter
+   token and mirrors lines, tenders and ledgers; an unpushed bill is never overwritten; pages are
+   walked; the register pulls before reading and still answers offline; the beat pulls with the
+   watermark and keeps it when the server refuses. Suites: till 1,349, server 1,323.
+
 ## 2.3.1 — 2026-11-28
 
 ### Income ledgers on sales invoices (Release B)

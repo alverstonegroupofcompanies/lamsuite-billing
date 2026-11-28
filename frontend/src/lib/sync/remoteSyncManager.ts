@@ -2,6 +2,7 @@ import { sqliteStorage } from "../db/sqliteStorage";
 import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoiceCacheIdentity";
 import { cloudDeltaSyncService } from "./cloudDeltaSyncService";
 import { masterDeltaClient } from "./masterDeltaFetch";
+import { invoicePullService } from "./invoicePullService";
 import { syncQueueService, defaultBackendApiClient } from "./syncQueueService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
 import { storeDeviceService } from "../auth/storeDeviceService";
@@ -343,6 +344,7 @@ export class RemoteSyncManager {
         }
       }
       await this.pollMasterDelta();
+      await this.pollInvoiceDelta();
     }, 10000);
   }
 
@@ -367,6 +369,49 @@ export class RemoteSyncManager {
         return;
       }
       console.warn("Master delta poll failed:", err);
+    }
+  }
+
+  /**
+   * The SSE stream is the fast path for a bill another counter wrote, but a stream
+   * that never connected leaves the till with only what it rang itself — and the
+   * reports are read from that book. The beat asks the server for the bills it
+   * touched since the last beat and mirrors them, so the register fills up without
+   * anyone opening a bill first.
+   */
+  async pollInvoiceDelta(): Promise<void> {
+    const storeId = typeof window !== "undefined" && window.localStorage
+      ? String(window.localStorage.getItem("lamsuite_active_store_id") || "")
+      : "";
+    if (!storeId) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    const WATERMARK_KEY = "lamsuite_invoice_poll_watermark";
+    let since = "";
+    try {
+      since = String(window.localStorage.getItem(WATERMARK_KEY) || "");
+    } catch {}
+    if (!since) since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    try {
+      const result = await invoicePullService.pullServerInvoices({
+        storeId,
+        updatedSince: since,
+        perPage: 100,
+        maxPages: 3,
+        timeoutMs: 8000,
+        force: true,
+      });
+      if (result.ok && result.latestUpdatedAt) {
+        try {
+          window.localStorage.setItem(WATERMARK_KEY, result.latestUpdatedAt);
+        } catch {}
+      }
+    } catch (err: any) {
+      if (err instanceof DeviceAuthError || String(err?.message || "").includes("no counter credential")) {
+        return;
+      }
+      console.warn("Invoice delta poll failed:", err);
     }
   }
 

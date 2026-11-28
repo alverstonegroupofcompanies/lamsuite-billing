@@ -48,7 +48,7 @@ import {
   companySettingsService,
 } from "../lib/settings/companySettingsService";
 import { sqliteStorage } from "../lib/db/sqliteStorage";
-import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../lib/db/invoiceCacheIdentity";
+import { invoicePullService, serverInvoiceToRecord } from "../lib/sync/invoicePullService";
 import { onlineTransactionService } from "../lib/sync/onlineTransactionService";
 import { storeRegistryService, type RegisteredStoreRecord } from "../lib/auth/storeRegistryService";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
@@ -71,31 +71,6 @@ import {
   type BillsPeriod,
 } from "../lib/billing/billsFilterService";
 import type { InvoiceApprovalGrant } from "../lib/billing/invoiceApprovalService";
-
-const normalizeServerPayments = (raw: unknown): InvoiceRecord["payments"] => {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  return raw.map((p: any, idx: number) => ({
-    id: String(p.id ?? idx),
-    invoice_id: String(p.invoice_id ?? ""),
-    store_id: p.store_id ? String(p.store_id) : undefined,
-    counter_id: p.counter_id ? String(p.counter_id) : undefined,
-    counter_code: p.counter_code ?? undefined,
-    payment_mode: p.payment_mode || p.mode || "Cash",
-    amount: Number(p.amount) || 0,
-    reference_no: p.reference_no ?? undefined,
-    status: p.status || "received",
-    extra_fields:
-      typeof p.extra_fields === "string"
-        ? p.extra_fields
-        : p.extra_fields
-          ? JSON.stringify(p.extra_fields)
-          : undefined,
-    notes: p.notes ?? undefined,
-    received_by: p.received_by ?? undefined,
-    created_at: p.created_at ? new Date(p.created_at).getTime() : Date.now(),
-    updated_at: p.updated_at ? new Date(p.updated_at).getTime() : Date.now(),
-  })) as InvoiceRecord["payments"];
-};
 
 const formatComplianceDate = (value?: string): string => {
   if (!value) return "—";
@@ -319,170 +294,28 @@ export const BillsPage: React.FC = () => {
 
       if (online || forceServer) {
         try {
-          const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-          const queryParams = new URLSearchParams();
-          queryParams.set("store_id", activeStoreId);
-          queryParams.set("page", String(page));
-          queryParams.set("per_page", String(perPage));
-          if (startDate) queryParams.set("start_date", startDate);
-          if (endDate) queryParams.set("end_date", endDate);
-          if (statusFilter && statusFilter.toLowerCase() !== "all") {
-            queryParams.set("status", statusFilter);
-          }
-          if (paymentModeFilter && paymentModeFilter.toLowerCase() !== "all") {
-            queryParams.set("payment_mode", paymentModeFilter);
-          }
-          if (searchQuery.trim()) {
-            queryParams.set("search", searchQuery.trim());
-          }
-
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch(`${baseUrl}/api/invoices?${queryParams.toString()}`, {
-            headers: {
-              Accept: "application/json",
-              "X-Store-Id": activeStoreId,
-              "Store-Id": activeStoreId,
-            },
-            cache: "no-store",
-            signal: controller.signal,
+          const pull = await invoicePullService.pullServerInvoices({
+            storeId: activeStoreId,
+            page,
+            perPage,
+            startDate,
+            endDate,
+            status: statusFilter,
+            paymentMode: paymentModeFilter,
+            search: searchQuery,
+            timeoutMs: 4000,
+            force: forceServer,
           });
-          clearTimeout(timeoutId);
 
-          if (res.ok) {
-            const json = await res.json();
-            const serverList = json.data || (Array.isArray(json) ? json : []);
-            totalCount = json.total !== undefined ? json.total : serverList.length;
-            storeTotalCount = json.total_store_invoices !== undefined ? json.total_store_invoices : totalCount;
-            pagesCount = json.last_page || 1;
+          if (pull.ok) {
+            const serverList = pull.invoices;
+            totalCount = pull.total;
+            storeTotalCount = pull.totalStoreInvoices;
+            pagesCount = pull.lastPage;
 
-            // Ingest server bills into local SQLite cache in background
-            try {
-              for (const sinv of serverList) {
-                // A bill the till has revised or cancelled but not pushed yet carries money and a
-                // status the server snapshot predates, and the same bill can already sit in the
-                // cache under the key the till minted for it. Resolve one key before writing.
-                const identity = await canonicalizeInvoiceIdentity({
-                  id: sinv.id,
-                  external_id: sinv.external_id,
-                  invoice_number: sinv.invoice_number,
-                  store_id: sinv.store_id || activeStoreId,
-                });
-                if (identity.skip) continue;
-                const invoiceKey = identity.canonicalKey;
-                const rec: InvoiceRecord = {
-                  id: invoiceKey,
-                  external_id: identity.external_id,
-                  store_id: String(sinv.store_id || activeStoreId),
-                  module_key: sinv.module_key || "invoice",
-                  invoice_number: sinv.invoice_number,
-                  invoice_date: toStoreDateString(sinv.invoice_date, storeTimeZone),
-                  customer_id: sinv.customer_id ? String(sinv.customer_id) : undefined,
-                  customer_name: sinv.customer_name || "Walk-in Customer",
-                  customer_phone: sinv.customer_phone || sinv.customer?.phone || (sinv as any).phone || "",
-                  customer_gstin: sinv.customer_gstin || "",
-                  subtotal: Number(sinv.subtotal) || 0,
-                  taxable_subtotal:
-                    sinv.taxable_subtotal != null ? Number(sinv.taxable_subtotal) || 0 : undefined,
-                  discount_total: Number(sinv.discount_total) || 0,
-                  tax_total: Number(sinv.tax_total) || 0,
-                  cgst_total: Number(sinv.cgst_total) || 0,
-                  sgst_total: Number(sinv.sgst_total) || 0,
-                  igst_total: Number(sinv.igst_total) || 0,
-                  round_off: Number(sinv.round_off) || 0,
-                  grand_total: Number(sinv.grand_total) || 0,
-                  paid_amount:
-                    sinv.paid_amount != null
-                      ? Number(sinv.paid_amount) || 0
-                      : Number(sinv.grand_total) || 0,
-                  payment_mode: sinv.payment_mode || "Cash",
-                  payment_status: sinv.payment_status || "paid",
-                  payments: normalizeServerPayments(sinv.payments),
-                  status: sinv.status || "issued",
-                  user_counter: sinv.counter_code ? `Counter ${sinv.counter_code}` : (sinv.user_counter || "Counter 01"),
-                  sync_state: "synced",
-                  created_at: sinv.created_at ? new Date(sinv.created_at).getTime() : Date.now(),
-                  updated_at: sinv.updated_at ? new Date(sinv.updated_at).getTime() : Date.now(),
-                };
-                await sqliteStorage.insertRecord("invoices", invoiceKey, rec);
-                await clearInvoiceChildren(invoiceKey);
-                if (Array.isArray(sinv.items)) {
-                  for (const item of sinv.items) {
-                    const itemKey = `item_${item.id || Math.random()}`;
-                    await sqliteStorage.insertRecord("invoice_items", itemKey, {
-                      id: itemKey,
-                      invoice_id: invoiceKey,
-                      product_id: String(item.product_id),
-                      product_name: item.product_name,
-                      hsn_code: item.hsn_code,
-                      batch_no: item.batch_no,
-                      expiry_date: item.expiry_date,
-                      qty: Number(item.qty || 0),
-                      loose_qty: Number(item.loose_qty || 0),
-                      units_per_pack: Number(item.units_per_pack || 1),
-                      unit_price: Number(item.unit_price || 0),
-                      mrp: Number(item.mrp || item.unit_price || 0),
-                      discount_percent: Number(item.discount_percent || 0),
-                      discount_amount: Number(item.discount_amount || 0),
-                      taxable_amount: item.taxable_amount != null ? Number(item.taxable_amount) : undefined,
-                      gst_percent: Number(item.gst_percent || 0),
-                      tax_amount: Number(item.tax_amount || 0),
-                      cgst_amount: Number(item.cgst_amount || 0),
-                      sgst_amount: Number(item.sgst_amount || 0),
-                      igst_amount: Number(item.igst_amount || 0),
-                      cess_amount: Number(item.cess_amount || 0),
-                      total_amount: Number(item.total_amount || 0),
-                    });
-                  }
-                }
-                const payments = normalizeServerPayments(sinv.payments);
-                if (payments) {
-                  for (const p of payments) {
-                    await sqliteStorage.insertRecord("invoice_payments", p.id, {
-                      ...p,
-                      invoice_id: invoiceKey,
-                      store_id: String(sinv.store_id || activeStoreId),
-                    } as unknown as Record<string, unknown>);
-                  }
-                }
-              }
-            } catch (cacheErr) {
-              console.warn("Local SQLite bill ingestion skipped:", cacheErr);
-            }
-
-            loadedInvoices = serverList.map((sinv: any) => ({
-              id: String(sinv.id),
-              store_id: String(sinv.store_id || activeStoreId),
-              module_key: sinv.module_key || "invoice",
-              invoice_number: sinv.invoice_number,
-              invoice_date: toStoreDateString(sinv.invoice_date, storeTimeZone),
-              customer_id: sinv.customer_id ? String(sinv.customer_id) : undefined,
-              customer_name: sinv.customer_name || "Walk-in Customer",
-              customer_phone: sinv.customer_phone || sinv.customer?.phone || (sinv as any).phone || "",
-              customer_gstin: sinv.customer_gstin || "",
-              subtotal: Number(sinv.subtotal) || 0,
-              taxable_subtotal:
-                sinv.taxable_subtotal != null ? Number(sinv.taxable_subtotal) || 0 : undefined,
-              discount_total: Number(sinv.discount_total) || 0,
-              tax_total: Number(sinv.tax_total) || 0,
-              cgst_total: Number(sinv.cgst_total) || 0,
-              sgst_total: Number(sinv.sgst_total) || 0,
-              igst_total: Number(sinv.igst_total) || 0,
-              round_off: Number(sinv.round_off) || 0,
-              grand_total: Number(sinv.grand_total) || 0,
-              paid_amount:
-                sinv.paid_amount != null
-                  ? Number(sinv.paid_amount) || 0
-                  : Number(sinv.grand_total) || 0,
-              payment_mode: sinv.payment_mode || "Cash",
-              payment_status: sinv.payment_status || "paid",
-              payments: normalizeServerPayments(sinv.payments),
-              status: sinv.status || "issued",
-              user_counter: sinv.counter_code ? `Counter ${sinv.counter_code}` : (sinv.user_counter || "Counter 01"),
-              sync_state: "synced",
-              created_at: sinv.created_at ? new Date(sinv.created_at).getTime() : Date.now(),
-              updated_at: sinv.updated_at ? new Date(sinv.updated_at).getTime() : Date.now(),
-            }));
+            loadedInvoices = serverList.map((sinv: any) =>
+              serverInvoiceToRecord(sinv, activeStoreId, storeTimeZone)
+            );
 
             // Prepend unsynced local bills matching criteria
             if (unsyncedBills.length > 0) {
@@ -541,8 +374,6 @@ export const BillsPage: React.FC = () => {
     try {
       const activeStore = storeRegistryService.getActiveStore();
       const activeStoreId = activeStore?.id || "1";
-      const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-
       let page = 1;
       let totalPages = 1;
       let totalDownloaded = 0;
@@ -554,104 +385,17 @@ export const BillsPage: React.FC = () => {
           step: `Fetching batch ${page} of ${totalPages}...`,
         });
 
-        const res = await fetch(`${baseUrl}/api/invoices?store_id=${activeStoreId}&page=${page}&per_page=100`, {
-          headers: {
-            Accept: "application/json",
-            "X-Store-Id": activeStoreId,
-            "Store-Id": activeStoreId,
-          },
-          cache: "no-store",
+        const pull = await invoicePullService.pullServerInvoices({
+          storeId: activeStoreId,
+          page,
+          perPage: 100,
+          maxPages: 1,
+          timeoutMs: 15000,
+          force: true,
         });
-
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        const serverInvoices = json.data || (Array.isArray(json) ? json : []);
-        totalPages = json.last_page || 1;
-
-        for (const sinv of serverInvoices) {
-          const identity = await canonicalizeInvoiceIdentity({
-            id: sinv.id,
-            external_id: sinv.external_id,
-            invoice_number: sinv.invoice_number,
-            store_id: sinv.store_id || activeStoreId,
-          });
-          if (identity.skip) continue;
-          const invoiceKey = identity.canonicalKey;
-          await sqliteStorage.insertRecord("invoices", invoiceKey, {
-            id: invoiceKey,
-            external_id: identity.external_id,
-            module_key: sinv.module_key || "invoice",
-            invoice_number: sinv.invoice_number,
-            invoice_date: toStoreDateString(sinv.invoice_date),
-            customer_id: sinv.customer_id ? String(sinv.customer_id) : undefined,
-            customer_name: sinv.customer_name || "Walk-in Customer",
-            customer_phone: sinv.customer_phone || sinv.customer?.phone || (sinv as any).phone || "",
-            customer_gstin: sinv.customer_gstin || "",
-            subtotal: Number(sinv.subtotal) || 0,
-            taxable_subtotal:
-              sinv.taxable_subtotal != null ? Number(sinv.taxable_subtotal) || 0 : undefined,
-            discount_total: Number(sinv.discount_total) || 0,
-            tax_total: Number(sinv.tax_total) || 0,
-            cgst_total: Number(sinv.cgst_total) || 0,
-            sgst_total: Number(sinv.sgst_total) || 0,
-            igst_total: Number(sinv.igst_total) || 0,
-            round_off: Number(sinv.round_off) || 0,
-            grand_total: Number(sinv.grand_total) || 0,
-            paid_amount:
-              sinv.paid_amount != null
-                ? Number(sinv.paid_amount) || 0
-                : Number(sinv.grand_total) || 0,
-            payment_mode: sinv.payment_mode || "Cash",
-            payment_status: sinv.payment_status || "paid",
-            payments: normalizeServerPayments(sinv.payments),
-            status: sinv.status || "issued",
-            user_counter: sinv.counter_code ? `Counter ${sinv.counter_code}` : (sinv.user_counter || "Counter 01"),
-            sync_state: "synced",
-            created_at: sinv.created_at ? new Date(sinv.created_at).getTime() : Date.now(),
-            updated_at: sinv.updated_at ? new Date(sinv.updated_at).getTime() : Date.now(),
-          });
-          await clearInvoiceChildren(invoiceKey);
-          if (Array.isArray(sinv.items)) {
-            for (const item of sinv.items) {
-              const itemKey = `item_${item.id || Math.random()}`;
-              await sqliteStorage.insertRecord("invoice_items", itemKey, {
-                id: itemKey,
-                invoice_id: invoiceKey,
-                product_id: String(item.product_id),
-                product_name: item.product_name,
-                hsn_code: item.hsn_code,
-                batch_no: item.batch_no,
-                expiry_date: item.expiry_date,
-                qty: Number(item.qty || 0),
-                loose_qty: Number(item.loose_qty || 0),
-                units_per_pack: Number(item.units_per_pack || 1),
-                unit_price: Number(item.unit_price || 0),
-                mrp: Number(item.mrp || item.unit_price || 0),
-                discount_percent: Number(item.discount_percent || 0),
-                discount_amount: Number(item.discount_amount || 0),
-                taxable_amount: item.taxable_amount != null ? Number(item.taxable_amount) : undefined,
-                gst_percent: Number(item.gst_percent || 0),
-                tax_amount: Number(item.tax_amount || 0),
-                cgst_amount: Number(item.cgst_amount || 0),
-                sgst_amount: Number(item.sgst_amount || 0),
-                igst_amount: Number(item.igst_amount || 0),
-                cess_amount: Number(item.cess_amount || 0),
-                total_amount: Number(item.total_amount || 0),
-              });
-            }
-          }
-          const payments = normalizeServerPayments(sinv.payments);
-          if (payments) {
-            for (const p of payments) {
-              await sqliteStorage.insertRecord("invoice_payments", p.id, {
-                ...p,
-                invoice_id: invoiceKey,
-                store_id: String(sinv.store_id || activeStoreId),
-              } as unknown as Record<string, unknown>);
-            }
-          }
-          totalDownloaded++;
-        }
+        if (!pull.ok) throw new Error(pull.status ? `HTTP ${pull.status}` : "Server unreachable");
+        totalPages = pull.lastPage || 1;
+        totalDownloaded += pull.ingested;
         page++;
       }
 

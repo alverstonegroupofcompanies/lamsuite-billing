@@ -1,5 +1,6 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { salesMetricsService, type SalesRegisterRow } from "../../../lib/data-layer/financials/salesMetrics";
+import { invoicePullService } from "../../../lib/sync/invoicePullService";
 
 export interface SalesRegisterFilter {
   startDate: string;
@@ -202,6 +203,20 @@ export const salesRegisterReport: ReportModule<SalesRegisterFilter, SalesRegiste
     const dates = params.filters.startDate && params.filters.endDate
       ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
       : (params.filters as any).date_range || { startDate: today, endDate: today };
+
+    // The register reads this till's own book, and a till only ever learns about a
+    // bill another counter wrote when someone opens it. Pull the window first so the
+    // register answers with the store's bills, not just the ones this device rang.
+    await invoicePullService
+      .pullServerInvoices({
+        startDate: dates.startDate,
+        endDate: dates.endDate,
+        perPage: 100,
+        maxPages: 50,
+        timeoutMs: 4000,
+        deadlineMs: 6000,
+      })
+      .catch(() => undefined);
 
     const result = await salesMetricsService.getSalesRegisterData({
       startDate: dates.startDate,

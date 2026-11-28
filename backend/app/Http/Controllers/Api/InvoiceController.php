@@ -109,7 +109,7 @@ class InvoiceController
         $totalStoreInvoices = Invoice::where('store_id', $storeId)->count();
 
         $builder = Invoice::where('store_id', $storeId)
-            ->with(['items', 'payments', 'customer'])
+            ->with(['items', 'payments', 'charges.allocations', 'customer'])
             ->orderBy('id', 'desc');
 
         // invoice_date is TEXT and the till has written both a bare 'YYYY-MM-DD' and a full
@@ -168,6 +168,25 @@ class InvoiceController
                         ->orWhere('batch_no', 'like', "%{$searchTrimmed}%");
                   });
             });
+        }
+
+        // A till polling in the background only wants what the store touched since its
+        // last beat; asking for the newest page instead re-reads the same bills forever.
+        // The window is compared in the app's own timezone because that is how the
+        // timestamps were written, while the watermark arrives as a UTC ISO instant.
+        $updatedSince = trim((string) $request->query('updated_since', ''));
+        if ($updatedSince !== '') {
+            try {
+                $since = \Illuminate\Support\Carbon::parse($updatedSince)
+                    ->setTimezone((string) config('app.timezone'))
+                    ->toDateTimeString();
+                $builder->where('updated_at', '>=', $since)
+                    ->reorder()
+                    ->orderBy('updated_at')
+                    ->orderBy('id');
+            } catch (\Throwable) {
+                // An unreadable watermark answers the normal newest-first page.
+            }
         }
 
         $perPage = min(500, max(1, (int)$request->query('per_page', 20)));
