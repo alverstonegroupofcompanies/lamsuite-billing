@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   Settings,
   Store,
@@ -88,6 +89,7 @@ import { autoUpdateService, type UpdateInfo } from "../lib/settings/autoUpdateSe
 import { APP_FULL_VERSION } from "../config/version";
 import { UpdateNotificationModal } from "../components/UpdateNotificationModal";
 import { SoftwareUpdatesTab } from "../components/settings/SoftwareUpdatesTab";
+import { ConflictResolverPanel } from "../components/sync/ConflictResolverPanel";
 import { DocumentSequencesTab } from "../components/settings/DocumentSequencesTab";
 import { storeRegistryService } from "../lib/auth/storeRegistryService";
 import { StaffManagementPanel } from "../components/settings/StaffManagementPanel";
@@ -3758,6 +3760,15 @@ export const SettingsPage: React.FC = () => {
                     <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
                     <span>{isSyncing ? "Syncing..." : "Sync All to Database"}</span>
                   </button>
+
+                  <Link
+                    to="/sync"
+                    title="Queue, failures, decisions and per-type cursor age"
+                    className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-1.5 text-xs font-semibold text-text-main hover:bg-canvas transition-colors shadow-xs"
+                  >
+                    <ArrowUpDown className="h-3.5 w-3.5" />
+                    <span>Sync centre</span>
+                  </Link>
                 </div>
               </div>
 
@@ -3809,6 +3820,12 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              <ConflictResolverPanel
+                onResolved={() => {
+                  sqliteStorage.findAll<SyncQueueItem>("sync_queue").then(setSyncQueue).catch(() => {});
+                }}
+              />
 
               {/* Filters & Search Toolbar */}
               <div className="rounded-card border border-border-main bg-surface p-3 space-y-3 shadow-xs">

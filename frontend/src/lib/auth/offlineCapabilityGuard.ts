@@ -46,15 +46,30 @@ export class OfflineCapabilityGuard {
     // Check custom store settings permissions if configured
     try {
       const settings = companySettingsService.getSettings();
-      const customAllowed = (settings as any)?.offline_permissions?.[userRole];
+      // SYNC-111 / T6.5: the owner switched offline billing off for this store.
+      // Unset (an older store that never chose) keeps billing offline as before.
+      if (settings?.allow_offline_billing === false) {
+        return {
+          allowed: false,
+          isOffline: true,
+          reason: "The store owner has switched offline billing off. Reconnect to the store server to keep billing.",
+        };
+      }
+      const customAllowed = settings?.offline_permissions?.[userRole];
       if (Array.isArray(customAllowed)) {
-        if (customAllowed.includes(operation)) {
-          return {
-            allowed: true,
-            isOffline: true,
-            isWatermarked: operation === "live_reports",
-          };
-        }
+        // A role the owner has written a policy for is governed by that policy,
+        // even when it is shorter than this till's built-in allowances.
+        return customAllowed.includes(operation)
+          ? {
+              allowed: true,
+              isOffline: true,
+              isWatermarked: operation === "live_reports",
+            }
+          : {
+              allowed: false,
+              isOffline: true,
+              reason: `The store owner does not allow ${operation.replace(/_/g, " ")} at this counter while offline.`,
+            };
       }
     } catch {
       // Use defaults

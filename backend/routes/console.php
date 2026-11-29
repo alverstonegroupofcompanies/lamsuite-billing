@@ -23,3 +23,13 @@ Schedule::command('alerts:sweep')
 Schedule::command('backup:database')
     ->dailyAt(env('BACKUP_SCHEDULE', '02:00'))
     ->withoutOverlapping();
+
+// SYN-004: the per-type checksum reference the tills and the owner compare to.
+Schedule::command('sync:deep-check')
+    ->dailyAt('02:20')
+    ->withoutOverlapping();
+
+// SYN-006: trim the feed nightly, never past a counter that reported today.
+Schedule::command('sync:compact')
+    ->dailyAt('02:40')
+    ->withoutOverlapping();

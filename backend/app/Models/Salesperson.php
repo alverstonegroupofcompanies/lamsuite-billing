@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\EmitsSyncChange;
 use App\Services\Auth\PinPolicy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Hash;
  */
 class Salesperson extends Model
 {
+    use EmitsSyncChange;
+
     protected $fillable = [
         'store_id',
         'name',

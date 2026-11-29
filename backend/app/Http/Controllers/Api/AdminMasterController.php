@@ -8,11 +8,13 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
+use App\Models\SyncEntityAlias;
 use App\Services\Gst\PartyStateResolver;
 use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Masters\UnitDefaultsService;
 use App\Services\Masters\ChargeHeadDefaultsService;
 use App\Services\Stock\StockLedgerService;
+use App\Services\Sync\ChangeFeedWriter;
 use App\Support\DrugSchedule;
 use App\Support\GstStateCodes;
 use Illuminate\Http\JsonResponse;
@@ -247,7 +249,9 @@ class AdminMasterController
             ]);
         }
 
-        $product->batches()->delete();
+        foreach ($product->batches()->get() as $batch) {
+            $batch->delete();
+        }
         $product->delete();
 
         AuditLog::log('delete_product', 'Product', (string)$id, $oldData, null, $product->store_id);
@@ -1122,13 +1126,33 @@ class AdminMasterController
             } elseif ($validated['entity_type'] === 'product') {
                 $primary = Product::findOrFail($validated['primary_id']);
                 $duplicate = Product::findOrFail($validated['duplicate_id']);
-                // Re-link batches and recalculate stock
-                ProductBatch::where('product_id', $duplicate->id)->update(['product_id' => $primary->id]);
+                // Re-link batches and recalculate stock. Each batch moves through the
+                // model so the feed reports its new product and version.
+                foreach (ProductBatch::where('product_id', $duplicate->id)->get() as $batch) {
+                    $batch->update(['product_id' => $primary->id]);
+                }
                 $this->stockLedger->syncProductStock($primary);
 
                 // Archive duplicate
                 $duplicate->update(['is_active' => false, 'name' => $duplicate->name . ' (Merged into #' . $primary->id . ')']);
             }
+
+            SyncEntityAlias::updateOrCreate(
+                [
+                    'store_id' => $duplicate->store_id,
+                    'entity_type' => $validated['entity_type'],
+                    'from_id' => (string) $duplicate->id,
+                ],
+                [
+                    'to_id' => (string) $primary->id,
+                    'reason' => $validated['reason'],
+                ]
+            );
+            app(ChangeFeedWriter::class)->recordMerge(
+                $duplicate->fresh(),
+                (string) $primary->id,
+                ['actor_type' => 'admin']
+            );
 
             AuditLog::log('merge_duplicates', ucfirst($validated['entity_type']), (string)$validated['primary_id'], null, [
                 'merged_duplicate_id' => $validated['duplicate_id'],

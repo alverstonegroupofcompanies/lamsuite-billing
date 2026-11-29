@@ -11,6 +11,7 @@ import {
   isDeviceAuthFailure,
 } from "../auth/deviceAuthFailure";
 import type { ServerRenumbering } from "../billing/documentIdentity";
+import { newQueueId, nextStoreSeq, recoverInFlightRows, sortDrainOrder } from "./queueV2";
 
 export interface SyncQueueItem {
   id: string;
@@ -46,6 +47,14 @@ export interface SyncQueueItem {
   next_retry_at?: number;
   /** SYNC-02: the retired-workstation door refused it; it waits for a fresh claim instead. */
   stranded_refused?: boolean;
+  /** SYNC-107: the write's own key and place in the store's order. */
+  queue_id?: string;
+  store_seq?: number;
+  /** SYNC-108: the master version the till started from. */
+  base_version?: number;
+  changed_fields?: string[];
+  conflict_state?: "open" | "resolved" | "rejected" | "merge_offer";
+  server_response?: Record<string, unknown>;
 }
 
 export interface OrphanRepairReport {
@@ -290,12 +299,27 @@ export class SyncQueueService {
   ): Promise<string> {
     const queueId = `sync_${Date.now()}_${String(++this.enqueueSequence).padStart(6, "0")}`;
     const idempotencyKey = this.generateIdempotencyKey(entityType, entityId);
-
-    // If an item with same idempotency key is already pending, update its payload
     const existingItems = await sqliteStorage.findAll<SyncQueueItem>("sync_queue");
-    const existing = existingItems.find(
-      (it) => (it.status === "pending" || it.status === "failed") && it.entity_type === entityType && it.entity_id === entityId
+
+    // SYNC-106: the same write retried after a timeout can arrive with a fresh
+    // local row id; the idempotency key it carries is the write's identity.
+    const payloadKey = String(
+      (payload as Record<string, unknown>).idempotency_key ?? (payload as Record<string, unknown>).external_id ?? ""
     );
+    const existing = existingItems.find((it) => {
+      if (it.status !== "pending" && it.status !== "failed") return false;
+      if (it.entity_type !== entityType) return false;
+      if (it.entity_id === entityId) return true;
+      if (!payloadKey) return false;
+      try {
+        const other = JSON.parse(it.payload_json) as Record<string, unknown>;
+        return [other.idempotency_key, other.external_id]
+          .filter((value) => value !== undefined && value !== null && value !== "")
+          .some((value) => String(value) === payloadKey);
+      } catch (_) {
+        return false;
+      }
+    });
 
     // Q1 (b): the queued row carries the watermark of the permission document it
     // was written inside. The server compares it with the one in force when the
@@ -312,6 +336,13 @@ export class SyncQueueService {
     };
 
     const targetId = existing ? existing.id : queueId;
+    const rawVersion = (payload as Record<string, unknown>).version;
+    const baseVersion = typeof rawVersion === "number" && rawVersion > 0
+      ? rawVersion
+      : typeof rawVersion === "string" && Number(rawVersion) > 0
+        ? Number(rawVersion)
+        : undefined;
+    const changedFields = (payload as Record<string, unknown>).changed_fields;
     const item: SyncQueueItem = {
       id: targetId,
       entity_type: entityType,
@@ -321,6 +352,12 @@ export class SyncQueueService {
       status: "pending",
       retry_count: existing ? existing.retry_count : 0,
       created_at: existing ? existing.created_at : Date.now(),
+      // SYNC-107: a write keeps the key and place it was first given, even when
+      // a second save in the same session replaces its payload.
+      queue_id: existing?.queue_id ?? newQueueId(),
+      store_seq: existing?.store_seq ?? nextStoreSeq(existingItems),
+      base_version: existing?.base_version ?? baseVersion,
+      changed_fields: Array.isArray(changedFields) ? changedFields as string[] : existing?.changed_fields,
     };
 
     await sqliteStorage.insertRecord("sync_queue", targetId, item as unknown as Record<string, unknown>);
@@ -344,18 +381,38 @@ export class SyncQueueService {
   async getPendingItems(): Promise<SyncQueueItem[]> {
     const all = await sqliteStorage.findAll<SyncQueueItem>("sync_queue");
     const now = Date.now();
-    return all
-      .filter((item) => {
-        if (item.status === "pending") return true;
-        if (item.status === "failed") {
-          return !item.next_retry_at || item.next_retry_at <= now;
-        }
-        return false;
-      })
-      .sort((a, b) => {
-        const byTime = (a.created_at || 0) - (b.created_at || 0);
-        return byTime !== 0 ? byTime : String(a.id).localeCompare(String(b.id));
-      });
+    const due = all.filter((item) => {
+      if (item.status === "pending") return true;
+      if (item.status === "failed") {
+        if (item.stranded_refused || item.conflict_state) return false;
+        return !item.next_retry_at || item.next_retry_at <= now;
+      }
+      return false;
+    });
+
+    // Store sequence, not the adapter's row order: the first offline bill must
+    // land before the bills saved behind it.
+    return sortDrainOrder(due);
+  }
+
+  /**
+   * SYNC-107: a kill during a push leaves rows in_progress that no later flush
+   * would pick up. They return to pending with their payload and sequence.
+   */
+  async recoverAfterRestart(): Promise<string[]> {
+    const rows = await sqliteStorage.findAll<SyncQueueItem>("sync_queue");
+    const recovered = await recoverInFlightRows(
+      async () => rows,
+      async (row) => {
+        const original = rows.find((candidate) => candidate.id === row.id);
+        if (!original) return;
+        original.status = "pending";
+        await sqliteStorage.insertRecord("sync_queue", original.id, original as unknown as Record<string, unknown>);
+      }
+    );
+    if (recovered.length > 0) this.notifyListeners();
+
+    return recovered;
   }
 
   /** Everything the server has not taken yet, including a retry still waiting. */

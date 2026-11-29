@@ -84,6 +84,12 @@ class AdminSettingController
         $security = $settings['security']->value ?? [];
         $inventory = $settings['inventory']->value ?? [];
         $wallet = $settings['wallet']->value ?? [];
+        // SYN-003 / T6.8: the owner's sync and offline policy, read back in the
+        // shape the till caches (feature_flags carries allow_offline_billing).
+        $sync = $settings['sync']->value ?? [];
+        $retentionDays = is_numeric($sync['retention_days'] ?? null) ? (int) $sync['retention_days'] : 30;
+        $retentionDays = max(7, min(90, $retentionDays));
+        $offlinePermissions = is_array($sync['offline_permissions'] ?? null) ? $sync['offline_permissions'] : [];
 
         $webhookConfig = $settings['webhook']->value ?? [
             'enabled' => false,
@@ -317,6 +323,13 @@ class AdminSettingController
             // MIG-02: the switches live on the store row, so a till learns them with
             // the rest of its configuration instead of guessing from a build.
             'feature_flags' => $store->featureFlags(),
+            // SYN-003 / T6.8: the till's offline guard reads these on its own.
+            'offline_permissions' => $offlinePermissions,
+            'sync' => [
+                'retention_days' => $retentionDays,
+                'offline_permissions' => $offlinePermissions,
+                'allow_offline_billing' => $store->featureFlag('allow_offline_billing'),
+            ],
             'is_active' => (bool)$store->is_active,
 
             // Admin panel parity structures
@@ -519,6 +532,68 @@ class AdminSettingController
             && !in_array($input['salesperson_on_bill'], \App\Support\SalespersonBillRule::MODES, true)
         ) {
             unset($input['salesperson_on_bill']);
+        }
+
+        // 3d. SYN-003 / T6.8: sync retention and the per-role offline policy. A
+        // retention outside 7–90 days is refused, not clamped silently: the
+        // owner asked for something and must know it was not stored.
+        $syncInput = [];
+        if (isset($input['sync']) && is_array($input['sync'])) {
+            $syncInput = $input['sync'];
+        }
+        if (isset($input['offline_permissions'])) {
+            $syncInput['offline_permissions'] = $input['offline_permissions'];
+        }
+        if (isset($input['sync_retention_days'])) {
+            $syncInput['retention_days'] = $input['sync_retention_days'];
+        }
+
+        if ($syncInput !== []) {
+            $existingSync = CompanySetting::where('store_id', $storeId)->where('key', 'sync')->first()?->value;
+            $sync = array_merge(is_array($existingSync) ? $existingSync : [], $syncInput);
+
+            if (array_key_exists('retention_days', $sync)) {
+                $days = filter_var($sync['retention_days'], FILTER_VALIDATE_INT);
+                if ($days === false || $days < 7 || $days > 90) {
+                    return response()->json([
+                        'success' => false,
+                        'error' => 'SYNC_RETENTION_OUT_OF_BOUNDS',
+                        'message' => 'Sync retention must be between 7 and 90 days.',
+                    ], 422);
+                }
+                $sync['retention_days'] = $days;
+            }
+
+            if (array_key_exists('offline_permissions', $sync)) {
+                $permissions = $sync['offline_permissions'];
+                if (!is_array($permissions)) {
+                    return response()->json([
+                        'success' => false,
+                        'error' => 'OFFLINE_PERMISSIONS_INVALID',
+                        'message' => 'Offline permissions must map each role to a list of operations.',
+                    ], 422);
+                }
+                $cleanPermissions = [];
+                foreach ($permissions as $role => $operations) {
+                    if (!is_array($operations)) {
+                        return response()->json([
+                            'success' => false,
+                            'error' => 'OFFLINE_PERMISSIONS_INVALID',
+                            'message' => "The offline operations for role '{$role}' must be a list.",
+                        ], 422);
+                    }
+                    $cleanPermissions[(string) $role] = array_values(array_filter(
+                        $operations,
+                        fn ($operation) => is_string($operation) && $operation !== ''
+                    ));
+                }
+                $sync['offline_permissions'] = $cleanPermissions;
+            }
+
+            CompanySetting::updateOrCreate(
+                ['store_id' => $storeId, 'key' => 'sync'],
+                ['value' => $sync, 'is_secret' => false]
+            );
         }
 
         // 4. Save each specific sub-config key

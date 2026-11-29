@@ -4,6 +4,7 @@ import { sqliteStorage } from "../db/sqliteStorage";
 import { deviceSessionService } from "../devices/deviceSessionService";
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { invokeCommand } from "../ipc/ipcBridge";
+import { APP_VERSION } from "../../config/version";
 
 export type UpdateChannel = "stable" | "legacy_win7" | "beta";
 
@@ -43,7 +44,7 @@ export interface UpdateSettingsConfig {
 
 export type UpdateProgressCallback = (status: UpdateStatusResult) => void;
 
-const CURRENT_VERSION = "2.3.0";
+const CURRENT_VERSION = APP_VERSION;
 const STORAGE_KEY_CONFIG = "lamsuite_updater_config";
 const STORAGE_KEY_DIAGNOSTICS = "lamsuite_updater_diagnostics";
 

@@ -5,6 +5,7 @@ mod print_spooler;
 mod updater_feed;
 
 use rusqlite::{params, Connection};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,9 +16,7 @@ struct DbState {
     conn: Mutex<Connection>,
 }
 
-#[tauri::command]
-fn db_migrate(state: State<DbState>) -> Result<Value, String> {
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+fn migrate_kv_store(conn: &Connection) -> Result<(), String> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS kv_store (
             table_name TEXT NOT NULL,
@@ -35,12 +34,60 @@ fn db_migrate(state: State<DbState>) -> Result<Value, String> {
     )
     .map_err(|e| e.to_string())?;
 
-    Ok(json!({ "success": true, "version": 1 }))
+    // SYNC-104 / v18: rows remember their store and server version. ALTER is
+    // not idempotent on SQLite, so the columns are added only when missing.
+    let mut existing: Vec<String> = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(kv_store)")
+            .map_err(|e| e.to_string())?;
+        let names = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|e| e.to_string())?;
+        for name in names {
+            existing.push(name.map_err(|e| e.to_string())?);
+        }
+    }
+
+    for (column, ddl) in [
+        ("store_id", "TEXT"),
+        ("sync_version", "INTEGER"),
+        ("updated_ms", "INTEGER"),
+    ] {
+        if !existing.iter().any(|name| name == column) {
+            conn.execute(
+                &format!("ALTER TABLE kv_store ADD COLUMN {} {}", column, ddl),
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_kv_store ON kv_store(store_id, table_name);",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_kv_version ON kv_store(store_id, table_name, sync_version);",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+fn db_migrate(state: State<DbState>) -> Result<Value, String> {
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    migrate_kv_store(&conn)?;
+
+    Ok(json!({ "success": true, "version": 18 }))
 }
 
 #[tauri::command]
 fn db_version(_state: State<DbState>) -> Result<Value, String> {
-    Ok(json!({ "version": 1 }))
+    Ok(json!({ "version": 18 }))
 }
 
 #[tauri::command]
@@ -88,6 +135,119 @@ fn db_insert_batch(
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(json!({ "success": true, "count": items.len() }))
+}
+
+#[derive(Deserialize)]
+struct DbWrite {
+    table: String,
+    id: String,
+    record: Value,
+    #[serde(default)]
+    version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct DbDelete {
+    table: String,
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct DbCursor {
+    entity_type: String,
+    seq: i64,
+    #[serde(default)]
+    epoch: i64,
+}
+
+/// SYNC-102 / T0.2: rows, tombstones and per-type cursors land together.
+/// Any failure drops the transaction, so a till never sees half a delta.
+fn apply_sync_batch(
+    tx: &rusqlite::Transaction<'_>,
+    store_id: i64,
+    writes: &[DbWrite],
+    deletes: &[DbDelete],
+    cursors: &[DbCursor],
+) -> Result<(usize, usize, usize), String> {
+    {
+        let mut upsert = tx
+            .prepare(
+                "INSERT INTO kv_store (table_name, id, data) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(table_name, id) DO UPDATE SET data = excluded.data;",
+            )
+            .map_err(|e| e.to_string())?;
+
+        for write in writes {
+            if write.table.trim().is_empty() || write.id.trim().is_empty() {
+                return Err("db_apply: every write needs a table and an id".to_string());
+            }
+
+            let mut record = write.record.clone();
+            if let (Some(version), Value::Object(map)) = (write.version, &mut record) {
+                map.insert("version".to_string(), json!(version));
+            }
+            let data = serde_json::to_string(&record).map_err(|e| e.to_string())?;
+            upsert
+                .execute(params![write.table, write.id, data])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    {
+        let mut remove = tx
+            .prepare("DELETE FROM kv_store WHERE table_name = ?1 AND id = ?2")
+            .map_err(|e| e.to_string())?;
+        for delete in deletes {
+            if delete.table.trim().is_empty() || delete.id.trim().is_empty() {
+                return Err("db_apply: every delete needs a table and an id".to_string());
+            }
+            remove
+                .execute(params![delete.table, delete.id])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    {
+        let mut save_cursor = tx
+            .prepare(
+                "INSERT INTO kv_store (table_name, id, data) VALUES ('_sync_cursors', ?1, ?2)
+                 ON CONFLICT(table_name, id) DO UPDATE SET data = excluded.data;",
+            )
+            .map_err(|e| e.to_string())?;
+        for cursor in cursors {
+            if cursor.entity_type.trim().is_empty() {
+                return Err("db_apply: every cursor needs an entity type".to_string());
+            }
+            let data = json!({ "seq": cursor.seq, "epoch": cursor.epoch }).to_string();
+            save_cursor
+                .execute(params![format!("{}:{}", store_id, cursor.entity_type), data])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    Ok((writes.len(), deletes.len(), cursors.len()))
+}
+
+#[tauri::command]
+fn db_apply(
+    store_id: i64,
+    writes: Vec<DbWrite>,
+    deletes: Vec<DbDelete>,
+    cursors: Vec<DbCursor>,
+    state: State<DbState>,
+) -> Result<Value, String> {
+    let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let (written, deleted, saved_cursors) =
+        apply_sync_batch(&tx, store_id, &writes, &deletes, &cursors)?;
+    tx.commit().map_err(|e| e.to_string())?;
+
+    Ok(json!({
+        "success": true,
+        "written": written,
+        "deleted": deleted,
+        "cursors": saved_cursors,
+    }))
 }
 
 #[tauri::command]
@@ -1019,6 +1179,7 @@ fn main() {
             db_version,
             db_insert,
             db_insert_batch,
+            db_apply,
             db_find_by_id,
             db_find_all,
             db_delete,
@@ -1079,5 +1240,130 @@ fn main() {
             eprintln!("{}", err_msg);
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod db_apply_tests {
+    use super::*;
+
+    #[test]
+    fn migrate_adds_v18_columns_and_is_safe_to_run_twice() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_kv_store(&conn).unwrap();
+        migrate_kv_store(&conn).unwrap();
+
+        let mut columns: Vec<String> = Vec::new();
+        let mut stmt = conn.prepare("PRAGMA table_info(kv_store)").unwrap();
+        for name in stmt.query_map([], |row| row.get::<_, String>(1)).unwrap() {
+            columns.push(name.unwrap());
+        }
+
+        for expected in ["store_id", "sync_version", "updated_ms"] {
+            assert!(columns.iter().any(|c| c == expected), "kv_store is missing {expected}");
+        }
+    }
+
+    fn memory_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store (
+                table_name TEXT NOT NULL,
+                id TEXT NOT NULL,
+                data TEXT NOT NULL,
+                PRIMARY KEY (table_name, id)
+            );",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn write(table: &str, id: &str, name: &str, version: i64) -> DbWrite {
+        DbWrite {
+            table: table.to_string(),
+            id: id.to_string(),
+            record: json!({ "id": id, "name": name }),
+            version: Some(version),
+        }
+    }
+
+    fn cursor(entity_type: &str, seq: i64, epoch: i64) -> DbCursor {
+        DbCursor {
+            entity_type: entity_type.to_string(),
+            seq,
+            epoch,
+        }
+    }
+
+    #[test]
+    fn applies_rows_deletes_and_cursors_in_one_call() {
+        let mut conn = memory_db();
+        conn.execute(
+            "INSERT INTO kv_store (table_name, id, data) VALUES ('products', '7', '{\"id\":7}')",
+            [],
+        )
+        .unwrap();
+
+        let tx = conn.transaction().unwrap();
+        let result = apply_sync_batch(
+            &tx,
+            3,
+            &[write("products", "8", "Dolo 650", 2)],
+            &[DbDelete { table: "products".into(), id: "7".into() }],
+            &[cursor("product", 42, 1)],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        assert_eq!(result, (1, 1, 1));
+
+        let stored: String = conn
+            .query_row("SELECT data FROM kv_store WHERE table_name = 'products' AND id = '8'", [], |r| r.get(0))
+            .unwrap();
+        let stored: Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(stored["name"], "Dolo 650");
+        assert_eq!(stored["version"], 2, "the server version rides inside the row");
+
+        let gone: i64 = conn
+            .query_row("SELECT COUNT(*) FROM kv_store WHERE table_name = 'products' AND id = '7'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(gone, 0, "a tombstone removes the row");
+
+        let seq: String = conn
+            .query_row("SELECT data FROM kv_store WHERE table_name = '_sync_cursors' AND id = '3:product'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&seq).unwrap(), json!({ "seq": 42, "epoch": 1 }));
+    }
+
+    #[test]
+    fn rolls_back_every_write_when_a_later_op_fails() {
+        let mut conn = memory_db();
+        let tx = conn.transaction().unwrap();
+
+        // The bad cursor is last, so both writes and the tombstone already ran.
+        let result = apply_sync_batch(
+            &tx,
+            3,
+            &[write("products", "10", "Crocin", 1), write("products", "11", "Combiflam", 1)],
+            &[DbDelete { table: "products".into(), id: "10".into() }],
+            &[cursor("  ", 9, 1)],
+        );
+        assert!(result.is_err());
+        drop(tx);
+
+        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM kv_store", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "a failed mid-batch op leaves neither rows nor cursors");
+    }
+
+    #[test]
+    fn a_write_without_a_table_or_id_is_rejected() {
+        let mut conn = memory_db();
+        let tx = conn.transaction().unwrap();
+
+        let into_empty = apply_sync_batch(&tx, 3, &[write("", "10", "Crocin", 1)], &[], &[]);
+        assert!(into_empty.is_err());
+
+        let missing_id = apply_sync_batch(&tx, 3, &[write("products", " ", "Crocin", 1)], &[], &[]);
+        assert!(missing_id.is_err());
     }
 }

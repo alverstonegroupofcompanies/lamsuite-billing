@@ -16,6 +16,7 @@ import { CustomerDebitNotePage } from "./pages/CustomerDebitNotePage";
 import { ExpensesPage } from "./pages/ExpensesPage";
 import { InterStoreTransferPage } from "./pages/InterStoreTransferPage";
 import { CounterStatusPage } from "./pages/CounterStatusPage";
+import { SyncCentrePage } from "./pages/SyncCentrePage";
 import { StoreSetupPage } from "./pages/StoreSetupPage";
 import { ImportExportHubPage } from "./pages/ImportExportHubPage";
 import { DataMigrationPage } from "./pages/DataMigrationPage";
@@ -38,6 +39,7 @@ import { masterDeltaClient } from "./lib/sync/masterDeltaFetch";
 import { deviceSessionService } from "./lib/devices/deviceSessionService";
 import { syncQueueService } from "./lib/sync/syncQueueService";
 import { productsStore } from "./lib/masters/productsStore";
+import { startCounterSyncRuntime, stopCounterSyncRuntime } from "./lib/sync/counterSyncRuntime";
 import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
 
@@ -281,6 +283,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const storeId = activeStore ? String(activeStore.id) : "";
+    if (!storeId || showGateway) return;
+
+    startCounterSyncRuntime(storeId);
+
+    return () => {
+      stopCounterSyncRuntime();
+    };
+  }, [activeStore?.id, showGateway]);
+
   if (isInitializing) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center font-sans text-white text-xs">
@@ -369,6 +382,7 @@ export const App: React.FC = () => {
           <Route path="/masters" element={<AccessGate menu="masters"><MastersPage /></AccessGate>} />
           <Route path="/settings" element={<AccessGate menu="settings"><SettingsPage /></AccessGate>} />
           <Route path="/counters" element={<AccessGate menu="counters"><CounterStatusPage /></AccessGate>} />
+          <Route path="/sync" element={<AccessGate menu="settings"><SyncCentrePage /></AccessGate>} />
           <Route path="/returns/sales" element={<AccessGate menu="sales_returns"><SalesReturnPage /></AccessGate>} />
           <Route path="/returns/purchases" element={<AccessGate menu="purchase_returns"><PurchaseReturnPage /></AccessGate>} />
           <Route path="/returns/debit-notes" element={<AccessGate menu="customer_debit_notes"><CustomerDebitNotePage /></AccessGate>} />

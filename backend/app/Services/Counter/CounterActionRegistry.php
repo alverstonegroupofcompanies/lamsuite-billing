@@ -245,7 +245,11 @@ final class CounterActionRegistry
         // G1-SEC: sibling branches for the store switcher / transfers; read-only, now counter-authenticated.
         'GET branches',
         'GET sync/pull/deltas',
+        'GET sync/pull',
+        'GET sync/notice',
+        'GET sync/checksums',
         'GET sync/stream',
+        'POST sync/push',
         'POST sync/push/batch',
         'POST sync/push/invoices',
         'POST sync/push/stock-events',

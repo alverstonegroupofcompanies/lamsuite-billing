@@ -17,13 +17,24 @@ import {
   Server,
   Laptop,
 } from "lucide-react";
+import {
+  CounterSyncHealthTable,
+  type CounterSyncHealthRow,
+} from "../components/CounterSyncHealthTable";
 
 export const SyncCenterPage: React.FC = () => {
   const { activeStore, hasPermission } = useAuth();
   const [events, setEvents] = useState<SyncEvent[]>([]);
   const [diagnostics, setDiagnostics] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"queue" | "conflicts" | "diagnostics">("queue");
+  const [counterHealth, setCounterHealth] = useState<CounterSyncHealthRow[]>([]);
+  const [activeTab, setActiveTab] = useState<"queue" | "conflicts" | "counters" | "diagnostics">("queue");
   const [isLoading, setIsLoading] = useState(true);
+
+  // SYN-002: an owner-requested resync of one counter's cache.
+  const [resyncTarget, setResyncTarget] = useState<CounterSyncHealthRow | null>(null);
+  const [resyncType, setResyncType] = useState("product");
+  const [resyncFull, setResyncFull] = useState(false);
+  const [resyncBusy, setResyncBusy] = useState(false);
 
   // Selected conflict for resolution modal
   const [resolvingEvent, setResolvingEvent] = useState<SyncEvent | null>(null);
@@ -41,6 +52,11 @@ export const SyncCenterPage: React.FC = () => {
       if (activeTab === "diagnostics") {
         const diag = await api.get("/admin/sync/diagnostics");
         setDiagnostics(diag);
+      }
+
+      if (activeTab === "counters") {
+        const res = await api.get<{ counters: CounterSyncHealthRow[] }>("/admin/counters");
+        setCounterHealth(res.counters || []);
       }
     } catch (err) {
       console.error("Failed to load sync events:", err);
@@ -83,6 +99,28 @@ export const SyncCenterPage: React.FC = () => {
       await fetchSyncData();
     } catch (err: any) {
       alert(err?.message || "Retry failed.");
+    }
+  };
+
+  const handleResyncSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resyncTarget?.id || resyncBusy) return;
+
+    setResyncBusy(true);
+    try {
+      await api.post(`/admin/counters/${resyncTarget.id}/resync`, resyncFull
+        ? { all: true, confirm: true }
+        : { type: resyncType });
+      alert(resyncFull
+        ? "Full reload queued. The counter will start over on its next heartbeat."
+        : `Resync of ${resyncType} queued. The counter will fetch it on its next heartbeat.`);
+      setResyncTarget(null);
+      setResyncFull(false);
+      await fetchSyncData();
+    } catch (err: any) {
+      alert(err?.message || "Could not queue the resync.");
+    } finally {
+      setResyncBusy(false);
     }
   };
 
@@ -135,6 +173,18 @@ export const SyncCenterPage: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveTab("counters")}
+          className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
+            activeTab === "counters"
+              ? "border-brand-600 text-brand-600 dark:text-brand-400 font-bold"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
+          }`}
+        >
+          <Laptop className="w-4 h-4" />
+          <span>Counter Sync Health</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab("diagnostics")}
           className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
             activeTab === "diagnostics"
@@ -148,7 +198,15 @@ export const SyncCenterPage: React.FC = () => {
       </div>
 
       {/* Content */}
-      {activeTab !== "diagnostics" ? (
+      {activeTab === "counters" ? (
+        isLoading ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-400">
+            Loading counter sync health...
+          </div>
+        ) : (
+          <CounterSyncHealthTable counters={counterHealth} onResync={setResyncTarget} />
+        )
+      ) : activeTab !== "diagnostics" ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
           <table className="w-full text-xs text-left text-slate-600 dark:text-slate-300">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 uppercase text-[10px] font-semibold border-b border-slate-200 dark:border-slate-800">
@@ -378,6 +436,84 @@ export const SyncCenterPage: React.FC = () => {
                   className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-bold rounded-xl shadow-sm"
                 >
                   Commit Resolution
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* SYN-002: targeted or full resync for one counter */}
+      {resyncTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                <RotateCw className="w-4 h-4 text-brand-600" />
+                <span>Resync {resyncTarget.counter_code || resyncTarget.counter_name}</span>
+              </h3>
+              <button
+                onClick={() => setResyncTarget(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResyncSubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  What should the counter re-fetch?
+                </label>
+                <select
+                  value={resyncType}
+                  onChange={(e) => setResyncType(e.target.value)}
+                  disabled={resyncFull}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:opacity-50"
+                >
+                  {[
+                    ["product", "Products"],
+                    ["product_batch", "Product batches"],
+                    ["price_list", "Price lists"],
+                    ["price_list_item", "Price list items"],
+                    ["party", "Parties"],
+                    ["salesperson", "Salespersons"],
+                    ["lookup", "Lookups"],
+                  ].map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-start gap-2 p-3 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resyncFull}
+                  onChange={(e) => setResyncFull(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">Full cache reload</span>
+                  <span className="block text-[10px] text-slate-500 mt-0.5">
+                    Throws away everything this counter has cached and fetches it all again. Queued offline work is untouched.
+                  </span>
+                </span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setResyncTarget(null)}
+                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resyncBusy}
+                  className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-bold rounded-xl shadow-sm disabled:opacity-50"
+                >
+                  {resyncBusy ? "Queueing..." : "Queue resync"}
                 </button>
               </div>
             </form>

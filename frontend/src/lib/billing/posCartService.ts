@@ -13,6 +13,7 @@ import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { storeDeviceService } from "../auth/storeDeviceService";
 import { counterGraceService } from "../auth/counterGraceService";
+import { assertBillingAllowed } from "../sync/readOnlyMode";
 import { billingTenderService, type PaymentTenderLine } from "./billingTenderService";
 import { cashShiftService } from "./cashShiftService";
 import { ApprovalRequiredError } from "./approvalGateService";
@@ -788,6 +789,10 @@ export class PosCartService {
       pharmacist?: PharmacistCredential | null;
     }
   ): Promise<{ success: boolean; invoiceId: string; invoiceNumber?: string; isOfflineQueued?: boolean; isTempNumber?: boolean }> {
+    // SYN-008 / T7.6: a build below the owner's floor may read and print, but
+    // a new document is refused here — before numbering or writing anything.
+    assertBillingAllowed();
+
     const resolvedInvoiceNumber = invoiceNumber || (await companySettingsService.generateNextInvoiceNumber());
     const linesToFinalize = options?.linesSnapshot && options.linesSnapshot.length > 0
       ? options.linesSnapshot

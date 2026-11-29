@@ -1,0 +1,100 @@
+export type SyncPhase = "critical" | "push" | "masters" | "documents" | "derived";
+
+export type SyncTrigger = "boot" | "online" | "focus" | "notice" | "interval" | "manual";
+
+/** SYNC-105: phase 1 gates billing; the rest run beside it, never before it. */
+export const PHASE_ORDER: SyncPhase[] = ["critical", "push", "masters", "documents", "derived"];
+
+export interface SyncOrchestratorDeps {
+  runPhase(phase: SyncPhase, trigger: SyncTrigger): Promise<void>;
+  /** SYNC-110: the badge hears every run's outcome, boot and notice alike. */
+  onResult?(result: SyncRunResult): void;
+}
+
+export interface SyncFailure {
+  phase: SyncPhase;
+  error: string;
+}
+
+export interface SyncRunResult {
+  trigger: SyncTrigger;
+  failures: SyncFailure[];
+}
+
+/**
+ * One pipeline at a time. A trigger that arrives while the pipeline runs is
+ * coalesced into that run instead of starting a second, overlapping one.
+ */
+export class SyncOrchestrator {
+  private running: Promise<SyncRunResult> | null = null;
+  private trigger: SyncTrigger | null = null;
+  private phase: SyncPhase | null = null;
+  private billReady!: Promise<void>;
+  private resolveBill!: () => void;
+
+  constructor(private readonly deps: SyncOrchestratorDeps) {
+    this.resetBillingGate();
+  }
+
+  boot(): Promise<SyncRunResult> {
+    return this.run("boot");
+  }
+
+  run(trigger: SyncTrigger): Promise<SyncRunResult> {
+    if (this.running) {
+      return this.running;
+    }
+
+    this.trigger = trigger;
+    this.resetBillingGate();
+    this.running = this.pipeline(trigger).finally(() => {
+      this.running = null;
+      this.phase = null;
+    });
+    return this.running;
+  }
+
+  /** Resolves when phase 1 is done; the POS may bill from local from then on. */
+  billingReady(): Promise<void> {
+    return this.billReady;
+  }
+
+  currentPhase(): SyncPhase | null {
+    return this.phase;
+  }
+
+  lastTrigger(): SyncTrigger | null {
+    return this.trigger;
+  }
+
+  isRunning(): boolean {
+    return this.running !== null;
+  }
+
+  private async pipeline(trigger: SyncTrigger): Promise<SyncRunResult> {
+    const failures: SyncFailure[] = [];
+
+    for (const phase of PHASE_ORDER) {
+      this.phase = phase;
+      try {
+        await this.deps.runPhase(phase, trigger);
+      } catch (error: any) {
+        // One unreachable phase (the queue, a slow documents pull) must not keep
+        // the cashier from billing on the data that did load.
+        failures.push({ phase, error: String(error?.message ?? error) });
+      } finally {
+        if (phase === "critical") this.resolveBill();
+      }
+    }
+
+    const result = { trigger, failures };
+    this.deps.onResult?.(result);
+    return result;
+  }
+
+  private resetBillingGate(): void {
+    this.billReady = new Promise<void>((resolve) => {
+      this.resolveBill = resolve;
+    });
+  }
+}

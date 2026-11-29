@@ -210,72 +210,9 @@ class SyncController
         foreach ($items as $item) {
             $entityType = $item['entity_type'] ?? '';
             $action = $item['action'] ?? 'create';
-            $payload = $item['payload'] ?? [];
-            if (is_string($payload)) {
-                $payload = json_decode($payload, true) ?: [];
-            }
 
             try {
-                switch ($entityType) {
-                    case 'invoice':
-                        $this->upsertSingleInvoice($request, $payload);
-                        break;
-                    case 'product':
-                        $this->upsertSingleProduct($request, $payload);
-                        break;
-                    case 'customer':
-                    case 'party':
-                        $this->upsertSingleParty($request, $payload);
-                        break;
-                    case 'purchase':
-                        $this->upsertSinglePurchase($request, $payload);
-                        break;
-                    case 'purchase_order':
-                        $this->upsertSinglePurchaseOrder($request, $payload);
-                        break;
-                    case 'stock_event':
-                    case 'stock_adjustment':
-                        $this->upsertSingleStockEvent($request, $payload);
-                        break;
-                    case 'transfer':
-                    case 'stock_transfer':
-                        $this->upsertSingleTransfer($request, $payload);
-                        break;
-                    case 'payment':
-                        $this->upsertSinglePayment($request, $payload);
-                        break;
-                    case 'expense':
-                        $this->upsertSingleExpense($request, $payload);
-                        break;
-                    case 'staff':
-                    case 'staff_user':
-                        $this->upsertSingleStaffUser($request, $payload);
-                        break;
-                    case 'settings':
-                    case 'setting':
-                        $this->upsertSingleSettings($request, $payload);
-                        break;
-                    case 'shift':
-                        $this->upsertSingleShift($request, $payload);
-                        break;
-                    case 'lookup':
-                    case 'master_lookup':
-                    case 'unit':
-                    case 'charge_head':
-                    case 'group':
-                    case 'brand':
-                    case 'manufacturer':
-                    case 'discount_schema':
-                    case 'tax_rate':
-                    case 'expense_head':
-                    case 'bank':
-                        $this->upsertSingleLookup($request, $payload, $entityType);
-                        break;
-                    default:
-                        // Record as generic sync event
-                        $this->recordSyncEvent($request, $entityType, $item['entity_id'] ?? uniqid(), $action, $payload);
-                        break;
-                }
+                $this->applySyncedItem($request, $item);
                 $results['processed']++;
                 // The till marks exactly these rows synced; a rejected row stays
                 // in its queue with the error below rather than disappearing.
@@ -302,6 +239,90 @@ class SyncController
             'results' => $results,
             'renumbered' => $this->renumberings,
         ]);
+    }
+
+    /**
+     * File one synced item. The v1 batch loop and the v2 single-item push share
+     * this switch, so a type reaches the same ingest either way.
+     */
+    public function applySyncedItem(Request $request, array $item): void
+    {
+        $entityType = $item['entity_type'] ?? '';
+        $action = $item['action'] ?? 'create';
+        $payload = $item['payload'] ?? [];
+        if (is_string($payload)) {
+            $payload = json_decode($payload, true) ?: [];
+        }
+
+        switch ($entityType) {
+            case 'invoice':
+                $this->upsertSingleInvoice($request, $payload);
+                break;
+            case 'product':
+                $this->upsertSingleProduct($request, $payload);
+                break;
+            case 'customer':
+            case 'party':
+                $this->upsertSingleParty($request, $payload);
+                break;
+            case 'purchase':
+                $this->upsertSinglePurchase($request, $payload);
+                break;
+            case 'purchase_order':
+                $this->upsertSinglePurchaseOrder($request, $payload);
+                break;
+            case 'stock_event':
+            case 'stock_adjustment':
+                $this->upsertSingleStockEvent($request, $payload);
+                break;
+            case 'transfer':
+            case 'stock_transfer':
+                $this->upsertSingleTransfer($request, $payload);
+                break;
+            case 'payment':
+                $this->upsertSinglePayment($request, $payload);
+                break;
+            case 'expense':
+                $this->upsertSingleExpense($request, $payload);
+                break;
+            case 'staff':
+            case 'staff_user':
+                $this->upsertSingleStaffUser($request, $payload);
+                break;
+            case 'settings':
+            case 'setting':
+                $this->upsertSingleSettings($request, $payload);
+                break;
+            case 'shift':
+                $this->upsertSingleShift($request, $payload);
+                break;
+            case 'lookup':
+            case 'master_lookup':
+            case 'unit':
+            case 'charge_head':
+            case 'group':
+            case 'brand':
+            case 'manufacturer':
+            case 'discount_schema':
+            case 'tax_rate':
+            case 'expense_head':
+            case 'bank':
+                $this->upsertSingleLookup($request, $payload, $entityType);
+                break;
+            default:
+                // Record as generic sync event
+                $this->recordSyncEvent($request, $entityType, $item['entity_id'] ?? uniqid(), $action, $payload);
+                break;
+        }
+    }
+
+    /** CNT-014 renumberings from the item just filed, consumed by the v2 push. */
+    public function takeRenumberings(): array
+    {
+        $renumberings = $this->renumberings;
+        $this->renumberings = [];
+
+        return $renumberings;
     }
 
     /**
@@ -2951,10 +2972,13 @@ class SyncController
         $qtyDelta = (float)($event['qty_delta'] ?? 0);
         $idempotencyKey = $event['idempotency_key'] ?? ($event['id'] ?? null);
 
-        // Deduplicate using idempotency key if present
+        // Deduplicate using idempotency key if present — store-scoped, so a
+        // second store's identical key can never swallow this counter's event.
         $existingEntry = null;
         if ($idempotencyKey) {
-            $existingEntry = \App\Models\StockLedgerEntry::where('idempotency_key', $idempotencyKey)->first();
+            $existingEntry = \App\Models\StockLedgerEntry::where('store_id', $storeId)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
         }
 
         if (!$existingEntry && $productId) {
@@ -3152,6 +3176,18 @@ class SyncController
         $storeId = $this->resolveStoreId($request, $payment);
         $customerId = $payment['customer_id'] ?? ($payment['party_id'] ?? null);
 
+        // SYNC-108: a re-delivered receipt (new request key, same payment) must
+        // settle once. The key lives on the payment row so it survives restarts.
+        $idempotencyKey = $payment['idempotency_key'] ?? null;
+        if (is_string($idempotencyKey) && $idempotencyKey !== '') {
+            $alreadyFiled = CustomerPayment::where('store_id', $storeId)
+                ->where('idempotency_key', $idempotencyKey)
+                ->exists();
+            if ($alreadyFiled) {
+                return;
+            }
+        }
+
         if ($customerId && !is_numeric($customerId)) {
             $p = Party::where('store_id', $storeId)->where('external_id', $customerId)->first();
             $customerId = $p ? $p->id : null;
@@ -3163,7 +3199,7 @@ class SyncController
                 throw new \InvalidArgumentException('Payment amount must be greater than zero.');
             }
 
-            DB::transaction(function () use ($payment, $storeId, $customerId, $amount) {
+            DB::transaction(function () use ($payment, $storeId, $customerId, $amount, $idempotencyKey) {
                 $customer = Party::where('store_id', $storeId)->find($customerId);
                 if (!$customer) {
                     throw new \InvalidArgumentException('The customer does not exist in this store.');
@@ -3177,6 +3213,7 @@ class SyncController
                     'reference_no' => $payment['reference_no'] ?? null,
                     'notes' => $payment['notes'] ?? null,
                     'payment_date' => !empty($payment['payment_date']) ? substr($payment['payment_date'], 0, 10) : now()->toDateString(),
+                    'idempotency_key' => is_string($idempotencyKey) && $idempotencyKey !== '' ? $idempotencyKey : null,
                     'created_by' => 1,
                 ]);
 

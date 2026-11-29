@@ -54,6 +54,7 @@ export interface CounterContextPayload {
   counter?: { id?: number | string | null; counter_code?: string | null; counter_name?: string | null } | null;
   store?: { id?: number | string | null } | null;
   profile?: { permissions?: CounterProfileControls | null; version?: number | string | null } | null;
+  capabilities?: { sync_protocol_v2?: unknown } | null;
 }
 
 interface ProfileRow {
@@ -182,6 +183,11 @@ export class CounterSessionService {
   async applyContext(context: CounterContextPayload | null | undefined): Promise<CounterSessionState | null> {
     const counterId = idOf(context?.counter?.id);
     if (counterId === null) return null;
+
+    // SYN-005 / T8.4: the canary switch rides the context document, so a store
+    // moved off v2 has its till fall back on the next read.
+    const { resolveSyncProtocol, setSyncProtocol } = await import("../sync/syncProtocol");
+    setSyncProtocol(resolveSyncProtocol(context?.capabilities));
 
     const storeId = idOf(context?.store?.id);
     const counterCode = String(context?.counter?.counter_code ?? "");

@@ -58,3 +58,23 @@ A product's **batches, rates, barcodes, groups, brands, manufacturers, images, p
 - `ProductQueryScopeTest` — static scan: any `Product::` query in `app/` must be store-scoped or carry a `@store-scope-ok: <reason>` annotation for reviewed cross-store admin aggregation code (R6).
 - `UnitStoreScopeTest` — per-store unit seeding, isolation, reset, delete guard with reassignment, cross-store 404, per-store pull-delta (R11).
 - `ChargeHeadStoreScopeTest` — per-store charge-head seeding, isolation, reset to defaults, delete guard with reassignment, cross-store 404, per-store pull-delta branch, and that a posted purchase charge keeps its head code/name when the head is deleted (R12).
+
+---
+
+## P-SYNC-DELTA: the change feed is the only truth of what moved (added 2026-11-29, v2.4.0)
+
+Every synced entity is versioned, every write lands in one per-store change log, and a device learns only what it missed — never a timestamp guess. These are graded invariants, not guidelines. The suites that guard them live in `backend/tests/Feature/Sync/` and `frontend/src/lib/sync/*.test.ts`.
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| R1 | Every synced entity carries a server-maintained `version` (monotonic per row) and `updated_at`; no synced entity is written without one. | `EntityRegistryTest` — every registered type resolves to a versioned table; `ChangeFeedCoverageTest` — one bump per save |
+| R2 | Every create, update, archive, delete and merge of a synced entity appends exactly one `change_log` row inside the same transaction as the entity write. | `ChangeFeedCoverageTest`, `ChangeFeedSafetyTest` |
+| R3 | `change_log.seq` is a single, strictly increasing sequence per store. It never decreases, never repeats, survives restore, and is the only cursor authority — wall-clock time is never used to decide what a device has missed. | `ChangeFeedSafetyTest`, `CursorConcurrentWriteTest`, `ClockNeverWinsTest` |
+| R4 | Deletes are tombstones (`op=deleted`, row id + type + version, no payload). Tombstones are retained ≥ the configured window (7–90 days, default 30) and compacted only when every active cursor is past them; otherwise the affected type is marked `resync_required` — never silently skipped. | `TombstonePayloadScanTest`, `RetentionCompactionTest` |
+| R5 | Every change-log read is tenant-scoped to the authenticated counter's store (or an explicit global reference type). A cursor can trigger a resync, never a cross-store read or a deleted row's payload. | `DeltaStoreIsolationTest` (Sync and Constitution copies), `SyncPushStoreScopeTest` |
+| R6 | A delta page applies atomically with its cursor: all rows and the new cursor commit together or not at all. Reads always come from the local DB, never from a network response directly. | `deltaApply.test.ts`, `onlineFirstArchitecture.test.ts` (Rust `db:apply` single transaction) |
+| R7 | Online writes are server-first and carry an `Idempotency-Key`; the same key replays the original verdict and never creates a second record. Success is reported to the operator only after the server confirms. | `IdempotencyReplayTest`, `serverFirstWrite.test.ts` |
+| R8 | Offline writes are durable before UI success and are pushed in original creation order; a per-item verdict is `accepted \| duplicate \| rejected \| conflict`, and no item is ever silently dropped. | `queueDurability.test.ts`, `SyncPushV2Test`, `PushVerdictTest`, `syncStranded.test.ts` |
+| R9 | Documents and stock ledgers are append-only and merge without conflict; stock is the sum of ledger entries. Master conflicts are field-level with "server wins untouched fields, local keeps touched fields"; clocks never decide a winner. | `MasterBothSidesTest`, `StockSumInvariantTest`, `ClockNeverWinsTest` |
+| R10 | Local data is encrypted at rest; the key is not stored beside the database. A lost key degrades to guided resync, never silent plaintext fallback. | **Open — T3.7 blocked on third-party SQLCipher binary approval and disk headroom**; no guard test exists yet, so this rule is not yet CI-enforced |
+| R11 | A device refuses changes from a schema/app version it cannot understand and enters read-only mode with an update prompt; it never partially applies. | `SchemaGateTest`, `readOnlyMode.test.ts` |

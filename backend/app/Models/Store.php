@@ -79,6 +79,9 @@ class Store extends Model
         'gstr1_auto_push' => false,
         'dark_mode_allowed' => true,
         'allow_data_migration' => true,
+        // SYN-005 / T8.4: canary switch. Off means the till keeps billing on the
+        // v1 master-delta pull while the owner waits for the next release.
+        'sync_protocol_v2' => true,
     ];
 
     /**

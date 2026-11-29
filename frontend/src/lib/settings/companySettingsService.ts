@@ -354,6 +354,17 @@ export interface CompanySettings {
    * and an unset flag has to mean "as it was". Unset means on.
    */
   allow_data_migration?: boolean;
+  /**
+   * SYNC-111 / T6.5: the owner's offline switch. Unset means on, as it was
+   * before the switch existed; `false` means this till must not bill offline.
+   */
+  allow_offline_billing?: boolean;
+  /**
+   * SYNC-111 / T6.5: what each role may do while the server is unreachable.
+   * An entry for a role is that role's whole policy; a role without an entry
+   * keeps this till's built-in allowances.
+   */
+  offline_permissions?: Record<string, string[]>;
   gst_type: "regular" | "composition" | "no_tax";
   allow_tax_override_per_bill?: boolean;
 
@@ -694,6 +705,8 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   store_type: "pharmacy",
   gst_type: "regular",
   allow_tax_override_per_bill: false,
+  allow_offline_billing: true,
+  offline_permissions: {},
 
   tax_mode: "inclusive",
   purchase_tax_mode: "exclusive",
@@ -883,6 +896,23 @@ export class SettingsConflictError extends Error {
     super(message || "These settings were changed elsewhere since this screen loaded. Review them and save again.");
     this.name = "SettingsConflictError";
   }
+}
+
+/** An owner policy payload decides the roles it names; junk is dropped, not guessed. */
+function mergeOfflinePermissions(
+  current: Record<string, string[]> | undefined,
+  incoming: unknown
+): Record<string, string[]> {
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+    return current ?? {};
+  }
+  const out: Record<string, string[]> = {};
+  for (const [role, operations] of Object.entries(incoming as Record<string, unknown>)) {
+    if (Array.isArray(operations)) {
+      out[role] = operations.filter((op): op is string => typeof op === "string");
+    }
+  }
+  return out;
 }
 
 export class CompanySettingsService {
@@ -1644,6 +1674,18 @@ export class CompanySettingsService {
         typeof payload.feature_flags?.allow_data_migration === "boolean"
           ? payload.feature_flags.allow_data_migration
           : this.currentSettings.allow_data_migration,
+      // SYNC-111 / T6.5: the owner's offline policy rides the same document, so a
+      // till learns it without a restart or a reinstall.
+      allow_offline_billing:
+        typeof payload.feature_flags?.allow_offline_billing === "boolean"
+          ? payload.feature_flags.allow_offline_billing
+          : typeof payload.allow_offline_billing === "boolean"
+          ? payload.allow_offline_billing
+          : this.currentSettings.allow_offline_billing,
+      offline_permissions: mergeOfflinePermissions(
+        this.currentSettings.offline_permissions,
+        payload.offline_permissions ?? payload.offline_policy?.permissions
+      ),
       gst_type: gstType,
       allow_tax_override_per_bill: allowTaxOverride,
       tax_mode: taxMode,

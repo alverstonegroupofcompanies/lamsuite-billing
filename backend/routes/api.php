@@ -44,12 +44,15 @@ use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SyncController;
+use App\Http\Controllers\Api\SyncPullController;
+use App\Http\Controllers\Api\SyncPushV2Controller;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\PrintController;
 use App\Http\Controllers\Api\DataExchangeController;
 use App\Http\Controllers\Api\MigrationController;
 use App\Http\Controllers\Api\CounterController;
 use App\Http\Controllers\Api\AdminCounterController;
+use App\Http\Controllers\Api\AdminCounterSyncController;
 use App\Http\Controllers\Api\AdminPermissionProfileTemplateController;
 use App\Http\Controllers\Api\CounterClaimController;
 use App\Http\Controllers\Api\CounterContextController;
@@ -145,7 +148,9 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     // PRF-006: the counter's own unlock PIN, and the one cache that ships its hash.
     Route::post('/counter/unlock', [CounterUnlockController::class, 'unlock'])->middleware('throttle:10,1,counter-unlock');
     Route::get('/credentials/offline-cache', [CounterUnlockController::class, 'offlineCache']);
-    Route::post('/sync/push/batch', [SyncController::class, 'pushBatch']);
+    // v2 single-item push (D4): keyed, versioned, one verdict per request.
+    Route::post('/sync/push', [SyncPushV2Controller::class, 'push'])->middleware('throttle:300,1,sync-push');
+    Route::post('/sync/push/batch', [SyncController::class, 'pushBatch'])->middleware('throttle:60,1,sync-push-batch');
     Route::post('/sync/push/invoices', [SyncController::class, 'pushInvoices']);
     Route::post('/sync/push/stock-events', [SyncController::class, 'pushStockEvents']);
     Route::post('/sync/push/purchases', [SyncController::class, 'pushPurchases']);
@@ -207,6 +212,12 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     // EventSource cannot send headers: the till passes ?device_token= on this one URL.
     Route::get('/sync/stream', [SyncController::class, 'streamSSE']);
     Route::get('/sync/pull/deltas', [SyncController::class, 'pullDeltas']);
+    // v2 cursor pull beside v1 (D4): paged, epoch-aware, checksum-verifiable.
+    // SYN-005: the pull/notice doors are cheap but not free; a throttled till is
+    // expected to back off with jitter, not retry in a tight loop.
+    Route::get('/sync/pull', [SyncPullController::class, 'pull'])->middleware('throttle:600,1,sync-pull');
+    Route::get('/sync/notice', [SyncPullController::class, 'notice'])->middleware('throttle:120,1,sync-notice');
+    Route::get('/sync/checksums', [SyncPullController::class, 'checksums'])->middleware('throttle:60,1,sync-checksums');
 
     Route::post('/invoices/{id}/lock', [SyncController::class, 'lockInvoice']);
     Route::post('/invoices/{id}/unlock', [SyncController::class, 'unlockInvoice']);
@@ -400,6 +411,8 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/devices/{id}/status', [AdminDeviceController::class, 'updateStatus'])->middleware('rbac:devices,edit');
     Route::post('/devices/{id}/force-resync', [AdminDeviceController::class, 'forceResync'])->middleware('rbac:devices,edit');
     Route::get('/counters', [CounterController::class, 'index'])->middleware('rbac:devices,view');
+    // SYN-002: targeted (one type) or confirmed full resync of a counter's cache.
+    Route::post('/counters/{id}/resync', [AdminCounterSyncController::class, 'requestResync'])->middleware('rbac:devices,edit');
     Route::post('/counters', [AdminCounterController::class, 'store'])->middleware('rbac:devices,create');
     Route::put('/counters/{id}', [AdminCounterController::class, 'update'])->middleware('rbac:devices,edit');
     // TALLY-01: a counter's own serial rendering rule; without it the series follows the store default.
@@ -687,6 +700,8 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/sync/events/{id}/resolve', [AdminSyncController::class, 'resolveConflict'])->middleware('rbac:sync,edit');
     Route::post('/sync/events/{id}/retry', [AdminSyncController::class, 'retry'])->middleware('rbac:sync,edit');
     Route::get('/sync/diagnostics', [AdminSyncController::class, 'diagnostics'])->middleware('rbac:sync,view');
+    // SYN-004: the feed's own state and the last deep-check reference.
+    Route::get('/sync/health', [AdminSyncController::class, 'health'])->middleware('rbac:sync,view');
 
     // Module 11: Settings
     Route::get('/settings', [AdminSettingController::class, 'index'])->middleware('rbac:settings,view');

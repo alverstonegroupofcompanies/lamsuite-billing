@@ -117,7 +117,7 @@ describe("PurchaseChargesModal keyboard-only entry (PUR-007)", () => {
   it("closes on Escape instead of swallowing the bill behind it", async () => {
     const { onClose } = setup([draft()]);
 
-    await waitFor(() => expect(activeCell()).toBe("0-head_code"));
+    await waitFor(() => expect(activeCell()).toBe("0-amount"));
     press("Escape");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -125,7 +125,7 @@ describe("PurchaseChargesModal keyboard-only entry (PUR-007)", () => {
   it("refuses a separately-paid charge until it says who it was paid to", async () => {
     const { onApply } = setup([draft()]);
 
-    await waitFor(() => expect(activeCell()).toBe("0-head_code"));
+    await waitFor(() => expect(activeCell()).toBe("0-amount"));
     await goto("paid_separately");
     press(" ");
 
@@ -147,6 +147,38 @@ describe("PurchaseChargesModal keyboard-only entry (PUR-007)", () => {
       paid_separately: true,
       paid_to_label: "Transport Co",
     });
+  });
+});
+
+/**
+ * A bill that already carries charges opens on row 1's amount, and the open-focus timer of the
+ * modal layer must leave that caret alone rather than planting it on the close button.
+ */
+describe("PurchaseChargesModal opening caret (PUR-007)", () => {
+  it("lands on the first amount of a bill that already has charges", async () => {
+    setup([draft()]);
+
+    // The layer focuses its first control on a 0 ms timer; wait past it before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(activeCell()).toBe("0-amount");
+  });
+
+  it("opens a typed cell on a single click, the way a mouse operator would try", async () => {
+    const { onApply } = setup([draft({ amount: null })]);
+
+    const amountCell = () =>
+      document.querySelector<HTMLElement>('[data-cell="0-amount"]')!;
+    await waitFor(() => expect(amountCell()).not.toBeNull());
+    fireEvent.click(amountCell());
+
+    await waitFor(() => expect(document.querySelector('[data-cell-edit="0-amount"]')).not.toBeNull());
+    const editor = document.querySelector<HTMLInputElement>('[data-cell-edit="0-amount"]')!;
+    fireEvent.change(editor, { target: { value: "150" } });
+    press("Enter");
+    expect(await cellText("amount")).toBe("150");
+
+    press("Enter", { ctrlKey: true });
+    expect(onApply.mock.calls[0][0][0]).toMatchObject({ head_code: "FREIGHT", amount: 150 });
   });
 });
 

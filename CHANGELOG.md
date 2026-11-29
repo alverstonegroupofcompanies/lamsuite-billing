@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.4.0 — 2026-11-29
+
+### Incremental sync: the till asks what moved, and the server answers in order
+
+The old delta pull asked "what changed since this timestamp", which cannot distinguish two changes in
+the same second, silently drops a window the till never saw, and re-downloads a catalogue whenever the
+clock disagrees. 2.4.0 replaces it with a per-store change feed: every write appends one numbered row,
+every till keeps a cursor per entity type, and a pull returns exactly the rows past those cursors, in
+order, in pages it can trust. The v1 path stays beside it for two releases, chosen per store.
+
+1. **The feed** — every create, update, archive, delete and merge of a synced row appends one
+   `change_log` row in the same transaction, with tombstones for deletes and one strictly increasing
+   `seq` per store. Wall-clock time is no longer a cursor. The store's feed is store-scoped end to
+   end: no row, count, checksum or tombstone from another store is ever returned.
+2. **Cursor pull v2** — `GET /api/sync/pull` answers per requested type, `next_cursor` is the last row
+   actually included, and pages stop at 500 rows or 2 MB without splitting a row. An unchanged type is
+   one small envelope; a cursor below the compaction floor, from an older epoch, or with an unknown
+   schema is answered `resync_required` for just that type, with a reason.
+3. **Guided reload** — the till buffers the replacement snapshot and swaps a type only when it is
+   complete; an interrupted reload leaves the old catalogue usable and queued bills untouched.
+4. **Server-first push and verdicts** — every push carries an `X-Idempotency-Key` and answers exactly
+   one of accepted, duplicate, rejected or conflict; replaying a key returns the original verdict.
+   Rejected and conflicting items stay in the Sync centre instead of disappearing.
+5. **Field-level conflicts** — untouched-on-server fields take the local value, untouched-local fields
+   take the server's, both-changed becomes a visible conflict; clocks never decide. A duplicate
+   barcode offers a merge; a record deleted on the server is rejected with a restore option.
+6. **Repair and version gates** — per-type count and `(id,version)` checksum comparison resyncs only
+   the drifted type; a nightly deep check reports to the panel. A build below the store's minimum is
+   refused whole (426) and the till refuses new bills with an update prompt while still printing and
+   reading.
+7. **Owner control** — per-store policy for retention (7–90 days), offline grace and offline-allowed
+   operations; per-counter health from heartbeats; targeted resync with start/finish acks and an audit
+   trail; a store restore bumps `sync_epoch` so every device resyncs instead of reading a broken
+   lineage; nightly compaction can never move past a cursor active inside the window.
+8. **Efficiency** — an idle sync is one request under 2 KB; a typical day stays in kilobytes; a first
+   sync of 100,000 products is 200 pages / 20.8 MB in 2.3 s on the dev database, resumable, with
+   billing opening on the critical entities first. Retries honour `Retry-After` with jitter, and each
+   sync door is rate-limited separately.
+9. **Rollback** — `sync_protocol_v2` is a store flag, default on; only an explicit false sends a store
+   back to the v1 master-delta pull, so one store can be moved off the new path without a release.
+10. **Tests** — server sync/admin 127 (681 assertions, PERF harness skipped by default; 100k-row run
+    passes with `PERF=1`), till sync/billing/devices 410 across 64 files, plus the new constitution
+    and docs. **Not in this release:** SQLCipher encryption at rest — T3.7 is still blocked on
+    third-party binary approval and disk headroom, so the local database is plaintext at rest. No live
+    UI/API/DB verification of the new surfaces was performed; see the CR verification report for the
+    full untested list.
+
 ## 2.3.2 — 2026-11-28
 
 ### Every counter's bills reach the register

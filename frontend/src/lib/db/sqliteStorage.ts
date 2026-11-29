@@ -887,6 +887,108 @@ export const MIGRATIONS: Migration[] = [
         ON invoice_charge_allocations(store_id, invoice_item_id);
     `,
   },
+  {
+    version: 18,
+    name: "delta_sync_state",
+    sql: `
+      -- SYNC-104: rows in kv_store now say which store they belong to and which
+      -- server version produced them, so a pull can be applied (and checked)
+      -- without guessing or re-downloading the world.
+      ALTER TABLE kv_store ADD COLUMN store_id TEXT;
+      ALTER TABLE kv_store ADD COLUMN sync_version INTEGER;
+      ALTER TABLE kv_store ADD COLUMN updated_ms INTEGER;
+
+      CREATE INDEX IF NOT EXISTS idx_kv_store ON kv_store(store_id, table_name);
+      CREATE INDEX IF NOT EXISTS idx_kv_version ON kv_store(store_id, table_name, sync_version);
+
+      CREATE TABLE IF NOT EXISTS sync_cursors (
+        store_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        seq INTEGER NOT NULL DEFAULT 0,
+        epoch INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (store_id, entity_type)
+      );
+
+      CREATE TABLE IF NOT EXISTS sync_versions (
+        store_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (store_id, entity_type, entity_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS sync_conflicts (
+        queue_id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        server_version INTEGER,
+        local_fields TEXT,
+        server_fields TEXT,
+        state TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sync_runs (
+        id TEXT PRIMARY KEY,
+        phase TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        result TEXT
+      );
+
+      ALTER TABLE sync_queue ADD COLUMN queue_id TEXT;
+      ALTER TABLE sync_queue ADD COLUMN store_seq INTEGER;
+      ALTER TABLE sync_queue ADD COLUMN base_version INTEGER;
+      ALTER TABLE sync_queue ADD COLUMN changed_fields TEXT;
+      ALTER TABLE sync_queue ADD COLUMN next_retry_at INTEGER;
+      ALTER TABLE sync_queue ADD COLUMN stranded_refused INTEGER DEFAULT 0;
+      ALTER TABLE sync_queue ADD COLUMN conflict_state TEXT;
+      ALTER TABLE sync_queue ADD COLUMN server_response TEXT;
+
+      -- Rows queued before v2 keep their place: an id so a retry can be
+      -- recognised, and a per-store sequence so ordering never depends on the
+      -- wall clock. SQLite cannot compute SHA-1 here, so legacy rows get a
+      -- random (but stable once written) v4-shaped id; new rows get UUIDv7 in TS.
+      UPDATE sync_queue
+         SET queue_id = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
+                        substr(lower(hex(randomblob(2))), 2) || '-a' ||
+                        substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))
+       WHERE queue_id IS NULL;
+
+      UPDATE sync_queue
+         SET store_seq = (
+               SELECT rn FROM (
+                 SELECT id AS row_id,
+                        ROW_NUMBER() OVER (PARTITION BY store_id ORDER BY created_at, id) AS rn
+                   FROM sync_queue
+               )
+               WHERE row_id = sync_queue.id
+             )
+       WHERE store_seq IS NULL;
+
+      -- The online-first service already writes this log-ahead queue; v18 gives
+      -- it a declared shape plus the lifecycle fields v2 needs.
+      CREATE TABLE IF NOT EXISTS offline_durable_queue (
+        id TEXT PRIMARY KEY,
+        store_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        document_number TEXT,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at INTEGER,
+        last_error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      );
+
+      UPDATE offline_durable_queue
+         SET updated_at = created_at
+       WHERE updated_at IS NULL;
+    `,
+  },
 ];
 
 let mockDb: MockSqliteDatabase | null = null;
@@ -964,6 +1066,31 @@ export class SqliteStorageService {
       const { table, id } = (args as { table: string; id: string }) || {};
       if (!table || !id) throw new Error("Missing table or id");
       return { success: db.delete(table, id) };
+    });
+
+    registerMockHandler("db:apply", async (args) => {
+      const { store_id, writes = [], deletes = [], cursors = [] } =
+        (args as { store_id?: string; writes?: any[]; deletes?: any[]; cursors?: any[] }) || {};
+
+      // Validate the whole batch before touching the map, so a rejected call
+      // leaves no partial page — the native command rolls back the same way.
+      if (!store_id) throw new Error("db_apply: store_id is required");
+      for (const w of writes) if (!w?.table || !w?.id) throw new Error("db_apply: every write needs a table and an id");
+      for (const d of deletes) if (!d?.table || !d?.id) throw new Error("db_apply: every delete needs a table and an id");
+      for (const c of cursors) if (!c?.entity_type) throw new Error("db_apply: every cursor needs an entity type");
+
+      for (const w of writes) db.insert(w.table, w.id, w.record);
+      for (const d of deletes) db.delete(d.table, d.id);
+      for (const c of cursors) {
+        db.insert("sync_cursors", `${store_id}:${c.entity_type}`, {
+          store_id,
+          entity_type: c.entity_type,
+          seq: c.seq,
+          epoch: c.epoch,
+          updated_at: Date.now(),
+        });
+      }
+      return { success: true, written: writes.length, deleted: deletes.length, cursors: cursors.length };
     });
 
     registerMockHandler("db:execute", async (args) => {

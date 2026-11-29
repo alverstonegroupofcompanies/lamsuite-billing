@@ -394,3 +394,9 @@ separately-paid document priced under each `separately_paid_in_payable` policy.
 ### 6.7 Non-goals of this plan
 No transporter party master, no accounts/journal layer behind the expense register, no 3-way PO/GRN/invoice
 matching, no GSP/e-invoice or RCM return filing, no TDS/TDS certificate tracking.
+
+## 7. Incremental delta sync (CR 2026-11-28, v2.4.0)
+
+Two-way change propagation replaces the timestamp watermark: one per-store `change_log.seq` feed with per-type cursors, an idempotency-ledgered push with four verdicts, a heartbeat that carries both sync health and admin commands, nightly retention/compaction with a floor that can never strand an active cursor, and a `sync_epoch` that a restore bumps so old cursors resync instead of reading a lineage they never saw. The v2 path runs beside the v1 pull for two releases, selected per store by the `sync_protocol_v2` feature flag (default on; only an explicit false sends a till back to v1).
+
+Full design: `cr/2026-11-28-delta-sync/plan-delta.md` (waves W1–W8, data model §6). Requirements: `modules/sync-offline-lan.md` SYNC-101…114 and `modules/admin-sync.md` SYN-001…005. Invariants: `constitution.md` P-SYNC-DELTA R1–R11. Local data encryption (SYNC-114 / R10) is not shipped in 2.4.0 — T3.7 remains blocked on third-party SQLCipher binary approval and disk headroom; everything else in the CR is implemented and covered by automated suites (see `cr/2026-11-28-delta-sync/verification-w0-w2.md` §8, which also lists what was not verified live).

@@ -149,4 +149,28 @@ class AdminSyncController
             'last_sync_heartbeat' => now()->toIso8601String(),
         ]);
     }
+
+    /**
+     * SYN-004 / T7.2: the store feed's own health — where the sequence stands,
+     * what has been compacted, and the last deep-check reference. The check
+     * only records; a mismatch is reported, never auto-repaired here.
+     */
+    public function health(Request $request): JsonResponse
+    {
+        $storeId = \App\Support\RequestTenant::requireStoreId($request);
+
+        $state = \App\Models\StoreSyncState::find($storeId);
+        $deepCheck = \App\Models\CompanySetting::where('store_id', $storeId)
+            ->where('key', 'sync_deep_check')
+            ->first()?->value;
+
+        return response()->json([
+            'success' => true,
+            'store_id' => (string) $storeId,
+            'last_seq' => (int) ($state?->last_seq ?? 0),
+            'epoch' => (int) ($state?->epoch ?? 1),
+            'compacted_through_seq' => (int) ($state?->compacted_through_seq ?? 0),
+            'deep_check' => is_array($deepCheck) ? $deepCheck : null,
+        ]);
+    }
 }

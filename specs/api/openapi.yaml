@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: LamSuite Billing & Admin API
-  version: 2.0.0
+  version: 2.4.0
   description: Complete OpenAPI contract for LamSuite / Alverstone Billing, ensuring 100% parity between desktop client and central cloud backend.
 servers:
   - url: https://admin.lamstonehealthcare.com/api
@@ -488,14 +488,215 @@ paths:
 
   /sync/pull:
     get:
-      summary: Pull delta sync bundle since watermark
+      summary: Cursor pull — what changed since the till's per-type cursors (SYNC-102)
+      description: >
+        Device-authenticated; the store is the token's own. Every requested type answers seq > cursor
+        in order. `next_cursor` is the last row actually included, never the server's high-water mark,
+        so a page cut by the 500-row or 2 MB cap can be resumed without a gap. When nothing changed the
+        answer is one small envelope with the same cursors. A cursor below the compaction floor, from
+        another epoch, or sent with an incompatible `schema_version` answers `resync_required` for only
+        that type, with a reason code; other types continue.
       parameters:
-        - name: since
-          in: query
+        - name: X-Device-Token
+          in: header
+          required: true
           schema: { type: string }
+        - name: types[]
+          in: query
+          description: Entity types to pull; omitted means every registered type
+          schema: { type: array, items: { type: string } }
+        - name: cursors
+          in: query
+          description: Per-type last applied seq, e.g. cursors[product]=1042
+          style: deepObject
+          explode: true
+          schema: { type: object, additionalProperties: { type: integer } }
+        - name: epoch
+          in: query
+          description: The epoch the cursors were written under; a mismatch answers epoch_mismatch
+          schema: { type: integer }
+        - name: schema_version
+          in: query
+          description: Feed shape this build understands (1); anything else answers schema_change
+          schema: { type: integer }
+        - name: limit
+          in: query
+          description: Row cap for the whole answer
+          schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
       responses:
         '200':
-          description: Sync bundle with updated products, customers, invoices, and settings
+          description: Pages of changes plus any per-type resync demands
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  epoch: { type: integer, example: 1 }
+                  changes:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        rows:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              seq: { type: integer }
+                              entity_type: { type: string }
+                              entity_id: { type: string }
+                              op: { type: string, enum: [created, updated, archived, deleted, merged] }
+                              version: { type: integer }
+                              changed_fields: { type: array, items: { type: string }, nullable: true }
+                              payload: { type: object, nullable: true }
+                        next_cursor: { type: integer }
+                        has_more: { type: boolean }
+                  resync_required:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type: { type: string }
+                        reason:
+                          type: string
+                          enum: [unknown_type, schema_change, epoch_mismatch, cursor_below_compaction]
+                  server_time: { type: string, format: date-time }
+        '401': { description: No or invalid device token }
+
+  /sync/notice:
+    get:
+      summary: Cheap "has anything moved?" door and long-poll (SYNC-102 / SYN-005)
+      description: >
+        Answers the store's current seq and epoch. With `since_seq` (and optionally `epoch`) it
+        long-polls up to `wait` seconds and answers only when the store's sequence or epoch moves;
+        an idle counter therefore costs one request, not a pull.
+      parameters:
+        - name: X-Device-Token
+          in: header
+          required: true
+          schema: { type: string }
+        - name: since_seq
+          in: query
+          schema: { type: integer }
+        - name: epoch
+          in: query
+          schema: { type: integer }
+        - name: wait
+          in: query
+          description: Long-poll seconds, capped at 25
+          schema: { type: integer, minimum: 0, maximum: 25, default: 0 }
+      responses:
+        '200':
+          description: The store's seq and epoch
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  epoch: { type: integer }
+                  seq: { type: integer }
+                  server_time: { type: string, format: date-time }
+
+  /sync/checksums:
+    get:
+      summary: Per-type count and (id,version) checksum for drift detection (SYNC-110)
+      description: >
+        Each type's count and a deterministic sha256 over its sorted `id:version` pairs, over the
+        last `days` window for documents. Used by the till's lightweight check to resync only the
+        type that disagrees. Strictly the token's own store.
+      parameters:
+        - name: X-Device-Token
+          in: header
+          required: true
+          schema: { type: string }
+        - name: types[]
+          in: query
+          schema: { type: array, items: { type: string } }
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3650, default: 30 }
+      responses:
+        '200':
+          description: Epoch, window and per-type sums
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  epoch: { type: integer }
+                  window_days: { type: integer }
+                  types:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        count: { type: integer }
+                        hash: { type: string }
+
+  /sync/push:
+    post:
+      summary: One change, server-first, with an idempotency ledger and a per-item verdict (SYNC-106/SYNC-108)
+      description: >
+        Every push carries `X-Idempotency-Key`; replaying the same key returns the original verdict
+        and body without a second write. The answer is exactly one verdict: accepted (with the
+        server's version/number), duplicate (with the surviving record), rejected (reason and field
+        errors) or conflict (server version and per-field diff). A build below the store's minimum
+        version is refused whole with 426 before the ledger is touched.
+      parameters:
+        - name: X-Device-Token
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-App-Version
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, action, payload]
+              properties:
+                entity_type: { type: string, example: invoice }
+                action: { type: string, enum: [create, update, delete] }
+                entity_id: { type: string, nullable: true }
+                payload: { type: object }
+                base_version: { type: integer, nullable: true }
+      responses:
+        '200':
+          description: One verdict for the item
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  verdict:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [accepted, duplicate, rejected, conflict] }
+                      entity_type: { type: string }
+                      entity_id: { type: string, nullable: true }
+        '400': { description: IDEMPOTENCY_KEY_REQUIRED }
+        '403': { description: STORE_DISABLED }
+        '409': { description: The key was reused for a different body (IDEMPOTENCY_KEY_CONFLICT) }
+        '426':
+          description: APP_VERSION_UNSUPPORTED — the build is below the owner's minimum; read-only until updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: false }
+                  error: { type: string, example: APP_VERSION_UNSUPPORTED }
+                  min_version: { type: string, example: "2.4.0" }
+                  message: { type: string }
 
   /sync/invoices:
     post:
@@ -697,6 +898,78 @@ paths:
                     $ref: '#/components/schemas/CounterSequenceManifest'
         '409': { description: counter_unclaimed }
         '422': { description: doc_type outside the seven counter series, or block_size out of range }
+
+  /counter/context:
+    get:
+      summary: What a claimed counter is and what it may do (CNT-011 / PRF-001)
+      description: >
+        Device-authenticated. Answers the counter, its permission document and version, defaults,
+        number sequences, offline grace and the sync-protocol capability the store is on
+        (`capabilities.sync_protocol_v2`; only an explicit false sends the till back to the v1 pull).
+        The device token names the counter — no parameter can choose another.
+      parameters:
+        - name: X-Device-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Counter, store, profile, defaults, sequences, capabilities, locking, offline, credentials
+        '409': { description: counter_unclaimed — this workstation is not on a counter yet }
+
+  /admin/counters:
+    get:
+      summary: Counters with their heartbeat-reported sync health (SYN-001)
+      description: >
+        Each row carries last pull/push and age, per-type lag, pending items, failures, conflicts,
+        offline periods, app/schema version and encryption state. A counter that never reported shows
+        blanks, not zeros.
+      responses:
+        '200': { description: Store-scoped counter rows }
+        '403': { description: Missing rbac sync/devices permission }
+
+  /admin/counters/{id}/resync:
+    post:
+      summary: Targeted (one type) or confirmed full resync of a counter's cache (SYN-002)
+      description: >
+        Writes a counter sync command that rides the till's next heartbeat. The till acknowledges
+        start and finish (or failure) on later heartbeats; the audit records who, what, when and
+        outcome. A type the feed does not know is refused; a full reload needs explicit confirmation
+        and admin rights. The counter must belong to the caller's store.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string, example: product }
+                full: { type: boolean, default: false }
+                confirm: { type: boolean, description: Required with full=true }
+      responses:
+        '200': { description: Command queued }
+        '403': { description: Other store, or full reload without admin rights }
+        '422': { description: Unknown type, or full reload without confirmation }
+
+  /admin/sync/health:
+    get:
+      summary: Fleet summary of counter sync health (SYN-001)
+      responses:
+        '200': { description: Store-scoped summary }
+
+  /admin/sync/diagnostics:
+    get:
+      summary: Measured sync diagnostics (SYN-004)
+      description: >
+        Pull/push latency p50/p95, error rate, rate-limit hits, feed backlog and the compaction
+        floor, from real samples. A window with no samples says "no data" — never a fabricated number.
+      responses:
+          '200': { description: Measured figures or the no-data marker }
 
 components:
   schemas:

@@ -5,6 +5,7 @@ import { companySettingsService } from "../settings/companySettingsService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { resetMockHandlers } from "../ipc/ipcBridge";
+import { applyVersionGate, __resetVersionGate } from "../sync/readOnlyMode";
 
 /**
  * CNT-011 where the money moves: a counter may keep billing through the grace
@@ -60,6 +61,7 @@ describe("Billing stops when the counter's grace ran out (CNT-011)", () => {
     await counterGraceService.clear();
     localStorage.clear();
     vi.restoreAllMocks();
+    __resetVersionGate();
 
     await companySettingsService.saveLocalSettings({
       sequences: { invoicePrefix: "INV", nextInvoiceNumber: 1001 },
@@ -101,6 +103,19 @@ describe("Billing stops when the counter's grace ran out (CNT-011)", () => {
     counterGraceService.use("24");
     await oneLineCart();
 
+    const saved = await posCartService.finalizeInvoice("INV-1001", "Cash");
+    expect(saved.invoiceNumber).toBe("INV-1001");
+  });
+
+  it("refuses a new bill on a build the owner has outgrown (SYN-008)", async () => {
+    await arm("25", 24);
+    await oneLineCart();
+    applyVersionGate({ version: "2.3.9", min_version: "2.4.0", read_only_billing: true, reason: "outdated" });
+
+    await expect(posCartService.finalizeInvoice("INV-1001", "Cash")).rejects.toThrow(/2\.4\.0/);
+    expect(await sqliteStorage.findAll("invoices")).toEqual([]);
+
+    applyVersionGate({ version: "2.4.0", min_version: "2.4.0", read_only_billing: false, reason: null });
     const saved = await posCartService.finalizeInvoice("INV-1001", "Cash");
     expect(saved.invoiceNumber).toBe("INV-1001");
   });

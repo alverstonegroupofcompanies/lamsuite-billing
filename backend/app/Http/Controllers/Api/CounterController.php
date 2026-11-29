@@ -18,6 +18,7 @@ use App\Services\Counter\CounterShiftService;
 use App\Models\DeviceSession;
 use App\Models\Store;
 use App\Models\StoreDayClose;
+use App\Models\StoreSyncState;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -63,7 +64,11 @@ class CounterController
             ->groupBy('counter_id')
             ->pluck('total', 'counter_id');
 
-        $data = $counters->map(function (Counter $counter) use ($lastBills, $lastSoldBills, $sessions, $operatorNames, $presence, $openExceptions) {
+        // SYNC-112 / T6.6: how far behind the feed each counter is, from the
+        // readings its heartbeat last carried.
+        $storeSeq = (int) (StoreSyncState::find($storeId)?->last_seq ?? 0);
+
+        $data = $counters->map(function (Counter $counter) use ($lastBills, $lastSoldBills, $sessions, $operatorNames, $presence, $openExceptions, $storeSeq) {
             $id = (int) $counter->id;
             $session = $sessions->get('counter:' . $id)
                 ?? ($counter->device_uuid ? $sessions->get('device:' . $counter->device_uuid) : null);
@@ -123,6 +128,22 @@ class CounterController
                 'last_operator_id' => $operatorName ? $operatorId : null,
                 'last_operator_name' => $operatorName,
                 'unsynced_items_count' => (int) ($session?->unsynced_items_count ?? 0),
+                // SYNC-112 / T6.6: the counter's own sync readings, reported on
+                // its heartbeat; lag compares them with the store's feed.
+                'sync_pull_seq' => $session?->sync_pull_seq !== null ? (int) $session->sync_pull_seq : null,
+                'sync_lag' => $session?->sync_pull_seq !== null
+                    ? max(0, $storeSeq - (int) $session->sync_pull_seq)
+                    : null,
+                'sync_pull_age_seconds' => $session?->sync_pull_age_seconds !== null
+                    ? (int) $session->sync_pull_age_seconds
+                    : null,
+                'sync_push_age_seconds' => $session?->sync_push_age_seconds !== null
+                    ? (int) $session->sync_push_age_seconds
+                    : null,
+                'sync_pending' => $session?->sync_pending !== null ? (int) $session->sync_pending : null,
+                'sync_failures' => $session?->sync_failures !== null ? (int) $session->sync_failures : null,
+                'sync_conflicts' => $session?->sync_conflicts !== null ? (int) $session->sync_conflicts : null,
+                'sync_reported_at' => $session?->sync_reported_at?->toIso8601String(),
                 'offline_since' => $presenceRow['offline_since'] ?? null,
                 'offline_periods' => $presenceRow['offline_periods'] ?? [],
             ]);

@@ -17,6 +17,7 @@ class CustomerPayment extends Model
         'reference_no',
         'notes',
         'payment_date',
+        'idempotency_key',
         'created_by',
     ];
 

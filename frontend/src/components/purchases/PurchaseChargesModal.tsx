@@ -72,6 +72,9 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
     if (!isOpen) return;
     const next = new PurchaseChargesKeyboardEngine({ heads, rows, placeOfSupply });
     if (!next.rows.length) next.addRow();
+    // The rupee is what brings the operator here, so a bill that already has charges opens on
+    // row 1's amount rather than on its head.
+    else next.activeColumn = "amount";
     engineRef.current = next;
     bump();
   }, [isOpen]);
@@ -103,6 +106,17 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
     engine.activeRowIndex = rowIndex;
     engine.activeColumn = column;
     engine.commitEdit();
+    bump();
+  };
+
+  /**
+   * A click lands the caret, and on a typed cell it also opens the editor — the operator with a
+   * mouse gets the same one-step edit the keyboard already had. Cycle cells ignore the edit and
+   * only take the caret.
+   */
+  const cellClick = (rowIndex: number, column: ChargeColumn) => {
+    selectCell(rowIndex, column);
+    engine.startEdit();
     bump();
   };
 
@@ -231,16 +245,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                             <div
                               data-cell={`${rowIndex}-${column.key}`}
                               tabIndex={0}
-                              onClick={() => {
-                                engine.activeRowIndex = rowIndex;
-                                engine.activeColumn = column.key;
-                                bump();
-                              }}
-                              onDoubleClick={() => {
-                                selectCell(rowIndex, column.key);
-                                engine.startEdit();
-                                bump();
-                              }}
+                              onClick={() => cellClick(rowIndex, column.key)}
                               title={head ? `${head.name} · SAC ${head.sac_code || "—"}` : column.hint}
                               className={`truncate rounded px-1.5 py-1 ${
                                 isActive ? "bg-accent-soft ring-1 ring-accent" : ""

@@ -90,6 +90,11 @@ class CounterContextController
                 'license_expires_at' => $store?->license_expires_at,
             ],
             'sequences' => app(CounterSequenceService::class)->manifest($counter),
+            // SYN-005 / T8.4: the till reads which sync protocol this store is
+            // on from its own context; off is the rollback to the v1 pull.
+            'capabilities' => [
+                'sync_protocol_v2' => $store ? $store->featureFlag('sync_protocol_v2') : true,
+            ],
             'locking' => [
                 'idle_lock_minutes' => (int) ($counter->idle_lock_minutes ?? Counter::DEFAULT_IDLE_LOCK_MINUTES),
                 'unlock' => [

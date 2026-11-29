@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,6 +27,38 @@ const StackHarness = () => {
 };
 
 describe("ModalLayer", () => {
+  it("leaves the caret where the content already put it", async () => {
+    const SelfFocusingContent = () => {
+      const cellRef = useRef<HTMLButtonElement>(null);
+      useEffect(() => {
+        cellRef.current?.focus();
+      }, []);
+      return <button ref={cellRef}>amount cell</button>;
+    };
+    const GridHarness = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <ModalStackProvider>
+          <button onClick={() => setOpen(true)}>open grid</button>
+          <ModalLayer isOpen={open} onClose={() => setOpen(false)} ariaLabel="Grid modal">
+            <div>
+              <button>close</button>
+              <SelfFocusingContent />
+            </div>
+          </ModalLayer>
+        </ModalStackProvider>
+      );
+    };
+
+    const user = userEvent.setup();
+    render(<GridHarness />);
+    await user.click(screen.getByText("open grid"));
+
+    // The layer plants focus on its first control one tick after opening; the cell must survive it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement?.textContent).toBe("amount cell");
+  });
+
   it("stacks the newest modal above earlier ones", async () => {
     const user = userEvent.setup();
     render(<StackHarness />);

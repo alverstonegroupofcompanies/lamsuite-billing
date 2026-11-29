@@ -1,15 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  Wifi,
-  WifiOff,
   Languages,
   Clock,
   Search,
   Maximize,
   Minimize,
   AlertTriangle,
-  RefreshCw,
 } from "lucide-react";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { syncQueueService } from "../lib/sync/syncQueueService";
@@ -30,6 +27,8 @@ import { APP_FULL_VERSION } from "../config/version";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { requestKeyboardNavigation } from "../lib/keyboard/navigationGuard";
 import { useI18n } from "../lib/i18n/I18nContext";
+import { SyncStatusBadge } from "./sync/SyncStatusBadge";
+import { currentSyncRuntime } from "../lib/sync/counterSyncRuntime";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -50,11 +49,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isStoreDisabled, setIsStoreDisabled] = useState(false);
   const [counter, setCounter] = useState<CounterSessionState>(() => counterSessionService.state());
-  const [syncState, setSyncState] = useState<{ pendingCount: number; unsentCount: number; isProcessing: boolean }>({
-    pendingCount: 0,
-    unsentCount: 0,
-    isProcessing: false,
-  });
   const [renumberNotice, setRenumberNotice] = useState<ServerRenumbering[]>([]);
   const dismissedRenumberSignature = useRef("");
   const [networkHealth, setNetworkHealth] = useState<NetworkHealth>({
@@ -88,11 +82,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   useEffect(() => {
     const unsubCounter = counterSessionService.subscribe(setCounter);
     const unsubSync = syncQueueService.subscribe((s) => {
-      setSyncState({
-        pendingCount: s.pendingCount,
-        unsentCount: s.unsentCount,
-        isProcessing: s.isProcessing,
-      });
       if (s.renumbered?.length) {
         const signature = s.renumbered
           .map((entry) => `${entry.external_id ?? ""}|${entry.from ?? ""}|${entry.to}`)
@@ -432,76 +421,16 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
             <Lock className="h-4 w-4 text-[var(--color-text-muted)]" />
           </button>
 
-          <div
-            onClick={() => {
-              if (networkHealth.state !== "offline" && !syncState.isProcessing) {
+          <SyncStatusBadge
+            onSync={() => {
+              const runtime = currentSyncRuntime();
+              if (runtime) {
+                runtime.triggers.syncNow().catch(() => {});
+              } else {
                 syncQueueService.processQueue().catch(() => {});
               }
             }}
-            title={
-              networkHealth.state === "offline"
-                ? `Offline Mode: ${networkHealth.pendingQueueCount} items queued for sync. Last online: ${Math.floor(networkHealth.timeSinceLastOnlineMs / 60000)}m ago.`
-                : networkHealth.state === "slow"
-                ? `Slow Connection (${networkHealth.latencyMs}ms). Operating in live cloud mode.`
-                : syncState.isProcessing
-                ? "Syncing data to cloud..."
-                : syncState.unsentCount > 0
-                ? `${syncState.unsentCount} bill(s)/change(s) waiting to be sent. Click to push now.`
-                : `Live connected to backend cloud (${networkHealth.latencyMs}ms latency)`
-            }
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs cursor-pointer transition-colors shadow-2xs ${
-              networkHealth.state === "offline"
-                ? "bg-red-50 text-red-700 border border-red-300 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800"
-                : networkHealth.state === "slow"
-                ? "bg-amber-50 text-amber-700 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-                : syncState.isProcessing
-                ? "bg-accent-soft text-accent border border-accent/30"
-                : syncState.unsentCount > 0
-                ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                : "bg-accent-soft text-accent border border-accent/20"
-            }`}
-          >
-            {networkHealth.state === "offline" ? (
-              <>
-                <WifiOff className="h-3.5 w-3.5 text-red-600 dark:text-red-400 shrink-0 animate-pulse" />
-                <span className="whitespace-nowrap font-semibold">Offline Mode</span>
-                {networkHealth.pendingQueueCount > 0 && (
-                  <span className="bg-red-200 text-red-800 dark:bg-red-900 dark:text-red-200 rounded-full px-1.5 py-0.2 text-[10px] font-bold font-mono">
-                    {networkHealth.pendingQueueCount}
-                  </span>
-                )}
-                {networkHealth.timeSinceLastOnlineMs > 60000 && (
-                  <span className="text-[10px] opacity-75 font-mono">
-                    {Math.floor(networkHealth.timeSinceLastOnlineMs / 60000)}m
-                  </span>
-                )}
-              </>
-            ) : networkHealth.state === "slow" ? (
-              <>
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span className="whitespace-nowrap font-semibold">Slow Connection</span>
-                <span className="text-[10px] opacity-75 font-mono">{networkHealth.latencyMs}ms</span>
-              </>
-            ) : syncState.isProcessing ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 text-[var(--color-accent)] animate-spin shrink-0" />
-                <span className="whitespace-nowrap font-semibold">Syncing...</span>
-              </>
-            ) : syncState.unsentCount > 0 ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 text-[var(--color-warning-text)] shrink-0" />
-                <span className="whitespace-nowrap font-semibold">Waiting to send</span>
-                <span className="bg-[var(--color-warning-border)] text-[var(--color-warning-text)] rounded-full px-1.5 py-0.2 text-[10px] font-bold font-mono">
-                  {syncState.unsentCount}
-                </span>
-              </>
-            ) : (
-              <>
-                <Wifi className="h-3.5 w-3.5 text-[var(--color-accent)] shrink-0" />
-                <span className="whitespace-nowrap font-semibold">Live Synced</span>
-              </>
-            )}
-          </div>
+          />
 
           <div className="flex items-center gap-1.5 text-[var(--color-text-muted)] font-mono text-[11px] tabular-nums">
             <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-faint)]" />

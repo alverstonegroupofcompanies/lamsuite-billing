@@ -83,3 +83,13 @@ In this architecture:
   - Total sales value matches to the paisa.
   - Total CGST, SGST, and IGST match to the paisa.
   - Batch stock ledger entries reconcile without discrepancy.
+
+---
+
+## 6. Delta Sync v2 (2.4.0)
+
+The watermark pull described in §2/§3 is retained for two releases as the v1 fallback, but the default path is now the cursor feed: a per-store `change_log` with strictly increasing `seq`, per-type cursors persisted with the local database, `GET /api/sync/pull` pages capped at 500 rows / 2 MB, and `GET /api/sync/notice` as a long-poll wake-up so an idle till costs one small request. Pushes carry an `X-Idempotency-Key` and answer with exactly one of `accepted`, `duplicate`, `rejected` or `conflict`; rejected and conflicting items stay visible in the till's Sync centre rather than being dropped.
+
+A counter that cannot trust its cursors — compacted past them, from an older `sync_epoch` after a restore, or a schema mismatch — is told `resync_required` for just the affected types and buffers the replacement snapshot before swapping, so an interrupted reload leaves the previous rows usable and queued offline work untouched. The owner sees per-counter health, can request a targeted resync, and sets retention and offline policy from the panel; nightly compaction never moves the floor past a cursor reported inside the retention window.
+
+Requirements: `specs/modules/sync-offline-lan.md` SYNC-101…114, `specs/modules/admin-sync.md` SYN-001…005. Encryption at rest (SQLCipher) is specified in SYNC-114 but not shipped in 2.4.0.
