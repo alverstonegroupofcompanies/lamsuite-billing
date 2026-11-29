@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.1 — 2026-11-30
+
+### A pulled page reaches the till's database again
+
+The native `db_apply` command declared the store id as a number, while the till keeps store ids as
+text everywhere — the registry, the row store, the cursor keys — and the sync bridge sent it as
+`"7"`. The IPC layer therefore rejected every page before it opened a transaction: the header fell
+to *Out of date* with `invalid args 'storeId' for command 'db_apply': invalid type: string "7",
+expected i64`, and no master, party or cursor ever landed. The command now takes the same text id as
+the rest of the till, refuses only an empty one, and keeps the cursor key it always wrote
+(`7:product`). Rust: the apply suite (15) passes with the string contract, including the cursor-key
+assertion; till: delta-apply and v18 storage (10) pass.
+
 ## 2.4.0 — 2026-11-29
 
 ### Incremental sync: the till asks what moved, and the server answers in order

@@ -164,7 +164,7 @@ struct DbCursor {
 /// Any failure drops the transaction, so a till never sees half a delta.
 fn apply_sync_batch(
     tx: &rusqlite::Transaction<'_>,
-    store_id: i64,
+    store_id: &str,
     writes: &[DbWrite],
     deletes: &[DbDelete],
     cursors: &[DbCursor],
@@ -230,16 +230,22 @@ fn apply_sync_batch(
 
 #[tauri::command]
 fn db_apply(
-    store_id: i64,
+    // Store ids are text everywhere on the till (the registry, kv_store, the
+    // cursors), and the sync bridge sends them as such; a numeric signature
+    // rejected the whole page before it reached the transaction.
+    store_id: String,
     writes: Vec<DbWrite>,
     deletes: Vec<DbDelete>,
     cursors: Vec<DbCursor>,
     state: State<DbState>,
 ) -> Result<Value, String> {
+    if store_id.trim().is_empty() {
+        return Err("db_apply: store_id is required".to_string());
+    }
     let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let (written, deleted, saved_cursors) =
-        apply_sync_batch(&tx, store_id, &writes, &deletes, &cursors)?;
+        apply_sync_batch(&tx, &store_id, &writes, &deletes, &cursors)?;
     tx.commit().map_err(|e| e.to_string())?;
 
     Ok(json!({
@@ -1307,7 +1313,7 @@ mod db_apply_tests {
         let tx = conn.transaction().unwrap();
         let result = apply_sync_batch(
             &tx,
-            3,
+            "3",
             &[write("products", "8", "Dolo 650", 2)],
             &[DbDelete { table: "products".into(), id: "7".into() }],
             &[cursor("product", 42, 1)],
@@ -1343,7 +1349,7 @@ mod db_apply_tests {
         // The bad cursor is last, so both writes and the tombstone already ran.
         let result = apply_sync_batch(
             &tx,
-            3,
+            "3",
             &[write("products", "10", "Crocin", 1), write("products", "11", "Combiflam", 1)],
             &[DbDelete { table: "products".into(), id: "10".into() }],
             &[cursor("  ", 9, 1)],
@@ -1360,10 +1366,14 @@ mod db_apply_tests {
         let mut conn = memory_db();
         let tx = conn.transaction().unwrap();
 
-        let into_empty = apply_sync_batch(&tx, 3, &[write("", "10", "Crocin", 1)], &[], &[]);
+        let into_empty = apply_sync_batch(
+            &tx,
+            "3", &[write("", "10", "Crocin", 1)], &[], &[]);
         assert!(into_empty.is_err());
 
-        let missing_id = apply_sync_batch(&tx, 3, &[write("products", " ", "Crocin", 1)], &[], &[]);
+        let missing_id = apply_sync_batch(
+            &tx,
+            "3", &[write("products", " ", "Crocin", 1)], &[], &[]);
         assert!(missing_id.is_err());
     }
 }
