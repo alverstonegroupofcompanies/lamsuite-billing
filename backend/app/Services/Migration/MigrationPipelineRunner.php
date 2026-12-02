@@ -572,6 +572,13 @@ class MigrationPipelineRunner
         // Older catalogs print the trade prices on the batch row rather than the product, so a
         // product stating none of its own still has a PTR on every strip it stocks.
         $batchRates = $this->batchTradeRates($sourceData);
+        // A legacy catalog lets two rows share a barcode; this schema allows one per store. The
+        // map keeps the owner of each barcode current across the run so a duplicate is renamed,
+        // not left to abort the import on the unique index.
+        $barcodeOwners = Product::where('store_id', $storeId)
+            ->whereNotNull('barcode')
+            ->pluck('id', 'barcode')
+            ->all();
 
         foreach ($products as $p) {
             $oldId = $p['id'] ?? null;
@@ -596,9 +603,20 @@ class MigrationPipelineRunner
                 $this->catalogStats['blank_trade_rates']++;
             }
 
+            $previousBarcode = $product?->barcode;
+            $barcode = $this->claimBarcode(
+                $barcodeOwners,
+                $this->clip($this->normalizer->barcode($p), 100),
+                $product?->id,
+                (string) $oldId,
+                $storeId,
+                $runUuid,
+                $name
+            );
+
             $data = [
                 'store_id' => $storeId,
-                'barcode' => $this->clip($this->normalizer->barcode($p), 100),
+                'barcode' => $barcode,
                 'name' => $name,
                 'print_name' => $p['print_name'] ?? $name,
                 'generic_name' => $p['generic_name'] ?? null,
@@ -631,6 +649,14 @@ class MigrationPipelineRunner
                 $product->update($data);
             }
 
+            if ($barcode !== null) {
+                $barcodeOwners[$barcode] = (int) $product->id;
+            }
+            if ($previousBarcode !== null && $previousBarcode !== $barcode
+                && (int) ($barcodeOwners[$previousBarcode] ?? 0) === (int) $product->id) {
+                unset($barcodeOwners[$previousBarcode]);
+            }
+
             $this->mapId($storeId, $runUuid, 'product', $oldId, $product->id, $p['external_id'] ?? null);
             $count++;
         }
@@ -642,6 +668,46 @@ class MigrationPipelineRunner
         }
 
         return $count;
+    }
+
+    /**
+     * The barcode this product may take. The first source row to state a barcode keeps it; a
+     * later row that states the same one gets its source id appended, so both products survive
+     * the import instead of the per-store unique index aborting the whole run. The clash is
+     * listed for review, because the renamed label no longer scans as printed.
+     *
+     * @param  array<int|string,int>  $owners  barcode => product id, kept current across the run
+     */
+    private function claimBarcode(
+        array &$owners,
+        ?string $barcode,
+        ?int $selfId,
+        string $oldId,
+        int $storeId,
+        string $runUuid,
+        string $name
+    ): ?string {
+        if ($barcode === null) {
+            return null;
+        }
+
+        $owner = $owners[$barcode] ?? null;
+        if ($owner === null || (int) $owner === $selfId) {
+            return $barcode;
+        }
+
+        $suffix = '-' . $oldId;
+        $candidate = substr($barcode, 0, max(0, 100 - strlen($suffix))) . $suffix;
+        for ($n = 2; isset($owners[$candidate]) && (int) $owners[$candidate] !== $selfId; $n++) {
+            $suffix = '-' . $oldId . '-' . $n;
+            $candidate = substr($barcode, 0, max(0, 100 - strlen($suffix))) . $suffix;
+        }
+
+        $this->recordUnresolved($storeId, $runUuid, 'product_barcode', $oldId,
+            "Barcode {$barcode} already belongs to another product in this store, so \"{$name}\" was imported as {$candidate}. Both products were kept; relabel or merge the duplicate after cutover.",
+            ['barcode' => $barcode, 'imported_barcode' => $candidate, 'name' => $name]);
+
+        return $candidate;
     }
 
     /**

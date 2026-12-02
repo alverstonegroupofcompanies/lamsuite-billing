@@ -7,6 +7,7 @@ use App\Models\CompanySetting;
 use App\Models\Counter;
 use App\Models\Invoice;
 use App\Models\MigrationRun;
+use App\Models\MigrationUnresolvedItem;
 use App\Models\Party;
 use App\Models\Product;
 use App\Models\Store;
@@ -321,6 +322,37 @@ class TillMigrationPipelineTest extends TestCase
         $this->assertSame($this->store->id, (int) $run->store_id);
         $this->assertSame($ref, $run->source_reference);
         $this->assertTrue((bool) $run->reconciliationReport?->is_passed);
+    }
+
+    public function test_two_source_products_sharing_a_barcode_both_import_and_the_clash_is_listed(): void
+    {
+        $this->fakeDisk();
+        $bundle = $this->bundle();
+        $bundle['products'][] = [
+            'id' => 62,
+            'name' => 'Crocin 650 Tablet (second entry)',
+            'barcode' => '8901111222233',
+            'mrp' => 36.00,
+        ];
+        $ref = $this->uploadBundle($bundle);
+
+        $res = $this->tillPost('/api/till/migrations/start', [
+            'source_type' => 'file',
+            'config' => ['bundle_ref' => $ref],
+        ])->assertOk();
+
+        // Both rows survive the per-store unique index: the first keeps the barcode, the
+        // duplicate carries its source id so its label cannot shadow the original.
+        $this->assertSame('completed', $res->json('data.run.status'));
+        $this->assertSame(2, Product::where('store_id', $this->store->id)->count());
+        $this->assertSame('8901111222233', Product::where('store_id', $this->store->id)
+            ->where('name', 'Crocin 650 Tablet')->value('barcode'));
+        $this->assertSame('8901111222233-62', Product::where('store_id', $this->store->id)
+            ->where('name', 'Crocin 650 Tablet (second entry)')->value('barcode'));
+
+        $this->assertSame(1, MigrationUnresolvedItem::where('migration_run_uuid', $res->json('data.run.run_uuid'))
+            ->where('entity_type', 'product_barcode')
+            ->count());
     }
 
     public function test_a_client_named_server_path_is_never_handed_to_the_reader(): void
