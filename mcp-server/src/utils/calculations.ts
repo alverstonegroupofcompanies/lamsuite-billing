@@ -16,7 +16,7 @@ export interface LineCalculationInput {
   discount_amount?: number;
   gst_percent: number;
   cess_percent?: number;
-  rate_basis?: "sel_rate" | "mrp" | "ptr" | "pts";
+  rate_basis?: "sel_rate" | "mrp" | "ptr" | "pts" | "ptss";
 }
 
 export interface CalculatedLineResult {

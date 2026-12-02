@@ -42,6 +42,12 @@ const FLAG_GROUPS: Array<{ heading: string; flags: FlagSpec[] }> = [
         title: "Instant Thermal Print on Bill Finalize",
         desc: "Automatically print 80mm receipt without opening OS print dialog",
       },
+      {
+        key: "allow_pos_stock_edit",
+        title: "Stock Qty Override from the Billing Screen",
+        desc:
+          "Let the Alt+E product & batch editor rewrite a batch's stock quantity. Off hides the field, so on-hand stock only changes through Stock Ledger adjustments. Product and batch switching stay available either way.",
+      },
     ],
   },
   {

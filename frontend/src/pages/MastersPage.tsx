@@ -172,6 +172,7 @@ export const MastersPage: React.FC = () => {
     sel_rate: 0,
     ptr: 0,
     pts: 0,
+    ptss: 0,
     gst_percent: 12,
     units_per_pack: 1,
     generic_name: "",
@@ -334,6 +335,7 @@ export const MastersPage: React.FC = () => {
       sel_rate: Number(prodForm.sel_rate) || 0,
       ptr: Number(prodForm.ptr) || 0,
       pts: Number(prodForm.pts) || 0,
+      ptss: Number(prodForm.ptss) || 0,
       gst_percent: Number(prodForm.gst_percent) || 0,
       units_per_pack: Number(prodForm.units_per_pack) || 1,
       unit_name: prodForm.unit_name?.trim() || undefined,
@@ -1720,7 +1722,7 @@ export const MastersPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-4">
+              <div className="grid grid-cols-5 gap-4">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">MRP (₹)</label>
                   <input
@@ -1758,6 +1760,16 @@ export const MastersPage: React.FC = () => {
                     step="0.01"
                     value={prodForm.pts || ""}
                     onChange={(e) => setProdForm({ ...prodForm, pts: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">PTSS (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={prodForm.ptss || ""}
+                    onChange={(e) => setProdForm({ ...prodForm, ptss: Number(e.target.value) })}
                     className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>

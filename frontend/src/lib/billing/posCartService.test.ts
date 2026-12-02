@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { posCartService } from "./posCartService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
@@ -317,5 +317,178 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
     expect(invoice?.round_off).toBe(0.5);
     expect(invoice?.grand_total).toBe(totals.grand_total);
     expect(invoice?.discount_total).toBe(totals.line_discount_total + totals.bill_discount_amount);
+  });
+});
+
+describe("POS line product & batch swap (Alt+E change product)", () => {
+  const altProduct = {
+    id: "prod_vitamin_c",
+    name: "Vitamin C 500mg Strip",
+    hsn_sac_code: "3004",
+    mrp: 45,
+    sel_rate: 40,
+    gst_percent: 5,
+    units_per_pack: 1,
+    unit_name: "strip",
+    sub_unit_name: "tablet",
+    schedule_type: "NONE" as const,
+    is_active: true,
+  };
+  const altBatch = {
+    id: "batch_v1",
+    product_id: "prod_vitamin_c",
+    batch_no: "V-2027-A",
+    expiry_date: "2028-01-31",
+    stock_qty: 3,
+    selling_rate: 42,
+  };
+
+  beforeEach(async () => {
+    await productsStore.upsertProduct(altProduct);
+    await productsStore.upsertBatch(altBatch);
+  });
+
+  it("replaces both records outright instead of merging the old product onto the new", async () => {
+    const product = (await productsStore.getProductById("prod_paracetamol"))!;
+    const batch = (await productsStore.getEarliestExpiringBatch("prod_paracetamol"))!;
+    posCartService.addProductToCart(product, batch, 2, 0);
+    const lineId = posCartService.getLines()[0].id;
+
+    await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any);
+
+    const line = posCartService.getLines()[0];
+    expect(line.product.id).toBe("prod_vitamin_c");
+    // Paracetamol was a 10-unit pack; a merged update would keep that pack size and
+    // bill 20 units out of a single-strip batch holding 3.
+    expect(line.product.units_per_pack).toBe(1);
+    expect(line.product.sub_unit_name).toBe("tablet");
+    expect(line.selectedBatch.id).toBe("batch_v1");
+    expect(line.unit_price).toBe(42);
+  });
+
+  it("flags the line against the new batch's stock", async () => {
+    const product = (await productsStore.getProductById("prod_paracetamol"))!;
+    const batch = (await productsStore.getEarliestExpiringBatch("prod_paracetamol"))!;
+    posCartService.addProductToCart(product, batch, 2, 0);
+    const lineId = posCartService.getLines()[0].id;
+    expect(posCartService.getLines()[0].isNegativeStock).toBe(false);
+
+    await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any);
+
+    const line = posCartService.getLines()[0];
+    expect(line.availableStockSnapshot).toBe(3);
+    expect(line.isNegativeStock).toBe(false);
+
+    // 4 strips against 3 in stock: the badge has to move with the swap.
+    posCartService.updateLineQuantity(lineId, 4);
+    expect(posCartService.getLines()[0].isNegativeStock).toBe(true);
+  });
+
+  it("keeps a hand-edited rate and re-bases a master-priced line", async () => {
+    const product = (await productsStore.getProductById("prod_paracetamol"))!;
+    const batch = (await productsStore.getEarliestExpiringBatch("prod_paracetamol"))!;
+
+    posCartService.addProductToCart(product, batch, 1, 0);
+    const manualId = posCartService.getLines()[0].id;
+    posCartService.updateLinePrice(manualId, 19.99, "sel_rate");
+    await posCartService.swapLineProductAndBatch(manualId, altProduct as any, altBatch as any);
+    expect(posCartService.getLines()[0].unit_price).toBe(19.99);
+
+    posCartService.addProductToCart(product, batch, 1, 0);
+    const masterId = posCartService.getLines()[1].id;
+    await posCartService.swapLineProductAndBatch(masterId, altProduct as any, altBatch as any);
+    expect(posCartService.getLines()[1].unit_price).toBe(42);
+  });
+
+  it("leaves the catalog alone unless the cashier opts to save to master", async () => {
+    const product = (await productsStore.getProductById("prod_paracetamol"))!;
+    const batch = (await productsStore.getEarliestExpiringBatch("prod_paracetamol"))!;
+    posCartService.addProductToCart(product, batch, 1, 0);
+    const lineId = posCartService.getLines()[0].id;
+
+    const upsertProduct = vi.spyOn(productsStore, "upsertProduct");
+    const upsertBatch = vi.spyOn(productsStore, "upsertBatch");
+
+    await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any, false);
+    expect(upsertProduct).not.toHaveBeenCalled();
+    expect(upsertBatch).not.toHaveBeenCalled();
+
+    await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any, true);
+    expect(upsertProduct).toHaveBeenCalledTimes(1);
+    expect(upsertBatch).toHaveBeenCalledTimes(1);
+
+    upsertProduct.mockRestore();
+    upsertBatch.mockRestore();
+  });
+});
+
+/**
+ * A trade rate is what the counter paid, not what the customer is charged: GST sits on top
+ * of PTR/PTS/PTSS rather than inside them, and the line keeps the basis so the server can
+ * tell a documented rate from a price somebody retyped at the till.
+ */
+describe("POS line billed on a trade rate", () => {
+  // The cart deliberately outlives a test boundary (clearing is deferred for the print
+  // workflow) and same-product lines merge, so each test works on its own catalog item.
+  let seq = 0;
+
+  const addTradeLine = async (qty: number) => {
+    const id = `prod_trade_${++seq}`;
+    await productsStore.upsertProduct({
+      id,
+      name: "Herbal Syrup 200ml",
+      barcode: `890222${seq}`,
+      hsn_sac_code: "3004",
+      mrp: 30,
+      sel_rate: 25,
+      ptr: 20,
+      pts: 18,
+      ptss: 16,
+      gst_percent: 12,
+      units_per_pack: 1,
+      is_active: true,
+    });
+    await productsStore.upsertBatch({
+      id: `batch_${id}`,
+      product_id: id,
+      batch_no: "B-2026-H1",
+      expiry_date: "2027-06-30",
+      stock_qty: 50,
+    });
+    const product = (await productsStore.getProductById(id))!;
+    const batch = (await productsStore.getEarliestExpiringBatch(id))!;
+    posCartService.addProductToCart(product, batch, qty, 0);
+    return {
+      lineId: posCartService.getLines().find((l) => l.product.id === id)!.id,
+      product,
+    };
+  };
+
+  const tradeLine = (lineId: string) => posCartService.getLines().find((l) => l.id === lineId)!;
+
+  it("adds GST on top of PTR instead of extracting it", async () => {
+    const { lineId, product } = await addTradeLine(2);
+    expect(tradeLine(lineId).calculated.total_amount).toBe(50);
+
+    posCartService.updateLinePrice(lineId, product.ptr!, "ptr");
+
+    const line = tradeLine(lineId);
+    expect(line.rate_basis).toBe("ptr");
+    expect(line.calculated.taxable_amount).toBe(40);
+    expect(line.calculated.total_tax).toBe(4.8);
+    expect(line.calculated.total_amount).toBe(44.8);
+  });
+
+  it("puts the selling rate back when the basis is reverted", async () => {
+    const { lineId, product } = await addTradeLine(1);
+
+    posCartService.updateLinePrice(lineId, product.ptss!, "ptss");
+    expect(tradeLine(lineId).rate_basis).toBe("ptss");
+    expect(tradeLine(lineId).calculated.total_amount).toBeCloseTo(17.92, 2);
+
+    posCartService.updateLinePrice(lineId, product.sel_rate, "sel_rate");
+    const line = tradeLine(lineId);
+    expect(line.rate_basis).toBe("sel_rate");
+    expect(line.calculated.total_amount).toBe(25);
   });
 });

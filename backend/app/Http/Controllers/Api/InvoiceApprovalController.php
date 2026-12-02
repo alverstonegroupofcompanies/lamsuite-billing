@@ -110,14 +110,12 @@ class InvoiceApprovalController extends Controller
             );
         }
 
-        $target = User::where('id', $validated['user_id'])
-            ->where('store_id', $invoice->store_id)
-            ->first();
+        $target = is_numeric($validated['user_id']) ? User::find((int) $validated['user_id']) : null;
 
-        if (!$target) {
+        if (!$target || !$this->canHoldOneTimePin($target, $invoice)) {
             return response()->json([
                 'success' => false,
-                'error' => 'Select an active staff member from this store.',
+                'error' => 'Select a manager or administrator with access to this store.',
             ], 422);
         }
 
@@ -200,6 +198,35 @@ class InvoiceApprovalController extends Controller
         return response()->json(['success' => true, 'approval' => $this->presentApproval($approval)]);
     }
 
+    /**
+     * A one-time PIN authorises a manager-level decision, so only an approving
+     * role may hold it. Branch reach follows canAccessStore(), which lets a
+     * global super admin act on every branch without being posted to one.
+     */
+    private function canHoldOneTimePin(User $user, Invoice $invoice): bool
+    {
+        return in_array($user->role, self::APPROVER_ROLES, true)
+            && $user->canAccessStore((int) $invoice->store_id);
+    }
+
+    /**
+     * The till names the PIN holder by staff id, username or email; the panel
+     * shows the username, so the numeric id cannot be the only accepted form.
+     */
+    private function resolveStaffAccount(string $identifier): ?User
+    {
+        if (ctype_digit($identifier)) {
+            $byId = User::find((int) $identifier);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        return User::where('username', $identifier)
+            ->orWhere('email', strtolower($identifier))
+            ->first();
+    }
+
     private function verifyManager(Request $request, Invoice $invoice, array $data): JsonResponse
     {
         $identifier = trim((string)($data['identifier'] ?? ''));
@@ -213,14 +240,15 @@ class InvoiceApprovalController extends Controller
             ], 422);
         }
 
-        $manager = User::where('store_id', $invoice->store_id)
-            ->where(function ($q) use ($identifier) {
+        $manager = User::where(function ($q) use ($identifier) {
                 $q->where('username', $identifier)
                     ->orWhere('email', $identifier);
             })
             ->first();
 
-        if (!$manager || !in_array($manager->role, self::APPROVER_ROLES, true)) {
+        if (!$manager
+            || !in_array($manager->role, self::APPROVER_ROLES, true)
+            || !$manager->canAccessStore((int) $invoice->store_id)) {
             $this->auditFailure($request, $invoice, $data, 'approver_not_found_or_role');
             return response()->json([
                 'success' => false,
@@ -306,9 +334,9 @@ class InvoiceApprovalController extends Controller
     private function verifyOneTimePin(Request $request, Invoice $invoice, array $data): JsonResponse
     {
         $pin = trim((string)($data['pin'] ?? ''));
-        $userId = $data['user_id'] ?? null;
+        $identifier = trim((string)($data['user_id'] ?? ''));
 
-        if ($pin === '' || $userId === null || $userId === '') {
+        if ($pin === '' || $identifier === '') {
             return response()->json([
                 'success' => false,
                 'code' => 'PIN_AND_USER_REQUIRED',
@@ -316,16 +344,14 @@ class InvoiceApprovalController extends Controller
             ], 422);
         }
 
-        $user = User::where('id', $userId)
-            ->where('store_id', $invoice->store_id)
-            ->first();
+        $user = $this->resolveStaffAccount($identifier);
 
-        if (!$user) {
+        if (!$user || !$this->canHoldOneTimePin($user, $invoice)) {
             $this->auditFailure($request, $invoice, $data, 'requesting_user_not_found');
             return response()->json([
                 'success' => false,
                 'code' => 'INVALID_REQUESTING_USER',
-                'error' => 'The one-time PIN must be used by the staff member it was issued to.',
+                'error' => 'The one-time PIN must be used by the manager or administrator it was issued to.',
             ], 422);
         }
 
@@ -401,6 +427,8 @@ class InvoiceApprovalController extends Controller
             'mode' => $approval->mode,
             'status' => $approval->status,
             'approved_by_name' => $approval->approved_by_name,
+            'issued_to_user_id' => $approval->requested_by_user_id,
+            'issued_to_name' => $approval->requested_by_name,
             'expires_at' => $approval->expires_at?->toIso8601String(),
             'used_at' => $approval->used_at?->toIso8601String(),
         ];

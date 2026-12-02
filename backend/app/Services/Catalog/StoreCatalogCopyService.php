@@ -30,6 +30,7 @@ class StoreCatalogCopyService
         'sel_rate',
         'ptr',
         'pts',
+        'ptss',
         'gst_percent',
         'units_per_pack',
         'allow_loose_sale',

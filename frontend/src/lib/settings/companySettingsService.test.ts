@@ -110,6 +110,41 @@ describe("Company Settings, Sequences & Menu Visibility (CFG-001, CFG-002)", () 
     });
   });
 
+  /**
+   * The mirror of MIG-02: the Stock Qty field in the Alt+E editor was reachable on
+   * every till, so a store that has never been given the switch must land on the
+   * closed side. Only an explicit "on" from Menu & Feature Control opens it.
+   */
+  describe("the store's POS Stock Qty override switch", () => {
+    it("is closed for a till that never received the flag", () => {
+      expect(new CompanySettingsService().isPosStockEditAllowed()).toBe(false);
+    });
+
+    it("opens when the admin panel switches the override on for the branch", async () => {
+      await companySettingsService.updateLocalFromRemote({
+        feature_flags: { allow_pos_stock_edit: true },
+      });
+
+      expect(companySettingsService.getSettings().allow_pos_stock_edit).toBe(true);
+      expect(companySettingsService.isPosStockEditAllowed()).toBe(true);
+    });
+
+    it("closes again, and a payload without the flag keeps the answer this till already has", async () => {
+      await companySettingsService.updateLocalFromRemote({
+        feature_flags: { allow_pos_stock_edit: true },
+      });
+      expect(companySettingsService.isPosStockEditAllowed()).toBe(true);
+
+      await companySettingsService.updateLocalFromRemote({
+        feature_flags: { allow_pos_stock_edit: false },
+      });
+      expect(companySettingsService.isPosStockEditAllowed()).toBe(false);
+
+      await companySettingsService.updateLocalFromRemote({ feature_flags: {} });
+      expect(companySettingsService.isPosStockEditAllowed()).toBe(false);
+    });
+  });
+
   describe("CFG-003: Billing Screen Layout, Columns & Presets", () => {
     it("provides built-in presets (Pharmacy, Retail, Fast Counter)", () => {
       const presets = companySettingsService.getBillingPresets();
@@ -152,6 +187,45 @@ describe("Company Settings, Sequences & Menu Visibility (CFG-001, CFG-002)", () 
       const deleted = await companySettingsService.deleteCustomBillingPreset(created.id);
       expect(deleted).toBe(true);
       expect(companySettingsService.getBillingPresets().some((p) => p.id === created.id)).toBe(false);
+    });
+
+    /**
+     * Trade rates are a store's choice, not a till's default: a counter that never asked
+     * for three more price columns must not wake up with them, yet the picker has to offer
+     * them — including to a store whose saved layout predates the columns entirely.
+     */
+    it("offers the trade-rate columns without switching them on", () => {
+      const columns = companySettingsService.getBillingColumns();
+
+      for (const id of ["ptr", "pts", "ptss"]) {
+        const column = columns.find((c) => c.id === id);
+        expect(column, id).toBeDefined();
+        expect(column?.visible, id).toBe(false);
+      }
+    });
+
+    it("keeps newly added columns available when a saved billing layout predates them", async () => {
+      await companySettingsService.setBillingColumns([
+        { id: "product_name", label: "Product Name", visible: true, width: 260, order: 2 },
+        { id: "qty", label: "Quantity", visible: true, width: 175, order: 5 },
+        { id: "rate", label: "Rate (₹)", visible: true, width: 85, order: 7 },
+      ]);
+
+      const columns = companySettingsService.getBillingColumns();
+      expect(columns.find((c) => c.id === "product_name")?.visible).toBe(true);
+      expect(columns.find((c) => c.id === "ptr")).toBeDefined();
+      expect(columns.find((c) => c.id === "pts")).toBeDefined();
+      expect(columns.find((c) => c.id === "ptss")).toBeDefined();
+    });
+
+    it("leaves the trade-rate columns off every built-in preset", async () => {
+      for (const preset of companySettingsService.getBillingPresets()) {
+        const { columns } = await companySettingsService.applyBillingPreset(preset.id);
+
+        for (const id of ["ptr", "pts", "ptss"]) {
+          expect(columns.find((c) => c.id === id)?.visible, `${preset.id}/${id}`).toBe(false);
+        }
+      }
     });
   });
 

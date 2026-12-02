@@ -82,6 +82,10 @@ class Store extends Model
         // SYN-005 / T8.4: canary switch. Off means the till keeps billing on the
         // v1 master-delta pull while the owner waits for the next release.
         'sync_protocol_v2' => true,
+        // The Alt+E product editor may rewrite batch stock. Off keeps the field out of
+        // the billing screen entirely, so on-hand quantities only move through the
+        // stock documents that record why.
+        'allow_pos_stock_edit' => false,
     ];
 
     /**

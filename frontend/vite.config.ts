@@ -36,6 +36,9 @@ export default defineConfig(({ mode }) => {
       restoreMocks: true,
       testTimeout: 20000,
       hookTimeout: 30000,
+      // Beyond four workers the jsdom suites starve on a many-core host: a click
+      // lands on a row React is about to replace, and the add is silently lost.
+      maxWorkers: 4,
     },
   };
 });

@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.5.0 — 2026-12-02
+
+### A sub-stockist rate, a line you can re-point, and a stock override you have to turn on
+
+PTSS (price to sub-stockist) joins PTR and PTS as a trade rate the whole stack understands, a
+cashier can change what an existing line is instead of deleting it and retyping it, the Alt+E stock
+override now starts off until a store switches it on, and a one-time PIN goes only to somebody who
+can approve at that store. The legacy migration re-links documents to the products and parties they
+name rather than filing them unlinked, and dark mode is removed — the workspace is light everywhere.
+
+1. **PTSS from master to bill** — a new `products.ptss` column (decimal, default 0) and till schema
+   version 19 carry the rate through create/update, the store catalog copy, till push and pull, the
+   LAN peer, data exchange, the accounting CSV export and the MCP item tools. The billing grid gains
+   PTR/PTS/PTSS columns, hidden by default; clicking a trade-rate cell bills that line on the basis
+   (GST-exclusive, as the trade rates are) and clicking again returns it to the selling rate, with a
+   *billed on PTSS · revert* chip beside the price. `BillPriceFacts` no longer reads a missing PTSS
+   as zero, which had mislabelled a PTSS-billed line as a hand-typed override.
+2. **Change the line, don't add another** — clicking a line's product name opens a searchable
+   catalog picker; clicking its batch or expiry chains into that product's batch list. Confirming
+   rebuilds the line in place — product, batch, units per pack, schedule and unit names all come
+   from the new pair — while keeping the quantity the cashier typed, re-pricing only lines still on
+   the master price, and running the same expiry and stock gates as an addition. Alt+E still opens
+   the old product/batch editor.
+3. **Stock override behind a store switch** — the Alt+E editor could rewrite batch stock on any
+   till. `allow_pos_stock_edit` now defaults off and the panel exposes it as *Stock Qty Override
+   from the Billing Screen*; when it is off the stock field is hidden and `stock_qty` is omitted
+   from the batch update rather than being posted back unchanged.
+4. **One-time PINs name real approvers** — issue and verify accept a manager or administrator who
+   can reach the invoice's store, including a global super admin, instead of requiring the user's
+   home store to equal the invoice's. The staff lookup gains `approver_only` and `store_only`, the
+   approval screen says when a store has no managers and shows who holds the PIN ("Issued to …"),
+   and an API refusal now renders the server's message instead of *HTTP Error 422*.
+5. **Migration links documents to what they name** — product lines resolve by barcode and then by
+   exact name (cached); parties resolve on phone, GSTIN or name and are opened from the document
+   header when missing (`parties_created`); credit and debit notes wait for their parent invoice via
+   a second pass; the rate basis is inferred from free text, and PTS is no longer treated as a
+   selling rate, which had opened a PTS-only batch below cost. Orphan stock rows are recorded
+   instead of dropped. The diagnostics page shows `linked_by_handle`, `parties_created` and
+   `blank_trade_rates`.
+6. **Alt+F charges grid works by mouse and keyboard** — a portalled searchable *Paid to* picker,
+   selects for GST slab, treatment, spread and ITC, checkboxes for RCM and paid separately with the
+   payee locked until it is ticked, typed words matching a cell's options, and Enter editing any
+   cell instead of only cycling it.
+7. **WhatsApp to any number** — the send dialog accepts and validates any number, pre-filled from
+   the customer's phone when one is stored; a bill without a stored number no longer has a dead
+   button.
+8. **Desktop menu: Go to Dashboard** — the File menu leads with *Go to Dashboard* (Cmd/Ctrl+D),
+   which emits `menu:navigate` to the React shell so a till in any screen has one way home.
+9. **Light only** — dark mode is removed product-wide: the theme selector is gone from Settings,
+   the `.dark` token block is deleted, and the theme service always applies the light palette.
+10. **Tests** — server 1,476 (12,553 assertions, 1 skipped), till 1,534 across 224 files, admin
+    panel 139, MCP 70, Rust bin 16. The jsdom suites are capped at four workers: beyond that they
+    starve on a many-core host and a click lands on a row React is about to replace. The MCP mock's
+    near-expiry batch is now dated relative to the run instead of a fixed 2026-11-30. **Not in this
+    release:** no live UI/API/DB pass was performed on the new surfaces; the trade-rate cell, the
+    change-line picker and the `allow_pos_stock_edit` switch were exercised only through the DOM
+    tests above.
+
 ## 2.4.1 — 2026-11-30
 
 ### A pulled page reaches the till's database again

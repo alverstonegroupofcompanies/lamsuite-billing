@@ -6,6 +6,14 @@ export interface MockBackendOptions {
   port?: number;
 }
 
+// A near-expiry fixture has to stay near expiry as the calendar moves; a fixed
+// date silently drops out of the tool's window and the suite fails on a date.
+const daysFromNow = (days: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
 export class MockLamSuiteBackend {
   public app: express.Express;
   public server?: Server;
@@ -123,7 +131,7 @@ export class MockLamSuiteBackend {
           id: "batch_pan01",
           product_id: "prod_pan40",
           batch_no: "P40-99",
-          expiry_date: "2026-11-30", // Near expiry (approx 60 days)
+          expiry_date: daysFromNow(45), // Near expiry, always inside a 90-day window
           stock_qty: 4,
           mrp: 95.0,
           selling_rate: 85.0,

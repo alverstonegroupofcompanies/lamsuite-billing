@@ -89,12 +89,6 @@ export const ModalLayer: React.FC<ModalLayerProps> = ({
       returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
     const timer = window.setTimeout(() => {
-      // A layer whose content already placed the caret (the keyboard grids do) keeps it; grabbing
-      // the first focusable here would yank it off to the close button.
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active !== document.body && layerRef.current?.contains(active)) {
-        return;
-      }
       const focusables = focusableWithin(layerRef.current);
       if (focusables.length > 0) {
         focusables[0].focus();

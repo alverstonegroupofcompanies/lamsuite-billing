@@ -139,7 +139,7 @@ describe("InvoiceApprovalDialog", () => {
     expect(
       screen.getByText(/admin panel → transactions → allow edit/i)
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/staff user id/i), {
+    fireEvent.change(screen.getByLabelText(/staff username, email or id/i), {
       target: { value: "42" },
     });
     fireEvent.change(screen.getByLabelText(/one-time pin/i), {

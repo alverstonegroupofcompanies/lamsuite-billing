@@ -34,6 +34,15 @@ class MigrationPipelineRunner
 {
     private array $idMapCache = [];
 
+    /** Per-run memo of the fallback lookups the documents needed (barcodes, names, phones). */
+    private array $linkCache = [];
+
+    /** Parties this run had to open from a document header, keyed by type:id. */
+    private array $createdParties = [];
+
+    /** What the catalog import found missing, counted before the document tallies are reset. */
+    private array $catalogStats = ['blank_trade_rates' => 0];
+
     /** Per-run tallies of what the normalizer had to work around, reported with the stats. */
     private array $documentStats = [
         'credit_notes' => 0,
@@ -41,6 +50,8 @@ class MigrationPipelineRunner
         'guessed_rates' => 0,
         'unlinked' => 0,
         'renumbered' => 0,
+        'linked_by_handle' => 0,
+        'parties_created' => 0,
     ];
 
     private array $productRateCache = [];
@@ -117,6 +128,9 @@ class MigrationPipelineRunner
         ];
 
         // Preload existing ID maps for idempotency
+        $this->linkCache = [];
+        $this->createdParties = [];
+        $this->catalogStats = ['blank_trade_rates' => 0];
         $existingMaps = MigrationIdMap::where('store_id', $storeId)->get();
         foreach ($existingMaps as $m) {
             $this->idMapCache[$m->entity_type . ':' . $m->old_id] = $m->new_id;
@@ -146,7 +160,10 @@ class MigrationPipelineRunner
             $stats['batches'] = $this->migrateBatches($storeId, $runUuid, $sourceData);
 
             // 7. Sales Invoices & Credit Bills
-            $this->documentStats = ['credit_notes' => 0, 'debit_notes' => 0, 'guessed_rates' => 0, 'unlinked' => 0, 'renumbered' => 0];
+            $this->documentStats = [
+                'credit_notes' => 0, 'debit_notes' => 0, 'guessed_rates' => 0, 'unlinked' => 0,
+                'renumbered' => 0, 'linked_by_handle' => 0, 'parties_created' => 0,
+            ];
             $stats['invoices'] = $this->migrateInvoices($storeId, $runUuid, $sourceData);
 
             // 8. Purchases & Debit Notes
@@ -168,6 +185,17 @@ class MigrationPipelineRunner
 
             // 13. Recovered Held Bills & Drafts
             $stats['held_bills'] = $this->migrateHeldBills($storeId, $runUuid, $sourceData);
+
+            // A party a document invented is a new name in the shop's ledger, so it is listed once
+            // with every bill that needed it rather than once per bill.
+            $this->reportCreatedParties($storeId, $runUuid);
+            $stats = array_merge($stats, $this->documentStats, $this->catalogStats);
+
+            // The panel shows this count beside the gaps it lists, so it has to be the list's own
+            // length rather than a figure the steps each remember.
+            $stats['unresolved'] = MigrationUnresolvedItem::where('store_id', $storeId)
+                ->where('migration_run_uuid', $runUuid)
+                ->count();
 
             if ($dryRun) {
                 DB::rollBack();
@@ -541,6 +569,9 @@ class MigrationPipelineRunner
     {
         $count = 0;
         $products = $sourceData['products'] ?? [];
+        // Older catalogs print the trade prices on the batch row rather than the product, so a
+        // product stating none of its own still has a PTR on every strip it stocks.
+        $batchRates = $this->batchTradeRates($sourceData);
 
         foreach ($products as $p) {
             $oldId = $p['id'] ?? null;
@@ -556,9 +587,18 @@ class MigrationPipelineRunner
             $brandId = $this->resolveRef($p, ['brand_id', 'brand_external_id'], 'brand');
             $unitId = $this->resolveRef($p, ['unit_id', 'unit_external_id'], 'unit');
 
+            $trade = $this->normalizer->tradeRates($p);
+            $fromBatches = $batchRates[(string) $oldId] ?? $batchRates[(string) ($p['external_id'] ?? '')] ?? [];
+            $ptr = $trade['ptr'] ?? $fromBatches['ptr'] ?? null;
+            $pts = $trade['pts'] ?? $fromBatches['pts'] ?? null;
+            $ptss = $trade['ptss'] ?? $fromBatches['ptss'] ?? null;
+            if ($ptr === null && $pts === null && $ptss === null) {
+                $this->catalogStats['blank_trade_rates']++;
+            }
+
             $data = [
                 'store_id' => $storeId,
-                'barcode' => $p['barcode'] ?? null,
+                'barcode' => $this->clip($this->normalizer->barcode($p), 100),
                 'name' => $name,
                 'print_name' => $p['print_name'] ?? $name,
                 'generic_name' => $p['generic_name'] ?? null,
@@ -570,8 +610,9 @@ class MigrationPipelineRunner
                 // The panel keeps its shelf price under `sale_price`, already falling back to the
                 // first batch's selling rate when the product row states none.
                 'sel_rate' => $this->normalizer->number($p, ['sel_rate', 'sale_price', 'selling_price']),
-                'ptr' => $this->normalizer->number($p, ['ptr']),
-                'pts' => $this->normalizer->number($p, ['pts']),
+                'ptr' => (float) $ptr,
+                'pts' => (float) $pts,
+                'ptss' => (float) $ptss,
                 // The slab a line inherits when the bill omits its own: the legacy catalog states
                 // it as a CGST/SGST pair and frequently leaves `gst_percent` at zero.
                 'gst_percent' => $this->normalizer->lineRate($p) ?? 0.0,
@@ -594,7 +635,50 @@ class MigrationPipelineRunner
             $count++;
         }
 
+        if ($this->catalogStats['blank_trade_rates'] > 0) {
+            $this->recordUnresolved($storeId, $runUuid, 'product_trade_rates', null,
+                $this->catalogStats['blank_trade_rates'] . ' product(s) state no PTR, PTS or PTSS under any key, so a counter cannot bill those lines on a trade rate until the prices are entered.',
+                []);
+        }
+
         return $count;
+    }
+
+    /**
+     * The trade prices a product's batch rows state, indexed by every handle the batch uses for
+     * the product. Read once for the run: a catalog of a thousand items asks the same question
+     * once per batch rather than once per batch per field.
+     *
+     * @return array<string, array{ptr?: float, pts?: float, ptss?: float}>
+     */
+    private function batchTradeRates(array $sourceData): array
+    {
+        $rates = [];
+
+        foreach ($this->normalizer->batchesOf($sourceData) as $b) {
+            $trade = $this->normalizer->tradeRates($b);
+            if ($trade['ptr'] === null && $trade['pts'] === null && $trade['ptss'] === null) {
+                continue;
+            }
+
+            $keys = array_values(array_filter([
+                (string) ($b['product_id'] ?? ''),
+                (string) ($b['medicine_id'] ?? ''),
+                (string) ($b['item_id'] ?? ''),
+                (string) ($b['product_external_id'] ?? ''),
+                (string) ($b['product_uuid'] ?? ''),
+            ], static fn (string $v): bool => $v !== '' && $v !== '0'));
+
+            foreach ($keys as $key) {
+                foreach (['ptr', 'pts', 'ptss'] as $field) {
+                    if ($trade[$field] !== null && !isset($rates[$key][$field])) {
+                        $rates[$key][$field] = $trade[$field];
+                    }
+                }
+            }
+        }
+
+        return $rates;
     }
 
     protected function migrateBatches(int $storeId, string $runUuid, array $sourceData): int
@@ -612,7 +696,13 @@ class MigrationPipelineRunner
 
             $newProductId = $oldProductId ? $this->getMappedId('product', $oldProductId) : null;
             if (!$newProductId) {
-                $this->recordUnresolved($storeId, $runUuid, 'batch', (string)$oldId, "Parent product ID {$oldProductId} not found", $b);
+                $link = $this->resolveProductLink($storeId, $row);
+                $newProductId = $link[0] ?? null;
+            }
+            if (!$newProductId) {
+                $this->recordUnresolved($storeId, $runUuid, 'batch', (string)$oldId,
+                    "Batch {$batchNo} names product {$oldProductId} but nothing in the imported catalog matches its id, barcode or name, so the stock was not carried.",
+                    $b);
                 continue;
             }
 
@@ -687,6 +777,7 @@ class MigrationPipelineRunner
     {
         $count = 0;
         $homeState = $this->storeStateCode($storeId);
+        $orphanNotes = [];
 
         foreach ($this->saleDocuments($storeId, $runUuid, $sourceData) as [$legacy, $filedAsNote]) {
             $doc = $this->normalizer->invoice($legacy, $filedAsNote);
@@ -720,12 +811,19 @@ class MigrationPipelineRunner
                 $doc['invoice_number'] = $invoiceNumber;
             }
 
-            $oldCustomerId = $doc['customer_id'];
-            $newCustomerId = $oldCustomerId === null ? null : $this->getMappedId('customer', $oldCustomerId);
-            if ($oldCustomerId !== null && !$newCustomerId) {
+            $docRef = ($isNote ? 'Credit bill #' : 'Bill #') . $invoiceNumber;
+            [$newCustomerId] = $this->resolvePartyLink($storeId, $runUuid, 'customer', [
+                'id' => $doc['customer_id'],
+                'uuid' => $doc['customer_external_id'] ?? null,
+                'name' => $doc['customer_name'],
+                'phone' => $doc['customer_phone'],
+                'gstin' => $doc['customer_gstin'],
+                'state_code' => $doc['place_of_supply'] ?? $homeState,
+            ], $docRef);
+            if (!$newCustomerId && $doc['customer_id'] !== null) {
                 $this->documentStats['unlinked']++;
-                $this->recordUnresolved($storeId, $runUuid, 'customer', (string) $oldCustomerId,
-                    "Bill #{$invoiceNumber} references this customer but the party was never imported, so the bill is filed as a walk-in sale.",
+                $this->recordUnresolved($storeId, $runUuid, 'customer', (string) $doc['customer_id'],
+                    "{$docRef} points at a customer the export never named well enough to match or create, so the bill is filed as a walk-in sale.",
                     []);
             }
 
@@ -743,9 +841,7 @@ class MigrationPipelineRunner
             $existingId = $this->getMappedId('invoice', $oldId);
             $invoice = $existingId ? Invoice::find($existingId) : null;
 
-            $originalId = $isNote && $doc['original_invoice_id'] !== null
-                ? $this->getMappedId('invoice', $doc['original_invoice_id'])
-                : null;
+            $originalId = $isNote ? $this->resolveOriginalInvoice($storeId, $doc) : null;
 
             [$cgst, $sgst, $igst] = $this->taxSplit($doc, $tax, $placeOfSupply, $homeState);
 
@@ -801,11 +897,12 @@ class MigrationPipelineRunner
             $guessed = 0;
             foreach ($doc['items'] as $line) {
                 $oldProductId = $line['product_id'];
-                $newProductId = $oldProductId === null ? null : $this->getMappedId('product', $oldProductId);
-                if ($oldProductId !== null && !$newProductId) {
+                $link = $this->resolveProductLink($storeId, $line);
+                $newProductId = $link[0] ?? null;
+                if ($newProductId === null && ($oldProductId !== null || $line['product_name'] !== null)) {
                     $this->documentStats['unlinked']++;
-                    $this->recordUnresolved($storeId, $runUuid, 'product', (string) $oldProductId,
-                        "Bill #{$invoiceNumber} sold this product but it was never imported, so the line carries its name without a stock link.",
+                    $this->recordUnresolved($storeId, $runUuid, 'product', $oldProductId === null ? null : (string) $oldProductId,
+                        "{$docRef} sold \"{$line['product_name']}\" but no imported product matches its id, barcode or name, so the line has no stock link.",
                         []);
                 }
 
@@ -848,7 +945,9 @@ class MigrationPipelineRunner
                     'product_id' => $newProductId ? (int) $newProductId : null,
                     'product_name' => $this->clip($line['product_name'], 255) ?? 'Item',
                     'batch_no' => $this->clip($line['batch_no'], 50),
-                    'expiry_date' => $line['expiry_date'],
+                    'expiry_date' => $line['expiry_date'] ?? ($newProductId
+                        ? $this->batchExpiry($storeId, (int) $newProductId, $line['batch_no'])
+                        : null),
                     'qty' => $qty,
                     'loose_qty' => (float) $line['loose_qty'],
                     'free_qty' => (float) $line['free_qty'],
@@ -856,7 +955,9 @@ class MigrationPipelineRunner
                     'units_per_pack' => max(1, (int) $line['units_per_pack']),
                     'unit_price' => $unitPrice,
                     'mrp' => (float) $line['mrp'],
-                    'rate_basis' => $this->clip($line['rate_basis'], 20),
+                    'rate_basis' => $this->clip($line['rate_basis'] ?? ($newProductId
+                        ? $this->inferRateBasis($storeId, (int) $newProductId, $unitPrice, (float) $line['mrp'])
+                        : null), 20),
                     'stock_action' => $this->clip($line['stock_action'], 30),
                     'discount_percent' => (float) $line['discount_percent'],
                     'discount_amount' => (float) $line['discount_amount'],
@@ -880,7 +981,33 @@ class MigrationPipelineRunner
                     []);
             }
 
+            // A note filed before the bill it reverses has no parent yet: source order is the old
+            // system's, not ours. Kept aside for a second pass once every sale is written.
+            if ($isNote && $originalId === null && trim((string) ($doc['original_invoice_number'] ?? '')) !== '') {
+                $orphanNotes[] = [
+                    'invoice_id' => $invoice->id,
+                    'document' => $docRef,
+                    'parent_number' => trim((string) $doc['original_invoice_number']),
+                ];
+            }
+
             $count++;
+        }
+
+        foreach ($orphanNotes as $orphan) {
+            $parentId = Invoice::where('store_id', $storeId)
+                ->where('invoice_number', $orphan['parent_number'])
+                ->whereKeyNot($orphan['invoice_id'])
+                ->value('id');
+            if ($parentId === null) {
+                $this->documentStats['unlinked']++;
+                $this->recordUnresolved($storeId, $runUuid, 'original_invoice', (string) $orphan['invoice_id'],
+                    "{$orphan['document']} reverses bill #{$orphan['parent_number']}, which this import does not hold, so the credit stands on its own.",
+                    []);
+                continue;
+            }
+
+            Invoice::whereKey($orphan['invoice_id'])->update(['original_invoice_id' => $parentId]);
         }
 
         return $count;
@@ -931,13 +1058,59 @@ class MigrationPipelineRunner
 
     private function productGstPercent(int $storeId, int $productId): ?float
     {
+        $rate = $this->productRateRow($storeId, $productId)['gst_percent'] ?? null;
+
+        return $rate === null ? null : round((float) $rate, 2);
+    }
+
+    /**
+     * The prices this schema documents for a product, read once per product per run: the tax
+     * slab, the shelf price and the three trade rates are wanted by the same lines.
+     *
+     * @return array{gst_percent: ?float, mrp: float, sel_rate: float, ptr: float, pts: float, ptss: float}
+     */
+    private function productRateRow(int $storeId, int $productId): array
+    {
         $key = $storeId . ':' . $productId;
         if (!array_key_exists($key, $this->productRateCache)) {
-            $rate = Product::where('store_id', $storeId)->whereKey($productId)->value('gst_percent');
-            $this->productRateCache[$key] = $rate === null ? null : round((float) $rate, 2);
+            $row = Product::where('store_id', $storeId)->whereKey($productId)
+                ->first(['gst_percent', 'mrp', 'sel_rate', 'ptr', 'pts', 'ptss']);
+            $this->productRateCache[$key] = $row === null ? [] : $row->toArray();
         }
 
         return $this->productRateCache[$key];
+    }
+
+    /**
+     * Which price an old line was written against, when the source never said.
+     *
+     * A trade price is GST-exclusive and an MRP is not, so the basis is what tells this schema
+     * whether the rupees on the line already carry the tax. A rate that equals the shelf price is
+     * no statement at all, which is why the selling rate is ruled out before the others are tried.
+     */
+    private function inferRateBasis(int $storeId, int $productId, float $rate, float $lineMrp): ?string
+    {
+        if ($rate <= 0.0) {
+            return null;
+        }
+
+        $prices = $this->productRateRow($storeId, $productId);
+        if ($prices === []) {
+            return null;
+        }
+
+        $equals = static fn ($price): bool => (float) $price > 0.0 && abs((float) $price - $rate) < 0.005;
+        if ($equals($prices['sel_rate'] ?? 0)) {
+            return null;
+        }
+
+        foreach (['ptr' => $prices['ptr'] ?? 0, 'pts' => $prices['pts'] ?? 0, 'ptss' => $prices['ptss'] ?? 0] as $basis => $price) {
+            if ($equals($price)) {
+                return $basis;
+            }
+        }
+
+        return $equals($lineMrp) || $equals($prices['mrp'] ?? 0) ? LegacyRecordNormalizer::MRP : null;
     }
 
     /**
@@ -975,6 +1148,275 @@ class MigrationPipelineRunner
         return $value === '' ? null : substr($value, 0, $max);
     }
 
+    /**
+     * One database read per handle for the whole run. A 40-line bill asks the same product name
+     * question forty times, and a run that reads the catalog once answers it for all of them.
+     */
+    private function cachedLookup(string $key, callable $find): ?string
+    {
+        if (!array_key_exists($key, $this->linkCache)) {
+            $found = $find();
+            $this->linkCache[$key] = $found === null ? null : (string) $found;
+        }
+
+        return $this->linkCache[$key];
+    }
+
+    /**
+     * The product a legacy line means, by whichever handle still identifies it.
+     *
+     * A re-export churns the panel's row ids, and a line that loses its id becomes a name without
+     * stock: no batch moves, no cost is known, and the HSN printed on the return is nobody's. The
+     * barcode is the handle a shop carries through a re-import, and an unchanged name is the last
+     * thing the two catalogs can still agree on.
+     *
+     * @return array{0: string, 1: string}|null  the product id and the handle that found it
+     */
+    private function resolveProductLink(int $storeId, array $line): ?array
+    {
+        foreach (['product_id', 'product_external_id'] as $key) {
+            $ref = $line[$key] ?? null;
+            if ($ref === null || $ref === '') {
+                continue;
+            }
+            $mapped = $this->getMappedId('product', $ref);
+            if ($mapped !== null) {
+                return [$mapped, 'mapped'];
+            }
+        }
+
+        $barcode = trim((string) ($line['barcode'] ?? ''));
+        if ($barcode !== '') {
+            $found = $this->cachedLookup("product:barcode:{$barcode}", fn () => Product::where('store_id', $storeId)
+                ->where('barcode', $barcode)
+                ->value('id'));
+            if ($found !== null) {
+                $this->documentStats['linked_by_handle']++;
+
+                return [$found, 'barcode'];
+            }
+        }
+
+        $name = trim((string) ($line['product_name'] ?? ''));
+        if ($name !== '' && strcasecmp($name, 'Item') !== 0) {
+            $found = $this->cachedLookup('product:name:' . strtolower($name), fn () => Product::where('store_id', $storeId)
+                ->whereRaw('lower(trim(name)) = ?', [strtolower($name)])
+                ->value('id'));
+            if ($found !== null) {
+                $this->documentStats['linked_by_handle']++;
+
+                return [$found, 'name'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The product handles a raw source row states, shaped for the link resolver. Stock rows,
+     * transfer lines and recovered drafts are not documents, so they never pass through the
+     * normalizer's line builders — and they name the same product the same four ways.
+     */
+    private function productHandles(array $row): array
+    {
+        return [
+            'product_id' => $this->normalizer->idRef($row, ['product_id', 'medicine_id', 'item_id', 'sku_id']),
+            'product_external_id' => $this->normalizer->text($row, ['product_external_id', 'product_uuid', 'product_uid']),
+            'barcode' => $this->normalizer->barcode($row),
+            'product_name' => $this->normalizer->text($row, ['product_name', 'name', 'item_name', 'description']),
+        ];
+    }
+
+    /**
+     * A stock row's product, or the review entry naming why it has none. A row dropped silently is
+     * the worst outcome: the adjustment, transfer or held line simply never happened, and nothing
+     * on the migrated ledger says so.
+     */
+    private function resolveStockProductLink(int $storeId, string $runUuid, string $entityType, string $label, string|int|null $oldId, array $row): ?string
+    {
+        $handles = $this->productHandles($row);
+        $link = $this->resolveProductLink($storeId, $handles);
+        if ($link !== null) {
+            return $link[0];
+        }
+
+        $this->documentStats['unlinked']++;
+        $name = trim((string) ($handles['product_name'] ?? ''));
+        $this->recordUnresolved($storeId, $runUuid, $entityType, $oldId === null ? null : (string) $oldId,
+            "A migrated {$label} names " . ($name === '' ? 'a product with no name' : "\"{$name}\"")
+            . ' but no imported product matches its id, barcode or name, so the row was not carried.',
+            $row);
+
+        return null;
+    }
+
+    /**
+     * The party a document was written against, matched on any handle the old system kept and
+     * opened from the document header when the export never carried it as a master row.
+     *
+     * The legacy panel let a bill be typed against a name that only ever existed on that bill, and
+     * an unlinked bill is a receivable nobody can chase: the customer ledger, the outstanding
+     * report and the payments import all key off `customer_id`. Phone and GSTIN are tried before
+     * creation so one person cannot become two ledgers, and every invented party is listed for
+     * review because a shop has to know its customer list grew on its own.
+     *
+     * @param  array{id?: int|string|null, uuid?: ?string, name?: ?string, phone?: ?string,
+     *              gstin?: ?string, state_code?: ?string}  $party
+     * @return array{0: ?string, 1: string}  the party id (null when the header named nobody) and
+     *                                       how it was reached
+     */
+    private function resolvePartyLink(int $storeId, string $runUuid, string $type, array $party, string $docRef): array
+    {
+        foreach (['id', 'uuid'] as $key) {
+            $ref = $party[$key] ?? null;
+            if ($ref === null || $ref === '') {
+                continue;
+            }
+            $mapped = $this->getMappedId($type, $ref);
+            if ($mapped !== null) {
+                return [$mapped, 'mapped'];
+            }
+        }
+
+        $name = trim((string) ($party['name'] ?? ''));
+        $phone = trim((string) ($party['phone'] ?? ''));
+        $gstin = strtoupper(trim((string) ($party['gstin'] ?? '')));
+
+        $handles = [];
+        $digits = substr(preg_replace('/\D/', '', $phone) ?? '', -10);
+        if (strlen($digits) === 10) {
+            // Old numbers arrive with a +91, a leading zero, or a space; the last ten digits are
+            // the subscriber number both systems actually hold.
+            $handles['phone'] = $this->cachedLookup("{$type}:phone:{$digits}", fn () => Party::where('store_id', $storeId)
+                ->where('type', $type)
+                ->whereRaw("substr(replace(replace(coalesce(phone, ''), ' ', ''), '-', ''), -10) = ?", [$digits])
+                ->value('id'));
+        }
+        if ($gstin !== '') {
+            $handles['gstin'] = $this->cachedLookup("{$type}:gstin:{$gstin}", fn () => Party::where('store_id', $storeId)
+                ->where('type', $type)
+                ->whereRaw('upper(gstin) = ?', [$gstin])
+                ->value('id'));
+        }
+        if ($name !== '') {
+            $handles['name'] = $this->cachedLookup("{$type}:name:" . strtolower($name), fn () => Party::where('store_id', $storeId)
+                ->where('type', $type)
+                ->whereRaw('lower(trim(name)) = ?', [strtolower($name)])
+                ->value('id'));
+        }
+
+        foreach ($handles as $handle => $found) {
+            if ($found === null) {
+                continue;
+            }
+            $this->documentStats['linked_by_handle']++;
+            // Held in memory only: the persisted map records rows this run imported, and a party
+            // matched on a phone number was not one of them.
+            $this->rememberHandle($type, $party, $found);
+
+            return [$found, $handle];
+        }
+
+        if ($name === '') {
+            return [null, 'none'];
+        }
+
+        $created = Party::create([
+            'store_id' => $storeId,
+            'type' => $type,
+            'name' => $this->clip($name, 255),
+            'phone' => $this->clip($phone, 20),
+            'gstin' => $this->clip($gstin, 20),
+            'state_code' => app(PartyStateResolver::class)->resolve(
+                $party['state_code'] ?? null,
+                $gstin !== '' ? $gstin : null,
+                Store::find($storeId)
+            ),
+            'external_id' => $this->clip((string) ($party['uuid'] ?? $party['id'] ?? ''), 100),
+        ]);
+        $this->rememberHandle($type, $party, (string) $created->id);
+        $this->documentStats['parties_created']++;
+        $entryKey = $type . ':' . $created->id;
+        $this->createdParties[$entryKey] = array_merge(
+            $this->createdParties[$entryKey] ?? ['type' => $type, 'name' => $created->name, 'docs' => []],
+            ['docs' => array_merge($this->createdParties[$entryKey]['docs'] ?? [], [$docRef])]
+        );
+
+        return [(string) $created->id, 'created'];
+    }
+
+    private function rememberHandle(string $type, array $party, string $partyId): void
+    {
+        foreach (['id', 'uuid'] as $key) {
+            $ref = $party[$key] ?? null;
+            if ($ref !== null && $ref !== '') {
+                $this->idMapCache[$type . ':' . $ref] = $partyId;
+            }
+        }
+    }
+
+    /**
+     * One review row per party the documents introduced, naming the bills that needed it.
+     */
+    private function reportCreatedParties(int $storeId, string $runUuid): void
+    {
+        foreach ($this->createdParties as $key => $entry) {
+            $docs = array_values(array_unique($entry['docs']));
+            $shown = implode(', ', array_slice($docs, 0, 4));
+            $rest = count($docs) - 4;
+            $this->recordUnresolved($storeId, $runUuid, 'created_party', $key,
+                "{$entry['type']} \"{$entry['name']}\" is not in the master export; a ledger was opened for it from {$shown}"
+                . ($rest > 0 ? " and {$rest} more" : '') . '. Confirm its phone and GSTIN.',
+                ['documents' => $docs]);
+        }
+
+        $this->createdParties = [];
+    }
+
+    /**
+     * The bill a note reverses. The old row id churns across exports, so a note that states its
+     * original bill number is matched on that: an orphan note reads as a second sale in the GST
+     * working papers, which is the mistake this link exists to prevent.
+     */
+    private function resolveOriginalInvoice(int $storeId, array $doc): ?string
+    {
+        $ref = $doc['original_invoice_id'] ?? null;
+        if ($ref !== null && $ref !== '') {
+            $mapped = $this->getMappedId('invoice', $ref);
+            if ($mapped !== null) {
+                return $mapped;
+            }
+        }
+
+        $number = trim((string) ($doc['original_invoice_number'] ?? ''));
+        if ($number === '') {
+            return null;
+        }
+
+        return $this->cachedLookup("invoice:number:{$storeId}:{$number}", fn () => Invoice::where('store_id', $storeId)
+            ->where('invoice_number', $number)
+            ->value('id'));
+    }
+
+    /**
+     * The expiry a line's batch carries on the shelf, so a bill that only names the batch number
+     * still prints a date that matches the stock it drew from.
+     */
+    private function batchExpiry(int $storeId, int $productId, ?string $batchNo): ?string
+    {
+        $batchNo = trim((string) $batchNo);
+        if ($batchNo === '') {
+            return null;
+        }
+
+        $found = $this->cachedLookup("batch:expiry:{$productId}:" . strtolower($batchNo), fn () => ProductBatch::where('store_id', $storeId)
+            ->where('product_id', $productId)
+            ->whereRaw('lower(trim(batch_no)) = ?', [strtolower($batchNo)])
+            ->value('expiry_date'));
+
+        return $found === null ? null : substr($found, 0, 10);
+    }
+
     protected function migratePurchases(int $storeId, string $runUuid, array $sourceData): int
     {
         $count = 0;
@@ -1009,12 +1451,19 @@ class MigrationPipelineRunner
                 $doc['invoice_number'] = $invoiceNumber;
             }
 
-            $oldSupplierId = $doc['supplier_id'];
-            $newSupplierId = $oldSupplierId === null ? null : $this->getMappedId('supplier', $oldSupplierId);
-            if ($oldSupplierId !== null && !$newSupplierId) {
+            $docRef = ($isNote ? 'Debit bill #' : 'Purchase bill #') . $invoiceNumber;
+            [$newSupplierId] = $this->resolvePartyLink($storeId, $runUuid, 'supplier', [
+                'id' => $doc['supplier_id'],
+                'uuid' => $doc['supplier_external_id'] ?? null,
+                'name' => $doc['supplier_name'],
+                'phone' => $doc['supplier_phone'] ?? null,
+                'gstin' => $doc['supplier_gstin'],
+                'state_code' => $doc['place_of_supply'] ?? $homeState,
+            ], $docRef);
+            if (!$newSupplierId && $doc['supplier_id'] !== null) {
                 $this->documentStats['unlinked']++;
-                $this->recordUnresolved($storeId, $runUuid, 'supplier', (string) $oldSupplierId,
-                    "Purchase bill #{$invoiceNumber} references this supplier but the party was never imported, so the bill carries the name without a ledger link.",
+                $this->recordUnresolved($storeId, $runUuid, 'supplier', (string) $doc['supplier_id'],
+                    "{$docRef} points at a supplier the export never named well enough to match or create, so the bill carries no ledger link.",
                     []);
             }
 
@@ -1074,11 +1523,12 @@ class MigrationPipelineRunner
             $guessed = 0;
             foreach ($doc['items'] as $line) {
                 $oldProductId = $line['product_id'];
-                $newProductId = $oldProductId === null ? null : $this->getMappedId('product', $oldProductId);
-                if ($oldProductId !== null && !$newProductId) {
+                $link = $this->resolveProductLink($storeId, $line);
+                $newProductId = $link[0] ?? null;
+                if ($newProductId === null && ($oldProductId !== null || $line['product_name'] !== null)) {
                     $this->documentStats['unlinked']++;
-                    $this->recordUnresolved($storeId, $runUuid, 'product', (string) $oldProductId,
-                        "Purchase bill #{$invoiceNumber} bought this product but it was never imported, so the line carries its name without a stock link.",
+                    $this->recordUnresolved($storeId, $runUuid, 'product', $oldProductId === null ? null : (string) $oldProductId,
+                        "{$docRef} bought \"{$line['product_name']}\" but no imported product matches its id, barcode or name, so the line has no stock link.",
                         []);
                 }
 
@@ -1120,7 +1570,9 @@ class MigrationPipelineRunner
                     'hsn_code' => $this->clip($line['hsn_code'], 20),
                     'batch_no' => $this->clip($line['batch_no'], 50),
                     'mfg_date' => $line['mfg_date'],
-                    'expiry_date' => $line['expiry_date'],
+                    'expiry_date' => $line['expiry_date'] ?? ($newProductId
+                        ? $this->batchExpiry($storeId, (int) $newProductId, $line['batch_no'])
+                        : null),
                     'pack_qty' => (float) $line['pack_qty'],
                     'loose_qty' => (float) $line['loose_qty'],
                     'free_qty' => (float) $line['free_qty'],
@@ -1166,8 +1618,7 @@ class MigrationPipelineRunner
 
         foreach ($adjustments as $adj) {
             $oldId = $adj['id'] ?? null;
-            $oldPId = $adj['product_id'] ?? null;
-            $newPId = $oldPId ? $this->getMappedId('product', $oldPId) : null;
+            $newPId = $this->resolveStockProductLink($storeId, $runUuid, 'stock_adjustment', 'stock adjustment', $oldId, $adj);
             if (!$newPId) continue;
 
             $record = StockAdjustment::create([
@@ -1195,6 +1646,27 @@ class MigrationPipelineRunner
 
         foreach ($transfers as $tr) {
             $transferNo = $tr['transfer_number'] ?? 'TR-' . Str::random(6);
+
+            $lines = [];
+            foreach ($tr['items'] ?? [] as $item) {
+                $newPId = $this->resolveStockProductLink($storeId, $runUuid, 'stock_transfer_item', 'stock transfer line', $item['id'] ?? null, $item);
+                if ($newPId === null) {
+                    continue;
+                }
+
+                $lines[] = [
+                    'product_id' => (int)$newPId,
+                    'batch_no' => $item['batch_no'] ?? 'DEFAULT',
+                    'qty' => (float)($item['qty'] ?? 1),
+                ];
+            }
+
+            // A header whose every line failed to match would be a stock movement of nothing,
+            // which reads as a real transfer on the receiving counter's ledger.
+            if ($lines === [] && !empty($tr['items'])) {
+                continue;
+            }
+
             $record = StockTransfer::create([
                 'from_store_id' => $storeId,
                 'to_store_id' => $storeId, // If single store migrated, points to self
@@ -1203,19 +1675,8 @@ class MigrationPipelineRunner
                 'notes' => $tr['notes'] ?? 'Migrated transfer',
             ]);
 
-            if (!empty($tr['items'])) {
-                foreach ($tr['items'] as $item) {
-                    $oldPId = $item['product_id'] ?? null;
-                    $newPId = $oldPId ? $this->getMappedId('product', $oldPId) : null;
-                    if ($newPId) {
-                        StockTransferItem::create([
-                            'stock_transfer_id' => $record->id,
-                            'product_id' => (int)$newPId,
-                            'batch_no' => $item['batch_no'] ?? 'DEFAULT',
-                            'qty' => (float)($item['qty'] ?? 1),
-                        ]);
-                    }
-                }
+            foreach ($lines as $line) {
+                StockTransferItem::create($line + ['stock_transfer_id' => $record->id]);
             }
             $count++;
         }
@@ -1261,8 +1722,23 @@ class MigrationPipelineRunner
             if ($amount <= 0) continue;
 
             $oldCustId = $p['customer_id'] ?? null;
-            $newCustId = $oldCustId ? $this->getMappedId('customer', $oldCustId) : null;
-            if (!$newCustId) continue;
+            $paidOn = !empty($p['payment_date']) ? date('Y-m-d', strtotime((string) $p['payment_date'])) : date('Y-m-d');
+            [$newCustId] = $this->resolvePartyLink($storeId, $runUuid, 'customer', [
+                'id' => $oldCustId,
+                'uuid' => $p['customer_external_id'] ?? $p['customer_uuid'] ?? null,
+                'name' => $p['customer_name'] ?? $p['party_name'] ?? null,
+                'phone' => $p['customer_phone'] ?? $p['phone'] ?? null,
+                'gstin' => $p['customer_gstin'] ?? $p['gstin'] ?? null,
+            ], 'A payment of ₹' . number_format($amount, 2) . ' dated ' . $paidOn);
+            if (!$newCustId) {
+                // A collection attached to nobody is money that never arrived as far as the ledger
+                // is concerned, so the gap has to be listed rather than skipped.
+                $this->documentStats['unlinked']++;
+                $this->recordUnresolved($storeId, $runUuid, 'payment', isset($p['id']) ? (string) $p['id'] : null,
+                    'A payment of ₹' . number_format($amount, 2) . ' dated ' . $paidOn . ' names no customer this import can match, so the collection was not carried.',
+                    $p);
+                continue;
+            }
 
             $record = CustomerPayment::create([
                 'store_id' => $storeId,
@@ -1289,43 +1765,183 @@ class MigrationPipelineRunner
         $heldBills = $sourceData['device_holds'] ?? [];
 
         foreach ($heldBills as $hold) {
-            $payload = $hold['payload'] ?? $hold;
-            $items = $payload['items'] ?? [];
-            if (empty($items)) continue;
-
-            $invNumber = 'DRAFT-' . Str::upper(Str::random(6));
-            $subtotal = 0;
-            foreach ($items as $item) {
-                $subtotal += ((float)($item['qty'] ?? 1)) * ((float)($item['rate'] ?? $item['unitPrice'] ?? 0));
+            $payload = $this->heldBillPayload($hold);
+            $lines = $this->heldBillLines($payload);
+            if ($lines === []) {
+                continue;
             }
 
-            $invoice = Invoice::create([
+            $oldId = $hold['id'] ?? $hold['hold_id'] ?? null;
+            $existingId = $oldId === null ? null : $this->getMappedId('invoice', $oldId);
+            $invoice = $existingId ? Invoice::find($existingId) : null;
+            $invNumber = $invoice?->invoice_number ?? ('DRAFT-' . Str::upper(Str::random(6)));
+
+            // The counter records an anonymous basket as "Walk-in Customer", which is a placeholder
+            // rather than a person; opening a ledger under that name would bury the real walk-ins.
+            $customerName = $this->normalizer->text($payload, ['customerName', 'customer_name', 'party_name'])
+                ?? $this->normalizer->text($hold, ['customer_name', 'customerName']);
+            if ($customerName !== null && strcasecmp($customerName, 'Walk-in Customer') === 0) {
+                $customerName = null;
+            }
+
+            [$newCustomerId] = $this->resolvePartyLink($storeId, $runUuid, 'customer', [
+                'id' => $payload['customerId'] ?? $payload['customer_id'] ?? null,
+                'name' => $customerName,
+                'phone' => $this->normalizer->text($payload, ['customerPhone', 'customer_phone', 'phone']),
+                'gstin' => $this->normalizer->text($payload, ['customerGstin', 'customer_gstin', 'gstin']),
+            ], 'Held bill ' . $invNumber);
+
+            $subtotal = round(array_sum(array_map(static fn (array $l): float => $l['total_amount'], $lines)), 2);
+
+            $data = [
                 'store_id' => $storeId,
                 'invoice_number' => $invNumber,
-                'invoice_date' => date('Y-m-d'),
-                'customer_name' => $payload['customerName'] ?? 'Walk-in Customer',
+                'invoice_date' => $this->heldBillDate($payload, $hold),
+                'customer_id' => $newCustomerId ? (int) $newCustomerId : null,
+                'customer_name' => $customerName ?? 'Walk-in Customer',
+                'customer_phone' => $this->clip($this->normalizer->text($payload, ['customerPhone', 'customer_phone', 'phone']), 20),
+                'customer_gstin' => $this->clip($this->normalizer->text($payload, ['customerGstin', 'customer_gstin', 'gstin']), 20),
                 'subtotal' => $subtotal,
+                'taxable_subtotal' => $subtotal,
                 'grand_total' => $subtotal,
                 'paid_amount' => 0,
                 'payment_mode' => 'Cash',
                 'status' => 'draft',
                 'cancel_reason' => 'Migrated from device held bill: ' . ($hold['label'] ?? 'Held POS Basket'),
-            ]);
+            ];
 
-            foreach ($items as $item) {
+            if (!$invoice) {
+                $invoice = Invoice::create($data);
+            } else {
+                $invoice->update($data);
+                // A basket revised on the counter since the last import must not keep its old lines
+                // beside the new ones.
+                $invoice->items()->delete();
+            }
+
+            foreach ($lines as $line) {
+                $link = $this->resolveProductLink($storeId, $line);
+                if ($link === null) {
+                    $this->documentStats['unlinked']++;
+                    $this->recordUnresolved($storeId, $runUuid, 'held_bill_line', $oldId === null ? null : (string) $oldId,
+                        "Held bill {$invNumber} carries \"{$line['product_name']}\" but no imported product matches its id, barcode or name, so the draft has no stock link.",
+                        ['barcode' => $line['barcode'], 'product_name' => $line['product_name']]);
+                }
+                $newProductId = $link[0] ?? null;
+
                 InvoiceItem::create([
                     'invoice_id' => $invoice->id,
-                    'product_name' => $item['name'] ?? $item['description'] ?? 'Item',
-                    'qty' => (float)($item['qty'] ?? 1),
-                    'unit_price' => (float)($item['rate'] ?? $item['unitPrice'] ?? 0),
-                    'total_amount' => ((float)($item['qty'] ?? 1)) * ((float)($item['rate'] ?? $item['unitPrice'] ?? 0)),
+                    'product_id' => $newProductId ? (int) $newProductId : null,
+                    'product_name' => $this->clip($line['product_name'], 255) ?? 'Item',
+                    'batch_no' => $this->clip($line['batch_no'], 50),
+                    'expiry_date' => $line['expiry_date'],
+                    'qty' => $line['qty'],
+                    'loose_qty' => $line['loose_qty'],
+                    'units_per_pack' => $line['units_per_pack'],
+                    'unit_price' => $line['unit_price'],
+                    'mrp' => $line['mrp'],
+                    'rate_basis' => $this->clip($line['rate_basis'], 20),
+                    'discount_percent' => $line['discount_percent'],
+                    'discount_amount' => $line['discount_amount'],
+                    'taxable_amount' => $line['total_amount'],
+                    'total_amount' => $line['total_amount'],
                 ]);
             }
 
-            $this->mapId($storeId, $runUuid, 'invoice', $hold['id'] ?? $invNumber, $invoice->id);
+            $this->mapId($storeId, $runUuid, 'invoice', $oldId ?? $invNumber, $invoice->id);
             $count++;
         }
 
         return $count;
+    }
+
+    /**
+     * The basket a hold actually carries. The till stores its own payload under `cart_payload`
+     * (as an object over the API, as a JSON string in the device export), and older recoveries
+     * wrote the basket straight into the hold row.
+     */
+    private function heldBillPayload(array $hold): array
+    {
+        $payload = $hold['cart_payload'] ?? $hold['payload'] ?? $hold;
+        if (is_string($payload)) {
+            $payload = json_decode($payload, true);
+        }
+        if (!is_array($payload)) {
+            return [];
+        }
+
+        $nested = $payload['cart_payload'] ?? null;
+        if (is_string($nested)) {
+            $nested = json_decode($nested, true);
+        }
+
+        return is_array($nested) ? $nested : $payload;
+    }
+
+    /**
+     * The lines of a held basket, whichever shape recorded them. A live till's cart keeps the
+     * whole product and batch on the line, so the handles the link resolver needs are read off the
+     * nested rows rather than the flat `items` a legacy export writes.
+     */
+    private function heldBillLines(array $payload): array
+    {
+        $out = [];
+        foreach ($payload['items'] ?? $payload['lines'] ?? [] as $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+            $product = is_array($line['product'] ?? null) ? $line['product'] : [];
+            $batch = is_array($line['selectedBatch'] ?? null) ? $line['selectedBatch']
+                : (is_array($line['selected_batch'] ?? null) ? $line['selected_batch'] : []);
+            $goods = array_merge($product, $line);
+            $qty = (float) ($line['qty'] ?? $line['quantity'] ?? 1);
+            $unitPrice = (float) ($line['unit_price'] ?? $line['rate'] ?? $line['unitPrice'] ?? 0);
+            $name = $this->normalizer->text($goods, ['product_name', 'name', 'description']) ?? 'Item';
+            $basis = $line['rate_basis'] ?? null;
+
+            $out[] = $this->productHandles([
+                    'product_id' => $line['product_id'] ?? $product['id'] ?? null,
+                    'product_external_id' => $line['product_external_id'] ?? $line['product_uuid'] ?? null,
+                    'product_name' => $name,
+                    'barcode' => $line['barcode'] ?? $product['barcode'] ?? null,
+                ]) + [
+                    'qty' => $qty,
+                    'loose_qty' => (float) ($line['loose_qty'] ?? 0),
+                    'units_per_pack' => max(1, (int) ($line['units_per_pack'] ?? $product['units_per_pack'] ?? 1)),
+                    'unit_price' => $unitPrice,
+                    'mrp' => (float) ($line['mrp'] ?? $batch['mrp'] ?? $product['mrp'] ?? 0),
+                    'batch_no' => $this->normalizer->text($batch + $line, ['batch_no', 'batchNo', 'batch']),
+                    'expiry_date' => $this->normalizer->day($batch + $line, ['expiry_date', 'expiry']),
+                    'rate_basis' => in_array($basis, LegacyRecordNormalizer::RATE_BASES, true) ? $basis : null,
+                    'total_amount' => round($qty * $unitPrice, 2),
+                    'discount_percent' => (float) ($line['discount_percent'] ?? 0),
+                    'discount_amount' => (float) ($line['discount_amount'] ?? 0),
+                ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The day a held basket was written. A recovery states it as an epoch (milliseconds from the
+     * device, seconds from an export); a draft dated to today would outlive the stock it holds.
+     */
+    private function heldBillDate(array $payload, array $hold): string
+    {
+        foreach ([$payload['held_at'] ?? null, $payload['heldAt'] ?? null, $hold['held_at'] ?? null] as $stamp) {
+            if (is_numeric($stamp) && (float) $stamp > 0) {
+                $seconds = (float) $stamp > 1e11 ? (int) ((float) $stamp / 1000) : (int) (float) $stamp;
+
+                return date('Y-m-d', $seconds);
+            }
+            if (is_string($stamp) && $stamp !== '') {
+                $day = $this->normalizer->day(['held_at' => $stamp], ['held_at']);
+                if ($day !== null) {
+                    return $day;
+                }
+            }
+        }
+
+        return $this->normalizer->day($payload, ['invoice_date', 'bill_date', 'date']) ?? date('Y-m-d');
     }
 }

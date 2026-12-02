@@ -1886,6 +1886,7 @@ class SyncController
                     'sel_rate' => $p['sel_rate'] ?? 0,
                     'ptr' => $p['ptr'] ?? 0,
                     'pts' => $p['pts'] ?? 0,
+                    'ptss' => $p['ptss'] ?? 0,
                     'gst_percent' => $p['gst_percent'] ?? 0,
                     'units_per_pack' => $p['units_per_pack'] ?? 1,
                     'rack_location' => $p['rack_location'] ?? null,

@@ -123,6 +123,12 @@ class AdminUserController
         $currentUser = $request->user();
         $activeStoreId = $request->attributes->get('active_store_id');
         $storeFilter = $request->query('store_id');
+        // The invoice-approval picker rejects anybody whose store_id differs from the
+        // invoice's, so it asks for that exact set rather than the panel's wider list.
+        $storeOnly = filter_var($request->query('store_only'), FILTER_VALIDATE_BOOLEAN);
+        // The one-time PIN picker offers only approving roles that can reach the
+        // invoice's store — the set issue() and verify() accept.
+        $approverOnly = filter_var($request->query('approver_only'), FILTER_VALIDATE_BOOLEAN);
 
         $query = User::with('store:id,name,code');
 
@@ -141,22 +147,30 @@ class AdminUserController
         } elseif ($currentUser->isSuperAdmin()) {
             // Super Admin can view all staff users across all branches, or filter by a specific store
             if ($storeFilter && $storeFilter !== 'all') {
-                $query->where(function ($q) use ($storeFilter) {
-                    $q->where('store_id', (int)$storeFilter)
-                      ->orWhereNull('store_id')
-                      ->orWhereJsonContains('allowed_store_ids', (int)$storeFilter)
-                      ->orWhereJsonContains('allowed_store_ids', (string)$storeFilter);
-                });
+                if ($storeOnly) {
+                    $query->where('store_id', (int)$storeFilter);
+                } else {
+                    $query->where(function ($q) use ($storeFilter) {
+                        $q->where('store_id', (int)$storeFilter)
+                          ->orWhereNull('store_id')
+                          ->orWhereJsonContains('allowed_store_ids', (int)$storeFilter)
+                          ->orWhereJsonContains('allowed_store_ids', (string)$storeFilter);
+                    });
+                }
             }
         } else {
             $effectiveStoreId = ($storeFilter && $storeFilter !== 'all') ? (int)$storeFilter : $activeStoreId;
             if ($effectiveStoreId) {
-                $query->where(function ($q) use ($effectiveStoreId) {
-                    $q->where('store_id', $effectiveStoreId)
-                      ->orWhereNull('store_id')
-                      ->orWhereJsonContains('allowed_store_ids', (int)$effectiveStoreId)
-                      ->orWhereJsonContains('allowed_store_ids', (string)$effectiveStoreId);
-                });
+                if ($storeOnly) {
+                    $query->where('store_id', $effectiveStoreId);
+                } else {
+                    $query->where(function ($q) use ($effectiveStoreId) {
+                        $q->where('store_id', $effectiveStoreId)
+                          ->orWhereNull('store_id')
+                          ->orWhereJsonContains('allowed_store_ids', (int)$effectiveStoreId)
+                          ->orWhereJsonContains('allowed_store_ids', (string)$effectiveStoreId);
+                    });
+                }
             } else {
                 $allowed = $currentUser->allowed_store_ids ?? [];
                 if ($currentUser->store_id) {
@@ -165,6 +179,27 @@ class AdminUserController
                 $query->where(function ($q) use ($allowed) {
                     $q->whereIn('store_id', array_unique($allowed))
                       ->orWhereNull('store_id');
+                });
+            }
+        }
+
+        if ($approverOnly) {
+            $approverStoreId = ($storeFilter && $storeFilter !== 'all')
+                ? (int) $storeFilter
+                : ($activeStoreId ? (int) $activeStoreId : null);
+
+            $query->whereIn('role', InvoiceApprovalController::APPROVER_ROLES);
+
+            if ($approverStoreId) {
+                $query->where(function ($q) use ($approverStoreId) {
+                    $q->where('store_id', $approverStoreId)
+                      ->orWhere('role', 'super_admin')
+                      ->orWhereJsonContains('allowed_store_ids', $approverStoreId)
+                      ->orWhereJsonContains('allowed_store_ids', (string) $approverStoreId)
+                      ->orWhere(function ($global) {
+                          // Unassigned global staff carry no restriction, so they reach every branch.
+                          $global->whereNull('store_id')->whereNull('allowed_store_ids');
+                      });
                 });
             }
         }

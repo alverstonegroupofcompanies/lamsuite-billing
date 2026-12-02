@@ -819,6 +819,9 @@ export const DataMigrationPage: React.FC = () => {
               ["Parties", stats.parties || 0],
               ["Held Bills", stats.held_bills || 0],
               ["Rates From Master/Bill", stats.guessed_rates || 0],
+              ["Re-linked By Barcode/Name", stats.linked_by_handle || 0],
+              ["Parties Built From Bills", stats.parties_created || 0],
+              ["Trade Rates Missing", stats.blank_trade_rates || 0],
               ["Unlinked References", stats.unlinked || 0],
               ["Listed For Review", stats.unresolved || 0],
             ].map(([label, value]) => (
@@ -829,12 +832,20 @@ export const DataMigrationPage: React.FC = () => {
             ))}
           </div>
 
-          {((stats.credit_notes || 0) + (stats.guessed_rates || 0) + (stats.unresolved || 0)) > 0 && (
+          {(stats.credit_notes || 0) +
+            (stats.guessed_rates || 0) +
+            (stats.linked_by_handle || 0) +
+            (stats.parties_created || 0) +
+            (stats.unresolved || 0) >
+            0 && (
             <div className="p-3 bg-slate-50 border rounded text-xs text-slate-600">
               Credit bills are stored against the sale they reverse, and turnover is reported net of them. A rate under
               "Rates From Master/Bill" came from the product catalog or the bill's own totals rather than the line, so
-              read those slabs before filing. Anything counted under "Listed For Review" was left out of the import and
-              is waiting on a corrected export.
+              read those slabs before filing. A line under "Re-linked By Barcode/Name" lost its old id and was matched
+              on a barcode, name or phone instead, and "Parties Built From Bills" counts ledgers opened from a bill
+              header because the export never carried that customer or supplier. Anything counted under "Listed For
+              Review" is a row the export could not settle on its own — some were left out of the import entirely,
+              others came across with a rate or a ledger a person still has to confirm.
             </div>
           )}
 

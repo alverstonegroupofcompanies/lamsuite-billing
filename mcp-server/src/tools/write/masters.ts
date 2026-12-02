@@ -74,6 +74,7 @@ export const createItemTool: ToolDefinition = {
     sel_rate: z.number().positive().describe("Default POS selling rate in INR"),
     ptr: z.number().min(0).optional().describe("Price to Retailer (PTR)"),
     pts: z.number().min(0).optional().describe("Price to Stockist (PTS)"),
+    ptss: z.number().min(0).optional().describe("Price to Sub-Stockist (PTSS)"),
     gst_percent: z.number().min(0).max(28).default(12).describe("GST tax percentage (0, 5, 12, 18, 28)"),
     hsn_sac_code: z.string().default("30049099").describe("HSN/SAC Code (pharma default 30049099)"),
     units_per_pack: z.number().int().positive().default(1).describe("Tablets/units per pack (e.g. 10 or 15)"),
@@ -113,6 +114,7 @@ export const createItemTool: ToolDefinition = {
       sel_rate: args.sel_rate,
       ptr: args.ptr,
       pts: args.pts,
+      ptss: args.ptss,
       gst_percent: args.gst_percent,
       hsn_sac_code: args.hsn_sac_code,
       units_per_pack: args.units_per_pack,
@@ -147,6 +149,7 @@ export const updateItemPriceTool: ToolDefinition = {
     sel_rate: z.number().positive().optional().describe("New selling rate"),
     mrp: z.number().positive().optional().describe("New MRP"),
     ptr: z.number().positive().optional().describe("New PTR"),
+    ptss: z.number().positive().optional().describe("New PTSS (price to sub-stockist)"),
     dry_run: z.boolean().default(false).describe("Preview price change without saving"),
   }),
   annotations: {
@@ -172,6 +175,7 @@ export const updateItemPriceTool: ToolDefinition = {
       sel_rate: args.sel_rate ?? existing.sel_rate,
       mrp: args.mrp ?? existing.mrp,
       ptr: args.ptr ?? existing.ptr,
+      ptss: args.ptss ?? existing.ptss,
     });
 
     let summary = `✅ **Price Updated for ${updated.name}**\n`;

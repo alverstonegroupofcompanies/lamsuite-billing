@@ -45,12 +45,16 @@ describe("Workspace Theme & Appearance Service", () => {
     delete (globalThis as any).document;
   });
 
-  it("applies dark and light theme classes correctly to root element", () => {
-    applyWorkspaceTheme("dark");
-    expect(mockDocElement.classList.contains("dark")).toBe(true);
-    expect(mockDocElement.style.colorScheme).toBe("dark");
-
+  it("always applies the light theme, even when dark or system is requested", () => {
     applyWorkspaceTheme("light");
+    expect(mockDocElement.classList.contains("dark")).toBe(false);
+    expect(mockDocElement.style.colorScheme).toBe("light");
+
+    applyWorkspaceTheme("dark");
+    expect(mockDocElement.classList.contains("dark")).toBe(false);
+    expect(mockDocElement.style.colorScheme).toBe("light");
+
+    applyWorkspaceTheme("system");
     expect(mockDocElement.classList.contains("dark")).toBe(false);
     expect(mockDocElement.style.colorScheme).toBe("light");
   });
@@ -73,14 +77,14 @@ describe("Workspace Theme & Appearance Service", () => {
 
   it("persists workspace settings and retrieves them", () => {
     applyWorkspaceSettings({
-      theme: "dark",
+      theme: "light",
       density: "compact",
       fontSize: "lg",
       defaultLandingPage: "pos",
     });
 
     const cached = getCachedWorkspaceSettings();
-    expect(cached.theme).toBe("dark");
+    expect(cached.theme).toBe("light");
     expect(cached.density).toBe("compact");
     expect(cached.fontSize).toBe("lg");
     expect(cached.defaultLandingPage).toBe("pos");
@@ -94,7 +98,8 @@ describe("Workspace Theme & Appearance Service", () => {
     });
 
     initWorkspaceSettings();
-    expect(mockDocElement.classList.contains("dark")).toBe(true);
+    expect(mockDocElement.classList.contains("dark")).toBe(false);
+    expect(mockDocElement.style.colorScheme).toBe("light");
     expect(mockDocElement.getAttribute("data-density")).toBe("compact");
     expect(mockDocElement.getAttribute("data-font-size")).toBe("sm");
   });

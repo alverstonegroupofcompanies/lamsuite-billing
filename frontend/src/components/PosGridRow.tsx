@@ -8,6 +8,12 @@ import type { RateBasis } from "../lib/tax-engine/taxEngine";
 
 export type PosRateBasis = "sel_rate" | "mrp" | "ptr" | "pts" | "ptss" | "loose_rate";
 
+const TRADE_RATES = ["ptr", "pts", "ptss"] as const;
+type TradeRateBasis = (typeof TRADE_RATES)[number];
+
+const isTradeRateBasis = (basis: PosRateBasis): basis is TradeRateBasis =>
+  (TRADE_RATES as readonly string[]).includes(basis);
+
 export interface PosGridRowProps {
   idx: number;
   line: PosCartLine | null;
@@ -34,6 +40,10 @@ export interface PosGridRowProps {
   onRateChange?: (newPrice: number, basis: PosRateBasis) => void;
   onDiscountClick?: () => void;
   onEditProductBatch?: () => void;
+  /** Opens the product picker for this line. Omitted where there is no line to change. */
+  onChangeProduct?: () => void;
+  /** Opens the batch picker for this line. Falls back to the Alt+E editor when unset. */
+  onChangeBatch?: () => void;
   onEditConversion?: () => void;
   onClearDraft?: () => void;
   onCommitDraft?: () => void;
@@ -62,6 +72,8 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   onRateChange,
   onDiscountClick,
   onEditProductBatch,
+  onChangeProduct,
+  onChangeBatch,
   onEditConversion,
   onClearDraft,
   onCommitDraft,
@@ -91,6 +103,8 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   const rawBatchMrp = Number(line?.selectedBatch?.mrp ?? line?.product?.mrp ?? 0);
   const unitsPerPack = line?.product?.units_per_pack || 1;
   const isLoose = line?.rate_basis === "loose_rate";
+  const sellingRate = Number(line?.selectedBatch?.selling_rate || line?.product?.sel_rate || 0);
+  const activeTradeBasis = line && isTradeRateBasis(line.rate_basis) ? line.rate_basis : null;
   const unitLabel = isLoose
     ? line?.product?.sub_unit_name || "pc"
     : line?.product?.unit_name || (unitsPerPack > 1 ? "Strip" : "pc");
@@ -165,7 +179,21 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 ) : line ? (
                   <div className="flex flex-col">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold">{line.product.name}</span>
+                      {onChangeProduct ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChangeProduct();
+                          }}
+                          className="font-bold text-left hover:underline hover:text-accent cursor-pointer"
+                          title="Click to change this line's product"
+                        >
+                          {line.product.name}
+                        </button>
+                      ) : (
+                        <span className="font-bold">{line.product.name}</span>
+                      )}
 
                       {/* Pack conversion chip */}
                       <button
@@ -277,7 +305,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 onClick={(e) => {
                   if (line) {
                     e.stopPropagation();
-                    onEditProductBatch?.();
+                    (onChangeBatch ?? onEditProductBatch)?.();
                   }
                 }}
               >
@@ -285,7 +313,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                   <button
                     type="button"
                     className="hover:underline hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer"
-                    title="Click or press Alt+E to edit product & batch details"
+                    title="Click to change this line's batch"
                   >
                     <span>{line.selectedBatch.batch_no}</span>
                     <span className="text-[9px] text-text-muted opacity-75">✏️</span>
@@ -304,7 +332,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 onClick={(e) => {
                   if (line) {
                     e.stopPropagation();
-                    onEditProductBatch?.();
+                    (onChangeBatch ?? onEditProductBatch)?.();
                   }
                 }}
               >
@@ -312,7 +340,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                   <button
                     type="button"
                     className="hover:underline hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer"
-                    title="Click or press Alt+E to edit product & batch details"
+                    title="Click to change this line's batch"
                   >
                     <span>{formatExpiryDisplay(line.selectedBatch.expiry_date)}</span>
                     <span className="text-[9px] text-text-muted opacity-75">✏️</span>
@@ -435,6 +463,18 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                       </span>
                     )}
 
+                    {activeTradeBasis && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => onRateChange?.(sellingRate, "sel_rate")}
+                        className="text-[9px] text-accent hover:underline mt-0.5 cursor-pointer font-medium"
+                        title={`This line is billed at ${activeTradeBasis.toUpperCase()}, which excludes GST`}
+                      >
+                        billed on {activeTradeBasis.toUpperCase()} · revert
+                      </button>
+                    )}
+
                     {unitsPerPack > 1 && (
                       <button
                         type="button"
@@ -457,6 +497,42 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 )}
               </td>
             );
+
+          case "ptr":
+          case "pts":
+          case "ptss": {
+            const basis = col.id as TradeRateBasis;
+            const tradeRate = Number(line?.product?.[basis] ?? 0);
+            const isBilledOn = line?.rate_basis === basis;
+            return (
+              <td key={col.id} className="px-3 py-2 text-right font-mono" onClick={(e) => e.stopPropagation()}>
+                {line && tradeRate > 0 ? (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() =>
+                      onRateChange?.(
+                        isBilledOn ? sellingRate : tradeRate,
+                        isBilledOn ? "sel_rate" : basis
+                      )
+                    }
+                    className={`rounded-[6px] px-1.5 py-0.5 cursor-pointer transition-colors hover:bg-[var(--color-surface-hover)] ${
+                      isBilledOn ? "text-[var(--color-accent)] font-bold" : "text-text-muted"
+                    }`}
+                    title={
+                      isBilledOn
+                        ? `Billed on ${basis.toUpperCase()} — click to bill at the selling rate`
+                        : `Bill this line at ${basis.toUpperCase()} ₹${tradeRate.toFixed(2)} (excludes GST)`
+                    }
+                  >
+                    ₹ {tradeRate.toFixed(2)}
+                  </button>
+                ) : (
+                  <span className="opacity-40">-</span>
+                )}
+              </td>
+            );
+          }
 
           case "discount":
             return (

@@ -12,6 +12,11 @@ interface ProductSearchDropdownProps {
   onSelect: (product: ProductItem) => void;
   onHighlight: (index: number) => void;
   onQuickAdd: (name: string) => void;
+  /**
+   * Set when this panel is the listbox of a dialog rather than a dropdown bolted to an
+   * input: each row then carries the id the host's aria-activedescendant points at.
+   */
+  optionIdPrefix?: string;
 }
 
 /**
@@ -27,6 +32,7 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
   onSelect,
   onHighlight,
   onQuickAdd,
+  optionIdPrefix,
 }) => {
   const trimmed = query.trim();
 
@@ -38,6 +44,10 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
         return (
           <div
             key={prod.id}
+            role="option"
+            aria-selected={isSelected}
+            data-index={index}
+            id={optionIdPrefix ? `${optionIdPrefix}${index}` : undefined}
             onMouseEnter={() => onHighlight(index)}
             onClick={() => onSelect(prod)}
             className={`flex cursor-pointer items-center justify-between px-4 py-2.5 text-xs transition-colors ${

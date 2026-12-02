@@ -575,7 +575,7 @@ class AdminAccountingExportController
     {
         $headers = [
             'Name', 'Print Name', 'Barcode', 'HSN/SAC', 'Category', 'Brand', 'Manufacturer',
-            'Unit', 'MRP', 'Selling Rate', 'PTR', 'PTS', 'GST %', 'Units Per Pack',
+            'Unit', 'MRP', 'Selling Rate', 'PTR', 'PTS', 'PTSS', 'GST %', 'Units Per Pack',
             'Allow Loose Sale', 'Current Stock', 'Reorder Level', 'Active', 'Store',
         ];
 
@@ -609,6 +609,7 @@ class AdminAccountingExportController
                 $this->moneyText($product->sel_rate),
                 $this->moneyText($product->ptr),
                 $this->moneyText($product->pts),
+                $this->moneyText($product->ptss),
                 $this->moneyText($product->gst_percent),
                 $product->units_per_pack,
                 (bool) $product->allow_loose_sale,

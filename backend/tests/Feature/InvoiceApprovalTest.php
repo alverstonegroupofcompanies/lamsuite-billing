@@ -149,7 +149,7 @@ class InvoiceApprovalTest extends TestCase
         $issue = $this->actingAs($this->admin, 'sanctum')
             ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
                 'action' => 'edit',
-                'user_id' => $this->cashier->id,
+                'user_id' => $this->manager->id,
                 'minutes' => 10,
                 'reason' => 'Customer phone number correction',
             ]);
@@ -164,16 +164,16 @@ class InvoiceApprovalTest extends TestCase
         $this->assertSame('pending', $approval->status);
         $this->assertDatabaseHas('audit_logs', ['action' => 'invoice_approval_issued']);
 
-        // The PIN is bound to the cashier it was issued to.
+        // The PIN is bound to the manager it was issued to.
         $wrongUser = $this->postJson(
             "/api/invoices/{$this->invoice->id}/approvals/verify",
-            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->manager->id]
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->admin->id]
         );
         $wrongUser->assertStatus(422)->assertJson(['code' => 'INVALID_ONE_TIME_PIN']);
 
         $ok = $this->postJson(
             "/api/invoices/{$this->invoice->id}/approvals/verify",
-            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->cashier->id]
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->manager->id]
         );
         $ok->assertStatus(200)->assertJson(['success' => true]);
         $this->assertNotEmpty($ok->json('token'));
@@ -183,7 +183,7 @@ class InvoiceApprovalTest extends TestCase
         // Single use: replaying the same PIN fails.
         $replay = $this->postJson(
             "/api/invoices/{$this->invoice->id}/approvals/verify",
-            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->cashier->id]
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->manager->id]
         );
         $replay->assertStatus(422)->assertJson(['code' => 'INVALID_ONE_TIME_PIN']);
     }
@@ -193,7 +193,7 @@ class InvoiceApprovalTest extends TestCase
         $issue = $this->actingAs($this->admin, 'sanctum')
             ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
                 'action' => 'cancel',
-                'user_id' => $this->cashier->id,
+                'user_id' => $this->manager->id,
                 'minutes' => 1,
             ]);
         $issue->assertStatus(201);
@@ -203,7 +203,7 @@ class InvoiceApprovalTest extends TestCase
 
         $res = $this->postJson(
             "/api/invoices/{$this->invoice->id}/approvals/verify",
-            ['action' => 'cancel', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->cashier->id]
+            ['action' => 'cancel', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->manager->id]
         );
 
         $res->assertStatus(422)->assertJson(['code' => 'INVALID_ONE_TIME_PIN']);
@@ -214,7 +214,7 @@ class InvoiceApprovalTest extends TestCase
         $issue = $this->actingAs($this->admin, 'sanctum')
             ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
                 'action' => 'edit',
-                'user_id' => $this->cashier->id,
+                'user_id' => $this->manager->id,
             ]);
         $pin = (string)$issue->json('pin');
         $approvalId = $issue->json('approval.id');
@@ -225,7 +225,7 @@ class InvoiceApprovalTest extends TestCase
 
         $res = $this->postJson(
             "/api/invoices/{$this->invoice->id}/approvals/verify",
-            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->cashier->id]
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $pin, 'user_id' => $this->manager->id]
         );
 
         $res->assertStatus(422)->assertJson(['code' => 'INVALID_ONE_TIME_PIN']);
@@ -242,6 +242,97 @@ class InvoiceApprovalTest extends TestCase
 
         $res->assertStatus(403);
         $this->assertSame(0, InvoiceApproval::count());
+    }
+
+    /**
+     * The panel lists pickable staff from /api/admin/users. A one-time PIN
+     * authorises a manager-level decision, so only approving roles may hold one:
+     * cashiers are offered by the ordinary list but are refused at issue time.
+     * Branch reach follows canAccessStore(), so a global super admin who can
+     * reach the store is a valid holder.
+     */
+    public function test_staff_picker_offers_only_accounts_that_can_hold_the_pin(): void
+    {
+        $global = User::create([
+            'name' => 'Head Office Override',
+            'email' => 'global@apr.in',
+            'username' => 'global1',
+            'password' => bcrypt('global-pass'),
+            'role' => 'super_admin',
+            'store_id' => null,
+        ]);
+
+        $wide = $this->actingAs($global, 'sanctum')
+            ->getJson("/api/admin/users?store_id={$this->store->id}")
+            ->assertStatus(200);
+        $this->assertContains($global->id, collect($wide->json('data'))->pluck('id')->all());
+        $this->assertContains($this->cashier->id, collect($wide->json('data'))->pluck('id')->all());
+
+        $strict = $this->actingAs($global, 'sanctum')
+            ->getJson("/api/admin/users?store_id={$this->store->id}&approver_only=true")
+            ->assertStatus(200);
+        $this->assertEqualsCanonicalizing(
+            [$this->admin->id, $this->manager->id, $global->id],
+            collect($strict->json('data'))->pluck('id')->all()
+        );
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
+                'action' => 'edit',
+                'user_id' => $this->cashier->id,
+            ])
+            ->assertStatus(422);
+        $this->assertSame(0, InvoiceApproval::count());
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
+                'action' => 'edit',
+                'user_id' => $global->id,
+            ])
+            ->assertStatus(201);
+        $this->assertSame($global->id, InvoiceApproval::firstOrFail()->requested_by_user_id);
+    }
+
+    /**
+     * The panel shows each issue as bound to a named staff member, and the till
+     * may name that holder by username or email instead of the numeric id.
+     */
+    public function test_one_time_pin_records_holder_and_accepts_username_or_email(): void
+    {
+        $issue = $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
+                'action' => 'edit',
+                'user_id' => $this->manager->id,
+            ]);
+
+        $issue->assertStatus(201)
+            ->assertJson(['approval' => [
+                'issued_to_user_id' => $this->manager->id,
+                'issued_to_name' => 'Floor Manager',
+            ]]);
+        $byUsernamePin = (string) $issue->json('pin');
+
+        $list = $this->actingAs($this->admin, 'sanctum')
+            ->getJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals")
+            ->assertStatus(200);
+        $this->assertSame('Floor Manager', $list->json('approvals.0.issued_to_name'));
+
+        $this->postJson(
+            "/api/invoices/{$this->invoice->id}/approvals/verify",
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => $byUsernamePin, 'user_id' => 'manager1']
+        )->assertStatus(200)->assertJson(['success' => true]);
+
+        $second = $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/admin/invoices/{$this->invoice->id}/edit-approvals", [
+                'action' => 'edit',
+                'user_id' => $this->manager->id,
+            ]);
+        $second->assertStatus(201);
+
+        $this->postJson(
+            "/api/invoices/{$this->invoice->id}/approvals/verify",
+            ['action' => 'edit', 'mode' => 'one_time_pin', 'pin' => (string) $second->json('pin'), 'user_id' => 'manager@apr.in']
+        )->assertStatus(200)->assertJson(['success' => true]);
     }
 
     public function test_approval_is_scoped_to_the_invoice_store(): void

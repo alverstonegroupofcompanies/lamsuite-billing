@@ -139,6 +139,9 @@ describe("the migration wizard reports the server, not itself", () => {
         credit_notes: 12,
         purchases: 40,
         guessed_rates: 5,
+        linked_by_handle: 3,
+        parties_created: 1,
+        blank_trade_rates: 4,
         unresolved: 2,
       },
       is_dry_run: true,
@@ -157,6 +160,9 @@ describe("the migration wizard reports the server, not itself", () => {
     expect(screen.getByText("Listed For Review")).toBeInTheDocument();
     expect((screen.getByText("Credit Bills").parentElement as HTMLElement).textContent).toContain("12");
     expect((screen.getByText("Rates From Master/Bill").parentElement as HTMLElement).textContent).toContain("5");
+    expect((screen.getByText("Re-linked By Barcode/Name").parentElement as HTMLElement).textContent).toContain("3");
+    expect((screen.getByText("Parties Built From Bills").parentElement as HTMLElement).textContent).toContain("1");
+    expect((screen.getByText("Trade Rates Missing").parentElement as HTMLElement).textContent).toContain("4");
     expect(screen.getByText(/left out of the import/)).toBeInTheDocument();
   });
 

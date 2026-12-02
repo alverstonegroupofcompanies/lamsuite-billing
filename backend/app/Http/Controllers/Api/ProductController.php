@@ -88,6 +88,7 @@ class ProductController
             'sel_rate' => 'sometimes|numeric',
             'ptr' => 'sometimes|numeric',
             'pts' => 'sometimes|numeric',
+            'ptss' => 'sometimes|numeric',
             'gst_percent' => 'sometimes|numeric',
             'units_per_pack' => 'sometimes|integer',
             'rack_location' => 'sometimes|nullable|string',

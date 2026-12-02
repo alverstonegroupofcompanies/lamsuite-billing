@@ -85,6 +85,7 @@ export class LanPeerService {
         sel_rate: Number(prod.sel_rate || 0),
         ptr: prod.ptr !== undefined ? Number(prod.ptr) : undefined,
         pts: prod.pts !== undefined ? Number(prod.pts) : undefined,
+        ptss: prod.ptss !== undefined ? Number(prod.ptss) : undefined,
         gst_percent: Number(prod.gst_percent || 0),
         current_stock: Number(prod.current_stock || 0),
         is_active: prod.is_active !== undefined ? Boolean(prod.is_active) : true,

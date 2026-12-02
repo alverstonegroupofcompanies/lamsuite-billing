@@ -219,14 +219,14 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
                 htmlFor="invoice-approval-staff-user"
                 className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1"
               >
-                Staff User ID the PIN was issued for
+                Staff Username, Email or ID the PIN was issued for
               </label>
               <input
                 id="invoice-approval-staff-user"
                 type="text"
                 value={staffUserId}
                 onChange={(e) => setStaffUserId(e.target.value)}
-                placeholder="User ID"
+                placeholder="manager1 or manager@store.com"
                 className="w-full rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-mono text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
               />
             </div>

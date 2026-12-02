@@ -417,8 +417,9 @@ export const TransactionsPage: React.FC = () => {
   const [approvalReason, setApprovalReason] = useState("");
   const [issuedApprovalPin, setIssuedApprovalPin] = useState("");
   const [isIssuingApproval, setIsIssuingApproval] = useState(false);
-  const [approvalRows, setApprovalRows] = useState<Array<{ id: string; action: string; mode: string; status: string; approved_by_name?: string; expires_at?: string; used_at?: string }>>([]);
+  const [approvalRows, setApprovalRows] = useState<Array<{ id: string; action: string; mode: string; status: string; approved_by_name?: string; issued_to_user_id?: number | string | null; issued_to_name?: string | null; expires_at?: string; used_at?: string }>>([]);
   const [isLoadingApprovals, setIsLoadingApprovals] = useState(false);
+  const [approvalStaffHint, setApprovalStaffHint] = useState("");
 
   // Conflict state
   const [conflictState, setConflictState] = useState<{
@@ -888,15 +889,28 @@ export const TransactionsPage: React.FC = () => {
     setApprovalReason("");
     setIssuedApprovalPin("");
     setApprovalRows([]);
+    setApprovalStaff([]);
+    setApprovalStaffHint("");
     void loadApprovalRows(invoice.id);
+    const storeLabel = invoice.store?.name || `store ${invoice.store_id}`;
     try {
       const res = await api.get<{ data: Array<{ id: number; name: string; username?: string; role?: string }> }>(
         "/admin/users",
-        { store_id: invoice.store_id }
+        // approver_only: a PIN authorises a manager-level decision, so only managers
+        // and administrators who can access the invoice's store are offered — the
+        // same set the issue and verify endpoints accept.
+        { store_id: invoice.store_id, approver_only: true, per_page: 100 }
       );
-      setApprovalStaff(res.data || []);
-    } catch {
+      const staffRows = res.data || [];
+      setApprovalStaff(staffRows);
+      if (staffRows.length === 0) {
+        setApprovalStaffHint(
+          `${storeLabel} has no manager or administrator accounts. Add one with access to that store first — a one-time PIN is only issued to its managers.`
+        );
+      }
+    } catch (err: any) {
       setApprovalStaff([]);
+      setApprovalStaffHint(err?.message || "Could not load this store's staff.");
     }
   };
 
@@ -2388,13 +2402,20 @@ export const TransactionsPage: React.FC = () => {
                     onChange={(e) => setApprovalUserId(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-white"
                   >
-                    <option value="">Select staff member…</option>
+                    <option value="">
+                      {approvalStaff.length === 0 ? "No managers or admins available…" : "Select staff member…"}
+                    </option>
                     {approvalStaff.map((staff) => (
                       <option key={staff.id} value={staff.id}>
-                        {staff.name} {staff.username ? `(${staff.username})` : ""} — {staff.role || "staff"}
+                        {staff.name} {staff.username ? `(${staff.username})` : ""} — {staff.role ? staff.role.replace(/_/g, " ") : "staff"}
                       </option>
                     ))}
                   </select>
+                  {approvalStaffHint && (
+                    <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      {approvalStaffHint}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -2441,6 +2462,13 @@ export const TransactionsPage: React.FC = () => {
                   <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                     Share this PIN with the selected staff member now. It is stored only as a hash and cannot be shown again.
                   </p>
+                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                    Issued to{" "}
+                    <span className="font-bold">
+                      {approvalStaff.find((staff) => String(staff.id) === String(approvalUserId))?.name || `staff #${approvalUserId}`}
+                    </span>{" "}
+                    (staff ID {approvalUserId})
+                  </p>
                   <div className="mt-3 flex items-center justify-center gap-2">
                     <span className="font-mono text-3xl font-black tracking-[0.3em] text-amber-900 dark:text-amber-200">
                       {issuedApprovalPin}
@@ -2486,7 +2514,7 @@ export const TransactionsPage: React.FC = () => {
                           {row.action} • {row.mode.replace("_", " ")} • {row.status}
                         </div>
                         <div className="text-slate-400">
-                          {row.approved_by_name || "System"}
+                          {row.issued_to_name ? `Issued to ${row.issued_to_name}` : `Issued by ${row.approved_by_name || "System"}`}
                           {row.expires_at ? ` • expires ${formatDateTime(row.expires_at)}` : ""}
                           {row.used_at ? ` • used ${formatDateTime(row.used_at)}` : ""}
                         </div>

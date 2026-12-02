@@ -42,6 +42,7 @@ import { productsStore } from "./lib/masters/productsStore";
 import { startCounterSyncRuntime, stopCounterSyncRuntime } from "./lib/sync/counterSyncRuntime";
 import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
+import { DesktopMenuBridge } from "./components/DesktopMenuBridge";
 
 const LandingRedirect: React.FC = () => {
   const [target, setTarget] = useState<string>("/dashboard");
@@ -366,6 +367,7 @@ export const App: React.FC = () => {
   return (
     <ModalStackProvider>
       <BrowserRouter>
+      <DesktopMenuBridge />
       <Layout
         onOpenGateway={() => setShowGateway(true)}
         onAddNewStore={() => setIsAddingStore(true)}

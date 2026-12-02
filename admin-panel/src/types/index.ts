@@ -111,6 +111,7 @@ export interface Product {
   sel_rate: number;
   ptr?: number;
   pts?: number;
+  ptss?: number;
   gst_percent: number;
   units_per_pack: number;
   rack_location?: string;

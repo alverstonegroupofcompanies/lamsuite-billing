@@ -9,11 +9,13 @@ import type { PurchaseChargeInput } from "./chargePosting";
 /**
  * CR-C Task 4.8 / PUR-007 — the state behind the Alt+F charges grid.
  *
- * The grid is operated without a mouse, so the cells are either typed (amount, note) or cycled
- * (head, treatment, spread, ITC, the two flags): a cycle cell has no wrong spelling and no dialog.
- * This class owns that selection, the edit lifecycle and undo, exactly like the stock-adjustment
- * grid, and nothing else — it prices no rupee. `toInputs()` hands the operator's rows to
- * `resolveCharges`, which is the only place a head's presets are applied to a posted bill.
+ * Every cell takes a keystroke: amount and note are typed, and the choice cells (head, treatment,
+ * spread, ITC, the two flags) can be either cycled with Space or typed as the word the operator
+ * knows ("Expense", "Blocked 17(5)", "PACKING"). A typed word this store cannot honour leaves the
+ * row as it was, so a half-keyed cell never reaches the posting path. This class owns that
+ * selection, the edit lifecycle and undo, exactly like the stock-adjustment grid, and nothing else
+ * — it prices no rupee. `toInputs()` hands the operator's rows to `resolveCharges`, which is the
+ * only place a head's presets are applied to a posted bill.
  */
 
 export type ChargeColumn =
@@ -44,14 +46,14 @@ const SPREADS: ChargeSpreadMethod[] = ["value", "quantity", "weight"];
 const ITC_FLAGS: ChargeItcEligibility[] = ["eligible", "ineligible", "blocked", "partial"];
 
 export const CHARGE_COLUMNS: ChargeColumnDef[] = [
-  { key: "head_code", label: "Head", kind: "cycle", hint: "Space" },
+  { key: "head_code", label: "Head", kind: "cycle", hint: "pick / Space" },
   { key: "amount", label: "Amount", kind: "number", hint: "type" },
-  { key: "gst_percent", label: "GST %", kind: "cycle", hint: "Space / type" },
-  { key: "treatment", label: "Treatment", kind: "cycle", hint: "Space" },
-  { key: "spread_method", label: "Spread by", kind: "cycle", hint: "Space" },
-  { key: "itc_eligibility", label: "ITC", kind: "cycle", hint: "Space" },
-  { key: "is_rcm", label: "RCM", kind: "cycle", hint: "Space" },
-  { key: "paid_separately", label: "Paid separately", kind: "cycle", hint: "Space" },
+  { key: "gst_percent", label: "GST %", kind: "cycle", hint: "pick / Space" },
+  { key: "treatment", label: "Treatment", kind: "cycle", hint: "pick / Space" },
+  { key: "spread_method", label: "Spread by", kind: "cycle", hint: "pick / Space" },
+  { key: "itc_eligibility", label: "ITC", kind: "cycle", hint: "pick / Space" },
+  { key: "is_rcm", label: "RCM", kind: "cycle", hint: "tick / Space" },
+  { key: "paid_separately", label: "Paid separately", kind: "cycle", hint: "tick / Space" },
   { key: "paid_to_label", label: "Paid to", kind: "text", hint: "type" },
   { key: "note", label: "Note", kind: "text", hint: "type" },
 ];
@@ -100,6 +102,60 @@ export function chargeCellText(row: ChargeDraftRow, column: ChargeColumn): strin
     case "note":
       return row.note;
   }
+}
+
+/** The text an editor opens with, so typing starts from the value the cell already shows. */
+export function chargeEditText(row: ChargeDraftRow, column: ChargeColumn): string | number {
+  switch (column) {
+    case "amount":
+      return row.amount === null ? "" : row.amount;
+    case "gst_percent":
+      return row.gst_percent;
+    case "head_code":
+      return row.head_code;
+    case "treatment":
+      return TREATMENT_LABELS[row.treatment];
+    case "spread_method":
+      return SPREAD_LABELS[row.spread_method];
+    case "itc_eligibility":
+      return ITC_LABELS[row.itc_eligibility];
+    case "is_rcm":
+    case "paid_separately":
+      return yesNo(row[column]);
+    case "paid_to_label":
+      return row.paid_to_label;
+    case "note":
+      return row.note;
+  }
+}
+
+/** Typed choice text as an operator speaks it: case, spacing and punctuation do not matter. */
+const spoken = (value: unknown): string =>
+  String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+function matchTreatment(value: unknown): ChargeTreatment | null {
+  const q = spoken(value);
+  if (!q) return null;
+  return TREATMENTS.find((t) => spoken(t) === q || spoken(TREATMENT_LABELS[t]) === q) ?? null;
+}
+
+function matchSpread(value: unknown): ChargeSpreadMethod | null {
+  const q = spoken(value);
+  if (!q) return null;
+  return SPREADS.find((s) => spoken(s) === q || spoken(SPREAD_LABELS[s]) === q) ?? null;
+}
+
+function matchItc(value: unknown): ChargeItcEligibility | null {
+  const q = spoken(value);
+  if (!q) return null;
+  return ITC_FLAGS.find((f) => spoken(f) === q || spoken(ITC_LABELS[f]) === q) ?? null;
+}
+
+function matchFlag(value: unknown): boolean | null {
+  const q = spoken(value);
+  if (q === "yes" || q === "y" || q === "true" || q === "1") return true;
+  if (q === "no" || q === "n" || q === "false" || q === "0") return false;
+  return null;
 }
 
 export interface ChargeDraftRow {
@@ -387,7 +443,7 @@ export class PurchaseChargesKeyboardEngine {
   }
 
   startEdit(): boolean {
-    if (this.activeRowIndex === null || this.columnDef().kind === "cycle") return false;
+    if (this.activeRowIndex === null) return false;
     this.editBackup = { ...this.rows[this.activeRowIndex] };
     this.editing = true;
     return true;
@@ -427,10 +483,23 @@ export class PurchaseChargesKeyboardEngine {
     } else if (column === "head_code") {
       const head = this.findHead(String(value || ""));
       // An unknown code is refused here and again by resolveCharges: a bill must never be
-      // posted against a head this store does not have.
-      if (head) this.applyHead(row, head);
+      // posted against a head this store does not have. Nothing typed yet matches, so the
+      // row keeps the head it had while the operator is still typing.
+      if (!head) return;
+      this.applyHead(row, head);
+    } else if (column === "treatment" || column === "spread_method" || column === "itc_eligibility") {
+      const matched =
+        column === "treatment"
+          ? matchTreatment(value)
+          : column === "spread_method"
+          ? matchSpread(value)
+          : matchItc(value);
+      if (!matched) return;
+      (row as unknown as Record<string, string>)[column] = matched;
     } else if (column === "is_rcm" || column === "paid_separately") {
-      row[column] = value === 1 || value === "1" || value === "true";
+      const flag = matchFlag(value);
+      if (flag === null) return;
+      row[column] = flag;
     } else {
       row[column as "paid_to_label" | "note"] = String(value ?? "");
     }
@@ -465,9 +534,6 @@ export class PurchaseChargesKeyboardEngine {
   private touch(column: ChargeColumn): void {
     const row = this.activeRow;
     if (!row) return;
-    if (column === "paid_separately" && row.paid_separately && !row.paid_to_label) {
-      this.activeColumn = "paid_to_label";
-    }
     if (!row.touched.includes(column)) row.touched.push(column);
   }
 
@@ -507,6 +573,11 @@ export class PurchaseChargesKeyboardEngine {
     if (column === "is_rcm" || column === "paid_separately") {
       row[column] = !row[column];
       this.touch(column);
+      // Turning the flag on asks the payee question, so the caret moves there — but only when
+      // it was cycled, never while a payee is being typed.
+      if (column === "paid_separately" && row.paid_separately && !row.paid_to_label) {
+        this.activeColumn = "paid_to_label";
+      }
       return true;
     }
 
@@ -580,9 +651,6 @@ export class PurchaseChargesKeyboardEngine {
     }
 
     if (normalised === "Enter") {
-      if (this.columnDef().kind === "cycle") {
-        return { handled: true, action: this.cycle(1) ? "cycle_forward" : "noop" };
-      }
       return { handled: true, action: this.startEdit() ? "start_edit" : "noop" };
     }
 

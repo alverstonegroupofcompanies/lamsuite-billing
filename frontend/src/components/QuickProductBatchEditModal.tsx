@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
-import { X, Package, Calendar, Tag, Check, Database, AlertCircle } from "lucide-react";
+import { X, Package, Check, Database, AlertCircle } from "lucide-react";
 import type { PosCartLine } from "../lib/billing/posCartService";
 import type { ProductItem, ProductBatch } from "../lib/masters/productsStore";
+import { companySettingsService } from "../lib/settings/companySettingsService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 
 interface QuickProductBatchEditModalProps {
@@ -16,6 +17,11 @@ interface QuickProductBatchEditModalProps {
   ) => Promise<void> | void;
 }
 
+/**
+ * Edits the catalog record behind the selected line. Choosing a different product or
+ * batch is not this window's job — the grid's product and batch cells open the picker
+ * popups for that, so the cashier picks from what the store actually holds.
+ */
 export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProps> = ({
   isOpen,
   line,
@@ -44,6 +50,8 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
 
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  const allowStockEdit = companySettingsService.isPosStockEditAllowed();
+
   useEffect(() => {
     if (isOpen && line) {
       setName(line.product.name || "");
@@ -53,15 +61,11 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
 
       setBatchNo(line.selectedBatch.batch_no || "OPENING");
       setExpiryDate(line.selectedBatch.expiry_date || "2028-12-31");
-      setMrp(
-        (line.selectedBatch.mrp ?? line.product.mrp ?? 0).toString()
-      );
+      setMrp((line.selectedBatch.mrp ?? line.product.mrp ?? 0).toString());
       setSellingRate(
         (line.selectedBatch.selling_rate ?? line.unit_price ?? line.product.sel_rate ?? 0).toString()
       );
-      setStockQty(
-        (line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0).toString()
-      );
+      setStockQty((line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0).toString());
 
       setPersistToMaster(true);
       setErrorMsg("");
@@ -97,7 +101,6 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
       const numMrp = Math.max(0, parseFloat(mrp) || 0);
       const numRate = Math.max(0, parseFloat(sellingRate) || 0);
       const numGst = Math.max(0, Number(gstPercent) || 0);
-      const numStock = Math.max(0, parseFloat(stockQty) || 0);
 
       const productUpdates: Partial<ProductItem> = {
         name: name.trim(),
@@ -109,12 +112,14 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
         sel_rate: numRate,
       };
 
+      // Off means the billing screen must not move on-hand stock at all, so the key is
+      // left out rather than sent back as the untouched value.
       const batchUpdates: Partial<ProductBatch> = {
         batch_no: batchNo.trim().toUpperCase(),
         expiry_date: expiryDate.trim(),
         mrp: numMrp,
         selling_rate: numRate,
-        stock_qty: numStock,
+        ...(allowStockEdit ? { stock_qty: Math.max(0, parseFloat(stockQty) || 0) } : {}),
       };
 
       await onSave(line.id, productUpdates, batchUpdates, persistToMaster);
@@ -143,7 +148,7 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                 </kbd>
               </h3>
               <p className="text-[11px] text-text-muted">
-                Edit product catalog data and batch pricing directly from the billing screen
+                Edit this product's catalog details and batch pricing
               </p>
             </div>
           </div>
@@ -301,20 +306,34 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                 />
               </div>
 
-              <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
-                  Stock Qty
-                </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
-                  value={stockQty}
-                  onChange={(e) => setStockQty(e.target.value)}
-                  placeholder="0"
-                  className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none text-right"
-                />
-              </div>
+              {allowStockEdit ? (
+                <div>
+                  <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                    Stock Qty
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={stockQty}
+                    onChange={(e) => setStockQty(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none text-right"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <span className="block text-[10px] font-semibold text-text-muted mb-1">
+                    Stock On Hand
+                  </span>
+                  <div
+                    title="Stock editing is switched off for this store in Menu & Feature Control. Adjust it in the Stock Ledger."
+                    className="px-2.5 py-1.5 bg-canvas border border-border-main rounded-btn text-xs font-mono text-text-muted text-right"
+                  >
+                    {line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

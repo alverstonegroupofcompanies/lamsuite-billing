@@ -965,24 +965,7 @@ export const SettingsPage: React.FC = () => {
 
               <div className="pt-4 border-t border-border-main">
                 <h3 className="text-xs font-semibold text-text-main">Workspace Appearance & Environment</h3>
-                <div className="grid grid-cols-3 gap-4 mt-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Theme</label>
-                    <select
-                      value={settings.workspace.theme}
-                      onChange={(e) => {
-                        const nextTheme = e.target.value as "light" | "dark" | "system";
-                        const nextWs = { ...settings.workspace, theme: nextTheme };
-                        setSettings({ ...settings, workspace: nextWs });
-                        applyWorkspaceSettings(nextWs);
-                      }}
-                      className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none cursor-pointer"
-                    >
-                      <option value="light">Light Theme</option>
-                      <option value="dark">Dark Theme</option>
-                      <option value="system">Follow System</option>
-                    </select>
-                  </div>
+                <div className="grid grid-cols-2 gap-4 mt-3">
                   <div>
                     <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Grid Density</label>
                     <select

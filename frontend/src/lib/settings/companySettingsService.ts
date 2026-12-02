@@ -360,6 +360,12 @@ export interface CompanySettings {
    */
   allow_offline_billing?: boolean;
   /**
+   * The Alt+E product editor's Stock Qty field. Unlike the switches above, an unset
+   * flag means OFF: the field was never meant to be reachable from the billing screen,
+   * and a till that has not received this flag must not offer it.
+   */
+  allow_pos_stock_edit?: boolean;
+  /**
    * SYNC-111 / T6.5: what each role may do while the server is unreachable.
    * An entry for a role is that role's whole policy; a role without an entry
    * keeps this till's built-in allowances.
@@ -425,6 +431,11 @@ export const DEFAULT_COLUMNS: ColumnSetting[] = [
   { id: "qty", label: "Quantity", visible: true, width: 175, order: 5, required: true },
   { id: "mrp", label: "MRP (₹)", visible: true, width: 85, order: 6 },
   { id: "rate", label: "Rate (₹)", visible: true, width: 85, order: 7 },
+  // Order 7 keeps these beside Rate for stores whose saved layout lacks them: the
+  // merge appends them last, and a stable sort puts them right after Rate anyway.
+  { id: "ptr", label: "PTR (₹)", visible: false, width: 80, order: 7 },
+  { id: "pts", label: "PTS (₹)", visible: false, width: 80, order: 7 },
+  { id: "ptss", label: "PTSS (₹)", visible: false, width: 80, order: 7 },
   { id: "discount", label: "Disc %", visible: true, width: 75, order: 8 },
   { id: "gst", label: "GST %", visible: true, width: 75, order: 9 },
   { id: "hsn", label: "HSN/SAC", visible: false, width: 90, order: 10 },
@@ -706,6 +717,7 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   gst_type: "regular",
   allow_tax_override_per_bill: false,
   allow_offline_billing: true,
+  allow_pos_stock_edit: false,
   offline_permissions: {},
 
   tax_mode: "inclusive",
@@ -1095,15 +1107,20 @@ export class CompanySettingsService {
   }
 
   getBillingColumns(): ColumnSetting[] {
+    const mergeDefaults = (columns: ColumnSetting[]) => {
+      const known = new Set(columns.map((c) => c.id));
+      return [...columns, ...DEFAULT_COLUMNS.filter((c) => !known.has(c.id))];
+    };
+
     const local = safeStorage.getItem("lamsuite_counter_columns");
     if (local) {
       try {
         const parsed = JSON.parse(local);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return mergeDefaults(parsed);
       } catch (_) {}
     }
     return this.currentSettings.invoice_columns?.length
-      ? this.currentSettings.invoice_columns
+      ? mergeDefaults(this.currentSettings.invoice_columns)
       : [...DEFAULT_COLUMNS];
   }
 
@@ -1682,6 +1699,14 @@ export class CompanySettingsService {
           : typeof payload.allow_offline_billing === "boolean"
           ? payload.allow_offline_billing
           : this.currentSettings.allow_offline_billing,
+      // Unset means off, so a till that never received the flag behaves like a store
+      // where the owner has not switched it on.
+      allow_pos_stock_edit:
+        typeof payload.feature_flags?.allow_pos_stock_edit === "boolean"
+          ? payload.feature_flags.allow_pos_stock_edit
+          : typeof payload.allow_pos_stock_edit === "boolean"
+          ? payload.allow_pos_stock_edit
+          : this.currentSettings.allow_pos_stock_edit,
       offline_permissions: mergeOfflinePermissions(
         this.currentSettings.offline_permissions,
         payload.offline_permissions ?? payload.offline_policy?.permissions
@@ -1872,6 +1897,14 @@ export class CompanySettingsService {
    */
   isMigrationAllowed(): boolean {
     return this.currentSettings.allow_data_migration !== false;
+  }
+
+  /**
+   * Whether the Alt+E product editor may rewrite batch stock. Only an explicit "on"
+   * opens it — see the field comment for why the default is the closed side.
+   */
+  isPosStockEditAllowed(): boolean {
+    return this.currentSettings.allow_pos_stock_edit === true;
   }
 
   setEnabledMenuItems(menuKeys: string[]): void {

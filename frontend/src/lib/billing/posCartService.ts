@@ -670,11 +670,54 @@ export class PosCartService {
 
       // Recalculate line with new rate/taxes
       line.calculated = this.calculateLine(line);
+      this.refreshStockStatus(line);
 
       if (persistToMaster) {
         await productsStore.upsertProduct(updatedProduct, true);
         await productsStore.upsertBatch(updatedBatch, true);
       }
+    }
+  }
+
+  /**
+   * Point an existing line at a different catalog product and/or batch.
+   *
+   * This replaces both records instead of merging into them: a partial merge would
+   * leave the old product's `units_per_pack`, `schedule_type` and unit names on the
+   * new product, and those drive quantity, stock and Schedule H compliance.
+   *
+   * The billed quantity is kept as the cashier entered it, so swapping a 10-unit pack
+   * for a single strip re-bases what that pack count means rather than silently
+   * changing how many units leave the shelf.
+   */
+  async swapLineProductAndBatch(
+    lineId: string,
+    product: ProductItem,
+    batch: ProductBatch,
+    persistToMaster = false
+  ): Promise<void> {
+    const index = this.lines.findIndex((l) => l.id === lineId);
+    if (index < 0) return;
+
+    const line = this.lines[index];
+    line.product = product;
+    line.selectedBatch = batch;
+    // A rate the cashier typed by hand belongs to the old product as much as the new
+    // one's master rate does, so only a line still priced from the master re-bases.
+    if (line.price_list_applied !== false) {
+      line.unit_price = this.baseLinePrice(line);
+    }
+    line.isAdhocBatch = batch.batch_no === "NO_BATCH";
+    line.availableStockSnapshot = batch.stock_qty !== undefined ? batch.stock_qty : 0;
+
+    const base: Omit<PosCartLine, "calculated"> = { ...line };
+    this.applyPriceListPricing(base);
+    this.lines[index] = { ...base, calculated: this.calculateLine(base) };
+    this.refreshStockStatus(this.lines[index]);
+
+    if (persistToMaster) {
+      await productsStore.upsertProduct(product, true);
+      await productsStore.upsertBatch(batch, true);
     }
   }
 

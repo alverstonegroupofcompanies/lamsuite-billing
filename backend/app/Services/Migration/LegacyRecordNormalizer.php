@@ -29,6 +29,26 @@ class LegacyRecordNormalizer
     public const KIND_PURCHASE = 'purchase';
     public const KIND_DEBIT_NOTE = 'debit_note';
 
+    /** The rate a billed line was taken from, in this schema's vocabulary. */
+    public const RATE_BASES = ['sel_rate', 'mrp', 'ptr', 'pts', 'ptss', 'loose_rate'];
+    public const SEL_RATE = 'sel_rate';
+    public const MRP = 'mrp';
+    public const PTR = 'ptr';
+    public const PTS = 'pts';
+    public const PTSS = 'ptss';
+    public const LOOSE_RATE = 'loose_rate';
+
+    /** How the old systems worded that choice. A trade price is GST-exclusive and a MRP is not,
+     *  so a basis carried across wrongly re-reads every rupee of an old bill's tax. */
+    private const RATE_BASIS_WORDS = [
+        self::PTSS => ['ptss', 'pricesubstockist', 'substockist', 'substockistprice', 'sstprice', 'ssrate'],
+        self::PTS => ['pts', 'pricestockist', 'stockist', 'stockistprice', 'distributorprice'],
+        self::PTR => ['ptr', 'priceretailer', 'retailer', 'retailerprice', 'tradeprice', 'trade'],
+        self::MRP => ['mrp', 'maxretailprice', 'retail', 'retailprice', 'packagerate'],
+        self::LOOSE_RATE => ['loose', 'looserate', 'perunit', 'pertablet', 'tabletrate', 'perstripunit'],
+        self::SEL_RATE => ['selrate', 'sellingrate', 'salerate', 'selling', 'standard', 'normal', 'counter'],
+    ];
+
     private const KIND_KEYS = [
         'module_key', 'sales_module_key', 'purchase_type', 'document_type', 'doc_type',
         'bill_type', 'type', 'transaction_type',
@@ -94,8 +114,23 @@ class LegacyRecordNormalizer
         'purchase_rate', 'unit_price', 'cost_price', 'rate', 'purchase_value', 'buying_rate',
         'cost_rate', 'landing_rate', 'ptr',
     ];
-    private const SELLING_RATE_KEYS = ['selling_rate', 'selling_price', 'sel_rate', 'pts', 'price'];
+    // `pts` used to sit in this list, which turned a stockist's price into the shelf price: a
+    // batch exported with only PTS opened on the till ready to sell below cost. PTS now lands in
+    // its own field, where the counter can choose to bill on it.
+    private const SELLING_RATE_KEYS = ['selling_rate', 'selling_price', 'sel_rate', 'price'];
     private const MRP_KEYS = ['mrp', 'max_retail_price', 'retail_price'];
+    /**
+     * The wholesale prices, in the spellings old catalogs actually use. `purchase_rate` and
+     * `cost_price` stay out of PTR_KEYS on purpose: on a purchase row those name what this shop
+     * paid, and reading them as the retailer's price would re-price a line the till bills on PTR.
+     */
+    private const PTR_KEYS = ['ptr', 'price_to_retailer', 'retailer_price', 'retailer_rate', 'ptr_rate'];
+    private const PTS_KEYS = ['pts', 'price_to_stockist', 'stockist_rate', 'stockist_price', 'pts_rate'];
+    private const PTSS_KEYS = [
+        'ptss', 'price_to_sub_stockist', 'sub_stockist_rate', 'sub_stockist_price', 'sub_stockist', 'ptss_rate',
+    ];
+    /** The barcode is the one product handle a legacy bill line carries that survives a re-import. */
+    private const BARCODE_KEYS = ['barcode', 'bar_code', 'item_barcode', 'product_barcode', 'ean', 'upc'];
     private const LINE_TAX_KEYS = ['tax_amount', 'total_tax', 'gst_amount', 'tax'];
     private const LINE_TOTAL_KEYS = ['total_amount', 'line_total', 'gross_amount', 'amount', 'value'];
     private const LINE_TAXABLE_KEYS = ['taxable_amount', 'basic_amount', 'taxable_value', 'net_amount'];
@@ -135,7 +170,9 @@ class LegacyRecordNormalizer
             'module_key' => $kind,
             'invoice_number' => $this->documentNumber($row, $note),
             'invoice_date' => $this->day($row, self::DATE_KEYS),
-            'customer_id' => $this->idRef($row, ['customer_id', 'customer', 'party_id', 'client_id']),
+            'customer_id' => $this->idRef($row, ['customer_id', 'customer', 'party_id', 'client_id'])
+                ?? $this->idRef($row, ['customer_external_id', 'customer_uuid', 'party_uuid']),
+            'customer_external_id' => $this->text($row, ['customer_external_id', 'customer_uuid', 'party_uuid']),
             'customer_name' => $this->text($row, ['customer_name', 'party_name']) ?? $this->nestedName($row, ['customer', 'party']),
             'customer_phone' => $this->text($row, ['customer_phone', 'phone', 'mobile']),
             'customer_gstin' => $this->text($row, ['customer_gstin', 'gstin']),
@@ -186,8 +223,11 @@ class LegacyRecordNormalizer
             'document_number' => $this->text($row, ['document_number', 'grn_number', 'grn_no', 'receipt_number', 'voucher_no']),
             'supplier_invoice_no' => $this->text($row, ['supplier_invoice_no', 'supplier_invoice_number', 'supplier_bill_no', 'supplier_bill_number']),
             'invoice_date' => $this->day($row, self::DATE_KEYS),
-            'supplier_id' => $this->idRef($row, ['supplier_id', 'supplier', 'party_id', 'vendor_id']),
+            'supplier_id' => $this->idRef($row, ['supplier_id', 'supplier', 'party_id', 'vendor_id'])
+                ?? $this->idRef($row, ['supplier_external_id', 'supplier_uuid']),
+            'supplier_external_id' => $this->text($row, ['supplier_external_id', 'supplier_uuid']),
             'supplier_name' => $this->text($row, ['supplier_name', 'party_name']) ?? $this->nestedName($row, ['supplier', 'party']),
+            'supplier_phone' => $this->text($row, ['supplier_phone', 'phone', 'mobile']),
             'supplier_gstin' => $this->text($row, ['supplier_gstin', 'gstin']),
             'place_of_supply' => $this->stateCode($row, ['place_of_supply', 'pos_state', 'state_code']),
             'subtotal' => $subtotal,
@@ -211,8 +251,16 @@ class LegacyRecordNormalizer
 
     public function batch(array $row): array
     {
+        $trade = $this->tradeRates($row);
+
         return [
-            'product_id' => $this->idRef($row, ['product_id', 'product', 'medicine_id', 'item_id']),
+            'product_id' => $this->idRef($row, ['product_id', 'product', 'medicine_id', 'item_id'])
+                ?? $this->idRef($row, ['product_external_id', 'product_uuid']),
+            // A stock row that lost its product id still names the product, which is what the
+            // runner needs to re-link a batch after a re-import churned the ids.
+            'product_external_id' => $this->text($row, ['product_external_id', 'product_uuid']),
+            'product_name' => $this->text($row, ['product_name', 'medicine_name', 'item_name', 'name']),
+            'barcode' => $this->barcode($row),
             'batch_no' => $this->text($row, self::BATCH_NO_KEYS),
             'mfg_date' => $this->day($row, self::MFG_KEYS),
             'expiry_date' => $this->day($row, self::EXPIRY_KEYS),
@@ -223,6 +271,11 @@ class LegacyRecordNormalizer
             'mrp' => $this->number($row, self::MRP_KEYS),
             'purchase_rate' => $this->number($row, self::PURCHASE_RATE_KEYS),
             'selling_rate' => $this->number($row, self::SELLING_RATE_KEYS),
+            // Older catalogs kept the trade prices on the batch row rather than the product, so a
+            // product with no rate of its own still has one here for the runner to borrow.
+            'ptr' => $trade['ptr'],
+            'pts' => $trade['pts'],
+            'ptss' => $trade['ptss'],
             'rack_location' => $this->text($row, ['rack_location', 'rack']),
             'shelf_location' => $this->text($row, ['shelf_location', 'shelf']),
             'external_id' => $this->text($row, ['external_id', 'uuid', 'guid']),
@@ -263,6 +316,9 @@ class LegacyRecordNormalizer
                     ?? $this->idRef($line, ['product_external_id', 'product_uuid', 'product_uid']),
                 'product_external_id' => $this->text($line, ['product_external_id', 'product_uuid', 'product_uid']),
                 'product_name' => $this->text($line, ['product_name', 'description', 'name', 'item_name', 'product']) ?? 'Item',
+                // The barcode is what lets the runner re-find a product whose numeric id churned
+                // between exports; without it a renamed item loses its line's stock link.
+                'barcode' => $this->barcode($line),
                 'batch_no' => $this->text($line, self::BATCH_NO_KEYS),
                 'expiry_date' => $this->day($line, self::EXPIRY_KEYS),
                 'qty' => $this->magnitude($qty, $isNote),
@@ -272,7 +328,7 @@ class LegacyRecordNormalizer
                 'units_per_pack' => $this->number($line, self::PER_PACK_KEYS, 1),
                 'unit_price' => $this->magnitude($price, $isNote),
                 'mrp' => $this->magnitude($this->number($line, self::MRP_KEYS), $isNote),
-                'rate_basis' => $this->text($line, ['rate_basis', 'billed_on', 'rate_basis_type']),
+                'rate_basis' => $this->rateBasis($line),
                 'stock_action' => $this->text($line, ['stock_action', 'return_action']),
                 'discount_percent' => $this->magnitude($this->number($line, ['discount_percent', 'discount_pct', 'disc_percent', 'discount_pc']), $isNote),
                 'discount_amount' => $this->magnitude($this->number($line, ['discount_amount', 'disc_amount', 'discount']), $isNote),
@@ -304,6 +360,7 @@ class LegacyRecordNormalizer
             $price = $this->number($line, self::PURCHASE_RATE_KEYS);
             $tax = $this->number($line, self::LINE_TAX_KEYS);
             $total = $this->number($line, self::LINE_TOTAL_KEYS);
+            $trade = $this->tradeRates($line);
             // As on a sale line: only a stated gross total has tax inside it.
             $taxable = $this->number($line, self::LINE_TAXABLE_KEYS, $total > 0.0 ? $total - $tax : $qty * $price);
             $rate = $this->lineRate($line, abs($taxable), abs($tax));
@@ -315,6 +372,7 @@ class LegacyRecordNormalizer
                 // A legacy purchase line calls the item `description`, so reading only
                 // `product_name` left every migrated purchase line labelled "Item".
                 'product_name' => $this->text($line, ['product_name', 'description', 'name', 'item_name', 'product']) ?? 'Item',
+                'barcode' => $this->barcode($line),
                 'batch_no' => $this->text($line, self::BATCH_NO_KEYS),
                 'mfg_date' => $this->day($line, self::MFG_KEYS),
                 'expiry_date' => $this->day($line, self::EXPIRY_KEYS),
@@ -325,9 +383,9 @@ class LegacyRecordNormalizer
                 'free_qty' => $this->magnitude($this->number($line, ['free_qty', 'free_quantity']), $isNote),
                 'units_per_pack' => $this->number($line, self::PER_PACK_KEYS, 1),
                 'purchase_rate' => $this->magnitude($price, $isNote),
-                'ptr' => $this->magnitude($this->number($line, ['ptr']), $isNote),
-                'pts' => $this->magnitude($this->number($line, ['pts']), $isNote),
-                'ptss' => $this->magnitude($this->number($line, ['ptss']), $isNote),
+                'ptr' => $this->magnitude((float) $trade['ptr'], $isNote),
+                'pts' => $this->magnitude((float) $trade['pts'], $isNote),
+                'ptss' => $this->magnitude((float) $trade['ptss'], $isNote),
                 'selling_rate' => $this->magnitude($this->number($line, self::SELLING_RATE_KEYS), $isNote),
                 'mrp' => $this->magnitude($this->number($line, self::MRP_KEYS), $isNote),
                 'hsn_code' => $this->text($line, ['hsn_code', 'hsn_sac_code', 'hsn']),
@@ -345,6 +403,86 @@ class LegacyRecordNormalizer
         }
 
         return $out;
+    }
+
+    /**
+     * The three wholesale prices a legacy catalog row states, under whichever of their many
+     * spellings. A missing rate stays null rather than zero: a zero PTR on the till reads as
+     * "bill the retailer nothing", while null means "this shop never kept that price".
+     *
+     * @return array{ptr: ?float, pts: ?float, ptss: ?float}
+     */
+    public function tradeRates(array $row): array
+    {
+        $ptr = $this->positive($this->number($row, self::PTR_KEYS));
+        $pts = $this->positive($this->number($row, self::PTS_KEYS));
+        $ptss = $this->positive($this->number($row, self::PTSS_KEYS));
+
+        return ['ptr' => $ptr, 'pts' => $pts, 'ptss' => $ptss];
+    }
+
+    /**
+     * Which price a billed line was taken from, in this schema's vocabulary.
+     *
+     * Old systems wrote the choice as a free-text word ('PTR', 'Loose', 'MRP') or a 0/1 flag
+     * (`is_loose`), and both end up here because a rate basis decides whether the billed figure
+     * already contains GST. A line without a stated basis still gets one when its rate matches a
+     * documented trade price (see the caller), and no guess at all otherwise.
+     */
+    public function rateBasis(array $row): ?string
+    {
+        $stated = $this->text($row, ['rate_basis', 'billed_on', 'rate_basis_type', 'price_type', 'rate_type']);
+        if ($stated !== null) {
+            $needle = preg_replace('/[^a-z0-9]/', '', strtolower($stated)) ?? '';
+            if ($needle !== '') {
+                foreach (self::RATE_BASIS_WORDS as $basis => $words) {
+                    foreach ($words as $word) {
+                        if ($needle === $word || str_contains($needle, $word)) {
+                            return $basis;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Some legacy tills had no basis column at all and only flagged the loose-case sale.
+        if ($this->truthy($row, ['is_loose', 'loose_sale', 'sold_loose'])) {
+            return self::LOOSE_RATE;
+        }
+
+        return null;
+    }
+
+    /**
+     * The barcode a line or catalog row carries, if any — the one product handle that survives a
+     * re-import, since names get re-spaced and old numeric ids churn between exports.
+     */
+    public function barcode(array $row): ?string
+    {
+        return $this->text($row, self::BARCODE_KEYS);
+    }
+
+    private function positive(float $value): ?float
+    {
+        return $value > 0.0 ? $value : null;
+    }
+
+    private function truthy(array $row, array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if (!array_key_exists($key, $row)) {
+                continue;
+            }
+            $value = $row[$key];
+            if (is_bool($value)) {
+                return $value;
+            }
+            if (in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'y'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

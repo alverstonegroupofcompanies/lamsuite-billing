@@ -61,6 +61,7 @@ import { isClinicalSupported } from "../lib/settings/storeTypePresets";
 import { shortcutDispatcher, type ShortcutHandler } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
 import { ModalLayer } from "../lib/modal/CentralModalManager";
+import { WhatsAppDispatchDialog } from "../components/WhatsAppDispatchDialog";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { companySettingsService, DEFAULT_COLUMNS, DEFAULT_PAYMENT_MODES, type ColumnSetting, type HeaderFieldSetting, type PaymentModeConfig } from "../lib/settings/companySettingsService";
 import { enabledTenderModes, resolveTenderMode } from "../lib/billing/tenderModeKeys";
@@ -92,6 +93,7 @@ import { ConversionModal } from "../components/ConversionModal";
 import { PosShortcutHintBar, type PosFocusContext } from "../components/PosShortcutHintBar";
 import { QuickLineEditModal } from "../components/QuickLineEditModal";
 import { QuickProductBatchEditModal } from "../components/QuickProductBatchEditModal";
+import { ProductPickerModal } from "../components/pos/ProductPickerModal";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
 import { storeRegistryService, type RegisteredStoreRecord } from "../lib/auth/storeRegistryService";
 import { BillDiscountModal } from "../components/BillDiscountModal";
@@ -246,6 +248,10 @@ export const PosBillingPage: React.FC = () => {
   const [productBatches, setProductBatches] = useState<ProductBatch[]>([]);
   const [selectedBatchIndex, setSelectedBatchIndex] = useState(0);
   const [pendingPrefixQty, setPendingPrefixQty] = useState<number>(1);
+  // The bill line an open picker is changing. Null keeps the classic behaviour of
+  // adding a new line, which is what scanning and Ctrl+B still do.
+  const [batchPickerLineId, setBatchPickerLineId] = useState<string | null>(null);
+  const [productPickerLineId, setProductPickerLineId] = useState<string | null>(null);
 
   // Product Entry Style & Inline Entry Row State
   const [appSettingsState, setAppSettingsState] = useState(() => companySettingsService.getSettings());
@@ -533,7 +539,7 @@ export const PosBillingPage: React.FC = () => {
 
   const [isFinalizing, setIsFinalizing] = useState(false);
   const isFinalizingRef = useRef(false);
-  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
+  const [isWhatsAppDialogOpen, setIsWhatsAppDialogOpen] = useState(false);
 
   // APR-003..010: a bill the server deferred above a threshold. The grant is
   // bound to the bill's external id, so the retry sends the same identity.
@@ -1066,6 +1072,7 @@ export const PosBillingPage: React.FC = () => {
   const closeBatchModal = () => {
     setSelectedProductForBatch(null);
     setSelectedBatchIndex(0);
+    setBatchPickerLineId(null);
     setTimeout(() => {
       if (productEntryStyle === "inline_row") {
         entryProductInputRef.current?.focus();
@@ -1244,6 +1251,34 @@ export const PosBillingPage: React.FC = () => {
     if (selectedRowIndex === null || !lines[selectedRowIndex]) return;
     const line = lines[selectedRowIndex];
     selectProductAndAddToCart(line.product);
+  };
+
+  /**
+   * Opens the batch picker to change one specific line. Unlike Ctrl+B this always shows
+   * the list, even for a product holding a single batch, because the cashier is
+   * answering "which batch?" about a line that already exists rather than adding one.
+   */
+  const openBatchPickerForLine = async (
+    lineId: string,
+    product: ProductItem,
+    currentBatchId?: string
+  ) => {
+    const batches = await productsStore.getBatchesForProduct(product.id, false);
+    const currentIdx = currentBatchId ? batches.findIndex((b) => b.id === currentBatchId) : -1;
+    const fefoIdx = batches.findIndex((b) => (b.stock_qty || 0) > 0);
+    setBatchPickerLineId(lineId);
+    setSelectedProductForBatch(product);
+    setProductBatches(batches);
+    setSelectedBatchIndex(currentIdx >= 0 ? currentIdx : fefoIdx >= 0 ? fefoIdx : 0);
+    setPendingPrefixQty(1);
+  };
+
+  /** Picking a product settles which product the line is, then asks which batch of it. */
+  const handleProductPickedForLine = async (product: ProductItem) => {
+    const lineId = productPickerLineId;
+    setProductPickerLineId(null);
+    if (!lineId) return;
+    await openBatchPickerForLine(lineId, product);
   };
 
   const handleToggleUnitRateForSelectedLine = () => {
@@ -1454,6 +1489,8 @@ export const PosBillingPage: React.FC = () => {
   // Global POS Hotkeys Listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // The WhatsApp number dialog owns its keystrokes (typing a number, Enter to send).
+      if (isWhatsAppDialogOpen) return;
       const code = e.code;
       const keyLower = e.key.toLowerCase();
       const isCmdOrCtrl = e.ctrlKey || e.metaKey;
@@ -2031,6 +2068,7 @@ export const PosBillingPage: React.FC = () => {
     };
   }, [
     isTenderModalOpen,
+    isWhatsAppDialogOpen,
     isRecallModalOpen,
     isOrderRecallOpen,
     isDiffModalOpen,
@@ -2865,7 +2903,7 @@ export const PosBillingPage: React.FC = () => {
     }
   };
 
-  const addBatchToCart = (batch: ProductBatch) => {
+  const addBatchToCart = async (batch: ProductBatch) => {
     if (!selectedProductForBatch) return;
     const appSettings = companySettingsService.getSettings();
     const allowSellingOutOfStock = appSettings.inventory?.allowSellingOutOfStock || "always";
@@ -2899,6 +2937,22 @@ export const PosBillingPage: React.FC = () => {
         );
         if (!confirmed) return;
       }
+    }
+
+    // Opened from a line's batch cell, this changes that line instead of appending.
+    // The expiry and stock gates above still run first, so a replacement cannot be used
+    // to dodge a compliance warning that an addition would have raised.
+    if (batchPickerLineId) {
+      const targetLineId = batchPickerLineId;
+      await posCartService.swapLineProductAndBatch(targetLineId, selectedProductForBatch, batch, false);
+      refreshCartState();
+      closeBatchModal();
+      const targetIdx = posCartService.getLines().findIndex((l) => l.id === targetLineId);
+      if (targetIdx >= 0) setSelectedRowIndex(targetIdx);
+      setAriaAnnouncement(
+        `Line changed to ${selectedProductForBatch.name}, batch ${batch.batch_no}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
+      );
+      return;
     }
 
     if (productEntryStyle === "inline_row") {
@@ -3333,24 +3387,21 @@ export const PosBillingPage: React.FC = () => {
     };
   };
 
-  const handleShareWhatsApp = async () => {
-    if (!customerPhone.trim()) {
-      showNotification("Please enter customer mobile number to share via WhatsApp", "error");
-      return;
-    }
+  const handleShareWhatsApp = () => {
+    setIsWhatsAppDialogOpen(true);
+  };
+
+  const sendWhatsAppTo = async (phone: string) => {
     const data = preparePrintData();
-    setIsSendingWhatsApp(true);
     try {
-      const res = await whatsappService.dispatchInvoice(customerPhone, data);
+      const res = await whatsappService.dispatchInvoice(phone, data);
       if (res.success) {
-        showNotification(`Invoice #${data.invoice_number} sent to ${customerPhone} via WhatsApp!`, "success");
-      } else {
-        showNotification(res.error || "Failed to send WhatsApp message via OpenWA", "error");
+        showNotification(`Invoice #${data.invoice_number} sent to ${phone} via WhatsApp!`, "success");
+        return { success: true as const };
       }
+      return { success: false as const, error: res.error || "Failed to send WhatsApp message via OpenWA" };
     } catch (err: any) {
-      showNotification(err?.message || "Error sending WhatsApp invoice via OpenWA", "error");
-    } finally {
-      setIsSendingWhatsApp(false);
+      return { success: false as const, error: err?.message || "Error sending WhatsApp invoice via OpenWA" };
     }
   };
 
@@ -4409,6 +4460,14 @@ export const PosBillingPage: React.FC = () => {
                           setSelectedRowIndex(idx);
                           setSelectedLineForProductBatchEdit(line);
                         }}
+                        onChangeProduct={() => {
+                          setSelectedRowIndex(idx);
+                          setProductPickerLineId(line.id);
+                        }}
+                        onChangeBatch={() => {
+                          setSelectedRowIndex(idx);
+                          void openBatchPickerForLine(line.id, line.product, line.selectedBatch.id);
+                        }}
                         onEditConversion={() => {
                           setSelectedLineForConversion(line);
                         }}
@@ -4860,7 +4919,7 @@ export const PosBillingPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!selectedProductForBatch) return;
                       const adhocBatch: ProductBatch = {
                         id: `batch_adhoc_${selectedProductForBatch.id}_${Date.now()}`,
@@ -4872,6 +4931,20 @@ export const PosBillingPage: React.FC = () => {
                         selling_rate: selectedProductForBatch.sel_rate,
                         purchase_rate: selectedProductForBatch.sel_rate * 0.7,
                       };
+                      if (batchPickerLineId) {
+                        const targetLineId = batchPickerLineId;
+                        await posCartService.swapLineProductAndBatch(
+                          targetLineId,
+                          selectedProductForBatch,
+                          adhocBatch,
+                          false
+                        );
+                        refreshCartState();
+                        closeBatchModal();
+                        const targetIdx = posCartService.getLines().findIndex((l) => l.id === targetLineId);
+                        if (targetIdx >= 0) setSelectedRowIndex(targetIdx);
+                        return;
+                      }
                       posCartService.addProductToCart(selectedProductForBatch, adhocBatch, 1, 0, { isAdhocBatch: true });
                       refreshCartState();
                       closeBatchModal();
@@ -5657,17 +5730,17 @@ export const PosBillingPage: React.FC = () => {
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
-                    disabled={isFinalizing || isSendingWhatsApp || !customerPhone || customerPhone.trim().length < 10}
+                    disabled={isFinalizing}
                     onClick={handleShareWhatsApp}
                     title={
                       customerPhone && customerPhone.trim().length >= 10
-                        ? `Share via WhatsApp to ${customerPhone}`
-                        : "Enter a valid 10-digit customer phone to enable WhatsApp"
+                        ? `Send via WhatsApp — customer (${customerPhone}) or any other number`
+                        : "Send this bill via WhatsApp to any number"
                     }
                     className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
-                    <MessageCircle className={`h-3.5 w-3.5 text-emerald-600 shrink-0 ${isSendingWhatsApp ? "animate-spin" : ""}`} />
-                    <span>{isSendingWhatsApp ? "Sending..." : `WhatsApp Bill ${customerPhone ? `(${customerPhone.slice(-4)})` : ""}`}</span>
+                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>{`WhatsApp Bill ${customerPhone ? `(${customerPhone.slice(-4)})` : ""}`}</span>
                   </button>
                   <button
                     type="button"
@@ -5814,6 +5887,14 @@ export const PosBillingPage: React.FC = () => {
           })()}
         </div>
       </ModalLayer>
+
+      <WhatsAppDispatchDialog
+        isOpen={isWhatsAppDialogOpen}
+        invoiceNumber={invoiceNumber}
+        customerPhone={customerPhone}
+        onClose={() => setIsWhatsAppDialogOpen(false)}
+        onSend={sendWhatsAppTo}
+      />
 
       <SalesOrderRecallModal
         isOpen={isOrderRecallOpen}
@@ -6023,6 +6104,14 @@ export const PosBillingPage: React.FC = () => {
         line={selectedLineForProductBatchEdit}
         onClose={() => setSelectedLineForProductBatchEdit(null)}
         onSave={handleSaveProductBatchEdit}
+      />
+
+      {/* Product picker — opened by clicking a line's product name */}
+      <ProductPickerModal
+        isOpen={Boolean(productPickerLineId)}
+        heading="Change this line's product"
+        onClose={() => setProductPickerLineId(null)}
+        onSelect={(product) => void handleProductPickedForLine(product)}
       />
 
       {/* Quick Line Edit (Alt+F2 / F3) Modal */}

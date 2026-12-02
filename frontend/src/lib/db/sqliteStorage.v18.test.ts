@@ -8,14 +8,14 @@ import { MIGRATIONS, sqliteStorage, getMockDatabase } from "./sqliteStorage";
 describe("till schema v18", () => {
   const v18 = MIGRATIONS.find((m) => m.version === 18);
 
-  it("is the newest migration and advances the declared schema", async () => {
+  it("advances the declared schema past the delta-sync baseline", async () => {
     expect(v18, "migration 18 is missing").toBeDefined();
-    expect(MIGRATIONS[MIGRATIONS.length - 1].version).toBe(18);
+    expect(v18!.version).toBe(18);
     expect(new Set(MIGRATIONS.map((m) => m.version)).size).toBe(MIGRATIONS.length);
 
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    expect(await sqliteStorage.getDatabaseVersion()).toBe(18);
+    expect(await sqliteStorage.getDatabaseVersion()).toBe(MIGRATIONS[MIGRATIONS.length - 1].version);
   });
 
   it("gives kv_store the store, version and timestamp columns with indexes", () => {

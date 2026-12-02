@@ -715,6 +715,7 @@ export const MastersPage: React.FC = () => {
         sel_rate: 0,
         ptr: 0,
         pts: 0,
+        ptss: 0,
         gst_percent: 12,
         units_per_pack: 1,
         reorder_level: 10,
@@ -1854,6 +1855,19 @@ export const MastersPage: React.FC = () => {
                     step="0.01"
                     value={editingProduct.ptr ?? 0}
                     onChange={(e) => setEditingProduct({ ...editingProduct, ptr: Number(e.target.value) })}
+                    className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    PTSS (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.ptss ?? 0}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, ptss: Number(e.target.value) })}
                     className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>

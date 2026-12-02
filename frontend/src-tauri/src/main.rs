@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{CustomMenuItem, Manager, Menu, MenuEntry, MenuItem, State};
 
 struct DbState {
     conn: Mutex<Connection>,
@@ -1069,6 +1069,31 @@ fn find_webview2_runtime(dir: &std::path::Path, max_depth: usize) -> Option<Path
     None
 }
 
+// The File menu keeps its default Close Window item but leads with a shortcut
+// back to the dashboard so a till in any screen has one obvious way home.
+fn build_app_menu() -> Menu {
+    let mut menu = Menu::os_default("LamSuite Billing");
+    for entry in &mut menu.items {
+        if let MenuEntry::Submenu(submenu) = entry {
+            if submenu.title == "File" {
+                submenu.inner.items.insert(
+                    0,
+                    MenuEntry::CustomItem(
+                        CustomMenuItem::new("goto-dashboard", "Go to Dashboard")
+                            .accelerator("CmdOrCtrl+D"),
+                    ),
+                );
+                submenu
+                    .inner
+                    .items
+                    .insert(1, MenuEntry::NativeItem(MenuItem::Separator));
+                break;
+            }
+        }
+    }
+    menu
+}
+
 fn main() {
     std::panic::set_hook(Box::new(|info| {
         let location = info
@@ -1170,6 +1195,12 @@ fn main() {
     );
 
     let app = tauri::Builder::default()
+        .menu(build_app_menu())
+        .on_menu_event(|event| {
+            if event.menu_item_id() == "goto-dashboard" {
+                let _ = event.window().emit("menu:navigate", "dashboard");
+            }
+        })
         .setup(|app| {
             if let Some(window) = app.get_window("main") {
                 let _ = window.show();
@@ -1246,6 +1277,36 @@ fn main() {
             eprintln!("{}", err_msg);
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod app_menu_tests {
+    use super::*;
+
+    #[test]
+    fn file_menu_leads_with_go_to_dashboard() {
+        let menu = build_app_menu();
+        let file = menu
+            .items
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Submenu(sub) if sub.title == "File" => Some(&sub.inner),
+                _ => None,
+            })
+            .expect("File submenu present");
+
+        match &file.items[0] {
+            MenuEntry::CustomItem(item) => {
+                assert_eq!(item.id_str, "goto-dashboard");
+                assert_eq!(item.title, "Go to Dashboard");
+            }
+            other => panic!("unexpected first File item: {:?}", other),
+        }
+        assert!(matches!(
+            file.items[1],
+            MenuEntry::NativeItem(MenuItem::Separator)
+        ));
     }
 }
 

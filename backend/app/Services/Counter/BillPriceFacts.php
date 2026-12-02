@@ -8,7 +8,7 @@ use App\Models\Product;
  * The facts that separate a retyped rate from a rate the master already
  * documents.
  *
- * A line billed at the product's PTR, PTS or loose-unit rate is not an
+ * A line billed at the product's PTR, PTS, PTSS or loose-unit rate is not an
  * override — and billing at MRP when the owned rate differs is not one either.
  * Treating all of those as overrides would ask an approver for the ordinary way
  * a store sells. The live gate and the offline ingest read this one answer so a
@@ -48,7 +48,7 @@ final class BillPriceFacts
 
         $master = Product::where('store_id', $storeId)
             ->whereIn('id', array_values(array_unique($ids)))
-            ->get(['id', 'sel_rate', 'mrp', 'ptr', 'pts']);
+            ->get(['id', 'sel_rate', 'mrp', 'ptr', 'pts', 'ptss']);
 
         $changePct = 0.0;
         $seen = false;
@@ -74,7 +74,7 @@ final class BillPriceFacts
             }
 
             // Any documented rate is a legitimate way to bill the item.
-            foreach (['sel_rate', 'mrp', 'ptr', 'pts'] as $field) {
+            foreach (['sel_rate', 'mrp', 'ptr', 'pts', 'ptss'] as $field) {
                 $documented = (float) ($product->{$field} ?? 0);
                 if ($documented > 0 && abs($rate - $documented) < 0.005) {
                     continue 2;
@@ -98,9 +98,10 @@ final class BillPriceFacts
             'mrp' => (float) ($product->mrp ?? 0),
             'ptr' => (float) ($product->ptr ?? 0),
             'pts' => (float) ($product->pts ?? 0),
+            'ptss' => (float) ($product->ptss ?? 0),
             // A loose rate is quoted per piece and cannot be compared to a pack
             // price; a basis this build does not know is not judged either.
-            'loose_rate', 'ptss' => 0.0,
+            'loose_rate' => 0.0,
             default => (float) ($product->sel_rate ?? 0) ?: (float) ($product->mrp ?? 0),
         };
 

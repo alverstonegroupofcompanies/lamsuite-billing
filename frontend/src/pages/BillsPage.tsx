@@ -55,6 +55,7 @@ import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDe
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { partiesStore } from "../lib/masters/partiesStore";
 import { PrintPreviewModal } from "../components/PrintPreviewModal";
+import { WhatsAppDispatchDialog } from "../components/WhatsAppDispatchDialog";
 import { InvoiceApprovalDialog } from "../components/InvoiceApprovalDialog";
 import { ModalLayer } from "../lib/modal/CentralModalManager";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
@@ -191,7 +192,7 @@ export const BillsPage: React.FC = () => {
     actions?: NotificationAction[];
   } | null>(null);
 
-  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState(false);
+  const [isWhatsAppDialogOpen, setIsWhatsAppDialogOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tableRef = useRef<HTMLTableSectionElement>(null);
@@ -772,25 +773,23 @@ export const BillsPage: React.FC = () => {
     }
   };
 
-  const handleWhatsAppShare = async () => {
+  const handleWhatsAppShare = () => {
     if (!selectedInvoice) return;
-    if (!selectedInvoice.customer_phone?.trim()) {
-      showNotification("Customer mobile number not recorded on this bill", "error");
-      return;
-    }
+    setIsWhatsAppDialogOpen(true);
+  };
+
+  const sendWhatsAppTo = async (phone: string) => {
+    if (!selectedInvoice) return { success: false as const, error: "No bill selected." };
     const printData = buildPrintData(selectedInvoice, selectedInvoiceItems);
-    setIsSendingWhatsApp(true);
     try {
-      const res = await whatsappService.dispatchInvoice(selectedInvoice.customer_phone, printData);
+      const res = await whatsappService.dispatchInvoice(phone, printData);
       if (res.success) {
-        showNotification(`Invoice #${selectedInvoice.invoice_number} dispatched to customer WhatsApp!`, "success");
-      } else {
-        showNotification(res.error || "Failed to dispatch WhatsApp bill via OpenWA", "error");
+        showNotification(`Invoice #${selectedInvoice.invoice_number} sent to ${phone} on WhatsApp!`, "success");
+        return { success: true as const };
       }
+      return { success: false as const, error: res.error || "Failed to dispatch WhatsApp bill via OpenWA" };
     } catch (err: any) {
-      showNotification(err?.message || "Error dispatching WhatsApp bill via OpenWA", "error");
-    } finally {
-      setIsSendingWhatsApp(false);
+      return { success: false as const, error: err?.message || "Error dispatching WhatsApp bill via OpenWA" };
     }
   };
 
@@ -1829,12 +1828,11 @@ export const BillsPage: React.FC = () => {
                 </button>
                 <button
                   onClick={handleWhatsAppShare}
-                  disabled={isSendingWhatsApp}
-                  className="flex items-center gap-1 rounded-[10px] bg-[var(--color-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--color-border)] cursor-pointer transition-colors disabled:opacity-50"
-                  title="Share via WhatsApp"
+                  className="flex items-center gap-1 rounded-[10px] bg-[var(--color-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--color-border)] cursor-pointer transition-colors"
+                  title="Send via WhatsApp — customer or any other number"
                 >
-                  <Share2 className={`h-3.5 w-3.5 ${isSendingWhatsApp ? "animate-spin" : ""}`} />
-                  <span>{isSendingWhatsApp ? "Sending..." : "WhatsApp"}</span>
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>WhatsApp</span>
                 </button>
               </div>
 
@@ -2028,6 +2026,14 @@ export const BillsPage: React.FC = () => {
           customerPhone={selectedInvoice?.customer_phone}
         />
       )}
+
+      <WhatsAppDispatchDialog
+        isOpen={isWhatsAppDialogOpen}
+        invoiceNumber={selectedInvoice?.invoice_number}
+        customerPhone={selectedInvoice?.customer_phone}
+        onClose={() => setIsWhatsAppDialogOpen(false)}
+        onSend={sendWhatsAppTo}
+      />
     </div>
   );
 };

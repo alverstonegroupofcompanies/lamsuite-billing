@@ -97,6 +97,7 @@ export const MIGRATIONS: Migration[] = [
         sel_rate REAL NOT NULL,
         ptr REAL,
         pts REAL,
+        ptss REAL,
         gst_percent REAL NOT NULL,
         units_per_pack INTEGER DEFAULT 1,
         rack_location TEXT,
@@ -987,6 +988,15 @@ export const MIGRATIONS: Migration[] = [
       UPDATE offline_durable_queue
          SET updated_at = created_at
        WHERE updated_at IS NULL;
+    `,
+  },
+  {
+    version: 19,
+    name: "product_ptss_trade_rate",
+    sql: `
+      -- The till can now bill a line on PTSS, so the sub-stockist price the server
+      -- sends has to have a column to land in rather than being dropped on ingest.
+      ALTER TABLE products ADD COLUMN ptss REAL;
     `,
   },
 ];

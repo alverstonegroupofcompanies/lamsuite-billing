@@ -54,6 +54,7 @@ class AdminMasterCrudTest extends TestCase
                 'sel_rate' => 30.00,
                 'ptr' => 22.00,
                 'pts' => 20.00,
+                'ptss' => 18.00,
                 'gst_percent' => 12.00,
                 'units_per_pack' => 10,
                 'initial_batch' => [
@@ -66,21 +67,25 @@ class AdminMasterCrudTest extends TestCase
         $createRes->assertStatus(201);
         $productId = $createRes->json('id');
         $this->assertDatabaseHas('products', ['id' => $productId, 'name' => 'Paracetamol 650mg']);
+        $this->assertDatabaseHas('products', ['id' => $productId, 'ptss' => 18.00]);
 
         // 2. Read / List Products
         $listRes = $this->actingAs($this->admin, 'sanctum')
             ->getJson('/api/admin/products?search=Paracetamol');
         $listRes->assertStatus(200);
         $this->assertEquals(1, count($listRes->json('data')));
+        $this->assertEquals(18.00, $listRes->json('data.0.ptss'));
 
         // 3. Update Product
         $updateRes = $this->actingAs($this->admin, 'sanctum')
             ->putJson("/api/admin/products/{$productId}", [
                 'name' => 'Paracetamol 650mg Tabs',
                 'sel_rate' => 32.00,
+                'ptss' => 17.50,
             ]);
         $updateRes->assertStatus(200);
         $this->assertDatabaseHas('products', ['id' => $productId, 'name' => 'Paracetamol 650mg Tabs', 'sel_rate' => 32.00]);
+        $this->assertDatabaseHas('products', ['id' => $productId, 'ptss' => 17.50]);
 
         // 4. Delete Product
         $deleteRes = $this->actingAs($this->admin, 'sanctum')
@@ -253,5 +258,40 @@ class AdminMasterCrudTest extends TestCase
         $deltaRes->assertStatus(200);
         $this->assertArrayHasKey('lookups', $deltaRes->json());
         $this->assertTrue(collect($deltaRes->json('lookups'))->contains('name', 'Tablet'));
+    }
+
+    /**
+     * A till can now bill a line on PTSS, which only holds if the sub-stockist price
+     * survives both legs of the conversation: the workstation push that stores it and
+     * the delta pull another till boots with.
+     */
+    public function test_ptss_survives_a_till_push_and_the_catalog_pull(): void
+    {
+        $pushRes = $this->postJson('/api/sync/push/products', [
+            'store_id' => $this->store->id,
+            'products' => [
+                [
+                    'id' => 'till_ptss_1',
+                    'name' => 'Cough Syrup 100ml',
+                    'barcode' => '8905555555555',
+                    'mrp' => 120.00,
+                    'sel_rate' => 100.00,
+                    'ptr' => 92.00,
+                    'pts' => 88.00,
+                    'ptss' => 85.00,
+                    'gst_percent' => 12.00,
+                    'units_per_pack' => 1,
+                ],
+            ],
+        ]);
+        $pushRes->assertStatus(200);
+        $this->assertSame(1, $pushRes->json('ingested_count'));
+        $this->assertDatabaseHas('products', ['external_id' => 'till_ptss_1', 'ptss' => 85.00]);
+
+        $deltaRes = $this->getJson("/api/sync/pull/deltas?since_watermark=0&store_id={$this->store->id}");
+        $deltaRes->assertStatus(200);
+        $pulled = collect($deltaRes->json('products'))->firstWhere('external_id', 'till_ptss_1');
+        $this->assertNotNull($pulled, 'The pulled catalog is missing the pushed product.');
+        $this->assertEquals(85.00, $pulled['ptss']);
     }
 }

@@ -55,7 +55,7 @@ describe("Alt+F charges grid (PUR-007)", () => {
     grid.setCellValue("200");
     expect(grid.activeRow?.amount).toBe(200);
 
-    // A GST slab is a cycle, not free text: Space walks 0 → 5 → 12 → 18.
+    // Space still walks a GST slab — 0 → 5 → 12 → 18 — for an operator who does not want to type.
     goto(grid, "gst_percent");
     for (let step = 0; step < 3; step++) press(grid, " ");
     expect(grid.activeRow?.gst_percent).toBe(18);
@@ -91,6 +91,62 @@ describe("Alt+F charges grid (PUR-007)", () => {
       is_rcm: true,
     });
     expect(inputs[0].external_id).toBe(grid.rows[0].external_id);
+  });
+
+  it("takes a typed word in a choice cell, and ignores one this store cannot honour", () => {
+    const grid = engine();
+    press(grid, "Insert");
+    grid.setCellValue("100");
+
+    // Enter opens every cell, not just the numbers: the head is typed as its code.
+    goto(grid, "head_code");
+    expect(press(grid, "Enter")).toEqual({ handled: true, action: "start_edit" });
+    grid.setCellValue("PACKING");
+    expect(press(grid, "Enter")).toEqual({ handled: true, action: "commit_edit" });
+    expect(grid.activeRow?.head_code).toBe("PACKING");
+
+    // A head this store does not have is refused; the row keeps the head it already carries.
+    grid.setCellValue("NOT A HEAD");
+    expect(grid.activeRow?.head_code).toBe("PACKING");
+
+    // The choice cells take the words the grid shows, or their stored names, however typed.
+    goto(grid, "treatment");
+    grid.setCellValue("expense");
+    expect(grid.activeRow?.treatment).toBe("expense");
+    grid.setCellValue("Add to cost");
+    expect(grid.activeRow?.treatment).toBe("add_to_cost");
+
+    goto(grid, "spread_method");
+    grid.setCellValue("QUANTITY");
+    expect(grid.activeRow?.spread_method).toBe("quantity");
+
+    goto(grid, "itc_eligibility");
+    grid.setCellValue("Blocked 17(5)");
+    expect(grid.activeRow?.itc_eligibility).toBe("blocked");
+    grid.setCellValue("something else");
+    expect(grid.activeRow?.itc_eligibility).toBe("blocked");
+
+    goto(grid, "is_rcm");
+    grid.setCellValue("yes");
+    expect(grid.activeRow?.is_rcm).toBe(true);
+    grid.setCellValue("N");
+    expect(grid.activeRow?.is_rcm).toBe(false);
+
+    // GST is typed straight onto the cell as well as cycled.
+    goto(grid, "gst_percent");
+    grid.setCellValue("28");
+    expect(grid.activeRow?.gst_percent).toBe(28);
+
+    // Typing a payee does not move the caret, unlike cycling Paid separately on.
+    goto(grid, "paid_separately");
+    grid.setCellValue("y");
+    expect(grid.activeRow?.paid_separately).toBe(true);
+    expect(grid.activeColumn).toBe("paid_separately");
+    grid.setCellValue("Ganga Courier");
+    expect(grid.activeRow?.paid_to_label).toBe("");
+    goto(grid, "paid_to_label");
+    grid.setCellValue("Ganga Courier");
+    expect(grid.errors()).toEqual([]);
   });
 
   it("re-prices an untouched row from its head, and never an overridden cell", () => {

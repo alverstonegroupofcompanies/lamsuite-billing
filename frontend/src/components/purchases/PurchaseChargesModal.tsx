@@ -1,12 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle, Plus, Trash2, X } from "lucide-react";
 import { ModalLayer } from "../../lib/modal/CentralModalManager";
 import { shortcutLabel } from "../../lib/keyboard/centralKeyMap";
 import type { ChargeHeadMaster } from "../../lib/masters/chargeHeadsStore";
 import type { TaxEngineDocumentTotals } from "../../lib/tax-engine/taxEngine";
 import {
+  GST_SLABS,
+  ITC_LABELS,
   PurchaseChargesKeyboardEngine,
+  SPREAD_LABELS,
+  TREATMENT_LABELS,
   chargeCellText,
+  chargeEditText,
   type ChargeColumn,
   type ChargeDraftRow,
 } from "../../lib/purchases/chargesGrid";
@@ -46,7 +52,145 @@ const WIDTHS: Record<ChargeColumn, string> = {
   note: "min-w-[170px]",
 };
 
+// The grid reads like the Particulars line-item table: money right, short enumerated cells
+// centred, names left — the same alignment an item row uses.
+const ALIGN: Record<ChargeColumn, string> = {
+  head_code: "text-left",
+  amount: "text-right",
+  gst_percent: "text-center",
+  treatment: "text-left",
+  spread_method: "text-left",
+  itc_eligibility: "text-left",
+  is_rcm: "text-center",
+  paid_separately: "text-center",
+  paid_to_label: "text-left",
+  note: "text-left",
+};
+
+const MONO_CELLS: ChargeColumn[] = ["amount", "gst_percent"];
+
 const rupees = (value: number): string => `₹${(Number(value) || 0).toFixed(2)}`;
+
+interface ChargeHeadPickerProps {
+  /** This store's active heads, in master order (rule R12). */
+  heads: ChargeHeadMaster[];
+  searchHeads: (query: string) => ChargeHeadMaster[];
+  initial: string;
+  cellAttr: string;
+  onPick: (code: string) => void;
+}
+
+/**
+ * The Head cell is a searchable list of this store's own heads (rule R12): typing filters, ↑↓ walks
+ * the matches, Enter takes the highlighted one, a click takes the one clicked, and Esc closes the
+ * cell without changing it. Because only real heads can be picked, a bill can never be keyed
+ * against a head this store does not hold. The list is portalled so the grid's scroller cannot clip
+ * it, and Space still cycles the cell whenever the list is closed.
+ */
+const ChargeHeadPicker: React.FC<ChargeHeadPickerProps> = ({
+  heads,
+  searchHeads,
+  initial,
+  cellAttr,
+  onPick,
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState(() => {
+    const at = heads.findIndex((head) => head.code === initial);
+    return at < 0 ? 0 : at;
+  });
+  const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
+
+  const matches = query === null ? heads : searchHeads(query);
+  const active = matches.length ? Math.min(highlight, matches.length - 1) : -1;
+
+  useLayoutEffect(() => {
+    const box = inputRef.current?.getBoundingClientRect();
+    if (box) setAnchor({ left: box.left, top: box.bottom + 2, width: Math.max(box.width, 260) });
+  }, []);
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        data-cell-edit={cellAttr}
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        defaultValue={initial}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setHighlight(0);
+        }}
+        onFocus={(event) => event.currentTarget.select()}
+        onClick={(event) => event.currentTarget.select()}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!matches.length) return;
+            const step = event.key === "ArrowDown" ? 1 : matches.length - 1;
+            setHighlight((current) => (Math.min(current, matches.length - 1) + step) % matches.length);
+            return;
+          }
+          if (event.key === "Enter" && matches.length) {
+            // Enter takes the highlighted head; on an empty list it falls through to the grid,
+            // which commits the cell the way it always did.
+            event.preventDefault();
+            event.stopPropagation();
+            onPick(matches[active].code);
+          }
+        }}
+        className="w-full rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+      />
+      {anchor &&
+        createPortal(
+          <div
+            role="listbox"
+            aria-label="Charge heads"
+            data-charge-head-list="true"
+            style={{
+              position: "fixed",
+              left: anchor!.left,
+              top: anchor!.top,
+              width: anchor!.width,
+              zIndex: 1300,
+            }}
+            className="max-h-60 overflow-auto rounded border border-border-main bg-surface py-0.5 shadow-modal"
+          >
+            {matches.length === 0 ? (
+              <p className="px-2 py-1.5 text-[11px] text-text-muted">
+                No head in this store matches. Add one under Masters → Charge Heads.
+              </p>
+            ) : (
+              matches.map((head, index) => (
+                <button
+                  key={head.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === active}
+                  data-head-option={head.code}
+                  // The press must not blur the input, or the cell would commit before the pick.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setHighlight(index)}
+                  onClick={() => onPick(head.code)}
+                  className={`flex w-full items-baseline gap-2 px-2 py-1 text-left text-xs ${
+                    index === active ? "bg-accent-soft text-text-main" : "text-text-main hover:bg-canvas"
+                  }`}
+                >
+                  <span className="font-mono text-[11px] font-semibold">{head.code}</span>
+                  <span className="truncate text-text-muted">{head.name}</span>
+                  <span className="ml-auto font-mono text-[10px] text-text-muted">{head.gst_percent}%</span>
+                </button>
+              ))
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};
 
 export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
   isOpen,
@@ -72,9 +216,6 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
     if (!isOpen) return;
     const next = new PurchaseChargesKeyboardEngine({ heads, rows, placeOfSupply });
     if (!next.rows.length) next.addRow();
-    // The rupee is what brings the operator here, so a bill that already has charges opens on
-    // row 1's amount rather than on its head.
-    else next.activeColumn = "amount";
     engineRef.current = next;
     bump();
   }, [isOpen]);
@@ -120,26 +261,143 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
     bump();
   };
 
+  const pickHead = (code: string) => {
+    engine.setCellValue(code);
+    engine.commitEdit();
+    bump();
+  };
+
+  const toggleFlag = (column: "is_rcm" | "paid_separately", checked: boolean) => {
+    const row = engine.activeRow;
+    if (!row) return;
+    engine.activeColumn = column;
+    if (row[column] === checked) return;
+    // cycle() flips the flag exactly as Space does, and ticking Paid separately lands the caret
+    // on the payee — the one question the row now has to answer (PUR-013).
+    engine.cycle(1);
+    bump();
+  };
+
   const editor = (row: ChargeDraftRow, rowIndex: number, column: ChargeColumn) => {
+    if (column === "head_code") {
+      return (
+        <ChargeHeadPicker
+          heads={engine.usableHeads}
+          searchHeads={(query) => engine.searchHeads(query)}
+          initial={row.head_code}
+          cellAttr={`${rowIndex}-${column}`}
+          onPick={pickHead}
+        />
+      );
+    }
+
     const common =
-      "w-full rounded border border-accent bg-surface px-1.5 py-1 text-xs text-text-main focus:outline-none";
-    const value = column === "amount" ? row.amount ?? "" : column === "gst_percent" ? row.gst_percent : row[column as "paid_to_label" | "note"];
+      "w-full rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none";
+
+    // A choice cell opens the list it cycles, so a mouse operator never types a word the row
+    // would have to refuse: the value is always one this store can post.
+    if (column === "gst_percent") {
+      const rate = Number(row.gst_percent);
+      const slabs = GST_SLABS.includes(rate) ? GST_SLABS : [...GST_SLABS, rate];
+      return (
+        <select
+          data-cell-edit={`${rowIndex}-${column}`}
+          value={String(rate)}
+          onChange={(event) => {
+            engine.setCellValue(event.target.value);
+            bump();
+          }}
+          onBlur={() => {
+            engine.commitEdit();
+            bump();
+          }}
+          className={`${common} text-center font-mono tabular-nums`}
+        >
+          {slabs.map((slab) => (
+            <option key={slab} value={String(slab)}>
+              {slab}%
+            </option>
+          ))}
+        </select>
+      );
+    }
+
+    if (column === "treatment" || column === "spread_method" || column === "itc_eligibility") {
+      const labels =
+        column === "treatment" ? TREATMENT_LABELS : column === "spread_method" ? SPREAD_LABELS : ITC_LABELS;
+      return (
+        <select
+          data-cell-edit={`${rowIndex}-${column}`}
+          value={String(row[column])}
+          onChange={(event) => {
+            engine.setCellValue(event.target.value);
+            bump();
+          }}
+          onBlur={() => {
+            engine.commitEdit();
+            bump();
+          }}
+          className={common}
+        >
+          {Object.entries(labels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      );
+    }
+
+    // Flags are tick boxes: Space still flips the cell when it is closed, and Enter opens it.
+    if (column === "is_rcm" || column === "paid_separately") {
+      return (
+        <span className="flex items-center justify-center py-1">
+          <input
+            type="checkbox"
+            data-cell-edit={`${rowIndex}-${column}`}
+            checked={row[column]}
+            aria-label={column === "is_rcm" ? "Reverse charge" : "Paid separately"}
+            onChange={(event) => toggleFlag(column, event.target.checked)}
+            onBlur={() => {
+              engine.commitEdit();
+              bump();
+            }}
+            className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+          />
+        </span>
+      );
+    }
+
+    // The payee only exists once the row is paid separately, so the box stays readable but not
+    // typeable until then — ticking the flag is what turns it on.
+    const locked = column === "paid_to_label" && !row.paid_separately;
 
     return (
+      // Uncontrolled on purpose: a word is only valid once its last letter is keyed ("PACKNG"...
+      // "PACKING"), so driving the box from the row would rub out every keystroke until then.
       <input
         data-cell-edit={`${rowIndex}-${column}`}
-        type={column === "amount" || column === "gst_percent" ? "number" : "text"}
+        type={engine.columnDef(column).kind === "number" ? "number" : "text"}
         step={column === "amount" ? "0.01" : "any"}
-        value={value as string | number}
+        defaultValue={chargeEditText(row, column)}
         onChange={(event) => {
           engine.setCellValue(event.target.value);
           bump();
         }}
+        onFocus={(event) => event.currentTarget.select()}
+        // The click that opens the box places its caret after focus ran, which would leave the
+        // first keystroke appending instead of replacing; selecting here runs after that caret.
+        onClick={(event) => event.currentTarget.select()}
         onBlur={() => {
           engine.commitEdit();
           bump();
         }}
-        className={`${common} ${column === "amount" ? "text-right font-mono tabular-nums" : ""}`}
+        readOnly={locked}
+        aria-disabled={locked}
+        title={locked ? "Tick Paid separately first" : undefined}
+        className={`${common} ${column === "amount" ? "text-right font-mono tabular-nums" : ""} ${
+          locked ? "cursor-not-allowed bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]" : ""
+        }`}
       />
     );
   };
@@ -206,39 +464,59 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-border-main bg-canvas text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+          <table role="grid" aria-label="Supplier bill charges" className="w-full text-left text-xs">
+            <thead className="sticky top-0 z-10 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]">
               <tr>
-                <th className="w-10 px-2 py-2 text-center">#</th>
+                <th className="w-10 px-2.5 py-2 text-center text-[11px] font-bold uppercase tracking-wider">#</th>
                 {engine.columns.map((column) => (
-                  <th key={column.key} className={`px-2 py-2 ${WIDTHS[column.key]}`} title={column.hint}>
+                  <th
+                    key={column.key}
+                    className={`px-2.5 py-2 text-[11px] font-bold uppercase tracking-wider ${WIDTHS[column.key]} ${ALIGN[column.key]}`}
+                    title={column.hint}
+                  >
                     {column.label}
                   </th>
                 ))}
-                <th className="w-16 px-2 py-2 text-center">Remove</th>
+                <th className="w-16 px-2.5 py-2 text-center text-[11px] font-bold uppercase tracking-wider">Remove</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-[var(--color-border-subtle)]">
               {engine.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={engine.columns.length + 2} className="py-10 text-center text-text-muted">
-                    Press{" "}
-                    <kbd className="rounded border border-border-main bg-canvas px-1 font-mono">
-                      {shortcutLabel("chargeAddRow", "modal")}
-                    </kbd>{" "}
-                    to add the first charge.
+                  <td colSpan={engine.columns.length + 2} className="py-12 text-center text-[var(--color-text-muted)]">
+                    <span className="mx-auto mb-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                      <Plus className="h-4 w-4" />
+                    </span>
+                    <p className="font-semibold text-xs text-[var(--color-text)]">No charges on this bill yet</p>
+                    <p className="mt-0.5 text-[11px]">
+                      Press{" "}
+                      <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-1 font-mono">
+                        {shortcutLabel("chargeAddRow", "modal")}
+                      </kbd>{" "}
+                      to add the first charge.
+                    </p>
                   </td>
                 </tr>
               ) : (
                 engine.rows.map((row, rowIndex) => (
-                  <tr key={row.external_id || rowIndex}>
-                    <td className="px-2 py-1.5 text-center font-mono text-[10px] text-text-muted">{rowIndex + 1}</td>
+                  <tr
+                    key={row.external_id || rowIndex}
+                    className={
+                      rowIndex === engine.activeRowIndex
+                        ? "bg-[var(--color-accent-soft)]/20 ring-1 ring-inset ring-[var(--color-accent)]/50"
+                        : "hover:bg-[var(--color-surface-hover)]"
+                    }
+                  >
+                    <td className="px-2.5 py-2 text-center font-mono text-[11px] text-[var(--color-text-muted)] select-none">
+                      {rowIndex + 1}
+                    </td>
                     {engine.columns.map((column) => {
                       const isActive = engine.activeRowIndex === rowIndex && engine.activeColumn === column.key;
-                      const isEditing = isActive && engine.editing && column.kind !== "cycle";
+                      const isEditing = isActive && engine.editing;
                       const head = column.key === "head_code" ? engine.findHead(row.head_code) : null;
+                      const text = chargeCellText(row, column.key);
                       return (
-                        <td key={column.key} className="px-1 py-1">
+                        <td key={column.key} className="px-2 py-1">
                           {isEditing ? (
                             editor(row, rowIndex, column.key)
                           ) : (
@@ -247,17 +525,15 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                               tabIndex={0}
                               onClick={() => cellClick(rowIndex, column.key)}
                               title={head ? `${head.name} · SAC ${head.sac_code || "—"}` : column.hint}
-                              className={`truncate rounded px-1.5 py-1 ${
-                                isActive ? "bg-accent-soft ring-1 ring-accent" : ""
+                              className={`truncate rounded-[3px] px-1.5 py-1 ${ALIGN[column.key]} ${
+                                MONO_CELLS.includes(column.key) ? "font-mono tabular-nums" : ""
                               } ${
-                                column.kind === "cycle" ? "cursor-pointer text-text-main" : "text-text-main"
-                              } ${
-                                column.key === "amount" || column.key === "gst_percent"
-                                  ? "text-right font-mono tabular-nums"
+                                isActive
+                                  ? "ring-2 ring-inset ring-[var(--color-accent)] bg-[var(--color-accent-soft)]/40 font-bold shadow-2xs"
                                   : ""
-                              }`}
+                              } ${text ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)] opacity-50"}`}
                             >
-                              {chargeCellText(row, column.key) || "—"}
+                              {text || "—"}
                             </div>
                           )}
                         </td>
@@ -271,7 +547,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                           engine.deleteActiveRow();
                           bump();
                         }}
-                        className="rounded p-1 text-text-muted hover:bg-status-danger/10 hover:text-status-danger"
+                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] cursor-pointer transition-colors"
                         title={shortcutLabel("chargeDeleteRow", "modal")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -282,6 +558,8 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
               )}
             </tbody>
           </table>
+          {/* The permanent add row, painted like the Particulars draft row: an accent '+' line
+              pinned under the grid rather than a detached button. */}
           <button
             type="button"
             data-cell-entry="true"
@@ -289,11 +567,13 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
               engine.addRow();
               bump();
             }}
-            className="m-3 flex items-center gap-1.5 rounded-btn border border-dashed border-border-main px-3 py-1.5 text-xs font-medium text-text-muted hover:border-accent hover:text-accent"
+            className="sticky bottom-0 flex w-full items-center gap-2 border-t-2 border-[var(--color-accent)]/40 bg-[var(--color-surface)] px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-accent)] shadow-[0_-2px_8px_rgba(0,0,0,0.06)] hover:bg-[var(--color-surface-hover)]"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-accent-soft)] font-bold text-[var(--color-accent)]">
+              <Plus className="h-3 w-3" />
+            </span>
             <span>Add charge</span>
-            <kbd className="rounded border border-border-main bg-canvas px-1 text-[10px] font-bold">
+            <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-1 text-[10px] font-bold text-[var(--color-text-muted)]">
               {shortcutLabel("chargeAddRow", "modal")}
             </kbd>
           </button>

@@ -51,6 +51,9 @@ export interface MigrationStats {
   debit_notes?: number;
   guessed_rates?: number;
   unlinked?: number;
+  linked_by_handle?: number;
+  parties_created?: number;
+  blank_trade_rates?: number;
   errors?: string[];
   is_dry_run?: boolean;
 }

@@ -4,9 +4,6 @@ const STORAGE_KEY = "lamsuite_workspace_settings";
 
 let inMemoryStore: Record<string, string> = {};
 
-let systemThemeMediaQuery: MediaQueryList | null = null;
-let systemThemeListener: ((e: MediaQueryListEvent) => void) | null = null;
-
 function safeGetItem(key: string): string | null {
   try {
     if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
@@ -41,49 +38,14 @@ export function clearWorkspaceMemoryCache(): void {
 }
 
 /**
- * Apply the theme (light, dark, or system) to document.documentElement
+ * Dark mode is disabled product-wide: whatever theme is requested or stored,
+ * the workspace always renders in the light palette.
  */
-export function applyWorkspaceTheme(theme: "light" | "dark" | "system"): void {
+export function applyWorkspaceTheme(_theme?: "light" | "dark" | "system"): void {
   if (typeof document === "undefined" || !document.documentElement) return;
   const root = document.documentElement;
-
-  // Remove existing system listener if any
-  if (systemThemeMediaQuery && systemThemeListener) {
-    systemThemeMediaQuery.removeEventListener("change", systemThemeListener);
-    systemThemeListener = null;
-  }
-
-  if (theme === "dark") {
-    root.classList.add("dark");
-    root.style.colorScheme = "dark";
-  } else if (theme === "light") {
-    root.classList.remove("dark");
-    root.style.colorScheme = "light";
-  } else {
-    // System Theme
-    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-      systemThemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      const applySystem = (isDark: boolean) => {
-        if (isDark) {
-          root.classList.add("dark");
-          root.style.colorScheme = "dark";
-        } else {
-          root.classList.remove("dark");
-          root.style.colorScheme = "light";
-        }
-      };
-
-      applySystem(systemThemeMediaQuery.matches);
-
-      systemThemeListener = (e: MediaQueryListEvent) => {
-        applySystem(e.matches);
-      };
-      systemThemeMediaQuery.addEventListener("change", systemThemeListener);
-    } else {
-      root.classList.remove("dark");
-      root.style.colorScheme = "light";
-    }
-  }
+  root.classList.remove("dark");
+  root.style.colorScheme = "light";
 }
 
 /**
@@ -141,7 +103,7 @@ export function getCachedWorkspaceSettings(): WorkspaceSettings {
   }
 
   return {
-    theme: "system",
+    theme: "light",
     density: "comfortable",
     fontSize: "base",
     notificationsEnabled: true,

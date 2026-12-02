@@ -87,7 +87,7 @@ export const getItemTool: ToolDefinition = {
     summary += `- **HSN Code**: ${item.hsn_sac_code || "3004"}\n`;
     summary += `- **GST Rate**: ${item.gst_percent}%\n`;
     summary += `- **MRP**: ${formatINR(item.mrp)} | **Selling Rate**: ${formatINR(item.sel_rate)}\n`;
-    if (item.ptr) summary += `- **PTR**: ${formatINR(item.ptr)} | **PTS**: ${formatINR(item.pts || 0)}\n`;
+    if (item.ptr || item.ptss) summary += `- **PTR**: ${formatINR(item.ptr || 0)} | **PTS**: ${formatINR(item.pts || 0)} | **PTSS**: ${formatINR(item.ptss || 0)}\n`;
     summary += `- **Current Stock**: ${item.current_stock ?? 0} (Reorder Level: ${item.reorder_level ?? 10})\n`;
     summary += `- **Location**: ${item.rack_location || "RACK-1"} / ${item.shelf_location || "SHELF-1"}\n\n`;
 

@@ -42,6 +42,7 @@ import {
   AVAILABLE_PRINT_COLUMNS,
 } from "../lib/printing/printingEngine";
 import { whatsappService } from "../lib/integrations/whatsappService";
+import { WhatsAppDispatchDialog } from "./WhatsAppDispatchDialog";
 import {
   printerManagerService,
   SystemPrinterInfo,
@@ -152,7 +153,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const [printerProfile, setPrinterProfile] = useState<PrinterProfileConfig | null>(null);
   const [isTestingPrinter, setIsTestingPrinter] = useState<boolean>(false);
   const [lastPrintJob, setLastPrintJob] = useState<PrintJobRecord | null>(null);
-  const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
+  const [isWhatsAppDialogOpen, setIsWhatsAppDialogOpen] = useState<boolean>(false);
 
   // Print Format & Layout State
   const [paperSize, setPaperSize] = useState<PaperSize>(initialFormat || (settings.printing.paperSize as PaperSize) || "a4");
@@ -902,6 +903,20 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       setStatusMessage({ text: `Test print failed: ${err.message}`, type: "error" });
     } finally {
       setIsTestingPrinter(false);
+    }
+  };
+
+  const sendWhatsAppTo = async (phone: string) => {
+    const printData = data as InvoicePrintData;
+    try {
+      const res = await whatsappService.dispatchInvoice(phone, printData);
+      if (res.success) {
+        setStatusMessage({ text: `Invoice #${printData.invoice_number} sent to ${phone} via WhatsApp!`, type: "success" });
+        return { success: true as const };
+      }
+      return { success: false as const, error: res.error || "Failed to dispatch WhatsApp bill via OpenWA." };
+    } catch (err: any) {
+      return { success: false as const, error: err?.message || "WhatsApp dispatch error via OpenWA." };
     }
   };
 
@@ -2043,31 +2058,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={isSendingWhatsApp}
-                        onClick={async () => {
-                          const phone = customerPhone || data.customer_phone || "";
-                          if (!phone.trim()) {
-                            setStatusMessage({ text: "Please enter customer mobile number to dispatch via WhatsApp.", type: "error" });
-                            return;
-                          }
-                          setIsSendingWhatsApp(true);
-                          try {
-                            const res = await whatsappService.dispatchInvoice(phone, data as InvoicePrintData);
-                            if (res.success) {
-                              setStatusMessage({ text: `Invoice #${data.invoice_number} sent successfully via WhatsApp!`, type: "success" });
-                            } else {
-                              setStatusMessage({ text: res.error || "Failed to dispatch WhatsApp bill via OpenWA.", type: "error" });
-                            }
-                          } catch (err: any) {
-                            setStatusMessage({ text: err?.message || "WhatsApp dispatch error via OpenWA.", type: "error" });
-                          } finally {
-                            setIsSendingWhatsApp(false);
-                          }
-                        }}
-                        className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        onClick={() => setIsWhatsAppDialogOpen(true)}
+                        className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow flex items-center justify-center gap-1.5"
                       >
-                        <Smartphone className={`w-3.5 h-3.5 ${isSendingWhatsApp ? "animate-spin" : ""}`} />
-                        <span>{isSendingWhatsApp ? "Sending..." : "Send via WhatsApp"}</span>
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Send via WhatsApp</span>
                       </button>
                       <button
                         type="button"
@@ -2201,6 +2196,14 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           </div>
         </div>
       )}
+
+      <WhatsAppDispatchDialog
+        isOpen={isWhatsAppDialogOpen}
+        invoiceNumber={data.invoice_number}
+        customerPhone={customerPhone || data.customer_phone}
+        onClose={() => setIsWhatsAppDialogOpen(false)}
+        onSend={sendWhatsAppTo}
+      />
     </div>
   );
 };

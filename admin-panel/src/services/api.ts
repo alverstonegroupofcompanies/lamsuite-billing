@@ -47,6 +47,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Controllers are not consistent: most use `message`, the approval endpoints use `error`. */
+export function errorText(data: any, status: number): string {
+  return data?.message || data?.error || `HTTP Error ${status}`;
+}
+
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
@@ -109,7 +114,7 @@ export async function apiRequest<T = any>(
       localStorage.removeItem("admin_token");
       window.dispatchEvent(new CustomEvent("session_expired", { detail: data }));
     }
-    throw new ApiError(data?.message || `HTTP Error ${response.status}`, response.status, data);
+    throw new ApiError(errorText(data, response.status), response.status, data);
   }
 
   return data as T;
@@ -131,14 +136,13 @@ export async function downloadFile(endpoint: string, fallbackName: string): Prom
   const response = await fetch(url, { headers });
 
   if (!response.ok) {
-    let message = `HTTP Error ${response.status}`;
+    let data: any;
     try {
-      const data = await response.json();
-      message = data?.message || message;
+      data = await response.json();
     } catch {
       // non-JSON error body
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(errorText(data, response.status), response.status, data);
   }
 
   const disposition = response.headers.get("content-disposition") || "";
