@@ -156,13 +156,25 @@ describe("Counter claim path (CNT-006, CNT-013)", () => {
       await refusal(422, "That activation code is not valid here. Ask the store owner for a current counter code.")
     );
 
-    await expect(storeDeviceService.claimCounter("LAM-C01-DEAD-BEEF")).rejects.toThrow(/not valid here/);
+    await expect(storeDeviceService.claimCounter("LAM-C01-0000000000000000-0000000000000000")).rejects.toThrow(/not valid here/);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     expect(await invokeCommand("secure_store_get", { key: "device_token" })).toBeNull();
     expect(await invokeCommand("secure_store_get", { key: "store_device_profile" })).toBeNull();
     expect(await sqliteStorage.findAll<any>("store_counters")).toHaveLength(0);
     expect(await storeDeviceService.isDeviceRegistered()).toBe(false);
+  });
+
+  it("refuses a short paste before it can spend an attempt on the server", async () => {
+    const fetchSpy = vi.spyOn(global, "fetch");
+
+    // The 40-character string that locked a workstation: the last hex group is
+    // one character short of what the panel mints.
+    await expect(
+      storeDeviceService.claimCounter("LAM-C02-9FB4C45578D5C08C-AA8CEE31018DCEE")
+    ).rejects.toThrow(/incomplete/);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("says plainly when the counter is already on another workstation", async () => {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.3 — 2026-12-03
+
+### A short activation code is refused before it can lock the workstation
+
+A counter code is 41 characters — `LAM-C02-`, then two 16-character hex groups — but the setup
+screen sent whatever was typed, and the server answers every unknown string with the same "not
+valid here" while counting it as a failed attempt. Five of those lock the workstation for 15
+minutes, so a code pasted one character short locked itself out and the correct code could not be
+tried afterwards. The till now checks the shape before it calls the server: a truncated or
+mistyped code is refused on the screen with "That activation code looks incomplete…" and no
+attempt is recorded. Codes carrying the pre-2.1.2 eight-character suffix still pass while the
+server honours them. The panel's activation-code dialog gains a Copy button that writes the whole
+code to the clipboard and confirms with "Copied", so the 41 characters no longer have to be
+selected by hand. Tests: the till claim suite covers the short paste with no request sent, the
+counters page covers the copy; frontend (1536) and admin panel (140) suites pass with `tsc` clean
+in both.
+
 ## 2.5.2 — 2026-12-03
 
 ### A barcode clash no longer kills the dry run

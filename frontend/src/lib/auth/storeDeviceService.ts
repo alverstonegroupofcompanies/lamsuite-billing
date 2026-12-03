@@ -100,12 +100,22 @@ export function counterSequenceKey(
  */
 export const RETIRED_TOKEN_KEY = "retired_device_token";
 
+/**
+ * CNT-006: what the panel mints — two 16-hex groups, or the eight-character
+ * suffix of codes issued before v2.1.2 that the server still honours until
+ * they expire. A short paste is refused here so it cannot spend one of the
+ * five attempts that lock the workstation for 15 minutes.
+ */
+const CLAIM_CODE_SHAPE = /^LAM-[A-Z0-9]*-(?:[0-9A-F]{16}-[0-9A-F]{16}|[0-9A-F]{16}-[0-9A-F]{8})$/;
+
 export function extractClaimCode(input: string): string {
   const raw = String(input ?? "").trim();
 
   if (!raw) {
     throw new Error("Enter the counter activation code from the store owner.");
   }
+
+  let code = raw.toUpperCase();
 
   if (raw.startsWith("{")) {
     let payload: any = null;
@@ -114,13 +124,19 @@ export function extractClaimCode(input: string): string {
     } catch (_) {
       payload = null;
     }
-    if (payload?.kind === "lam_suite_counter_claim" && String(payload.code ?? "").trim()) {
-      return String(payload.code).trim().toUpperCase();
+    if (payload?.kind !== "lam_suite_counter_claim" || !String(payload.code ?? "").trim()) {
+      throw new Error("That QR is not a LamSuite counter activation code.");
     }
-    throw new Error("That QR is not a LamSuite counter activation code.");
+    code = String(payload.code).trim().toUpperCase();
   }
 
-  return raw.toUpperCase();
+  if (!CLAIM_CODE_SHAPE.test(code)) {
+    throw new Error(
+      "That activation code looks incomplete. A counter code is 41 characters long — copy the whole code from the store owner."
+    );
+  }
+
+  return code;
 }
 
 export class StoreDeviceService {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CountersPage } from "./CountersPage";
 import { formatDateTime } from "../utils/formatters";
@@ -433,6 +433,23 @@ describe("Admin panel counters page (CNT-009)", () => {
 
     const issued = calls.find((c) => c.method === "POST" && /\/activation-code$/.test(c.url));
     expect(issued?.url).toContain("/admin/counters/4/activation-code");
+  });
+
+  it("copies the issued code whole, so it never has to be retyped", async () => {
+    installApi(liveState().handlers);
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value: string) => { written.push(value); } },
+    });
+    await renderPage();
+
+    fireEvent.click(within(counterCard("Dock Counter")).getByRole("button", { name: /generate code/i }));
+    const panel = await screen.findByRole("dialog", { name: /activation code/i });
+    fireEvent.click(within(panel).getByRole("button", { name: /^copy$/i }));
+
+    await waitFor(() => expect(written).toEqual([RAW_CODE]));
+    expect(within(panel).getByRole("button", { name: /^copied$/i })).toBeInTheDocument();
   });
 
   it("re-issues a code for the counter that is already working", async () => {

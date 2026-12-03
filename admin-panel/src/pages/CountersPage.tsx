@@ -19,6 +19,8 @@ import {
   AlertTriangle,
   ListChecks,
   ShieldCheck,
+  Copy,
+  Check,
 } from "lucide-react";
 
 const QRCodeLib: any = (QRCodeModule as any).default || QRCodeModule;
@@ -241,6 +243,7 @@ export const CountersPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
 
   const [issued, setIssued] = useState<{ counter: AdminCounter; reply: ActivationCodeReply } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [codes, setCodes] = useState<{ counter: AdminCounter; rows: ActivationCodeRow[] } | null>(null);
   const [retire, setRetire] = useState<{ counter: AdminCounter; message: string } | null>(null);
   const [pinDialog, setPinDialog] = useState<AdminCounter | null>(null);
@@ -374,10 +377,28 @@ export const CountersPage: React.FC = () => {
     setError(null);
     try {
       const reply = await api.post<ActivationCodeReply>(path);
+      setCopiedCode(false);
       setIssued({ counter, reply });
       await fetchCounters();
     } catch (err: any) {
       setError(err?.message || "The activation code could not be issued.");
+    }
+  };
+
+  const closeIssued = () => {
+    setIssued(null);
+    setCopiedCode(false);
+  };
+
+  /** The code is 41 characters: copying it whole is what keeps it typed intact. */
+  const copyIssuedCode = async () => {
+    if (!issued) return;
+    try {
+      await navigator.clipboard.writeText(issued.reply.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      setError("The code could not be copied automatically. Select it and copy it manually.");
     }
   };
 
@@ -990,14 +1011,24 @@ export const CountersPage: React.FC = () => {
       )}
 
       {issued && (
-        <Dialog label={`Activation code for ${issued.counter.counter_name}`} onClose={() => setIssued(null)}>
+        <Dialog label={`Activation code for ${issued.counter.counter_name}`} onClose={closeIssued}>
           <div className="space-y-3">
             <p className="text-sm font-bold text-slate-900 dark:text-white">
               {issued.reply.message || "Show or send this code once. It cannot be retrieved again."}
             </p>
-            <code className="block break-all font-mono text-sm bg-slate-100 dark:bg-slate-800 rounded-lg p-3 text-slate-900 dark:text-white">
-              {issued.reply.code}
-            </code>
+            <div className="flex items-start gap-2">
+              <code className="block flex-1 break-all font-mono text-sm bg-slate-100 dark:bg-slate-800 rounded-lg p-3 text-slate-900 dark:text-white">
+                {issued.reply.code}
+              </code>
+              <button
+                type="button"
+                onClick={copyIssuedCode}
+                className="shrink-0 flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                {copiedCode ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+                {copiedCode ? "Copied" : "Copy"}
+              </button>
+            </div>
             {issued.reply.qr_payload && (
               <div
                 className="flex justify-center"
@@ -1013,7 +1044,7 @@ export const CountersPage: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => setIssued(null)}
+                onClick={closeIssued}
                 className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white"
               >
                 Done — hide this code

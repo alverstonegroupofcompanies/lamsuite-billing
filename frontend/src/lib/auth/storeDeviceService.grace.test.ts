@@ -218,7 +218,7 @@ describe("Counter grace clock at the till (CNT-011)", () => {
       )
     );
 
-    await storeDeviceService.claimCounter("LSC-ABC123");
+    await storeDeviceService.claimCounter("LAM-C01-1111222233334444-AAAA555566667777");
 
     const state = counterGraceService.state("15");
     expect(state.allowed).toBe(true);
