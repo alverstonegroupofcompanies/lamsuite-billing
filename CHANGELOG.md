@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.2 — 2026-12-03
+
+### A barcode clash no longer kills the dry run
+
+The migration hub files a notice on `migration_unresolved_items` when two source products claim the
+same barcode, and that notice quotes the full product name and both barcodes. The `reason` column
+was `VARCHAR(255)`, so on MySQL in strict mode a long name such as the Lakmé collection product made
+the insert fail with `SQLSTATE[22001] … Data too long for column 'reason'`, and the whole dry run
+aborted over a duplicate the pipeline was designed to keep and report. SQLite, where the suites run,
+does not enforce column length, so no test could see it. A new migration widens `reason` to `TEXT`;
+the `tax_mode` notice, which sat just under the limit, is covered by the same change. Tests: a
+pipeline test runs the clash with a long product name and asserts the notice is filed whole and the
+column is `text`; the backend suite (1479) passes with one pre-existing skip.
+
 ## 2.5.1 — 2026-12-03
 
 ### A pulled party reaches the bill list as a number

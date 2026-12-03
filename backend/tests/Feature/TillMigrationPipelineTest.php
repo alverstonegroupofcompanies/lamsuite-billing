@@ -14,6 +14,7 @@ use App\Models\Store;
 use App\Support\Counter\CounterProfile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -353,6 +354,61 @@ class TillMigrationPipelineTest extends TestCase
         $this->assertSame(1, MigrationUnresolvedItem::where('migration_run_uuid', $res->json('data.run.run_uuid'))
             ->where('entity_type', 'product_barcode')
             ->count());
+    }
+
+    public function test_a_barcode_already_held_by_an_existing_product_does_not_abort_the_run(): void
+    {
+        $this->fakeDisk();
+        Product::create([
+            'store_id' => $this->store->id,
+            'name' => 'Already Here',
+            'barcode' => '8901111222233',
+            'mrp' => 10,
+            'sel_rate' => 10,
+        ]);
+        $ref = $this->uploadBundle($this->bundle());
+
+        $res = $this->tillPost('/api/till/migrations/start', [
+            'source_type' => 'file',
+            'config' => ['bundle_ref' => $ref],
+        ])->assertOk();
+
+        $this->assertSame('completed', $res->json('data.run.status'));
+        $this->assertSame('8901111222233', Product::where('store_id', $this->store->id)
+            ->where('name', 'Already Here')->value('barcode'));
+        $this->assertSame('8901111222233-61', Product::where('store_id', $this->store->id)
+            ->where('name', 'Crocin 650 Tablet')->value('barcode'));
+    }
+
+    public function test_a_clash_notice_for_a_long_product_name_is_filed_whole(): void
+    {
+        // MySQL strict mode refused the insert with SQLSTATE 22001 when this notice overflowed
+        // the 255-character reason column, losing the dry run over one duplicated barcode.
+        $this->assertSame('text', Schema::getColumnType('migration_unresolved_items', 'reason'));
+
+        $this->fakeDisk();
+        $longName = 'LAKME SKIN PERFEOT COLLECTION PEACH MILK GEL MOISTURISER 2% PRO CERAMIDE 25G';
+        $bundle = $this->bundle();
+        $bundle['products'][] = [
+            'id' => 62,
+            'name' => $longName,
+            'barcode' => '8901111222233',
+            'mrp' => 36.00,
+        ];
+        $ref = $this->uploadBundle($bundle);
+
+        $res = $this->tillPost('/api/till/migrations/start', [
+            'source_type' => 'file',
+            'config' => ['bundle_ref' => $ref],
+        ])->assertOk();
+
+        $reason = MigrationUnresolvedItem::where('migration_run_uuid', $res->json('data.run.run_uuid'))
+            ->where('entity_type', 'product_barcode')
+            ->value('reason');
+
+        $this->assertIsString($reason);
+        $this->assertGreaterThan(255, strlen($reason));
+        $this->assertStringContainsString($longName, $reason);
     }
 
     public function test_a_client_named_server_path_is_never_handed_to_the_reader(): void
