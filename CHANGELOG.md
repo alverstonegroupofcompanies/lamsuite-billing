@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.1 — 2026-12-03
+
+### A pulled party reaches the bill list as a number
+
+The Party model casts `credit_limit` as `decimal:2`, so the change feed and the legacy pull hand the
+till `"5000.00"` rather than `5000`; the pull applies payloads verbatim, and the Masters party list
+and the POS credit panel call `toFixed` on the value, so a store with any pulled party threw
+`TypeError: pty.credit_limit.toFixed is not a function` and the screen fell to its error boundary.
+The parties store now coerces `credit_limit`, `outstanding_balance`, `current_balance` and
+`opening_balance` at its read boundary, which also repairs rows already cached as strings without
+re-syncing. The settlement modal derives its balance and limit numerically as well, because a held
+bill persists its customer payload as stored. Tests: the parties-store suite covers a pulled
+string-decimal row; till masters, sync and page suites (249) pass with `tsc` clean.
+
 ## 2.5.0 — 2026-12-02
 
 ### A sub-stockist rate, a line you can re-point, and a stock override you have to turn on

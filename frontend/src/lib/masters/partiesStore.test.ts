@@ -61,6 +61,25 @@ describe("PartiesStore & Statutory Validators (MST-003, MST-004, MST-005)", () =
       expect(bySecondary?.id).toBe("cust_ravi");
     });
 
+    it("hands decimal strings from a server pull to callers as numbers", async () => {
+      await sqliteStorage.insertRecord("customers", "cust_pulled", {
+        id: "cust_pulled",
+        name: "Pulled Party",
+        phone: "9876543210",
+        credit_limit: "5000.00",
+        outstanding_balance: "1250.50",
+        is_active: true,
+      });
+
+      const byId = await partiesStore.getCustomerById("cust_pulled");
+      expect(byId?.credit_limit).toBe(5000);
+      expect(byId?.outstanding_balance).toBe(1250.5);
+
+      const party = (await partiesStore.getAllParties()).find((p) => p.id === "cust_pulled");
+      expect(party?.credit_limit).toBe(5000);
+      expect(party?.outstanding_balance).toBe(1250.5);
+    });
+
     it("persists doctor with Medical Registration Number", async () => {
       const doctor: Doctor = {
         id: "doc_menon",

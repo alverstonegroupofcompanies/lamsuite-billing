@@ -5008,6 +5008,9 @@ export const PosBillingPage: React.FC = () => {
         }
         const upiLine = tenders.find((t) => t.mode === "UPI" && t.amount > 0);
         const creditLine = tenders.find((t) => t.mode === "Credit" && t.amount > 0);
+        // A recalled held bill carries its customer as stored, which may hold server decimal strings.
+        const customerBalance = Number(selectedCustomer?.current_balance ?? selectedCustomer?.outstanding_balance) || 0;
+        const customerCreditLimit = Number(selectedCustomer?.credit_limit) || 0;
         const hasNamedCustomer = Boolean(selectedCustomer || (customerName && customerName.trim() !== "Walk-in Customer"));
         // Same list, same order, as the settlement keys: the button numbers are positions here.
         const availableModes = enabledTenderModes(rawModes);
@@ -5674,19 +5677,19 @@ export const PosBillingPage: React.FC = () => {
                         <div>
                           <span className="text-slate-500 block">Current Balance</span>
                           <span className="font-bold text-slate-800">
-                            ₹ {(selectedCustomer?.current_balance ?? selectedCustomer?.outstanding_balance ?? 0).toFixed(2)}
+                            ₹ {customerBalance.toFixed(2)}
                           </span>
                         </div>
                         <div>
                           <span className="text-slate-500 block">Credit Limit</span>
                           <span className="font-bold text-slate-800">
-                            {selectedCustomer?.credit_limit ? `₹ ${selectedCustomer.credit_limit.toFixed(2)}` : "No limit"}
+                            {customerCreditLimit > 0 ? `₹ ${customerCreditLimit.toFixed(2)}` : "No limit"}
                           </span>
                         </div>
                         <div>
                           <span className="text-slate-500 block">New Balance After Sale</span>
                           <span className="font-bold text-amber-950">
-                            ₹ {((selectedCustomer?.current_balance ?? selectedCustomer?.outstanding_balance ?? 0) + creditLine.amount).toFixed(2)}
+                            ₹ {(customerBalance + creditLine.amount).toFixed(2)}
                           </span>
                         </div>
                       </div>

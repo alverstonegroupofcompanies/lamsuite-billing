@@ -106,6 +106,22 @@ export function isValidIndianPhone(phone: string): boolean {
   return /^[6-9]\d{9}$/.test(clean);
 }
 
+/**
+ * The server casts decimal columns to strings ("5000.00"), and pulled rows are
+ * stored as-is, so screens must never be handed these fields as strings: they
+ * call toFixed on them.
+ */
+function normalizeMoneyFields<T extends object>(row: T): T {
+  const out: Record<string, unknown> = { ...(row as Record<string, unknown>) };
+  for (const field of ["credit_limit", "outstanding_balance", "current_balance", "opening_balance"]) {
+    const raw = out[field];
+    if (raw === undefined || raw === null || raw === "") continue;
+    const n = Number(raw);
+    if (Number.isFinite(n)) out[field] = n;
+  }
+  return out as T;
+}
+
 export class PartiesStore {
   async upsertCustomer(customer: Customer): Promise<void> {
     await sqliteStorage.insertRecord("customers", customer.id, customer as unknown as Record<string, unknown>);
@@ -114,14 +130,15 @@ export class PartiesStore {
   async getCustomerById(id: string): Promise<Customer | null> {
     if (!id) return null;
     const direct = await sqliteStorage.findById<Customer>("customers", id);
-    if (direct) return direct;
+    if (direct) return normalizeMoneyFields(direct);
     const all = await this.getAllCustomers();
     const strId = String(id);
     return all.find((c) => String(c.id) === strId || String((c as any).server_id) === strId || String((c as any).external_id) === strId) || null;
   }
 
   async getAllCustomers(): Promise<Customer[]> {
-    return await sqliteStorage.findAll<Customer>("customers");
+    const customers = await sqliteStorage.findAll<Customer>("customers");
+    return customers.map(normalizeMoneyFields);
   }
 
   async findCustomerByPhone(phone: string): Promise<Customer | null> {
@@ -528,8 +545,8 @@ export class PartiesStore {
     const patients = await sqliteStorage.findAll<Patient>("patients");
 
     return [
-      ...customers.map((c) => ({ ...c, type: "customer" as const })),
-      ...suppliers.map((s) => ({ ...s, type: "supplier" as const })),
+      ...customers.map((c) => normalizeMoneyFields({ ...c, type: "customer" as const })),
+      ...suppliers.map((s) => normalizeMoneyFields({ ...s, type: "supplier" as const })),
       ...doctors.map((d) => ({ ...d, type: "doctor" as const })),
       ...patients.map((p) => ({ ...p, type: "patient" as const })),
     ];
