@@ -104,6 +104,7 @@ export class StoreRegistryService {
           } catch {}
         }
         this.isLoaded = true;
+        await this.healActiveStoreMirror();
         return this.registry;
       }
     } catch {
@@ -119,6 +120,7 @@ export class StoreRegistryService {
           if (Array.isArray(parsed.stores)) {
             this.registry = parsed;
             this.isLoaded = true;
+            await this.healActiveStoreMirror();
             return this.registry;
           }
         }
@@ -353,9 +355,38 @@ export class StoreRegistryService {
 
     const id = String(storeId);
 
-    const token = await invokeCommand<string | null>("secure_store_get", {
+    // The mirror may be the only copy left: a claim whose per-store write
+    // failed, or a reset that cleared the store keys while the flat pair
+    // survived. It may be repaired only when it names this store — a mirror
+    // naming another store is that store's credential, never this one's.
+    const flatProfileJson = await invokeCommand<string | null>("secure_store_get", {
+      key: "store_device_profile",
+    }).catch(() => null);
+    let flatStoreId: string | null = null;
+    if (flatProfileJson) {
+      try {
+        flatStoreId = String((JSON.parse(flatProfileJson) as StoreDeviceProfile).store_id ?? "");
+      } catch {
+        flatStoreId = null;
+      }
+    }
+    const flatBelongsToStore = flatStoreId !== null && flatStoreId === id;
+
+    let token = await invokeCommand<string | null>("secure_store_get", {
       key: `store:${id}:device_token`,
     }).catch(() => null);
+
+    if (!token && flatBelongsToStore) {
+      token = await invokeCommand<string | null>("secure_store_get", {
+        key: "device_token",
+      }).catch(() => null);
+      if (token) {
+        await invokeCommand("secure_store_set", {
+          key: `store:${id}:device_token`,
+          value: token,
+        }).catch(() => {});
+      }
+    }
 
     if (token) {
       await invokeCommand("secure_store_set", { key: "device_token", value: token }).catch(() => {});
@@ -367,6 +398,18 @@ export class StoreRegistryService {
     let profileJson = await invokeCommand<string | null>("secure_store_get", {
       key: `store:${id}:profile`,
     }).catch(() => null);
+
+    // The mirror's profile carries the real device UUID; a record-derived
+    // profile would invent one and break device validation.
+    if (!profileJson && flatBelongsToStore) {
+      profileJson = flatProfileJson;
+      if (profileJson) {
+        await invokeCommand("secure_store_set", {
+          key: `store:${id}:profile`,
+          value: profileJson,
+        }).catch(() => {});
+      }
+    }
 
     if (!profileJson && record) {
       profileJson = JSON.stringify(this.profileFromRecord(record));
@@ -390,6 +433,19 @@ export class StoreRegistryService {
       await invokeCommand("secure_store_delete", { key: "store_device_profile" }).catch(() => {});
       storeDeviceService.clearProfileCache();
     }
+  }
+
+  /**
+   * CNT-008: boot used to leave whatever the flat mirror held. A reset or a
+   * half-written claim could leave it empty while the open store's own key
+   * still held the credential, so every sync read went out anonymous until the
+   * next claim or switch. Restoring the mirror from the open store's key is the
+   * same write a switch already makes.
+   */
+  private async healActiveStoreMirror(): Promise<void> {
+    const active = this.getActiveStore() ?? (this.registry.stores.length === 1 ? this.registry.stores[0] : null);
+    if (!active) return;
+    await this.applyActiveIdentity(active.id, active).catch(() => {});
   }
 
   private profileFromRecord(target: RegisteredStoreRecord): StoreDeviceProfile {

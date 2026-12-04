@@ -168,21 +168,90 @@ export class StoreDeviceService {
    */
   async getDeviceAuthHeaders(): Promise<Record<string, string>> {
     const headers: Record<string, string> = {};
+
+    // The profile and the credential are read apart: a profile fault used to
+    // take the token down with it, and the server reads a request without one
+    // as an anonymous tenant read (401 "Device authentication token is
+    // required.").
+    let profile: StoreDeviceProfile | null = null;
     try {
-      const profile = await this.getDeviceProfile();
-      const token = await this.getDeviceToken();
-      if (token) headers["X-Device-Token"] = token;
-      if (profile?.device_uuid) headers["X-Device-UUID"] = profile.device_uuid;
-      // A local registry key ("store_main") is not a server store; sending it
-      // would be treated as a tenant-isolation violation.
-      if (profile?.store_id && !/^store_/i.test(String(profile.store_id))) {
-        headers["X-Store-Id"] = String(profile.store_id);
-        headers["Store-Id"] = String(profile.store_id);
-      }
+      profile = await this.getDeviceProfile();
     } catch (_) {
-      // Unregistered or secure store unavailable: callers proceed without headers.
+      // Fall through to the token reads; the store header is what is lost.
+    }
+
+    let token: string | null = null;
+    try {
+      token = await this.getDeviceToken();
+    } catch (_) {
+      token = null;
+    }
+    if (!token) token = await this.readActiveStoreToken();
+    if (!profile) profile = await this.readActiveStoreProfile();
+
+    if (token) headers["X-Device-Token"] = token;
+    if (profile?.device_uuid) headers["X-Device-UUID"] = profile.device_uuid;
+    // A local registry key ("store_main") is not a server store; sending it
+    // would be treated as a tenant-isolation violation.
+    if (profile?.store_id && !/^store_/i.test(String(profile.store_id))) {
+      headers["X-Store-Id"] = String(profile.store_id);
+      headers["Store-Id"] = String(profile.store_id);
     }
     return headers;
+  }
+
+  /**
+   * CNT-008: the store's own key is the durable copy of its credential; the
+   * flat `device_token` is only the mirror of whichever store is open. When
+   * the mirror is missing (a boot that could not restore it), the open
+   * store's key still answers — and repairing the mirror here keeps the
+   * validate path from reporting a locked vault over a lost copy.
+   */
+  private async readActiveStoreToken(): Promise<string | null> {
+    const storeId = this.activeStoreIdFromShell();
+    if (!storeId) return null;
+
+    const token = await invokeCommand<string | null>("secure_store_get", {
+      key: `store:${storeId}:device_token`,
+    }).catch(() => null);
+    if (token) {
+      await invokeCommand("secure_store_set", { key: "device_token", value: token }).catch(() => {});
+    }
+    return token;
+  }
+
+  /** The same repair for the profile half of the mirror. */
+  private async readActiveStoreProfile(): Promise<StoreDeviceProfile | null> {
+    const storeId = this.activeStoreIdFromShell();
+    if (!storeId) return null;
+
+    const json = await invokeCommand<string | null>("secure_store_get", {
+      key: `store:${storeId}:profile`,
+    }).catch(() => null);
+    if (!json) return null;
+
+    try {
+      const profile = JSON.parse(json) as StoreDeviceProfile;
+      await invokeCommand("secure_store_set", { key: "store_device_profile", value: json }).catch(() => {});
+      this.activeProfile = profile;
+      // Same follow-ups a profile read makes: the counter's series and its
+      // offline window belong to the counter this profile names.
+      await this.knownCounterSeries();
+      await this.knownGraceWindow();
+      return profile;
+    } catch {
+      return null;
+    }
+  }
+
+  private activeStoreIdFromShell(): string | null {
+    try {
+      return typeof window !== "undefined" && window.localStorage
+        ? window.localStorage.getItem("lamsuite_active_store_id")
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   async getDeviceProfile(): Promise<StoreDeviceProfile | null> {

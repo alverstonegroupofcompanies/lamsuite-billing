@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.4 — 2026-12-04
+
+### A till whose credential mirror was cleared reaches the store server again
+
+The counter credential is kept twice: `store:<id>:device_token` is the durable copy, and the flat
+`device_token` is only a mirror of whichever store the till is standing in. A store reset cleared
+the mirror and left the store's own key, and boot never re-applied it — so the workstation carried
+on looking normal ("Main Counter C02", bills still saved locally) while every sync read went out
+with no token at all, which the server answers 401 *Device authentication token is required.*
+The till showed `Sync problem: critical: Pull v2 HTTP 401…` and an "Out of date" badge until the
+next claim or store switch. Boot now restores the mirror from the open store's key, the reverse
+repair keeps a credential that only exists in the mirror, and the header builder reads the
+store's own key when the mirror is missing — so a pull is never anonymous mid-session. A mirror
+belonging to a *different* store is still discarded, never handed to the open one. Tests: a new
+`deviceCredentialMirror` suite covers all four cases and each one fails with its fix disabled;
+frontend (1540) passes with `tsc` clean.
+
 ## 2.5.3 — 2026-12-03
 
 ### A short activation code is refused before it can lock the workstation
