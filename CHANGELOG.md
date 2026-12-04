@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.5 — 2026-12-04
+
+### A pull asks as its store even when the shell has not marked the store active, and a conversion can reach the product master
+
+Two follow-ups. The credential mirror repair from 2.5.4 read the open store's key using the store
+id the shell keeps in `localStorage`; a till that reaches a pull before that marker is written — or
+one whose marker was never set — still went out with no `X-Device-Token` and was refused with 401
+*Device authentication token is required.* The store id a caller is already pulling for is now
+passed down as a hint, and the session validation reads the store's own key the same way instead of
+reporting an empty vault. Second: the pack/loose conversion dialog on a purchase line had "Update
+Product Master permanently" unticked, so a corrected strip-to-tablet ratio applied to the bill only
+and the same wrong ratio had to be fixed again on the next inward party. It is now ticked by
+default, and saving writes the unit names into the unit master and the ratio onto the product,
+saying so ("Saved to Master"); leaving it unticked keeps the earlier bill-only behaviour
+("This Bill"). Tests: the credential-mirror suite covers the hint and the validate path, and a new
+conversion suite covers the master write; frontend (1544) and admin panel (140) pass with `tsc`
+clean.
+
 ## 2.5.4 — 2026-12-04
 
 ### A till whose credential mirror was cleared reaches the store server again
