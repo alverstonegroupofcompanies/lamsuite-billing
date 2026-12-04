@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.5.8 — 2026-12-04
+
+### A reset or an update can no longer discard a bill that never reached the server
+
+The count of unsynced work only read the legacy `sync_queue`. An offline bill that sat in
+`invoices`, `purchase_documents`, `purchase_returns` or `sales_returns` with `sync_state` still
+`pending` — or one queued in `sync_queue_v2` — was invisible to it, so the danger-zone reset cleared
+tables holding transactions the store had never seen, and the updater's safety check gave a till a
+restart it should not have taken. One shared count now reads both queues and those four tables,
+de-duplicated so a bill listed in a queue and on its own row counts once. `resetLocalData` refuses
+while anything remains, naming how many, and Settings shows the refusal; the same number feeds the
+update warning and blocks the install. That gate is deliberately stricter than before: a till with a
+pending local document will not install an update until it has synced. Tests: a new `unsyncedGuard`
+suite covers the de-duplicated count and the refuse-then-allow-once-synced reset; frontend (1549)
+passes with `tsc` clean.
+
 ## 2.5.7 — 2026-12-04
 
 ### The inward entry number is a field the counter can correct

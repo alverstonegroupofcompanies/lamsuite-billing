@@ -5,6 +5,7 @@ import { deviceSessionService } from "../devices/deviceSessionService";
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { invokeCommand } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
+import { countUnsyncedOfflineRecords } from "../sync/unsyncedGuard";
 
 export type UpdateChannel = "stable" | "legacy_win7" | "beta";
 
@@ -572,14 +573,13 @@ class AutoUpdateService {
   }
 
   /**
-   * Check if there are unsynced items in SQLite sync_queue before allowing update
+   * Check if there are unsynced items in SQLite queues or local document tables before allowing update
    */
   public async getUnsyncedBillsCount(): Promise<number> {
     try {
-      const items = await sqliteStorage.findAll<any>("sync_queue");
-      return (items || []).filter((item: any) => item.status !== "synced").length;
+      return await countUnsyncedOfflineRecords();
     } catch (e) {
-      console.warn("[AutoUpdate] Failed checking sync_queue:", e);
+      console.warn("[AutoUpdate] Failed checking unsynced offline records:", e);
       return 0;
     }
   }

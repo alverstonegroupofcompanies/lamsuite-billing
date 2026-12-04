@@ -1911,10 +1911,23 @@ export class CompanySettingsService {
     this.currentSettings.enabled_menu_items = [...menuKeys];
   }
 
-  async resetLocalData(scope: "transactions_only" | "full_factory_reset"): Promise<{
+  async resetLocalData(
+    scope: "transactions_only" | "full_factory_reset",
+    force = false
+  ): Promise<{
     success: boolean;
     clearedTables: string[];
   }> {
+    if (!force) {
+      const { countUnsyncedOfflineRecords } = await import("../sync/unsyncedGuard");
+      const unsyncedCount = await countUnsyncedOfflineRecords();
+      if (unsyncedCount > 0) {
+        throw new Error(
+          `Cannot clear local data: ${unsyncedCount} offline transaction(s) have not synced with the server yet.`
+        );
+      }
+    }
+
     const cleared: string[] = [];
 
     const transactionTables = [
