@@ -1417,7 +1417,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       setIsPosting(true);
 
       const docInput: PurchaseDocumentInput = {
-        purchase_number: entryNumber && entryNumber !== "Loading..." && entryNumber !== "PB-NEW" ? entryNumber : undefined,
+        purchase_number: entryNumber && entryNumber !== "Loading..." && entryNumber !== "PB-NEW" ? entryNumber.trim() : undefined,
         supplier_id: selectedSupplier.id,
         supplier_name: selectedSupplier.name,
         supplier_gstin: selectedSupplier.gstin,
@@ -1602,11 +1602,17 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-3">
           {/* Entry Number */}
-          <div className="shrink-0">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block">
+          <div className="shrink-0 w-36">
+            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
               Inward Entry No
             </span>
-            <p className="text-xs font-bold font-mono text-[var(--color-accent)]">{entryNumber}</p>
+            <input
+              type="text"
+              aria-label="Inward Entry No"
+              value={entryNumber}
+              onChange={(e) => setEntryNumber(e.target.value)}
+              className="w-full font-mono font-bold text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[var(--color-accent)] focus:border-[var(--color-accent)] focus:outline-none"
+            />
           </div>
 
           <div className="h-6 w-px bg-[var(--color-border)] hidden sm:block" />

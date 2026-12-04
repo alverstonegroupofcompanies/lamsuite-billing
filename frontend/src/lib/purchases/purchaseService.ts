@@ -252,6 +252,7 @@ export class PurchaseService {
 
   async syncNextPurchaseSequence(purchaseNumber: string): Promise<void> {
     if (!purchaseNumber) return;
+    await counterSequenceService.stepOverForActiveCounter(purchaseNumber);
     const settings = await companySettingsService.loadSettings();
     const { rule } = numberingFor(settings.sequences, "purchase");
     const lastNum = parseSerialNumber(purchaseNumber, rule.suffix);
@@ -1276,8 +1277,14 @@ export class PurchaseService {
     }
 
     // 4. UPDATE PURCHASE DOCUMENT RECORD
+    const updatedPurchaseNumber = (doc.purchase_number || "").trim() || originalDoc.purchase_number;
+    if (updatedPurchaseNumber !== originalDoc.purchase_number) {
+      await this.syncNextPurchaseSequence(updatedPurchaseNumber);
+    }
+
     const updatedDocRow: PurchaseDocumentRecord = {
       ...originalDoc,
+      purchase_number: updatedPurchaseNumber,
       supplier_id: doc.supplier_id,
       supplier_name: doc.supplier_name,
       supplier_gstin: doc.supplier_gstin,
@@ -1313,7 +1320,7 @@ export class PurchaseService {
       supplier_id: doc.supplier_id,
       supplier_name: doc.supplier_name,
       purchase_id: purchaseId,
-      purchase_number: originalDoc.purchase_number,
+      purchase_number: updatedPurchaseNumber,
       purchase_date: doc.purchase_date,
       amount: docTotals.grandTotal,
       notes: `Inward Invoice (Revised): ${doc.supplier_invoice_no}`,
@@ -1353,7 +1360,7 @@ export class PurchaseService {
         return {
           success: true,
           purchaseId,
-          purchaseNumber: originalDoc.purchase_number,
+          purchaseNumber: updatedPurchaseNumber,
           syncState: "synced",
         };
       }
@@ -1361,7 +1368,7 @@ export class PurchaseService {
       return {
         success: true,
         purchaseId,
-        purchaseNumber: originalDoc.purchase_number,
+        purchaseNumber: updatedPurchaseNumber,
         syncState: "pending",
         syncMessage: ack.error,
       };
@@ -1370,7 +1377,7 @@ export class PurchaseService {
     return {
       success: true,
       purchaseId,
-      purchaseNumber: originalDoc.purchase_number,
+      purchaseNumber: updatedPurchaseNumber,
       syncState: "pending",
     };
   }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.7 — 2026-12-04
+
+### The inward entry number is a field the counter can correct
+
+Inward Entry No was printed as fixed text on the purchase screen, so a party filed under the supplier's
+own number — or one typed at posting and later mistyped — could never be corrected after the fact, and
+the counter's next number knew nothing about it. The heading is now an editable field, and revising a
+posted bill with a new number writes that number onto the document, its supplier-ledger row and the
+save result instead of reporting the original one. Because the counter keeps its own numbering mirror,
+the revised number is stepped over first, so the next previewed bill continues past it rather than
+colliding with the number just filed. A number outside this counter's series is left alone, and a stray
+space at the end of a typed number is trimmed before it is sent. A new numbering suite covers the
+sequence advancing after a posted bill and the edited number surviving a revision; frontend (1547)
+passes with `tsc` clean.
+
 ## 2.5.6 — 2026-12-04
 
 ### An inward party can take a bill discount the way the till does
