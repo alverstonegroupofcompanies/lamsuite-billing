@@ -35,7 +35,7 @@ export async function buildSyncHeaders(storeId: string): Promise<Record<string, 
 
   try {
     const { storeDeviceService } = await import("../auth/storeDeviceService");
-    const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
+    const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders(storeId);
     if (deviceHeaders["X-Device-Token"]) headers["X-Device-Token"] = deviceHeaders["X-Device-Token"];
     if (deviceHeaders["X-Device-UUID"]) headers["X-Device-UUID"] = deviceHeaders["X-Device-UUID"];
   } catch {

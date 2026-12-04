@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { storeRegistryService } from "./storeRegistryService";
 import { storeDeviceService, type StoreDeviceProfile } from "./storeDeviceService";
 import { sqliteStorage, getMockDatabase } from "../db/sqliteStorage";
@@ -107,5 +107,46 @@ describe("The counter credential mirror (CNT-008)", () => {
     expect(headers["X-Device-Token"]).toBe("tok_c02");
     expect(headers["X-Device-UUID"]).toBe("uuid_7");
     expect(headers["X-Store-Id"]).toBe("7");
+  });
+
+  it("takes sync headers from the storeId hint even when localStorage has no active store id", async () => {
+    await invokeCommand("secure_store_set", { key: "store:7:device_token", value: "tok_c02" });
+    await invokeCommand("secure_store_set", {
+      key: "store:7:profile",
+      value: JSON.stringify(profileFor("7")),
+    });
+
+    const headers = await buildSyncHeaders("7");
+
+    expect(headers["X-Device-Token"]).toBe("tok_c02");
+    expect(headers["X-Device-UUID"]).toBe("uuid_7");
+    expect(headers["X-Store-Id"]).toBe("7");
+  });
+
+  it("validates session from the store's own key when the flat device_token mirror is missing", async () => {
+    await invokeCommand("secure_store_set", { key: "store:7:device_token", value: "tok_c02" });
+    await invokeCommand("secure_store_set", {
+      key: "store_device_profile",
+      value: JSON.stringify(profileFor("7")),
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ valid: true, status: "active" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    try {
+      const result = await storeDeviceService.validateDeviceSession();
+      expect(result).toEqual({ valid: true });
+      const validateCall = fetchSpy.mock.calls.find(([url]) => String(url).includes("/api/devices/validate"));
+      expect(validateCall).toBeDefined();
+      const init = validateCall?.[1];
+      expect((init?.headers as Record<string, string>)["X-Device-Token"]).toBe("tok_c02");
+      expect(await invokeCommand("secure_store_get", { key: "device_token" })).toBe("tok_c02");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

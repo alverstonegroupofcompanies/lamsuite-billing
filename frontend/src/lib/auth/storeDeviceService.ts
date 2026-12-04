@@ -166,7 +166,7 @@ export class StoreDeviceService {
    * The legacy `device_token` key always tracks the active store, so the store
    * header is required to let the server reject a mismatched token.
    */
-  async getDeviceAuthHeaders(): Promise<Record<string, string>> {
+  async getDeviceAuthHeaders(storeIdHint?: string | number | null): Promise<Record<string, string>> {
     const headers: Record<string, string> = {};
 
     // The profile and the credential are read apart: a profile fault used to
@@ -186,8 +186,8 @@ export class StoreDeviceService {
     } catch (_) {
       token = null;
     }
-    if (!token) token = await this.readActiveStoreToken();
-    if (!profile) profile = await this.readActiveStoreProfile();
+    if (!token) token = await this.readActiveStoreToken(storeIdHint ?? profile?.store_id);
+    if (!profile) profile = await this.readActiveStoreProfile(storeIdHint);
 
     if (token) headers["X-Device-Token"] = token;
     if (profile?.device_uuid) headers["X-Device-UUID"] = profile.device_uuid;
@@ -207,8 +207,10 @@ export class StoreDeviceService {
    * store's key still answers — and repairing the mirror here keeps the
    * validate path from reporting a locked vault over a lost copy.
    */
-  private async readActiveStoreToken(): Promise<string | null> {
-    const storeId = this.activeStoreIdFromShell();
+  private async readActiveStoreToken(storeIdHint?: string | number | null): Promise<string | null> {
+    const storeId =
+      (storeIdHint != null && String(storeIdHint).trim() !== "" ? String(storeIdHint).trim() : null) ??
+      this.activeStoreIdFromShell();
     if (!storeId) return null;
 
     const token = await invokeCommand<string | null>("secure_store_get", {
@@ -221,8 +223,10 @@ export class StoreDeviceService {
   }
 
   /** The same repair for the profile half of the mirror. */
-  private async readActiveStoreProfile(): Promise<StoreDeviceProfile | null> {
-    const storeId = this.activeStoreIdFromShell();
+  private async readActiveStoreProfile(storeIdHint?: string | number | null): Promise<StoreDeviceProfile | null> {
+    const storeId =
+      (storeIdHint != null && String(storeIdHint).trim() !== "" ? String(storeIdHint).trim() : null) ??
+      this.activeStoreIdFromShell();
     if (!storeId) return null;
 
     const json = await invokeCommand<string | null>("secure_store_get", {
@@ -530,9 +534,10 @@ export class StoreDeviceService {
     const profile = await this.getDeviceProfile();
     if (!profile) return { valid: false, locked: false };
 
-    const token = await invokeCommand<string | null>("secure_store_get", {
-      key: "device_token",
-    });
+    let token = await this.getDeviceToken();
+    if (!token) {
+      token = await this.readActiveStoreToken(profile.store_id);
+    }
 
     if (!token) {
       return { valid: false, locked: true, reason: "No device token in secure vault" };
