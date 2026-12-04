@@ -79,7 +79,7 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
   const [unitsPerPack, setUnitsPerPack] = useState<number>(line?.product.units_per_pack || 1);
   const [packName, setPackName] = useState<string>(line?.product.unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pack" : "pc"));
   const [looseName, setLooseName] = useState<string>(line?.product.sub_unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pc" : "unit"));
-  const [persistMaster, setPersistMaster] = useState<boolean>(false);
+  const [persistMaster, setPersistMaster] = useState<boolean>(true);
   const [masterUnits, setMasterUnits] = useState<UnitMaster[]>([]);
 
   useEffect(() => {
@@ -94,7 +94,7 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
       setUnitsPerPack(upp);
       setPackName(line.product.unit_name || (upp > 1 ? "pack" : "pc"));
       setLooseName(line.product.sub_unit_name || (upp > 1 ? "pc" : "unit"));
-      setPersistMaster(false);
+      setPersistMaster(true);
 
       // Auto-select tab based on naming
       if (line.product.unit_name === "strip" || line.product.sub_unit_name === "tab") {

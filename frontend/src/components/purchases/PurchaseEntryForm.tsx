@@ -36,6 +36,7 @@ import {
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { purchaseDraftService, type PurchaseDraftItem } from "../../lib/purchases/purchaseDraftService";
 import { productsStore, type ProductItem, type ProductBatch } from "../../lib/masters/productsStore";
+import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
 import { parseQuantityEntry, parseExpiryInput, calculateLineMargin, isValidHsn } from "../../lib/purchases/purchaseEntryUtils";
@@ -2394,7 +2395,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               unit_price: selectedLineForConversion.purchase_rate,
             } as any
           }
-          onSave={(lineId: string, unitsPerPack: number) => {
+          onSave={async (
+            lineId: string,
+            unitsPerPack: number,
+            packName: string,
+            looseName: string,
+            persistMaster: boolean
+          ) => {
             if (draftLine && draftLine.product_id === lineId) {
               setDraftLine({ ...draftLine, units_per_pack: unitsPerPack });
             }
@@ -2403,6 +2410,40 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 l.product_id === lineId ? { ...l, units_per_pack: unitsPerPack } : l
               )
             );
+
+            if (persistMaster) {
+              try {
+                if (packName.trim()) await unitsStore.ensureUnitExists(packName.trim());
+                if (looseName.trim()) await unitsStore.ensureUnitExists(looseName.trim());
+              } catch (err) {
+                console.warn("Could not ensure unit in master:", err);
+              }
+
+              try {
+                const existing = await productsStore.getProductById(lineId);
+                if (existing) {
+                  await productsStore.upsertProduct({
+                    ...existing,
+                    units_per_pack: unitsPerPack,
+                    unit_name: packName,
+                    sub_unit_name: looseName,
+                  });
+                }
+                showNotification(
+                  `Updated conversion: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Master)`,
+                  "success"
+                );
+              } catch (err) {
+                console.warn("Could not save product conversion to master:", err);
+                showNotification("Updated conversion for this bill, but failed to save to master DB.", "error");
+              }
+            } else {
+              showNotification(
+                `Updated conversion: 1 ${packName} = ${unitsPerPack} ${looseName} (This Bill)`,
+                "success"
+              );
+            }
+
             setIsConversionModalOpen(false);
             setSelectedLineForConversion(null);
           }}
