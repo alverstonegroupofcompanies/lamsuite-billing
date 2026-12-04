@@ -1089,8 +1089,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         return;
       }
 
-      // Ctrl+F2 : Overall Bill Discount Modal
-      if (isCmdOrCtrl && e.key === "F2") {
+      // Alt+F2 / Ctrl+F2 : Overall Bill Discount Modal
+      if ((isCmdOrCtrl || e.altKey) && e.key === "F2") {
         e.preventDefault();
         setIsBillDiscountModalOpen(true);
         return;
@@ -2183,6 +2183,33 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 <span className="font-bold font-mono">-₹ {computedTotals.discountTotal.toFixed(2)}</span>
               </div>
             )}
+
+            {/* Overall Bill Discount (Alt+F2 / Ctrl+F2) */}
+            <div>
+              {computedTotals.billDiscountAmount > 0 ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setIsBillDiscountModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-warning-bg)] hover:opacity-90 text-[var(--color-warning-text)] font-bold border border-[var(--color-warning-border)] shadow-2xs transition-colors cursor-pointer"
+                  title="Edit Overall Bill Discount (Alt+F2 / Ctrl+F2)"
+                >
+                  <span className="font-mono">Bill Disc: -₹{computedTotals.billDiscountAmount.toFixed(2)}</span>
+                  <span className="text-[10px] text-[var(--color-warning-text)] font-mono opacity-80">Alt+F2</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setIsBillDiscountModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-muted)] font-semibold text-[11px] border border-[var(--color-border)] transition-colors cursor-pointer"
+                  title="Add Overall Bill Discount (Alt+F2 / Ctrl+F2)"
+                >
+                  <span>+ Bill Disc</span>
+                  <span className="text-[10px] font-mono text-[var(--color-text-muted)]">Alt+F2</span>
+                </button>
+              )}
+            </div>
 
             {/* Tax */}
             <div>

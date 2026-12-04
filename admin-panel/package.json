@@ -1,7 +1,7 @@
 {
   "name": "lamsuite-admin-panel",
   "private": true,
-  "version": "2.5.5",
+  "version": "2.5.6",
   "type": "module",
   "scripts": {
     "dev": "vite",

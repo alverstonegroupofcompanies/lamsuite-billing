@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.6 — 2026-12-04
+
+### An inward party can take a bill discount the way the till does
+
+The overall bill discount on a purchase entry was reachable only by Ctrl+F2 and left no trace on
+screen, so a party billed with a lump-off looked like it lost the money between the supplier's total
+and what was recorded. The purchase screen now answers the same Alt+F2 the till answers, and the
+totals bar carries a chip for it — "+ Bill Disc" until a discount is entered, then
+"Bill Disc: -₹10.00" in the warning colour, which re-opens the modal. A new DOM suite covers the
+chip in both states and the amount it shows; the Alt+F2 chord itself is only covered by the
+existing keyboard-scope tests, not by the new one. Frontend (1545) passes with `tsc` clean and the
+release security gate is green.
+
 ## 2.5.5 — 2026-12-04
 
 ### A pull asks as its store even when the shell has not marked the store active, and a conversion can reach the product master
