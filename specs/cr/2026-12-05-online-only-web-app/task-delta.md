@@ -120,3 +120,30 @@ Each task: switch the module to `lib/data`, delete its `sqliteStorage` calls, DO
 All suites green (SQLite + MySQL + front end + admin + MCP); strict scan clean; disk inspection clean;
 targets met and recorded; browser run passes; every ID in spec-delta §2 has a traceability row and a
 guarding test; 3.0.1 removal list empty.
+
+---
+
+## Progress log
+
+Approved with defaults on 2026-12-05. Branch `cr/online-only-web`; baseline tag `pre-online-only` (`a9fe690`).
+
+| Date | Task | Commit | State |
+|---|---|---|---|
+| 2026-12-05 | T0.1 tag, WIP checkpoint, baseline record | `b89afca`, `b546854` | done — `test-reports/online-only/baseline.md` |
+| 2026-12-05 | T0.2 production dump + restore drill | — | **owner action** (no production access from here) |
+| 2026-12-05 | T0.4 phpunit memory | `b546854` | done |
+| 2026-12-05 | T0.5 `specs/phase2-offline.md` | `b546854` | done |
+| 2026-12-05 | T1.2 / T1.9 counter series removed; `GET /api/numbering/series` | `9ec4500` | done |
+| 2026-12-05 | T1.1 (Q12) compact format `INV/2627/000001`, padding 6, full type set | `9886c88` | done |
+| 2026-12-05 | T1.2 POs, requisitions, expenses on the store series | `420892c` | done |
+
+Corrections to the approved package found while implementing:
+
+- **Q12 "CDN" withdrawn.** The customer debit note is the customer's own document and number (registered
+  like a supplier bill); the store does not number it. The credit notes the store issues against it use
+  the SRN series. Added instead: purchase requisition (`PRQ`), which had its own MAX+1 numbering.
+- **Q12 tails as built:** INV, SRN, PUR, PRN, QUO, PO, PRQ, RCT, PAY, ADJ, TRF, EXP. `{FY}` prints the
+  compact year (2627); `{FY_LONG}` prints 2026-27.
+- **Defect fixed in legacy intake:** a pushed bill with its own identity was matched on a number another
+  document already held and overwrote it. It now matches on identity, and on the number only for rows
+  without one.
