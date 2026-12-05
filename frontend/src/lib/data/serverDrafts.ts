@@ -1,4 +1,5 @@
 import { apiRequest, type ApiRequestOptions } from "./transport";
+import { newCommandKey } from "./commands";
 
 /**
  * ONL-003 / R8 — the open cart lives on the server under a temporary id.
@@ -6,6 +7,10 @@ import { apiRequest, type ApiRequestOptions } from "./transport";
  * A draft holds no document number and is never reported; it exists so a crash,
  * a power cut or a reload asks the server for the same cart the autosave last
  * wrote. The version is what keeps two autosaves from overwriting each other.
+ *
+ * ONL-004: an autosave fires from a timer, so it is the write most likely to be
+ * sent without the till ever learning the first one landed. Each command carries
+ * an id: a retry of the same cart is answered from the ledger, not run again.
  */
 
 export interface ServerDraft {
@@ -37,6 +42,17 @@ export interface DraftDeps {
   fetchFn?: typeof fetch;
   identity?: ApiRequestOptions["identity"];
   timeoutMs?: number;
+  /** The command id this write is filed under; a fresh one is minted when absent. */
+  key?: string;
+}
+
+/**
+ * A draft id is the till's own: the store only keys the row by it, and no document
+ * number is drawn. `DraftController` accepts 64 characters of letters, digits,
+ * dot, dash and colon, which a UUID with a short prefix fits.
+ */
+export function newDraftId(): string {
+  return `cart-${newCommandKey()}`;
 }
 
 /** A refused autosave carries the newer copy so the screen can show it. */
@@ -110,6 +126,7 @@ export async function saveDraft(
         salesperson_name: draft.salespersonName,
         version: draft.version,
       },
+      idempotencyKey: deps.key ?? newCommandKey(),
       fetchFn: deps.fetchFn,
       identity: deps.identity,
       timeoutMs: deps.timeoutMs,
@@ -129,6 +146,7 @@ export async function discardDraft(id: string, deps: DraftDeps = {}): Promise<vo
   await apiRequest({
     method: "DELETE",
     path: `/api/drafts/${encodeURIComponent(id)}`,
+    idempotencyKey: deps.key ?? newCommandKey(),
     fetchFn: deps.fetchFn,
     identity: deps.identity,
     timeoutMs: deps.timeoutMs,

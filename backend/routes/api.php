@@ -113,10 +113,14 @@ Route::middleware(['device.auth', 'counter.profile', 'app.version'])->group(func
     // device token, answered before the till is allowed to retry.
     Route::get('/writes/{key}', [\App\Http\Controllers\Api\WriteStatusController::class, 'show']);
     // ONL-003: the open cart as a server record. No number is drawn for a draft.
+    // T3.2 (ONL-004): an autosave fires from a timer, so it is the write most
+    // likely to be sent twice; each one carries the till's command id.
     Route::get('/drafts', [\App\Http\Controllers\Api\DraftController::class, 'index']);
     Route::get('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'show']);
-    Route::put('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'update'])->middleware('billing.allowed');
-    Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy'])->middleware('billing.allowed');
+    Route::put('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'update'])
+        ->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy'])
+        ->middleware(['billing.allowed', 'idempotency']);
     // PRF-004: the watermark alone, cheap enough for a till to ask often.
     Route::get('/counter/profile-version', [CounterContextController::class, 'version']);
     // DOC-001 / DOC-012: the store's series, display only. Every counter sees the

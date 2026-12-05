@@ -55,7 +55,6 @@ class CounterWriteDoorCoverageTest extends TestCase
      * empty before the removal wave (T4) starts. Never add to it.
      */
     private const KEY_AFTER_TILL_REWRITE = [
-        'DELETE drafts/{id}', 'PUT drafts/{id}',
         'POST approvals/grant',
         'POST coupons/redeem', 'POST loyalty/earn', 'POST loyalty/redeem',
         'POST data-exchange/commit',

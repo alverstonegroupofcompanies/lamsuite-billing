@@ -225,6 +225,11 @@ export class PosCartService {
     this.salespersonName = id ? name || "" : "";
   }
 
+  /** GAP-01 / SPR-010: who is on the bill, as the draft has to carry it. */
+  getSalesperson(): { id: string; name: string } {
+    return { id: this.salespersonId, name: this.salespersonName };
+  }
+
   /** Apply a customer-specific price list. Empty items clears negotiated pricing. */
   setPriceListPricing(
     listName: string | null,
@@ -778,6 +783,107 @@ export class PosCartService {
 
   hasUnsavedItems(): boolean {
     return this.lines.length > 0;
+  }
+
+  /**
+   * ONL-003: the cart as the store's draft row holds it. Everything here is what
+   * the cashier chose, not what the masters say, so a restored cart bills the way
+   * it was typed; `applyDraftSnapshot` re-bases the master rows separately.
+   */
+  getDraftSnapshot(): Record<string, unknown> {
+    return {
+      saved_at: new Date().toISOString(),
+      lines: this.lines,
+      customer: this.getCustomer(),
+      salesperson: { id: this.salespersonId, name: this.salespersonName },
+      bill_discount: this.getBillDiscount(),
+      manual_round_off: this.getManualRoundOff(),
+      prescription_meta: this.getPrescriptionMeta(),
+      charge_drafts: this.getChargeDrafts(),
+      price_list: {
+        name: this.priceListName,
+        items: Object.entries(this.priceListItems).map(([product_id, item]) => ({ product_id, ...item })),
+      },
+      overrides: {
+        tax_mode: this.taxModeOverride ?? null,
+        gst_type: this.gstTypeOverride ?? null,
+        is_inter_state: this.isInterState,
+      },
+    };
+  }
+
+  /**
+   * Loads a draft the store kept. A line whose product or batch the masters no
+   * longer has keeps the copy the draft carried: an unbilled cart must not lose
+   * items to a master change, and the server re-checks stock and rate when the
+   * invoice is actually written.
+   */
+  async applyDraftSnapshot(snapshot: Record<string, unknown>): Promise<{ restored: number; repriced: number }> {
+    const rawLines = Array.isArray(snapshot?.lines) ? (snapshot.lines as PosCartLine[]) : [];
+    const customer = (snapshot?.customer ?? {}) as Partial<ReturnType<PosCartService["getCustomer"]>>;
+    const salesperson = (snapshot?.salesperson ?? {}) as { id?: string; name?: string };
+    const billDiscount = (snapshot?.bill_discount ?? {}) as { type?: "percent" | "amount"; value?: number };
+    const chargeDrafts = Array.isArray(snapshot?.charge_drafts)
+      ? (snapshot.charge_drafts as InvoiceChargeDraft[])
+      : [];
+    const overrides = (snapshot?.overrides ?? {}) as {
+      tax_mode?: CompanyTaxMode | null;
+      gst_type?: "regular" | "composition" | "no_tax" | null;
+      is_inter_state?: boolean;
+    };
+    const priceList = (snapshot?.price_list ?? {}) as {
+      name?: string | null;
+      items?: Array<{ product_id: number | string; rate: number; discount_percent?: number; min_qty?: number }>;
+    };
+
+    this.clearCart();
+
+    let repriced = 0;
+    const lines: PosCartLine[] = [];
+    for (const saved of rawLines) {
+      const line = { ...saved };
+      const fresh = await productsStore.getProductById(String(saved?.product?.id ?? "")).catch(() => null);
+      if (fresh) {
+        // The master row wins for what the master owns (pack size, GST, units); the
+        // cashier's rate, discount and quantity stay as they were entered.
+        line.product = { ...fresh, units_per_pack: fresh.units_per_pack || line.product?.units_per_pack };
+        repriced += 1;
+      }
+      if (line.product?.id) {
+        const batchId = String(saved?.selectedBatch?.id ?? "");
+        const batches = await productsStore.getBatchesForProduct(String(line.product.id), false).catch(() => []);
+        line.selectedBatch = batches.find((b) => String(b.id) === batchId) ?? saved.selectedBatch;
+      }
+      if (!line.product || !line.selectedBatch) continue;
+      line.calculated = this.calculateLine(line);
+      this.refreshStockStatus(line);
+      lines.push(line);
+    }
+
+    this.lines = lines;
+    this.setCustomer(
+      String(customer.customerId ?? ""),
+      String(customer.customerName ?? "Walk-in Customer"),
+      String(customer.customerGstin ?? ""),
+      String(customer.placeOfSupply ?? ""),
+      String(customer.customerPhone ?? "")
+    );
+    this.setSalesperson(String(salesperson.id ?? ""), String(salesperson.name ?? ""));
+
+    if (billDiscount.value && Number(billDiscount.value) > 0) {
+      this.setBillDiscount(billDiscount.type === "percent" ? "percent" : "amount", Number(billDiscount.value));
+    }
+    const roundOff = snapshot?.manual_round_off;
+    this.manualRoundOff = roundOff === null || roundOff === undefined ? null : Number(roundOff);
+
+    if (overrides.tax_mode) this.taxModeOverride = overrides.tax_mode;
+    if (overrides.gst_type) this.gstTypeOverride = overrides.gst_type;
+    this.isInterState = overrides.is_inter_state ?? this.isInterState;
+
+    this.chargeDrafts = chargeDrafts;
+    this.setPriceListPricing(priceList.name ?? null, priceList.items ?? []);
+
+    return { restored: this.lines.length, repriced };
   }
 
   resetCart() {

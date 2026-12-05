@@ -36,6 +36,7 @@ import {
   Gift,
 } from "lucide-react";
 import { posCartService, type PosCartLine } from "../lib/billing/posCartService";
+import { posDraftService } from "../lib/billing/posDraftService";
 import { priceListService } from "../lib/billing/priceListService";
 import { salesOrderService, type SalesOrderDetail } from "../lib/sales/salesOrderService";
 import { loyaltyService, type LoyaltyProgramInfo } from "../lib/loyalty/loyaltyService";
@@ -671,6 +672,10 @@ export const PosBillingPage: React.FC = () => {
     items: CartSourceItem[],
     matchedCust: Customer | null
   ) => {
+    // ONL-003: this cart belongs to a document that already has a number. Filing it
+    // as a draft would resurrect half an edit as a fresh bill after a reload.
+    posDraftService.numberedCartLoaded();
+
     const resolvedPhone = invoice.customer_phone || matchedCust?.phone || "";
 
     setCustomerName(invoice.customer_name || "Walk-in Customer");
@@ -1042,6 +1047,9 @@ export const PosBillingPage: React.FC = () => {
     setLines(posCartService.getLines());
     setTotals(posCartService.getTotals());
     setSalesChargeRows(posCartService.getChargeDrafts());
+    // ONL-003: every cart change on this screen ends here, so the store's draft is
+    // written from one place and a new button cannot forget it.
+    posDraftService.onCartChange();
   };
 
   const handleSaveLineConversion = async (
@@ -1483,6 +1491,36 @@ export const PosBillingPage: React.FC = () => {
     refreshCartState();
     // Warm up and ensure product catalog is ready for billing
     productsStore.getAllProducts().catch(() => {});
+
+    /**
+     * ONL-003: a till that came back up asks its store for the cart the autosave
+     * last wrote. Recovery is a read, and a till that cannot reach its store boots
+     * to the empty cart it has always shown.
+     */
+    void posDraftService
+      .restore()
+      .then((recovered) => {
+        if (!recovered) return;
+        refreshCartState();
+        const customer = posCartService.getCustomer();
+        showNotification(
+          `Recovered the open cart from the store (${recovered.itemsCount} item${recovered.itemsCount === 1 ? "" : "s"}${
+            customer.customerId ? ` for ${customer.customerName}` : ""
+          }). Check it against what you were typing.`
+        );
+      })
+      .catch(() => null);
+
+    // The autosave's own trouble is the operator's to see, never a silent retry.
+    const unsubscribeDraft = posDraftService.subscribe((snapshot) => {
+      if (snapshot.state !== "conflict") return;
+      showNotification(
+        snapshot.error || "This cart changed on another screen. The store's newer copy is shown for you to accept.",
+        "warning"
+      );
+    });
+    return unsubscribeDraft;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /**

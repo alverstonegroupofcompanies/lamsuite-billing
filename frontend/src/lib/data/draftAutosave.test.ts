@@ -122,6 +122,57 @@ describe("draft autosave", () => {
     expect(save.mock.calls[1][1]).toMatchObject({ cartPayload: { lines: [{ qty: 1 }] } });
   });
 
+  it("keeps one command id per cart, so a retry cannot move it twice", async () => {
+    const keys: Array<string | undefined> = [];
+    const save = vi.fn(async (_id: string, _payload: unknown, key?: string) => {
+      keys.push(key);
+      if (keys.length === 1) throw new Error("offline");
+      return draft(1);
+    });
+    const { autosave, timers } = harness(save);
+
+    autosave.schedule({ cartPayload: { lines: [{ qty: 1 }] } });
+    timers[0].fn();
+    await vi.waitFor(() => expect(autosave.getSnapshot().state).toBe("error"));
+
+    // The retry is the same cart the till already sent, so it asks the same question.
+    await autosave.flush();
+    await vi.waitFor(() => expect(autosave.getSnapshot().state).toBe("saved"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+
+    // A further keystroke is a new command with a new id.
+    autosave.schedule({ cartPayload: { lines: [{ qty: 2 }] } });
+    timers[timers.length - 1].fn();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(keys[2]).toBeTruthy();
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("starts from the version a recovered draft carries", async () => {
+    const save = vi.fn(async () => draft(8));
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    const autosave = new DraftAutosave({
+      id: "draft-1",
+      initialVersion: 7,
+      save: save as never,
+      schedule: (fn, ms) => {
+        timers.push({ fn, ms });
+        return timers.length;
+      },
+      cancel: () => {},
+      now: () => 5000,
+    });
+
+    autosave.schedule({ cartPayload: { lines: [] } });
+    timers[0].fn();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+
+    // A draft restored from the store is at version 7; an autosave written against
+    // anything else would be refused as stale.
+    expect(save.mock.calls[0][1]).toMatchObject({ version: 7 });
+  });
+
   it("flushes on demand and drops everything on dispose", async () => {
     const save = vi.fn(async () => draft(1));
     const { autosave, timers } = harness(save);

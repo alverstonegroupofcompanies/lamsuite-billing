@@ -1,10 +1,15 @@
 import type { DraftUpsert, ServerDraft } from "./serverDrafts";
 import { saveDraft, DraftVersionConflict } from "./serverDrafts";
+import { newCommandKey } from "./commands";
 
 /**
  * T3.5 — the cart is written to the server as it is typed, never on the way
  * out of the door. A debounce keeps the wire quiet; the version keeps two
  * autosaves from overwriting each other; an autosave never blocks the keyboard.
+ *
+ * T3.2 (ONL-004): one cart state is one command, so it keeps one id. A save whose
+ * answer was lost is retried under that id and the store answers what it already
+ * did, rather than spending another version on a cart that never changed.
  */
 
 export const DRAFT_DEBOUNCE_MS = 2000;
@@ -22,7 +27,10 @@ export interface AutosaveSnapshot {
 
 export interface DraftAutosaveOptions {
   id: string;
-  save?: (id: string, draft: DraftUpsert) => Promise<ServerDraft>;
+  save?: (id: string, draft: DraftUpsert, key: string) => Promise<ServerDraft>;
+  /** The version a draft restored from the store is at, so the first save is not stale. */
+  initialVersion?: number;
+  newKey?: () => string;
   debounceMs?: number;
   schedule?: (fn: () => void, ms: number) => unknown;
   cancel?: (handle: unknown) => void;
@@ -32,14 +40,15 @@ export interface DraftAutosaveOptions {
 
 export class DraftAutosave {
   private readonly id: string;
-  private readonly save: (id: string, draft: DraftUpsert) => Promise<ServerDraft>;
+  private readonly save: (id: string, draft: DraftUpsert, key: string) => Promise<ServerDraft>;
+  private readonly newKey: () => string;
   private readonly debounceMs: number;
   private readonly scheduleTimer: (fn: () => void, ms: number) => unknown;
   private readonly cancel: (handle: unknown) => void;
   private readonly now: () => number;
   private readonly onSnapshot?: (snapshot: AutosaveSnapshot) => void;
 
-  private pending: DraftUpsert | null = null;
+  private pending: { draft: DraftUpsert; key: string } | null = null;
   private handle: unknown = null;
   private version = 0;
   private saving: Promise<void> | null = null;
@@ -53,7 +62,9 @@ export class DraftAutosave {
 
   constructor(options: DraftAutosaveOptions) {
     this.id = options.id;
-    this.save = options.save ?? saveDraft;
+    this.save = options.save ?? ((id, draft, key) => saveDraft(id, draft, { key }));
+    this.newKey = options.newKey ?? newCommandKey;
+    this.version = Math.max(0, Math.floor(options.initialVersion ?? 0));
     this.debounceMs = options.debounceMs ?? DRAFT_DEBOUNCE_MS;
     this.scheduleTimer =
       options.schedule ??
@@ -82,7 +93,8 @@ export class DraftAutosave {
       return;
     }
 
-    this.pending = draft;
+    // A new cart state is a new command, so it is filed under a new id.
+    this.pending = { draft, key: this.newKey() };
     this.setState("pending");
     this.clearTimer();
     this.handle = this.scheduleTimer(() => {
@@ -100,17 +112,18 @@ export class DraftAutosave {
       return;
     }
 
-    const draft = this.pending;
-    if (!draft) return;
+    const pending = this.pending;
+    if (!pending) return;
     this.pending = null;
     this.setState("saving");
 
     const run = (async () => {
       try {
-        const saved = await this.save(this.id, {
-          ...draft,
-          version: this.version > 0 ? this.version : undefined,
-        });
+        const saved = await this.save(
+          this.id,
+          { ...pending.draft, version: this.version > 0 ? this.version : undefined },
+          pending.key
+        );
         this.version = saved.version;
         this.setState("saved", { lastSavedAt: this.now(), error: null });
       } catch (error) {
@@ -122,8 +135,9 @@ export class DraftAutosave {
           });
           return;
         }
-        // A failed autosave keeps the cart pending so the next keystroke retries.
-        this.pending = this.pending ?? draft;
+        // A failed autosave keeps the cart pending, under the id it was sent with,
+        // so the next keystroke retries the same command rather than filing it twice.
+        this.pending = this.pending ?? pending;
         this.setState("error", { error: (error as Error)?.message ?? "Autosave failed." });
       }
     })();

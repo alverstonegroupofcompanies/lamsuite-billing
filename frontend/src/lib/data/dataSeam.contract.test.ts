@@ -5,7 +5,7 @@ import { APP_VERSION } from "../../config/version";
 import { documentKinds, fetchWriteStatus, saveDocument } from "./serverDocuments";
 import { saveProduct } from "./serverMasters";
 import { searchParties, searchProducts, searchSalespeople } from "./serverSearch";
-import { DraftVersionConflict, listDrafts, saveDraft } from "./serverDrafts";
+import { discardDraft, DraftVersionConflict, listDrafts, saveDraft } from "./serverDrafts";
 import { probeServer } from "./serverHealth";
 import { ServerRefusal, TransportError } from "./transport";
 import type { Command, DocumentKind } from "./types";
@@ -219,6 +219,27 @@ describe("data seam contract", () => {
       code: "DRAFT_VERSION_STALE",
       current: { version: 2, cartPayload: { lines: [{ qty: 4 }] } },
     });
+  });
+
+  it("gives an autosave and a discard a command id, and replays one it was told", async () => {
+    const put = vi.fn().mockResolvedValue(
+      jsonResponse({ success: true, draft: { id: "draft-1", cart_payload: { lines: [] }, version: 1 } }, 201),
+    );
+    await saveDraft("draft-1", { cartPayload: { lines: [] } }, { fetchFn: put, identity });
+    const firstKey = (put.mock.calls[0][1].headers as Record<string, string>)["X-Idempotency-Key"];
+    expect(firstKey).toBeTruthy();
+
+    // A key the autosave already holds — because the same cart is being retried —
+    // is sent again unchanged, so the store answers instead of acting twice.
+    const retry = vi.fn().mockResolvedValue(
+      jsonResponse({ success: true, draft: { id: "draft-1", cart_payload: { lines: [] }, version: 1 }, is_idempotent_replay: true }),
+    );
+    await saveDraft("draft-1", { cartPayload: { lines: [] } }, { fetchFn: retry, identity, key: firstKey });
+    expect((retry.mock.calls[0][1].headers as Record<string, string>)["X-Idempotency-Key"]).toBe(firstKey);
+
+    const dropped = vi.fn().mockResolvedValue(jsonResponse({ success: true }));
+    await discardDraft("draft-1", { fetchFn: dropped, identity });
+    expect((dropped.mock.calls[0][1].headers as Record<string, string>)["X-Idempotency-Key"]).toBeTruthy();
   });
 
   it("lists the counter's open drafts from the server", async () => {
