@@ -23,7 +23,7 @@ use Illuminate\Http\Request;
  */
 class SearchController
 {
-    private const DEFAULT_LIMIT = 25;
+    private const DEFAULT_LIMIT = 20;
 
     private const MAX_LIMIT = 100;
 
@@ -42,7 +42,10 @@ class SearchController
                 'id', 'barcode', 'name', 'print_name', 'generic_name',
                 'mrp', 'sel_rate', 'ptr', 'pts', 'gst_percent', 'units_per_pack',
                 'rack_location', 'shelf_location', 'current_stock', 'version', 'updated_at',
-            ]);
+            ])
+            // ONL-006: whether there is stock to sell, without loading batches on
+            // every keystroke; the batch list loads when a product is chosen.
+            ->withCount(['batches as batches_in_stock' => fn ($q) => $q->where('stock_qty', '>', 0)]);
 
         if ($query !== '') {
             $builder->where(function ($q) use ($query) {

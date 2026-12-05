@@ -68,7 +68,7 @@ class SearchLatencyTest extends TestCase
             ->assertJsonPath('products.0.barcode', '8901234567890');
     }
 
-    public function test_the_limit_defaults_to_25_and_is_capped_at_100(): void
+    public function test_the_limit_defaults_to_20_and_is_capped_at_100(): void
     {
         foreach (range(1, 130) as $i) {
             Product::create([
@@ -79,8 +79,25 @@ class SearchLatencyTest extends TestCase
             ]);
         }
 
-        $this->search('products')->assertOk()->assertJsonCount(25, 'products');
+        $this->search('products')->assertOk()->assertJsonCount(20, 'products');
         $this->search('products', ['limit' => 1000])->assertOk()->assertJsonCount(100, 'products');
+    }
+
+    /** ONL-006: a suggestion row says whether there is stock to sell, without loading batches. */
+    public function test_a_product_row_counts_its_batches_in_stock(): void
+    {
+        $product = Product::create(['store_id' => $this->store->id, 'name' => 'Azithral 500', 'barcode' => 'AZ500', 'mrp' => 120, 'sel_rate' => 110, 'gst_percent' => 12]);
+        foreach ([['A1', 5], ['A2', 0], ['A3', 2]] as [$batch, $qty]) {
+            \App\Models\ProductBatch::create([
+                'store_id' => $this->store->id, 'product_id' => $product->id, 'batch_no' => $batch,
+                'expiry_date' => '2028-06-30', 'stock_qty' => $qty, 'mrp' => 120, 'selling_rate' => 110,
+            ]);
+        }
+
+        $row = $this->search('products', ['query' => 'Azithral'])->assertOk()->json('products.0');
+
+        $this->assertSame(2, (int) $row['batches_in_stock']);
+        $this->assertArrayNotHasKey('batches', $row, 'batches load when a product is chosen, not per keystroke');
     }
 
     public function test_parties_match_by_name_and_phone_prefix(): void
@@ -161,8 +178,10 @@ class SearchLatencyTest extends TestCase
             (int) (getenv('CORPUS_SALESPEOPLE') ?: 2000),
         ));
 
-        $this->assertLessThan(100.0, $productP95, 'product search p95 exceeds the ONL-006 budget');
-        $this->assertLessThan(100.0, $partyP95, 'party search p95 exceeds the ONL-006 budget');
+        // PERF-001 (CR 2026-12-05): 150 ms end to end at the counter, of which
+        // the server's share is 50 ms; the rest is the store's link.
+        $this->assertLessThan(50.0, $productP95, 'product search p95 exceeds the PERF-001 server budget');
+        $this->assertLessThan(50.0, $partyP95, 'party search p95 exceeds the PERF-001 server budget');
     }
 
     private function buildCorpus(int $products, int $parties, int $salespeople): void
