@@ -19,6 +19,12 @@ final class TillReportRegistry
         'expense-register' => ExpenseRegisterReport::class,
         'supplier-ageing' => SupplierAgeingReport::class,
         'supplier-ledger' => SupplierLedgerReport::class,
+        'stock-summary' => StockSummaryReport::class,
+        'low-stock-reorder' => LowStockReorderReport::class,
+        'near-expiry' => NearExpiryReport::class,
+        'slow-dead-stock' => SlowDeadStockReport::class,
+        'fast-moving-stock' => FastMovingStockReport::class,
+        'stock-movement-ledger' => StockMovementLedgerReport::class,
     ];
 
     /** @return list<string> */
