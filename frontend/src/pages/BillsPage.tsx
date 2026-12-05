@@ -13,7 +13,6 @@ import {
   Edit,
   XCircle,
   CheckCircle,
-  Clock,
   ArrowLeft,
   AlertCircle,
   Eye,
@@ -30,7 +29,6 @@ import {
   type InvoiceRecord,
   type InvoiceItemRecord,
   type InvoiceAuditEntry,
-  type InvoiceFilterCriteria,
   type InvoiceEditApproval,
 } from "../lib/billing/invoiceManagementService";
 import {
@@ -47,9 +45,7 @@ import { productsStore, formatExpiryDisplay, type ProductBatch, type ProductItem
 import {
   companySettingsService,
 } from "../lib/settings/companySettingsService";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
-import { invoicePullService, serverInvoiceToRecord } from "../lib/sync/invoicePullService";
-import { onlineTransactionService } from "../lib/sync/onlineTransactionService";
+import { listBills } from "../lib/data/serverInvoice";
 import { storeRegistryService, type RegisteredStoreRecord } from "../lib/auth/storeRegistryService";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
 import { counterSessionService } from "../lib/auth/counterSessionService";
@@ -136,25 +132,14 @@ export const BillsPage: React.FC = () => {
 
   // Store & Device Diagnostics State
   const [activeStore, setActiveStore] = useState<RegisteredStoreRecord | null>(storeRegistryService.getActiveStore());
-  const [isOnline, setIsOnline] = useState<boolean>(true);
-  const [lastSyncTime, setLastSyncTime] = useState<string>("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [serverTotalCount, setServerTotalCount] = useState<number | null>(null);
   const [serverTotalStoreInvoices, setServerTotalStoreInvoices] = useState<number | null>(null);
-  const [isOfflineCache, setIsOfflineCache] = useState<boolean>(false);
-  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [perPage, setPerPage] = useState<number>(50);
   const [totalPages, setTotalPages] = useState<number>(1);
-
-  // History Sync Modal State
-  const [isSyncingHistory, setIsSyncingHistory] = useState<boolean>(false);
-  const [syncHistoryProgress, setSyncHistoryProgress] = useState<{ current: number; total: number; step: string }>({
-    current: 0,
-    total: 0,
-    step: "",
-  });
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -227,19 +212,12 @@ export const BillsPage: React.FC = () => {
     };
   }, []);
 
-  const loadInvoices = async (page = currentPage, forceServer = false) => {
+  const loadInvoices = async (page = currentPage): Promise<boolean> => {
     setLoading(true);
+    setLoadError(null);
     try {
       const reg = activeStore || storeRegistryService.getActiveStore();
-      let activeStoreId = String(reg?.id || counterSessionService.state().storeId || "");
-      if (!activeStoreId && typeof window !== "undefined" && window.localStorage) {
-        try {
-          activeStoreId = window.localStorage.getItem("lamsuite_active_store_id") || "";
-        } catch {}
-      }
-      if (!activeStoreId) {
-        activeStoreId = "4";
-      }
+      const activeStoreId = String(reg?.id || counterSessionService.state().storeId || "");
 
       if (!activeStore) {
         const found = storeRegistryService.getStores().find((s) => String(s.id) === activeStoreId) || reg;
@@ -276,158 +254,48 @@ export const BillsPage: React.FC = () => {
         endDate = monthEndStr;
       }
 
-      const health = await onlineTransactionService.getHealthSnapshot();
-      const online = health.state !== "offline";
-      setIsOnline(online);
-
-      // Check unsynced local bills
-      const localInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-      const unsyncedBills = localInvoices.filter(
-        (inv) => inv.sync_state === "pending" || (inv as any).sync_status === "pending"
-      );
-      setPendingSyncCount(unsyncedBills.length);
-
-      let loadedInvoices: InvoiceRecord[] = [];
-      let totalCount = 0;
-      let storeTotalCount = 0;
-      let pagesCount = 1;
-      let loadedFromLiveServer = false;
-
-      if (online || forceServer) {
-        try {
-          const pull = await invoicePullService.pullServerInvoices({
-            storeId: activeStoreId,
-            page,
-            perPage,
-            startDate,
-            endDate,
-            status: statusFilter,
-            paymentMode: paymentModeFilter,
-            search: searchQuery,
-            timeoutMs: 4000,
-            force: forceServer,
-          });
-
-          if (pull.ok) {
-            const serverList = pull.invoices;
-            totalCount = pull.total;
-            storeTotalCount = pull.totalStoreInvoices;
-            pagesCount = pull.lastPage;
-
-            loadedInvoices = serverList.map((sinv: any) =>
-              serverInvoiceToRecord(sinv, activeStoreId, storeTimeZone)
-            );
-
-            // Prepend unsynced local bills matching criteria
-            if (unsyncedBills.length > 0) {
-              const matchedUnsynced = unsyncedBills.filter((ub) => {
-                const ubDate = (ub.invoice_date || "").slice(0, 10);
-                if (startDate && ubDate < startDate) return false;
-                if (endDate && ubDate > endDate) return false;
-                return true;
-              });
-              loadedInvoices = [...matchedUnsynced, ...loadedInvoices];
-            }
-
-            loadedFromLiveServer = true;
-            setIsOfflineCache(false);
-            setLastSyncTime(new Date().toLocaleTimeString("en-IN", { timeZone: storeTimeZone }));
-          }
-        } catch (serverErr) {
-          console.warn("Failed to load from server API, falling back to SQLite cache:", serverErr);
-        }
-      }
-
-      // Offline fallback: load from local SQLite cache
-      if (!loadedFromLiveServer) {
-        const criteria: InvoiceFilterCriteria = {
-          searchQuery,
-          dateRange,
-          paymentMode: paymentModeFilter,
+      // ONL-002: the register is the store's list. A till that cannot reach the store
+      // has no register to show, rather than the bills it happened to keep.
+      const list = await listBills(
+        {
+          page,
+          perPage,
+          startDate,
+          endDate,
           status: statusFilter,
-          storeId: activeStoreId,
-        };
-        const localList = await invoiceManagementService.listInvoices(criteria);
-        loadedInvoices = localList;
-        totalCount = localList.length;
-        storeTotalCount = localList.length;
-        pagesCount = Math.max(1, Math.ceil(localList.length / perPage));
-        setIsOfflineCache(true);
-      }
+          paymentMode: paymentModeFilter,
+          search: searchQuery,
+          timeZone: storeTimeZone,
+        },
+        { timeoutMs: 8000 }
+      );
 
-      setInvoices(loadedInvoices);
-      setServerTotalCount(totalCount);
-      setServerTotalStoreInvoices(storeTotalCount);
-      setTotalPages(pagesCount);
+      setInvoices(list.bills);
+      setServerTotalCount(list.total);
+      setServerTotalStoreInvoices(list.totalStoreBills);
+      setTotalPages(list.lastPage);
       setCurrentPage(page);
       setSelectedIndex(0);
+      return true;
     } catch (err) {
       console.error("[loadInvoices error]", err);
+      setInvoices([]);
+      setLoadError(err instanceof Error ? err.message : "The store did not answer");
       showNotification("Failed to load invoices", "error");
+      return false;
     } finally {
       setLoading(false);
-    }
-  };
-
-  const downloadStoreInvoiceHistory = async (months = 12) => {
-    setIsSyncingHistory(true);
-    setSyncHistoryProgress({ current: 0, total: 1, step: "Connecting to server..." });
-    try {
-      const activeStore = storeRegistryService.getActiveStore();
-      const activeStoreId = activeStore?.id || "1";
-      let page = 1;
-      let totalPages = 1;
-      let totalDownloaded = 0;
-
-      while (page <= totalPages) {
-        setSyncHistoryProgress({
-          current: page,
-          total: totalPages,
-          step: `Fetching batch ${page} of ${totalPages}...`,
-        });
-
-        const pull = await invoicePullService.pullServerInvoices({
-          storeId: activeStoreId,
-          page,
-          perPage: 100,
-          maxPages: 1,
-          timeoutMs: 15000,
-          force: true,
-        });
-        if (!pull.ok) throw new Error(pull.status ? `HTTP ${pull.status}` : "Server unreachable");
-        totalPages = pull.lastPage || 1;
-        totalDownloaded += pull.ingested;
-        page++;
-      }
-
-      showNotification(`Successfully synchronized ${totalDownloaded} historical store invoices!`, "success");
-      await loadInvoices(1, true);
-    } catch (err: any) {
-      showNotification(`History sync stopped: ${err.message || "Network issue"}`, "error");
-    } finally {
-      setIsSyncingHistory(false);
-    }
-  };
-
-  const handleSwitchStore = async (storeId: string) => {
-    try {
-      await storeRegistryService.switchActiveStore(storeId, true);
-      const switched = storeRegistryService.getActiveStore();
-      setActiveStore(switched);
-      showNotification(`Switched active store to ${switched?.name || storeId}`, "success");
-      loadInvoices(1, true);
-    } catch (err: any) {
-      showNotification(`Failed to switch store: ${err.message}`, "error");
     }
   };
 
   const handleRefreshSync = async () => {
     setIsRefreshingServer(true);
     try {
-      await loadInvoices(currentPage, true);
-      showNotification("Refreshed invoice register from server.", "success");
-    } catch {
-      await loadInvoices(currentPage, false);
+      const ok = await loadInvoices(currentPage);
+      showNotification(
+        ok ? "Refreshed invoice register from server." : "The store could not answer; the register is unchanged.",
+        ok ? "success" : "error"
+      );
     } finally {
       setIsRefreshingServer(false);
     }
@@ -487,7 +355,7 @@ export const BillsPage: React.FC = () => {
   // Keyboard navigation
   useEffect(() => {
     const isOverlayOpen =
-      isDetailModalOpen || isApprovalModalOpen || isReceivePaymentModalOpen || isSyncingHistory;
+      isDetailModalOpen || isApprovalModalOpen || isReceivePaymentModalOpen;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isOverlayOpen) return;
@@ -535,7 +403,6 @@ export const BillsPage: React.FC = () => {
     isDetailModalOpen,
     isApprovalModalOpen,
     isReceivePaymentModalOpen,
-    isSyncingHistory,
     invoices,
     selectedIndex,
     navigate,
@@ -544,7 +411,7 @@ export const BillsPage: React.FC = () => {
   // Register the bills-scope filter chords with the central dispatcher.
   useEffect(() => {
     const isOverlayOpen =
-      isDetailModalOpen || isApprovalModalOpen || isReceivePaymentModalOpen || isSyncingHistory;
+      isDetailModalOpen || isApprovalModalOpen || isReceivePaymentModalOpen;
 
     const applyPeriod = (next: BillsPeriod) => {
       setDateRange(next);
@@ -582,7 +449,6 @@ export const BillsPage: React.FC = () => {
     isDetailModalOpen,
     isApprovalModalOpen,
     isReceivePaymentModalOpen,
-    isSyncingHistory,
   ]);
 
   // Auto-scroll selected row into view
@@ -1069,20 +935,20 @@ export const BillsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Offline Mode Warning Banner */}
-      {isOfflineCache && (
-        <div className="flex items-center justify-between rounded-[10px] border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+      {/* A register the store refused to answer says so, instead of showing what this till kept. */}
+      {loadError && (
+        <div className="flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
             <span>
-              <strong>Showing cached bills</strong>, last updated {lastSyncTime || "earlier"}. Some bills may be missing ({pendingSyncCount} bills waiting to sync).
+              <strong>Could not read the register from the store.</strong> {loadError}. No bills are listed until the store answers.
             </span>
           </div>
           <button
-            onClick={() => loadInvoices(currentPage, true)}
+            onClick={() => loadInvoices(currentPage)}
             className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
           >
-            Retry Connection
+            Retry
           </button>
         </div>
       )}
@@ -1090,11 +956,10 @@ export const BillsPage: React.FC = () => {
       {/* Diagnostics & Store Identification Bar */}
       {(() => {
         const counterState = counterSessionService.state();
-        const currentStoredId = (typeof window !== "undefined" ? window.localStorage?.getItem("lamsuite_active_store_id") : null) || counterState.storeId || "4";
-        const displayStore = activeStore || storeRegistryService.getActiveStore() || storeRegistryService.getStores().find(s => String(s.id) === String(currentStoredId)) || null;
-        const displayStoreName = displayStore?.alias || displayStore?.name || `Store ${currentStoredId}`;
-        const displayStoreCode = displayStore?.code || `STORE-${String(currentStoredId).padStart(2, "0")}`;
-        const displayStoreId = displayStore?.id || currentStoredId;
+        const displayStore = activeStore || storeRegistryService.getActiveStore();
+        const displayStoreName = displayStore?.alias || displayStore?.name || "This counter's store";
+        const displayStoreCode = displayStore?.code || (displayStore?.id ? `STORE-${String(displayStore.id).padStart(2, "0")}` : "—");
+        const displayStoreId = displayStore?.id || counterState.storeId || "—";
         const displayCounter = displayStore?.counter_code || counterState.counterCode || "C01";
 
         return (
@@ -1112,19 +977,6 @@ export const BillsPage: React.FC = () => {
               </span>
               <span>•</span>
               <span>Counter: <strong className="font-mono text-[var(--color-text)]">{displayCounter}</strong></span>
-              <span>•</span>
-              <span className="flex items-center gap-1">
-                <span className={`w-2 h-2 rounded-full ${isOnline && !isOfflineCache ? "bg-emerald-500" : "bg-amber-500"}`} />
-                <strong className={isOnline && !isOfflineCache ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
-                  {isOnline && !isOfflineCache ? "Live Cloud Mode" : "Offline Cache Mode"}
-                </strong>
-              </span>
-              {lastSyncTime && (
-                <>
-                  <span>•</span>
-                  <span>Last Sync: <span className="font-mono">{lastSyncTime}</span></span>
-                </>
-              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1139,20 +991,12 @@ export const BillsPage: React.FC = () => {
                 </span>
               )}
               <button
-                onClick={() => loadInvoices(currentPage, true)}
+                onClick={() => loadInvoices(currentPage)}
                 title="Reload live from server"
                 className="flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] text-[11px] font-semibold text-[var(--color-text)] cursor-pointer transition-colors"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Reload</span>
-              </button>
-              <button
-                onClick={() => downloadStoreInvoiceHistory(12)}
-                title="Download full 12-month store invoice history for offline cache"
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] text-[11px] font-semibold text-[var(--color-accent)] cursor-pointer transition-colors"
-              >
-                <Download className="h-3 w-3" />
-                <span>Sync History</span>
               </button>
             </div>
           </div>
@@ -1172,36 +1016,28 @@ export const BillsPage: React.FC = () => {
                 <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-right">Net Amount</th>
                 <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Tender</th>
                 <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-center">Status</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-center">Sync</th>
                 <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-center">Action</th>
               </tr>
             </thead>
             <tbody ref={tableRef} className="divide-y divide-[var(--color-border-subtle)]">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-[var(--color-text-muted)]">
+                  <td colSpan={8} className="py-12 text-center text-[var(--color-text-muted)]">
                     <RefreshCw className="mx-auto h-6 w-6 animate-spin text-[var(--color-accent)] mb-2" />
                     <span>Loading invoices from server...</span>
                   </td>
                 </tr>
               ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center">
+                  <td colSpan={8} className="py-12 text-center">
                     <div className="max-w-md mx-auto p-4 flex flex-col items-center">
                       <Receipt className="h-10 w-10 text-[var(--color-text-faint)] mb-3" />
                       <h4 className="text-sm font-bold text-[var(--color-text)]">No invoices found matching criteria</h4>
 
-                      {isOfflineCache ? (
-                        <p className="text-xs text-[var(--color-warning-text)] bg-[var(--color-warning-bg)]/20 border border-[var(--color-warning-border)]/40 p-2.5 rounded-lg mt-2 mb-3">
-                          Device is currently in <strong>Offline Mode</strong>. The local SQLite cache has no bills matching <strong>{dateRange}</strong>.
+                      {loadError ? (
+                        <p className="text-xs text-[var(--color-danger-text)] bg-[var(--color-danger-bg)]/40 border border-[var(--color-danger-border)] p-2.5 rounded-lg mt-2 mb-3">
+                          The store could not be reached, so this register is empty. It is not showing bills from this machine.
                         </p>
-                      ) : activeStore?.id === "4" || (serverTotalStoreInvoices === 0 && activeStore?.id !== "1") ? (
-                        <div className="text-xs text-[var(--color-text-muted)] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] p-3 rounded-lg mt-2 mb-3 text-left w-full space-y-1.5">
-                          <p className="font-semibold text-[var(--color-text)]">
-                            Active Store is &ldquo;{activeStore?.name}&rdquo; (ID: {activeStore?.id}, Code: {activeStore?.code}).
-                          </p>
-                          <p>This store currently has 0 invoices on the cloud server. Active store bills belong to <strong>LamStone Pharmacy & Retail (STORE-01)</strong>.</p>
-                        </div>
                       ) : (
                         <p className="text-xs text-[var(--color-text-muted)] mt-1.5 mb-3">
                           No bills found for Period: <strong>{dateRange}</strong>, Payment: <strong>{paymentModeFilter}</strong>, Status: <strong>{statusFilter}</strong>.
@@ -1218,15 +1054,6 @@ export const BillsPage: React.FC = () => {
                             View All Time
                           </button>
                         )}
-                        {activeStore?.id !== "1" && (
-                          <button
-                            type="button"
-                            onClick={() => handleSwitchStore("1")}
-                            className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
-                          >
-                            Switch to STORE-01 (ID: 1)
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1234,7 +1061,7 @@ export const BillsPage: React.FC = () => {
                             setPaymentModeFilter("all");
                             setStatusFilter("all");
                             setSearchQuery("");
-                            loadInvoices(1, true);
+                            loadInvoices(1);
                           }}
                           className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer"
                         >
@@ -1242,7 +1069,7 @@ export const BillsPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => loadInvoices(1, true)}
+                          onClick={() => loadInvoices(1)}
                           className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
@@ -1336,19 +1163,6 @@ export const BillsPage: React.FC = () => {
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-center">
-                        {inv.sync_state === "pending" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
-                            <Clock className="h-3 w-3" />
-                            <span>Unsynced</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-success-text)] border border-[var(--color-success-border)]">
-                            <CheckCircle className="h-3 w-3 text-[var(--color-accent)]" />
-                            <span>Synced</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           {inv.module_key === "quotation" && inv.status !== "converted" && inv.status !== "cancelled" ? (
                             <button
@@ -1415,25 +1229,6 @@ export const BillsPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* History Sync Progress Modal */}
-      {isSyncingHistory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-card p-5 max-w-sm w-full shadow-2xl text-center space-y-3">
-            <RefreshCw className="h-8 w-8 animate-spin text-[var(--color-accent)] mx-auto" />
-            <h3 className="text-sm font-bold text-[var(--color-text)]">Synchronizing Invoice History</h3>
-            <p className="text-xs text-[var(--color-text-muted)]">{syncHistoryProgress.step}</p>
-            <div className="w-full bg-[var(--color-surface-subtle)] rounded-full h-2 overflow-hidden border border-[var(--color-border)]">
-              <div
-                className="bg-[var(--color-accent)] h-full transition-all duration-300"
-                style={{
-                  width: `${syncHistoryProgress.total > 0 ? (syncHistoryProgress.current / syncHistoryProgress.total) * 100 : 0}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Invoice Detail Modal */}
       <ModalLayer
