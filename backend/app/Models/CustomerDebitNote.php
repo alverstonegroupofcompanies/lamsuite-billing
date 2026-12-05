@@ -2,10 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use Illuminate\Database\Eloquent\Model;
 
 class CustomerDebitNote extends Model
 {
+    use AnnouncesStoreChange;
+
     protected $table = 'customer_debit_notes';
 
     protected $fillable = [

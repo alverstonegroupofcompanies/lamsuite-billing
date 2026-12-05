@@ -31,6 +31,7 @@ class CounterWriteDoorCoverageTest extends TestCase
         'POST devices/heartbeat' => 'presence',
         'POST device-sessions/logout' => 'presence',
         'POST devices/logout' => 'presence',
+        'POST broadcasting/auth' => 'presence: signs a channel join, writes nothing',
         'POST invoices/{id}/approvals/verify' => 'verification only, writes no document',
         'POST coupons/validate' => 'verification only, writes no document',
         'POST whatsapp/test-connection' => 'no business data',

@@ -270,6 +270,8 @@ final class CounterActionRegistry
         'GET counter/profile-version',
         // DOC-012: the store's series, display only.
         'GET numbering/series',
+        // ONL-012: joining the store's notice channel grants nothing else.
+        'POST broadcasting/auth',
         'POST counter/unlock',
         'POST staff/admin-unlock',
         'POST staff/login',

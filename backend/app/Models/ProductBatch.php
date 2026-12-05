@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use App\Models\Concerns\EmitsSyncChange;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ProductBatch extends Model
 {
-    use EmitsSyncChange;
+    use EmitsSyncChange, AnnouncesStoreChange;
 
     protected $table = 'product_batches';
 

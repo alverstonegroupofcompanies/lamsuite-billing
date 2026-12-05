@@ -101,6 +101,16 @@ class CounterContextController
             ],
             // DOC-001 / DOC-012: the store's series, for display. The counter owns none.
             'numbering' => app(SeriesView::class)->forStore((int) $counter->store_id),
+            // ONL-012: the live notice channel this till listens to.
+            'realtime' => [
+                'host' => (string) config('desktop.realtime.host'),
+                'port' => (int) config('desktop.realtime.port'),
+                'scheme' => (string) config('desktop.realtime.scheme'),
+                'key' => (string) config('broadcasting.connections.reverb.key'),
+                'channel' => 'private-store.' . (int) $counter->store_id,
+                'event' => 'notice',
+                'auth_endpoint' => '/api/broadcasting/auth',
+            ],
             // SYN-005 / T8.4: the till reads which sync protocol this store is
             // on from its own context; off is the rollback to the v1 pull.
             'capabilities' => [

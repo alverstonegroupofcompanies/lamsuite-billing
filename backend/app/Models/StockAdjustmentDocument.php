@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StockAdjustmentDocument extends Model
 {
+    use AnnouncesStoreChange;
+
     protected $fillable = [
         'document_id',
         'document_number',

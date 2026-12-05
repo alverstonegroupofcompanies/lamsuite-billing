@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CustomerPayment extends Model
 {
+    use AnnouncesStoreChange;
+
     protected $table = 'customer_payments';
 
     protected $fillable = [

@@ -2,12 +2,25 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StockTransfer extends Model
 {
+    use AnnouncesStoreChange;
+
+    /** ONL-012: a transfer moves stock in both stores, so both hear of it. */
+    protected function noticeStoreIds(): array
+    {
+        return array_values(array_filter([
+            (int) $this->getAttribute('from_store_id'),
+            (int) $this->getAttribute('to_store_id'),
+        ]));
+    }
+
     protected $table = 'stock_transfers';
 
     protected $fillable = [

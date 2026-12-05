@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use App\Models\Concerns\EmitsSyncChange;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PriceList extends Model
 {
-    use EmitsSyncChange;
+    use EmitsSyncChange, AnnouncesStoreChange;
 
     protected $fillable = [
         'store_id',

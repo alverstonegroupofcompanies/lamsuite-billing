@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\AnnouncesStoreChange;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +11,8 @@ use Illuminate\Support\Carbon;
 
 class Counter extends Model
 {
+    use AnnouncesStoreChange;
+
     protected $fillable = [
         'store_id',
         'counter_code',
