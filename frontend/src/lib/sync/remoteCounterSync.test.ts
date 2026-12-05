@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { memoryCache } from "../data/memoryCache";
 import { counterSequenceService } from "../auth/counterSequenceService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
 import { storeDeviceService } from "../auth/storeDeviceService";
@@ -8,6 +9,7 @@ import { storeDeviceService } from "../auth/storeDeviceService";
 describe("Remote Counter Offline Sync, Concurrent Batch Billing & Security Simulation", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
   });
 
@@ -67,7 +69,7 @@ describe("Remote Counter Offline Sync, Concurrent Batch Billing & Security Simul
         units_per_pack: 10,
         is_active: true,
       };
-      await productsStore.upsertProduct(prod);
+      await sqliteStorage.insertRecord("products", prod.id, prod as unknown as Record<string, unknown>);
 
       const batch: ProductBatch = {
         id: "batch_amox_b1",
@@ -77,7 +79,7 @@ describe("Remote Counter Offline Sync, Concurrent Batch Billing & Security Simul
         stock_qty: 10,
         mrp: 120,
       };
-      await productsStore.upsertBatch(batch);
+      await sqliteStorage.insertRecord("product_batches", batch.id, batch as unknown as Record<string, unknown>);
 
       // 2. Both counters sell concurrently while offline:
       // Shop counter C01 sells 7 units

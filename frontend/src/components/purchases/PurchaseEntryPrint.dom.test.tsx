@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PurchaseEntryForm } from "./PurchaseEntryForm";
 import {
@@ -6,6 +6,9 @@ import {
   type PurchaseItemRecord,
   type PurchaseLineItemInput,
 } from "../../lib/purchases/purchaseService";
+import { getMockDatabase } from "../../lib/db/sqliteStorage";
+import { memoryCache } from "../../lib/data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 /**
  * CR-C Task 4.13 / PRN-007 — the voucher a posted purchase bill prints carries its charges.
@@ -167,6 +170,16 @@ describe("purchase voucher printing on the entry screen (PRN-007)", () => {
   beforeEach(() => {
     previewProps.current = null;
     vi.restoreAllMocks();
+    // The heads the grid offers are read from the server; the fixture answers that
+    // door with the store's default set.
+    getMockDatabase().reset();
+    memoryCache.clear();
+    vi.stubGlobal("fetch", withMasters(vi.fn()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("hands the printed voucher the charge row the grid keyed and the payable it foots to", async () => {

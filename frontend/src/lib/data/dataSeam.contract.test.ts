@@ -164,9 +164,9 @@ describe("data seam contract", () => {
     expect(parties[0]).toMatchObject({ type: "party", id: 2, label: "Ravi", subtitle: "9876543210" });
     expect(people[0]).toMatchObject({ type: "salesperson", id: 3, label: "Asha", subtitle: "SP1" });
 
-    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/search/products?query=para");
-    expect(String(fetchMock.mock.calls[1][0])).toContain("/api/search/parties?query=ravi");
-    expect(String(fetchMock.mock.calls[2][0])).toContain("/api/search/salespeople?query=as");
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/till/masters/products?q=para");
+    expect(String(fetchMock.mock.calls[1][0])).toContain("/api/till/masters/parties?q=ravi");
+    expect(String(fetchMock.mock.calls[2][0])).toContain("/api/till/masters/salespeople?q=as");
   });
 
   it("writes the cart into the server draft and reports a stale autosave as a conflict", async () => {

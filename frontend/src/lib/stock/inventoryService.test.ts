@@ -1,17 +1,21 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { inventoryService } from "./inventoryService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { INITIAL_BRANCH_STORES, storeService } from "../masters/storeService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 function stubServer(body: Record<string, any>, status = 201) {
   const calls: Array<{ url: string; init: any }> = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: any, init: any) => {
-      calls.push({ url: String(url), init });
-      return { ok: status < 400, status, json: async () => body };
-    }),
+    withMasters(
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return { ok: status < 400, status, json: async () => body };
+      }),
+    ),
   );
   return calls;
 }
@@ -20,6 +24,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
   beforeEach(async () => {
     vi.spyOn(storeService, "fetchBranchesFromApi").mockResolvedValue([]);
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     for (const store of INITIAL_BRANCH_STORES) {
       await sqliteStorage.insertRecord("stores", store.id, store as unknown as Record<string, unknown>);
@@ -50,7 +55,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       const batchId = "batch_adjust_1";
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchId, {
         id: batchId,
         product_id: "prod_syrup",
         batch_no: "SYR-99",
@@ -103,7 +108,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       const batchId = "batch_adjust_2";
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchId, {
         id: batchId,
         product_id: "prod_ointment",
         batch_no: "ONT-01",
@@ -154,7 +159,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       const batchA = "batch_rec_a";
       const batchB = "batch_rec_b";
 
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchA, {
         id: batchA,
         product_id: "prod_a",
         batch_no: "B-A1",
@@ -162,7 +167,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         stock_qty: 100, // Counted 95 -> -5 variance
       });
 
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchB, {
         id: batchB,
         product_id: "prod_b",
         batch_no: "B-B1",
@@ -206,7 +211,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       const batchId = "batch_transfer_1";
-      await productsStore.upsertProduct({
+      await sqliteStorage.insertRecord("products", "prod_capsule", {
         id: "prod_capsule",
         name: "Capsule",
         barcode: "8902001",
@@ -217,7 +222,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         current_stock: 80,
         is_active: true,
       });
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchId, {
         id: batchId,
         product_id: "prod_capsule",
         batch_no: "CAP-05",
@@ -262,7 +267,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       );
 
       const batchId = "batch_low_stock";
-      await productsStore.upsertProduct({
+      await sqliteStorage.insertRecord("products", "prod_capsule", {
         id: "prod_capsule",
         name: "Capsule",
         barcode: "8902001",
@@ -273,7 +278,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         current_stock: 10,
         is_active: true,
       });
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", batchId, {
         id: batchId,
         product_id: "prod_capsule",
         batch_no: "CAP-06",
@@ -302,7 +307,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       const refDate = new Date("2026-10-01");
 
       // Batch 1: Expires in 30 days (2026-10-31) -> within 60 days
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", "b_near", {
         id: "b_near",
         product_id: "p1",
         batch_no: "BN-01",
@@ -311,7 +316,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       // Batch 2: Expires in 90 days (2026-12-30) -> beyond 60 days
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", "b_far", {
         id: "b_far",
         product_id: "p2",
         batch_no: "BF-01",
@@ -320,7 +325,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       // Batch 3: Zero stock (expired) -> should be ignored
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", "b_zero", {
         id: "b_zero",
         product_id: "p3",
         batch_no: "BZ-01",
@@ -369,14 +374,14 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
     });
 
     it("retrieves batches with negative stock balances (shortages)", async () => {
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", "b_neg_1", {
         id: "b_neg_1",
         product_id: "p_neg",
         batch_no: "NEG-01",
         expiry_date: "2027-12-31",
         stock_qty: -5,
       });
-      await productsStore.upsertBatch({
+      await sqliteStorage.insertRecord("product_batches", "b_pos_1", {
         id: "b_pos_1",
         product_id: "p_neg",
         batch_no: "POS-01",

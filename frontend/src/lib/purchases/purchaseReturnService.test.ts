@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { productsStore } from "../masters/productsStore";
-import { partiesStore } from "../masters/partiesStore";
 import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
   const dummyProduct = {
@@ -98,7 +98,7 @@ describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
       }
       return returnReply(body, overrides);
     });
-    vi.stubGlobal("fetch", server);
+    vi.stubGlobal("fetch", withMasters(server));
     return server;
   }
 
@@ -128,12 +128,13 @@ describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
 
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
 
-    await productsStore.upsertProduct(dummyProduct);
-    await productsStore.upsertBatch({ ...dummyBatch });
+    await sqliteStorage.insertRecord("products", dummyProduct.id, dummyProduct);
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, dummyBatch);
 
-    await partiesStore.upsertSupplier({
+    await sqliteStorage.insertRecord("suppliers", "supp_apollo_pr", {
       id: "supp_apollo_pr",
       name: "Apollo Pharma Distributors Pvt Ltd",
       phone: "9847012345",
@@ -222,11 +223,13 @@ describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
   it("shows the server's over-return refusal and files nothing", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({
-        ok: false,
-        status: 422,
-        json: async () => ({ message: "Maximum bill allowance is 5 units on batch AMX501", errors: {} }),
-      })) as any
+      withMasters(
+        vi.fn(async () => ({
+          ok: false,
+          status: 422,
+          json: async () => ({ message: "Maximum bill allowance is 5 units on batch AMX501", errors: {} }),
+        })) as any
+      )
     );
 
     await expect(
@@ -352,9 +355,9 @@ describe("purchaseReturnService - documents held on the server", () => {
   };
 
   beforeEach(async () => {
+    getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
-    await sqliteStorage.clearTable("purchase_returns");
-    await sqliteStorage.clearTable("purchase_documents");
     vi.spyOn(onlineTransactionService, "getEffectiveBaseUrl").mockReturnValue("http://server.test");
   });
 
@@ -367,14 +370,16 @@ describe("purchaseReturnService - documents held on the server", () => {
     const calls: any[][] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (...args: any[]) => {
-        calls.push(args);
-        const url = String(args[0]);
-        return {
-          ok: true,
-          json: async () => ({ data: url.includes("module=purchase_returns") ? purchases : bills }),
-        };
-      })
+      withMasters(
+        vi.fn(async (...args: any[]) => {
+          calls.push(args);
+          const url = String(args[0]);
+          return {
+            ok: true,
+            json: async () => ({ data: url.includes("module=purchase_returns") ? purchases : bills }),
+          };
+        })
+      )
     );
     return calls;
   };

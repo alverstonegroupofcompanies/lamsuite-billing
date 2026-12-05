@@ -883,10 +883,10 @@ class AdminMasterController
     /**
      * A lookup row owned by another store is invisible to this store's writes.
      */
-    private function assertSameActiveStore(Request $request, MasterLookup $lookup): void
+    private function assertSameActiveStore(Request $request, MasterLookup|Party $row): void
     {
         $storeId = $request->get('active_store_id');
-        if ($lookup->store_id && $storeId && (int) $lookup->store_id !== (int) $storeId) {
+        if ($row->store_id && $storeId && (int) $row->store_id !== (int) $storeId) {
             abort(404);
         }
     }
@@ -957,8 +957,10 @@ class AdminMasterController
             'address' => 'nullable|string',
             'state_code' => ['nullable', 'string', Rule::in(GstStateCodes::all())],
             'credit_limit' => 'nullable|numeric|min:0',
+            'default_discount_percent' => 'nullable|numeric|min:0|max:100',
             'opening_balance' => 'nullable|numeric',
             'reg_no' => 'nullable|string|max:50',
+            'meta' => 'nullable|array',
         ]);
 
         $this->assertPartyGstinMatchesState($validated['gstin'] ?? null, $validated['state_code'] ?? null);
@@ -979,6 +981,7 @@ class AdminMasterController
     public function updateParty(Request $request, string $id): JsonResponse
     {
         $party = Party::findOrFail($id);
+        $this->assertSameActiveStore($request, $party);
 
         if ($request->has('version') && (int)$request->input('version') !== (int)$party->version) {
             return response()->json([
@@ -996,7 +999,9 @@ class AdminMasterController
             'address' => 'nullable|string',
             'state_code' => ['nullable', 'string', Rule::in(GstStateCodes::all())],
             'credit_limit' => 'nullable|numeric|min:0',
+            'default_discount_percent' => 'nullable|numeric|min:0|max:100',
             'reg_no' => 'nullable|string|max:50',
+            'meta' => 'nullable|array',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -1061,6 +1066,7 @@ class AdminMasterController
     public function deleteParty(Request $request, string $id): JsonResponse
     {
         $party = Party::findOrFail($id);
+        $this->assertSameActiveStore($request, $party);
         $oldData = $party->toArray();
 
         $hasInvoices = DB::table('invoices')->where('customer_id', $party->id)->exists();

@@ -10,6 +10,7 @@ import { posCartService } from "./posCartService";
 import { cashShiftService } from "./cashShiftService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
+import { memoryCache } from "../data/memoryCache";
 
 const jsonResponse = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -123,10 +124,11 @@ describe("pharmacistGate", () => {
 describe("posCartService pharmacist hold", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     posCartService.clearCart();
 
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", "prod_alp", {
       id: "prod_alp",
       name: "Alprazolam 0.25 Strip",
       barcode: "8903333",
@@ -137,7 +139,7 @@ describe("posCartService pharmacist hold", () => {
       units_per_pack: 10,
       is_active: true,
     });
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_alp", {
       id: "batch_alp",
       product_id: "prod_alp",
       batch_no: "BCH-ALP",

@@ -1,4 +1,5 @@
 import { sqliteStorage } from "../db/sqliteStorage";
+import { legacyMirror } from "../db/legacyMirror";
 import { productsStore, type ProductItem, type ProductBatch } from "../masters/productsStore";
 import { partiesStore, type PartyMaster } from "../masters/partiesStore";
 import { getIpcBridge } from "../ipc/ipcBridge";
@@ -90,7 +91,7 @@ export class LanPeerService {
         current_stock: Number(prod.current_stock || 0),
         is_active: prod.is_active !== undefined ? Boolean(prod.is_active) : true,
       };
-      await productsStore.upsertProduct(normalizedProd);
+      await legacyMirror.product(normalizedProd);
       productsCount += 1;
     }
 
@@ -104,7 +105,7 @@ export class LanPeerService {
         purchase_rate: batch.purchase_rate !== undefined ? Number(batch.purchase_rate) : undefined,
         selling_rate: batch.selling_rate !== undefined ? Number(batch.selling_rate) : undefined,
       };
-      await productsStore.upsertBatch(normalizedBatch);
+      await legacyMirror.batch(normalizedBatch);
       batchesCount += 1;
     }
 
@@ -116,7 +117,7 @@ export class LanPeerService {
         credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
         outstanding_balance: party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : undefined,
       };
-      await partiesStore.upsertParty(normalizedParty);
+      await legacyMirror.party(normalizedParty);
       partiesCount += 1;
     }
 

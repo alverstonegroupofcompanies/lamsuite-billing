@@ -4,6 +4,8 @@ import { companySettingsService } from "../settings/companySettingsService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { resetMockHandlers } from "../ipc/ipcBridge";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 const serverIssued = (body: any) =>
   new Response(
@@ -32,15 +34,16 @@ const serverIssued = (body: any) =>
  */
 
 async function seed(batchMrp?: number): Promise<void> {
-  await productsStore.upsertProduct({
+  await sqliteStorage.insertRecord("products", "prod_mrp", {
     id: "prod_mrp",
     name: "QA Paracet 500 Strip",
     mrp: 90,
     sel_rate: 90,
     gst_percent: 12,
     units_per_pack: 15,
-  } as any);
-  await productsStore.upsertBatch({
+    is_active: true,
+  });
+  await sqliteStorage.insertRecord("product_batches", "batch_mrp", {
     id: "batch_mrp",
     product_id: "prod_mrp",
     batch_no: "PA-NEW",
@@ -62,13 +65,16 @@ describe("A counter cannot bill above MRP (TAX-02)", () => {
   beforeEach(async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
-        serverIssued(JSON.parse(String(init?.body ?? "{}"))),
+      withMasters(
+        vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+          serverIssued(JSON.parse(String(init?.body ?? "{}"))),
+        ),
       ),
     );
     resetMockHandlers();
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     posCartService.clearCart();
     localStorage.clear();

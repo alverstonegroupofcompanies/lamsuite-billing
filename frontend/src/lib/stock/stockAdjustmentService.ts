@@ -1,4 +1,5 @@
 import { sqliteStorage } from "../db/sqliteStorage";
+import { legacyMirror } from "../db/legacyMirror";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import {
   companySettingsService,
@@ -396,7 +397,7 @@ export async function postStockAdjustment(
       if (!batch) continue;
 
       batch.stock_qty = Number(Number(entry.stock_qty ?? batch.stock_qty ?? 0).toFixed(3));
-      await productsStore.upsertBatch(batch);
+      await legacyMirror.batch(batch);
       touchedProducts.add(productId);
 
       if (!existingLocal) {
@@ -441,7 +442,7 @@ export async function postStockAdjustment(
           .reduce((sum, b) => sum + Number(b.stock_qty || 0), 0)
           .toFixed(3)
       );
-      await productsStore.upsertProduct(product);
+      await legacyMirror.product(product);
     }
 
     if (ledgerRows.length > 0) {

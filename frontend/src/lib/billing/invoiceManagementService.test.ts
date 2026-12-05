@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
-import { sqliteStorage } from "../db/sqliteStorage";
+import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import {
   invoiceManagementService,
   type InvoiceRecord,
@@ -11,6 +11,8 @@ import { reportEngine } from "../reports/reportEngine";
 import { storeDeviceService } from "../auth/storeDeviceService";
 import { writeResolver } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 describe("InvoiceManagementService", () => {
   const dummyProduct: ProductItem = {
@@ -45,13 +47,15 @@ describe("InvoiceManagementService", () => {
     const calls: DoorCall[] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: any, init: any) => {
-        const method = String(init?.method ?? "GET");
-        const body = init?.body ? JSON.parse(init.body) : null;
-        calls.push({ url: String(url), method, headers: (init?.headers ?? {}) as Record<string, string>, body });
-        if (method === "GET") return { ok: true, status: 200, json: async () => ({ success: true }) };
-        return { ok: status < 400, status, json: async () => reply(body) };
-      })
+      withMasters(
+        vi.fn(async (url: any, init: any) => {
+          const method = String(init?.method ?? "GET");
+          const body = init?.body ? JSON.parse(init.body) : null;
+          calls.push({ url: String(url), method, headers: (init?.headers ?? {}) as Record<string, string>, body });
+          if (method === "GET") return { ok: true, status: 200, json: async () => ({ success: true }) };
+          return { ok: status < 400, status, json: async () => reply(body) };
+        })
+      )
     );
     return calls;
   };
@@ -59,20 +63,14 @@ describe("InvoiceManagementService", () => {
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
   beforeEach(async () => {
-    // Clear storage tables
-    await sqliteStorage.clearTable("invoices");
-    await sqliteStorage.clearTable("invoice_items");
-    await sqliteStorage.clearTable("invoice_payments");
-    await sqliteStorage.clearTable("invoice_charges");
-    await sqliteStorage.clearTable("invoice_charge_allocations");
-    await sqliteStorage.clearTable("product_batches");
-    await sqliteStorage.clearTable("products");
-    await sqliteStorage.clearTable("stock_transactions");
-    await sqliteStorage.clearTable("sync_queue");
+    // Clear the device database and every master answer held against it
+    getMockDatabase().reset();
+    memoryCache.clear();
+    await sqliteStorage.initDatabase();
 
     // Seed master product and batch
-    await productsStore.upsertProduct(dummyProduct);
-    await productsStore.upsertBatch({ ...dummyBatch });
+    await sqliteStorage.insertRecord("products", dummyProduct.id, dummyProduct as unknown as Record<string, unknown>);
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, dummyBatch as unknown as Record<string, unknown>);
 
     vi.spyOn(storeDeviceService, "getDeviceAuthHeaders").mockResolvedValue({});
     uncertainSavesStore.clear();
@@ -268,7 +266,10 @@ describe("InvoiceManagementService", () => {
     const todayStr = today();
 
     // The bill the till filed: 2 packs of Dolo, and the server's row is what the till answers to.
-    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 120 });
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, {
+      ...(dummyBatch as unknown as Record<string, unknown>),
+      stock_qty: 120,
+    });
 
     const originalInvoice: InvoiceRecord = {
       id: "inv_test_edit",
@@ -445,7 +446,10 @@ describe("InvoiceManagementService", () => {
 
   it("re-posts the revised income ledgers through the server, and a revision that sends none drops them (EXP-02)", async () => {
     const todayStr = today();
-    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 100 });
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, {
+      ...(dummyBatch as unknown as Record<string, unknown>),
+      stock_qty: 100,
+    });
 
     const invoice: InvoiceRecord = {
       id: "inv_chg_edit",
@@ -634,7 +638,10 @@ describe("InvoiceManagementService", () => {
 
   it("cancels a bill through the server, which restores the stock and keeps the number", async () => {
     const todayStr = today();
-    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 100 });
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, {
+      ...(dummyBatch as unknown as Record<string, unknown>),
+      stock_qty: 100,
+    });
 
     // A bill the server has never been told its own id for: the till addresses it by its durable key.
     const invoice: InvoiceRecord = {
@@ -748,7 +755,10 @@ describe("InvoiceManagementService", () => {
 
   it("shows the server's refusal of a revision and leaves its own copy of the bill untouched", async () => {
     const todayStr = today();
-    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 120 });
+    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, {
+      ...(dummyBatch as unknown as Record<string, unknown>),
+      stock_qty: 120,
+    });
     await sqliteStorage.insertRecord("invoices", "inv_locked", {
       id: "inv_locked",
       server_id: "79",

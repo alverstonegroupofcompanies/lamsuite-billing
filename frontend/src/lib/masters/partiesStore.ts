@@ -1,15 +1,30 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { saveParty, masterWriteKey } from "../data/serverMasters";
-import { fetchMasterDeltas } from "../sync/masterDeltaFetch";
+import {
+  fetchParty,
+  listParties,
+  masterWriteKey,
+  mirrorHeldParty,
+  saveParty,
+} from "../data/serverMasters";
 import { companySettingsService } from "../settings/companySettingsService";
 import { stateCodeOf, stateLabel } from "../gst/stateCodes";
 
+/**
+ * GAP-01 / T3.1 — the party directory this counter sells to is the server's.
+ *
+ * A customer created at another counter, a credit limit set in the panel and a
+ * supplier received on an inward bill used to reach this till only at the next pull,
+ * because the list it read was its own copy of the table. Every read here now goes to
+ * `/api/till/masters/parties` and is held in memory for the length of a screen's work
+ * (ONL-013); every write goes to the party door that owns the row and the reply is
+ * folded back into the held list. Nothing is written first and reconciled later, and
+ * the fields the bill prints — the standing discount, the doctor's registration, a
+ * supplier's credit days — travel with the server row so a second counter sees them.
+ */
 export interface Customer {
   id: string;
   customer_code?: string;
   name: string;
   phone: string;
-  phones?: string[];
   gstin?: string;
   address?: string;
   place_of_supply?: string;
@@ -58,13 +73,13 @@ export interface PartyMaster {
   type: "customer" | "supplier" | "doctor" | "patient";
   name: string;
   phone?: string;
-  phones?: string[];
   gstin?: string;
   address?: string;
   place_of_supply?: string;
   state_code?: string;
   outstanding_balance?: number;
   credit_limit?: number;
+  default_discount_percent?: number;
   credit_period_days?: number;
   opening_balance?: number;
   is_active?: boolean;
@@ -90,7 +105,7 @@ export function isValidGstin(gstin: string): boolean {
 
 /** Normalize Indian phone numbers (stripping +91 or leading 0) */
 export function normalizeIndianPhone(phone: string): string {
-  let clean = phone.replace(/\D/g, "");
+  let clean = String(phone ?? "").replace(/\D/g, "");
   if (clean.length === 12 && clean.startsWith("91")) {
     clean = clean.slice(2);
   } else if (clean.length === 11 && clean.startsWith("0")) {
@@ -105,156 +120,269 @@ export function isValidIndianPhone(phone: string): boolean {
   return /^[6-9]\d{9}$/.test(clean);
 }
 
+/* -------------------------------------------------------------------------- */
+/* the row shape the door answers, read as the shape the screens bill with     */
+/* -------------------------------------------------------------------------- */
+
+/** The server hands decimals back as strings ("5000.00"); screens call toFixed. */
+function num(value: unknown, fallback?: number): number | undefined {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function text(value: unknown): string | undefined {
+  return value === null || value === undefined || value === "" ? undefined : String(value);
+}
+
+/** Absent means active: a row that never carried the flag was never withdrawn. */
+function isActive(value: unknown): boolean {
+  return value !== false && value !== 0 && value !== "0" && value !== "false";
+}
+
+/** The details no screen computes on ride in `meta`; the money has its own columns. */
+function metaOf(row: Record<string, unknown>): Record<string, unknown> {
+  const meta = row.meta;
+  return meta && typeof meta === "object" && !Array.isArray(meta)
+    ? (meta as Record<string, unknown>)
+    : {};
+}
+
+const PARTY_TYPES = ["customer", "supplier", "doctor", "patient"] as const;
+
+function typeOf(row: Record<string, unknown>): PartyMaster["type"] {
+  const raw = String(row.type ?? "customer");
+  return (PARTY_TYPES as readonly string[]).includes(raw)
+    ? (raw as PartyMaster["type"])
+    : "customer";
+}
+
+function toParty(row: Record<string, unknown>): PartyMaster {
+  const type = typeOf(row);
+  const meta = metaOf(row);
+  const stateCode = text(row.state_code);
+  const balance = num(row.current_balance, num(row.outstanding_balance, 0));
+
+  return {
+    id: String(row.id),
+    type,
+    name: String(row.name ?? ""),
+    phone: text(row.phone),
+    gstin: text(row.gstin),
+    address: text(row.address),
+    state_code: stateCode,
+    place_of_supply: stateCode ? stateLabel(stateCode) : text(meta.place_of_supply),
+    credit_limit: num(row.credit_limit, 0),
+    default_discount_percent: num(row.default_discount_percent, 0),
+    credit_period_days: num(meta.credit_period_days),
+    opening_balance: num(row.opening_balance, 0),
+    outstanding_balance: balance,
+    // A doctor's registration is the server's `reg_no`, which is also where a
+    // customer's printed code lives.
+    medical_reg_no: type === "doctor" ? text(row.reg_no) : undefined,
+    clinic_name: text(meta.clinic_name),
+    age: meta.age === undefined ? undefined : (meta.age as number | string),
+    gender: text(meta.gender) as Patient["gender"],
+    is_active: isActive(row.is_active),
+  };
+}
+
+function toCustomer(row: Record<string, unknown>): Customer {
+  const party = toParty(row);
+  const meta = metaOf(row);
+
+  return {
+    id: party.id,
+    customer_code: text(row.customer_code) ?? text(row.reg_no),
+    name: party.name,
+    phone: party.phone ?? "",
+    gstin: party.gstin,
+    email: text(row.email),
+    address: party.address,
+    state_code: party.state_code,
+    place_of_supply: party.place_of_supply,
+    price_list: text(row.price_list) ?? text(meta.price_list),
+    default_discount_percent: party.default_discount_percent,
+    outstanding_balance: party.outstanding_balance,
+    current_balance: num(row.current_balance, party.outstanding_balance),
+    credit_limit: party.credit_limit,
+    credit_days: num(meta.credit_days),
+    is_active: party.is_active ?? true,
+  };
+}
+
 /**
- * The server casts decimal columns to strings ("5000.00"), and pulled rows are
- * stored as-is, so screens must never be handed these fields as strings: they
- * call toFixed on them.
+ * The server names a party's state; the bill prints the label beside it. A row with
+ * neither is answered by the store's own state, which is what a walk-in customer's
+ * intra-state bill needs.
  */
-function normalizeMoneyFields<T extends object>(row: T): T {
-  const out: Record<string, unknown> = { ...(row as Record<string, unknown>) };
-  for (const field of ["credit_limit", "outstanding_balance", "current_balance", "opening_balance"]) {
-    const raw = out[field];
-    if (raw === undefined || raw === null || raw === "") continue;
-    const n = Number(raw);
-    if (Number.isFinite(n)) out[field] = n;
+function stateOf(row: Record<string, unknown>): string | null {
+  return (
+    stateCodeOf(text(row.gstin)) ??
+    explicitStateCode(text(row.state_code)) ??
+    explicitStateCode(companySettingsService.getSettings().state_code) ??
+    "32"
+  );
+}
+
+/** Score a customer against a typed term, the way a cashier expects to be answered. */
+function scoreCustomer(customer: Customer, term: string, phoneTerm: string): number {
+  const nameLower = (customer.name || "").toLowerCase();
+  const codeLower = (customer.customer_code || "").toLowerCase();
+  const gstinLower = (customer.gstin || "").toLowerCase();
+  const phoneClean = normalizeIndianPhone(customer.phone || "");
+  let score = 0;
+
+  if (phoneTerm.length >= 3) {
+    if (phoneClean === phoneTerm) score += 1000;
+    else if (phoneClean.startsWith(phoneTerm)) score += 500;
+    else if (phoneClean.includes(phoneTerm)) score += 200;
   }
-  return out as T;
+
+  if (nameLower === term) score += 800;
+  else if (nameLower.startsWith(term)) score += 400;
+  else if (nameLower.includes(term)) score += 150;
+
+  if (codeLower === term) score += 600;
+  else if (codeLower.includes(term)) score += 250;
+
+  if (gstinLower.includes(term)) score += 300;
+
+  return score;
 }
 
 export class PartiesStore {
+  /**
+   * Cache write only: the party door (`serverMasters`) authored this row, and the
+   * copy this device holds is made to agree with it. Screens must not call this to
+   * save a party — it never reaches the server.
+   */
+  async upsertParty(party: PartyMaster): Promise<void> {
+    mirrorHeldParty({
+      id: party.id,
+      type: party.type,
+      name: party.name,
+      phone: party.phone,
+      gstin: party.gstin,
+      address: party.address,
+      state_code: party.state_code,
+      credit_limit: party.credit_limit,
+      default_discount_percent: party.default_discount_percent,
+      opening_balance: party.opening_balance,
+      current_balance: party.outstanding_balance,
+      reg_no: party.medical_reg_no,
+      is_active: party.is_active ?? true,
+      meta: {
+        credit_period_days: party.credit_period_days,
+        clinic_name: party.clinic_name,
+        age: party.age,
+        gender: party.gender,
+      },
+    });
+  }
+
+  /**
+   * Cache write only: a customer's own balance edit folds into the held list. The
+   * row itself is authored by `quickCreateCustomer` or by the masters screen.
+   */
   async upsertCustomer(customer: Customer): Promise<void> {
-    await sqliteStorage.insertRecord("customers", customer.id, customer as unknown as Record<string, unknown>);
+    await this.upsertParty({ ...customer, type: "customer" });
+  }
+
+  async getAllCustomers(force = false): Promise<Customer[]> {
+    return (await listParties({ type: "customer", force })).map(toCustomer);
+  }
+
+  async getAllParties(force = false): Promise<PartyMaster[]> {
+    return (await listParties({ force })).map(toParty);
+  }
+
+  /**
+   * The directory a screen filters, read by kind. The door answers every type, so a
+   * supplier picker and a patient picker ask the same question with a different
+   * `type` and each keeps its own held copy.
+   */
+  async getPartiesByType(type: PartyMaster["type"]): Promise<PartyMaster[]> {
+    return (await listParties({ type })).map(toParty);
   }
 
   async getCustomerById(id: string): Promise<Customer | null> {
     if (!id) return null;
-    const direct = await sqliteStorage.findById<Customer>("customers", id);
-    if (direct) return normalizeMoneyFields(direct);
-    const all = await this.getAllCustomers();
     const strId = String(id);
-    return all.find((c) => String(c.id) === strId || String((c as any).server_id) === strId || String((c as any).external_id) === strId) || null;
-  }
+    const listed = await this.getAllCustomers();
+    const found = listed.find(
+      (c) => String(c.id) === strId || String((c as unknown as Record<string, unknown>).external_id) === strId,
+    );
+    if (found) return found;
 
-  async getAllCustomers(): Promise<Customer[]> {
-    const customers = await sqliteStorage.findAll<Customer>("customers");
-    return customers.map(normalizeMoneyFields);
+    // A catalogue of customers is paged, so an id the held page does not carry is
+    // asked for by name rather than reported as missing.
+    const raw = await fetchParty(id).catch(() => null);
+    return raw ? toCustomer(raw) : null;
   }
 
   async findCustomerByPhone(phone: string): Promise<Customer | null> {
     const target = normalizeIndianPhone(phone);
     if (!target) return null;
 
-    const customers = await this.getAllCustomers();
+    // The server indexes the phone column, so a scan is answered without paging the
+    // whole book; the held list is only consulted for a row filed under another code.
+    const narrowed = (await listParties({ type: "customer", q: target })).map(toCustomer);
+    const direct = narrowed.find((c) => normalizeIndianPhone(c.phone) === target);
+    if (direct) return direct;
 
-    for (const c of customers) {
-      if (normalizeIndianPhone(c.phone) === target) return c;
-      if (c.phones) {
-        for (const p of c.phones) {
-          if (normalizeIndianPhone(p) === target) return c;
-        }
-      }
-    }
-    return null;
+    const all = await this.getAllCustomers();
+    return all.find((c) => normalizeIndianPhone(c.phone) === target) ?? null;
   }
 
+  /**
+   * Type-ahead. The server narrows on a prefix of the indexed columns (ONL-006) and
+   * the list this screen already holds is scanned for a term typed in the middle of
+   * a name, which costs no request and is what a cashier does all day.
+   */
   async searchCustomers(query: string, limit = 50): Promise<Customer[]> {
     const rawTerm = query.trim().toLowerCase();
-    const cleanPhoneQuery = rawTerm.replace(/\D/g, "");
+    const phoneTerm = rawTerm.replace(/\D/g, "");
 
-    const customers = await this.getAllCustomers();
+    if (!rawTerm) return this.getRecentOrFrequentCustomers(limit);
 
-    if (!rawTerm) {
-      return this.getRecentOrFrequentCustomers(limit);
+    const server = (await listParties({ type: "customer", q: rawTerm, page_size: limit }))
+      .map(toCustomer)
+      .filter((c) => c.is_active);
+
+    const seen = new Set(server.map((c) => String(c.id)));
+    const scored: { customer: Customer; score: number }[] = server.map((customer) => ({
+      customer,
+      score: scoreCustomer(customer, rawTerm, phoneTerm) + 50,
+    }));
+
+    for (const customer of (await this.getAllCustomers()).filter((c) => c.is_active)) {
+      if (seen.has(String(customer.id))) continue;
+      const score = scoreCustomer(customer, rawTerm, phoneTerm);
+      if (score > 0) scored.push({ customer, score });
     }
 
-    const scored: { customer: Customer; score: number }[] = [];
-
-    for (const c of customers) {
-      if (!c.is_active) continue;
-
-      const nameLower = (c.name || "").toLowerCase();
-      const codeLower = (c.customer_code || "").toLowerCase();
-      const gstinLower = (c.gstin || "").toLowerCase();
-      const phoneClean = normalizeIndianPhone(c.phone || "");
-      const secondaryPhones = (c.phones || []).map((p) => normalizeIndianPhone(p));
-
-      let score = 0;
-
-      // 1. Exact or prefix match on phone
-      if (cleanPhoneQuery.length >= 3) {
-        if (phoneClean === cleanPhoneQuery || secondaryPhones.includes(cleanPhoneQuery)) {
-          score += 1000;
-        } else if (phoneClean.startsWith(cleanPhoneQuery) || secondaryPhones.some((p) => p.startsWith(cleanPhoneQuery))) {
-          score += 500;
-        } else if (phoneClean.includes(cleanPhoneQuery) || secondaryPhones.some((p) => p.includes(cleanPhoneQuery))) {
-          score += 200;
-        }
-      }
-
-      // 2. Name matches
-      if (nameLower === rawTerm) {
-        score += 800;
-      } else if (nameLower.startsWith(rawTerm)) {
-        score += 400;
-      } else if (nameLower.includes(rawTerm)) {
-        score += 150;
-      }
-
-      // 3. Customer code & GSTIN matches
-      if (codeLower === rawTerm) {
-        score += 600;
-      } else if (codeLower.includes(rawTerm)) {
-        score += 250;
-      }
-
-      if (gstinLower.includes(rawTerm)) {
-        score += 300;
-      }
-
-      if (score > 0) {
-        scored.push({ customer: c, score });
-      }
-    }
-
-    // Sort descending by score, then alphabetically by name
     scored.sort((a, b) => {
-      if (b.score !== a.score) {
-        return b.score - a.score;
-      }
+      if (b.score !== a.score) return b.score - a.score;
       return a.customer.name.localeCompare(b.customer.name);
     });
 
     return scored.slice(0, limit).map((item) => item.customer);
   }
 
+  /**
+   * What an empty customer box shows. Habit lives in the invoices, which this device
+   * no longer keeps, so the door ranks them (T3.1) and the till only orders what it
+   * was answered with.
+   */
   async getRecentOrFrequentCustomers(limit = 10): Promise<Customer[]> {
+    const rows = (await listParties({ type: "customer", sort: "frequent", page_size: limit }))
+      .map(toCustomer)
+      .filter((c) => c.is_active);
+    if (rows.length > 0) return rows.slice(0, limit);
+
     const all = await this.getAllCustomers();
-    if (all.length === 0) {
-      return [];
-    }
-
-    try {
-      // Look up recent customer IDs from invoices
-      const invoices = await sqliteStorage.findAll<{ customer_id?: string; customer_name?: string }>("invoices");
-      const frequencyMap = new Map<string, number>();
-      for (const inv of invoices) {
-        if (inv.customer_id) {
-          frequencyMap.set(inv.customer_id, (frequencyMap.get(inv.customer_id) || 0) + 1);
-        }
-      }
-
-      const activeCustomers = all.filter((c) => c.is_active);
-      activeCustomers.sort((a, b) => {
-        const freqA = frequencyMap.get(a.id) || 0;
-        const freqB = frequencyMap.get(b.id) || 0;
-        if (freqB !== freqA) return freqB - freqA;
-        return a.name.localeCompare(b.name);
-      });
-
-      return activeCustomers.slice(0, limit);
-    } catch {
-      return all.filter((c) => c.is_active).slice(0, limit);
-    }
+    return all.filter((c) => c.is_active).sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
   }
 
   async quickCreateCustomer(data: {
@@ -273,15 +401,12 @@ export class PartiesStore {
 
     const cleanPhone = data.phone ? normalizeIndianPhone(data.phone) : "";
 
-    // Prevent duplicates if phone is provided
+    // A cashier retyping a regular's phone means the same person, and the directory is
+    // the server's now, so the server is asked before a second row is authored.
     if (cleanPhone) {
       const existing = await this.findCustomerByPhone(cleanPhone);
-      if (existing) {
-        return existing;
-      }
+      if (existing) return existing;
     }
-
-    const now = Date.now();
 
     // GSTIN prefix wins, then an explicit choice, then the store's own state.
     const stateCode =
@@ -294,31 +419,42 @@ export class PartiesStore {
     // existing customer, so the till adopts that identity instead of inventing one.
     const reply = await saveParty(
       {
+        type: "customer",
         name,
         phone: cleanPhone || (data.phone ? data.phone.trim() : "") || undefined,
         gstin: data.gstin ? data.gstin.trim().toUpperCase() : undefined,
         address: data.address ? data.address.trim() : undefined,
         state_code: stateCode,
         credit_limit: data.credit_limit !== undefined ? Number(data.credit_limit) : undefined,
+        default_discount_percent:
+          data.default_discount_percent !== undefined ? Number(data.default_discount_percent) : undefined,
       },
       { key: masterWriteKey("party") },
     );
 
     const server = reply.raw ?? {};
-    const savedState = typeof server.state_code === "string" ? server.state_code : stateCode;
+    const savedState = stateOf(server);
     const saved: Customer = {
       id: String(reply.id),
+      customer_code: text(server.reg_no),
       name: typeof server.name === "string" ? server.name : name,
       phone: typeof server.phone === "string" ? server.phone : cleanPhone || (data.phone ? data.phone.trim() : ""),
       gstin: typeof server.gstin === "string" ? server.gstin : data.gstin ? data.gstin.trim().toUpperCase() : undefined,
       address: typeof server.address === "string" ? server.address : data.address ? data.address.trim() : undefined,
-      state_code: savedState,
+      state_code: savedState ?? undefined,
       place_of_supply: stateLabel(savedState),
       credit_limit:
         server.credit_limit !== undefined && server.credit_limit !== null
           ? Number(server.credit_limit)
-          : data.credit_limit !== undefined ? Number(data.credit_limit) : undefined,
-      default_discount_percent: data.default_discount_percent !== undefined ? Number(data.default_discount_percent) : undefined,
+          : data.credit_limit !== undefined
+            ? Number(data.credit_limit)
+            : undefined,
+      default_discount_percent:
+        server.default_discount_percent !== undefined && server.default_discount_percent !== null
+          ? Number(server.default_discount_percent)
+          : data.default_discount_percent !== undefined
+            ? Number(data.default_discount_percent)
+            : undefined,
       outstanding_balance:
         server.current_balance !== undefined && server.current_balance !== null
           ? Number(server.current_balance)
@@ -326,208 +462,23 @@ export class PartiesStore {
             ? Number(server.outstanding_balance)
             : 0,
       is_active: server.is_active !== false,
-      created_at: now,
-      updated_at: now,
+      created_at: Date.now(),
+      updated_at: Date.now(),
     };
 
-    await this.upsertCustomer(saved);
+    // The row the server authored, folded into the copy this till holds.
+    mirrorHeldParty({ ...server, id: reply.id, type: "customer" });
     return saved;
   }
 
   /**
-   * Pulls parties for the active store from the scoped sync endpoint into the
-   * local SQLite cache. Never relies on the unscoped /api/customers endpoint:
-   * without auth it has no store context and would return other tenants' data.
+   * Warm the directory a screen is about to show. The store is the token's, so the
+   * id a boot sequence passes changes nothing about the answer — it is there so a
+   * caller can say which store it was standing in when it asked.
    */
   async ensurePartiesPopulated(force = false): Promise<{ count: number; source: string }> {
-    void force;
-    const storeId = typeof window !== "undefined" && window.localStorage
-      ? window.localStorage.getItem("lamsuite_active_store_id") || ""
-      : "";
-    if (!storeId) {
-      const local = await this.getAllParties();
-      return { count: local.length, source: "no_active_store" };
-    }
-
-    try {
-      const delta = await fetchMasterDeltas(storeId, 0);
-      const rawParties = Array.isArray(delta.parties) ? delta.parties : [];
-      for (const party of rawParties) {
-        const normalizedParty: PartyMaster = {
-          ...party,
-          id: String(party.id),
-          is_active: Boolean(party.is_active !== false),
-          credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
-          outstanding_balance: party.current_balance !== undefined ? Number(party.current_balance) : (party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : 0),
-        };
-        await this.upsertParty(normalizedParty);
-      }
-      if (rawParties.length > 0) {
-        return { count: rawParties.length, source: "sync_deltas" };
-      }
-    } catch (err) {
-      console.warn("Party pull failed:", err);
-    }
-
-    const local = await this.getAllParties();
-    return { count: local.length, source: "sqlite_cache" };
-  }
-
-  async seedSampleCustomersIfEmpty(): Promise<void> {
-    const existing = await sqliteStorage.findAll<Customer>("customers");
-    if (existing && existing.length > 0) {
-      return;
-    }
-
-    const sampleCustomers: Customer[] = [
-      {
-        id: "cust_1",
-        customer_code: "CUST-1001",
-        name: "Ravi Kumar",
-        phone: "9876543210",
-        phones: ["9876543211"],
-        gstin: "32AABCU9603R1ZM",
-        address: "12/4 Cross Road, Palakkad",
-        place_of_supply: "32-Kerala",
-        outstanding_balance: 1250,
-        credit_limit: 5000,
-        default_discount_percent: 5,
-        is_active: true,
-      },
-      {
-        id: "cust_2",
-        customer_code: "CUST-1002",
-        name: "Priya Menon",
-        phone: "9847012345",
-        address: "Green Valley Apartments, Fort Road, Palakkad",
-        outstanding_balance: 0,
-        credit_limit: 2000,
-        is_active: true,
-      },
-      {
-        id: "cust_3",
-        customer_code: "CUST-1003",
-        name: "Dr. Ananya Sharma",
-        phone: "9447123456",
-        gstin: "32AAAAA0000A1Z5",
-        address: "City Clinic, Main Junction, Palakkad",
-        outstanding_balance: 6200,
-        credit_limit: 5000, // Exceeds limit
-        default_discount_percent: 10,
-        is_active: true,
-      },
-      {
-        id: "cust_4",
-        customer_code: "CUST-1004",
-        name: "Suresh Pillai",
-        phone: "9745678901",
-        address: "Kallekkad, Palakkad",
-        outstanding_balance: 450,
-        credit_limit: 3000,
-        is_active: true,
-      },
-      {
-        id: "cust_5",
-        customer_code: "CUST-1005",
-        name: "City Medicals & Healthcare",
-        phone: "9895112233",
-        gstin: "32AAACB2212Q1ZX",
-        address: "Market Road, Palakkad",
-        place_of_supply: "32-Kerala",
-        outstanding_balance: 15400,
-        credit_limit: 50000,
-        default_discount_percent: 12,
-        is_active: true,
-      },
-    ];
-
-    for (const c of sampleCustomers) {
-      await this.upsertCustomer(c);
-    }
-  }
-
-  async upsertSupplier(supplier: Supplier): Promise<void> {
-    await sqliteStorage.insertRecord("suppliers", supplier.id, supplier as unknown as Record<string, unknown>);
-  }
-
-  async getSupplierById(id: string): Promise<Supplier | null> {
-    return await sqliteStorage.findById<Supplier>("suppliers", id);
-  }
-
-  async upsertDoctor(doctor: Doctor): Promise<void> {
-    await sqliteStorage.insertRecord("doctors", doctor.id, doctor as unknown as Record<string, unknown>);
-  }
-
-  async getDoctorById(id: string): Promise<Doctor | null> {
-    return await sqliteStorage.findById<Doctor>("doctors", id);
-  }
-
-  async upsertPatient(patient: Patient): Promise<void> {
-    await sqliteStorage.insertRecord("patients", patient.id, patient as unknown as Record<string, unknown>);
-  }
-
-  async getPatientById(id: string): Promise<Patient | null> {
-    return await sqliteStorage.findById<Patient>("patients", id);
-  }
-
-  /** Cache write only: a party edit goes through the server door first. */
-  async upsertParty(party: PartyMaster): Promise<void> {
-    if (party.type === "supplier") {
-      await this.upsertSupplier({
-        id: party.id,
-        name: party.name,
-        phone: party.phone,
-        gstin: party.gstin,
-        address: party.address,
-        credit_period_days: party.credit_period_days,
-        opening_balance: party.opening_balance,
-        is_active: party.is_active ?? true,
-      });
-    } else if (party.type === "doctor") {
-      await this.upsertDoctor({
-        id: party.id,
-        name: party.name,
-        medical_reg_no: party.medical_reg_no || "",
-        clinic_name: party.clinic_name,
-        phone: party.phone,
-      });
-    } else if (party.type === "patient") {
-      await this.upsertPatient({
-        id: party.id,
-        name: party.name,
-        age: party.age,
-        gender: party.gender,
-        phone: party.phone,
-      });
-    } else {
-      await this.upsertCustomer({
-        id: party.id,
-        name: party.name,
-        phone: party.phone || "",
-        phones: party.phones,
-        gstin: party.gstin,
-        address: party.address,
-        state_code: party.state_code,
-        place_of_supply: party.place_of_supply || (party.state_code ? stateLabel(party.state_code) : undefined),
-        outstanding_balance: party.outstanding_balance,
-        credit_limit: party.credit_limit,
-        is_active: party.is_active ?? true,
-      });
-    }
-  }
-
-  async getAllParties(): Promise<PartyMaster[]> {
-    const customers = await sqliteStorage.findAll<Customer>("customers");
-    const suppliers = await sqliteStorage.findAll<Supplier>("suppliers");
-    const doctors = await sqliteStorage.findAll<Doctor>("doctors");
-    const patients = await sqliteStorage.findAll<Patient>("patients");
-
-    return [
-      ...customers.map((c) => normalizeMoneyFields({ ...c, type: "customer" as const })),
-      ...suppliers.map((s) => normalizeMoneyFields({ ...s, type: "supplier" as const })),
-      ...doctors.map((d) => ({ ...d, type: "doctor" as const })),
-      ...patients.map((p) => ({ ...p, type: "patient" as const })),
-    ];
+    const rows = await this.getAllParties(force);
+    return { count: rows.length, source: "server" };
   }
 }
 

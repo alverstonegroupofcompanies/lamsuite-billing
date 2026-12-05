@@ -25,16 +25,27 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
   const [discType, setDiscType] = useState<"percent" | "amount">("percent");
   const [value, setValue] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const seeded = useRef(false);
 
+  /**
+   * Seeded once per opening. The bill passes `currentDiscount` as a fresh object on every
+   * render, so re-seeding whenever its identity changes would erase a figure the cashier
+   * has typed the moment any master read or notice lands behind the modal.
+   */
   useEffect(() => {
-    if (isOpen) {
-      setDiscType(currentDiscount.type || "percent");
-      setValue(currentDiscount.value > 0 ? currentDiscount.value.toString() : "");
-      setTimeout(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }, 40);
+    if (!isOpen) {
+      seeded.current = false;
+      return;
     }
+    if (seeded.current) return;
+    seeded.current = true;
+    setDiscType(currentDiscount.type || "percent");
+    setValue(currentDiscount.value > 0 ? currentDiscount.value.toString() : "");
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 40);
+    return () => clearTimeout(timer);
   }, [isOpen, currentDiscount]);
 
   if (!isOpen) return null;

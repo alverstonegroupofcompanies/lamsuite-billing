@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PurchaseEntryForm } from "./PurchaseEntryForm";
 import type { PurchaseLineItemInput } from "../../lib/purchases/purchaseService";
+import { getMockDatabase, sqliteStorage } from "../../lib/db/sqliteStorage";
+import { memoryCache } from "../../lib/data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 /**
  * The inline "Additional Charges / Ledgers" block on a purchase bill. It edits the same charge
@@ -68,8 +71,18 @@ const percentInput = (row = 1) => screen.getByLabelText(`Charge percent row ${ro
 const ledgerSelect = (row = 1) => screen.getByLabelText(`Charge ledger row ${row}`) as HTMLSelectElement;
 
 describe("Purchase inline charges / ledgers (Tally-style)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.restoreAllMocks();
+    getMockDatabase().reset();
+    // The charge heads this screen offers are the server's; the fixture answers
+    // that door from the default set a store with no heads gets seeded with.
+    memoryCache.clear();
+    vi.stubGlobal("fetch", withMasters(vi.fn()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("keys a ledger amount below the items and prices it into the payable", async () => {

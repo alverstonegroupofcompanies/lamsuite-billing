@@ -63,6 +63,24 @@ describe("age (ONL-013)", () => {
 });
 
 describe("a change the operator just made", () => {
+  it("replaces a held answer without buying it a longer life", async () => {
+    await cache.load("masters:product", async () => [{ id: 1, name: "Old" }], { scope: "masters" });
+    const born = cache.expiresAt("masters:product");
+
+    expect(cache.replace("masters:product", [{ id: 1, name: "New" }])).toBe(true);
+    expect(cache.peek("masters:product")).toEqual([{ id: 1, name: "New" }]);
+    expect(cache.expiresAt("masters:product")).toBe(born);
+
+    clock.advance(TTL_CAPS.masters + 1);
+    expect(cache.replace("masters:product", [{ id: 1, name: "Later" }])).toBe(false);
+    expect(cache.peek("masters:product")).toBeUndefined();
+  });
+
+  it("invents nothing for a key the till is not holding", () => {
+    expect(cache.replace("masters:party", [{ id: 9 }])).toBe(false);
+    expect(cache.size()).toBe(0);
+  });
+
   it("reads through on an explicit refresh, and stores the fresh answer", async () => {
     let stock = 9;
     const loader = vi.fn(async () => stock);

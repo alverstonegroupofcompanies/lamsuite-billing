@@ -1,4 +1,13 @@
-import { sqliteStorage } from "../db/sqliteStorage";
+import {
+  createLookup,
+  deleteLookup,
+  listLookups,
+  lookupReferences,
+  masterWriteKey,
+  resetLookups,
+  updateLookup,
+  type ServerLookup,
+} from "../data/serverMasters";
 import type {
   ChargeItcEligibility,
   ChargeSpreadMethod,
@@ -29,12 +38,16 @@ export interface ChargeHeadMaster {
   default_itc_eligibility: ChargeItcEligibility;
   allowed_sign: ChargeHeadAllowedSign;
   is_active: boolean;
-  /** R12: charge heads belong to one store. Rows without it are legacy data on this device. */
   store_id?: string;
-  /** True when the row came from the default set, so reset may drop it. */
+  /** True when the row came from the server's default set, so reset may drop it. */
   seeded: boolean;
 }
 
+/**
+ * The set the server seeds a store with (ChargeHeadDefaultsService). The till does
+ * not seed anything — it is here so a screen and its tests can name the heads the
+ * store gets back on a first read.
+ */
 export const DEFAULT_CHARGE_HEADS: Omit<
   ChargeHeadMaster,
   "id" | "type" | "store_id"
@@ -153,64 +166,197 @@ const SIGNS: ChargeHeadAllowedSign[] = ["positive", "negative", "both"];
 const LEDGER_TYPES: ChargeHeadLedgerType[] = ["expense", "income"];
 
 export class ChargeHeadsStore {
-  private activeStoreId(): string {
-    return sqliteStorage.getActiveStoreId() || "";
+  /**
+   * The store's heads, read from the server. Its presets arrive nested under
+   * `config`; the grid wants them flat.
+   */
+  async getAllHeads(force = false): Promise<ChargeHeadMaster[]> {
+    const rows = await listLookups("charge_head", { force });
+    return rows.map((r) => this.toMaster(r));
   }
 
-  /** Rows with no store_id are legacy pre-scope data on this device; they count as this store's. */
-  private isForActiveStore(row: { store_id?: string } | null | undefined): boolean {
-    if (!row || !row.store_id) return true;
-    return String(row.store_id) === this.activeStoreId();
+  /**
+   * Ask for the store's heads. The default set is the server's to create, and it
+   * creates one on a read of an empty set, so the POS charges grid is never empty.
+   */
+  async seedDefaultsIfEmpty(): Promise<ChargeHeadMaster[]> {
+    return this.getAllHeads(true);
   }
 
-  private toMaster(row: any): ChargeHeadMaster {
-    // A row pushed down from the server carries its presets nested under config.
-    const cfg = row.config && typeof row.config === "object" ? row.config : {};
-    const code = String(
-      row.code || row.symbol || row.name || ""
-    )
+  /** Restore the store's default head set; the server decides what is unreferenced. */
+  async resetToDefaults(): Promise<{ seeded: string[]; removed: string[]; kept: string[] }> {
+    return resetLookups("charge_head", { key: masterWriteKey("reset_heads") });
+  }
+
+  /** Active ledgers offered in one direction's charges section. */
+  async getHeadsForDirection(
+    direction: ChargeHeadLedgerType
+  ): Promise<ChargeHeadMaster[]> {
+    const heads = await this.getAllHeads();
+    return heads.filter((h) => h.is_active && h.ledger_type === direction);
+  }
+
+  /** Head by name or code, case-insensitive — how the POS grid resolves a typed head. */
+  async findHeadByNameOrCode(query: string): Promise<ChargeHeadMaster | null> {
+    if (!query || !query.trim()) return null;
+    const clean = query.trim().toLowerCase();
+    const heads = await this.getAllHeads();
+    return (
+      heads.find(
+        (h) => h.name.toLowerCase() === clean || h.code.toLowerCase() === clean
+      ) || null
+    );
+  }
+
+  async getHeadById(id: string): Promise<ChargeHeadMaster | null> {
+    if (!id) return null;
+    const heads = await this.getAllHeads();
+    return heads.find((h) => h.id === String(id)) || null;
+  }
+
+  /**
+   * Posted bills whose charge lines still reference the head, as the server that
+   * would refuse the delete counts them: one row per bill, with its charge total.
+   */
+  async getHeadReferences(headId: string): Promise<ChargeHeadReference[]> {
+    const { references } = await lookupReferences(headId);
+    return references.map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        purchase_id: String(row.purchase_id ?? ""),
+        invoice_number: String(row.invoice_number ?? row.purchase_id ?? ""),
+        amount: Number(row.amount ?? 0),
+      };
+    });
+  }
+
+  /**
+   * Retag every charge line referencing this head onto the replacement and delete
+   * the head — the server's one guarded write. Posted amounts never change.
+   */
+  async reassignHead(fromHeadId: string, toHeadId: string): Promise<number> {
+    if (String(fromHeadId) === String(toHeadId)) {
+      throw new Error("The replacement charge head must be different from the head being deleted.");
+    }
+
+    return deleteLookup(fromHeadId, {
+      reassignTo: toHeadId,
+      key: masterWriteKey(`reassign_head_${fromHeadId}`),
+    });
+  }
+
+  async upsertHead(
+    head: Partial<ChargeHeadMaster> & { name: string }
+  ): Promise<ChargeHeadMaster> {
+    const name = head.name.trim();
+    if (!name) throw new Error("Charge head name is required");
+
+    const rows = await this.getAllHeads();
+    const existing = head.id
+      ? rows.find((h) => h.id === head.id) || null
+      : rows.find((h) => h.name.toLowerCase() === name.toLowerCase()) || null;
+
+    const code = String(head.code || existing?.code || name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4))
       .trim()
       .toUpperCase();
+
+    const includeInAssessable = this.pickBoolean(
+      head.include_in_assessable,
+      existing?.include_in_assessable
+    );
+
+    const fullHead: ChargeHeadMaster = {
+      id: existing?.id ?? String(head.id ?? ""),
+      type: "charge_head",
+      name,
+      code,
+      sac_code: this.normalizeSac(head.sac_code ?? existing?.sac_code),
+      ledger_type: this.pick(head.ledger_type, existing?.ledger_type, LEDGER_TYPES, "expense"),
+      gst_percent: this.pickRate(head.gst_percent, existing?.gst_percent),
+      include_in_assessable: includeInAssessable,
+      default_treatment: this.pick(
+        // An assessable charge is spread into the items' value, so it can only be a
+        // cost addition; the same rule the server applies to the row.
+        includeInAssessable ? "add_to_cost" : head.default_treatment,
+        existing?.default_treatment,
+        TREATMENTS,
+        "add_to_cost"
+      ),
+      default_spread_method: this.pick(head.default_spread_method, existing?.default_spread_method, SPREAD_METHODS, "value"),
+      default_itc_eligibility: this.pick(
+        head.default_itc_eligibility,
+        existing?.default_itc_eligibility,
+        ITC_VALUES,
+        "eligible"
+      ),
+      allowed_sign: this.pick(head.allowed_sign, existing?.allowed_sign, SIGNS, "positive"),
+      is_active: head.is_active !== false,
+      store_id: existing?.store_id,
+      // A customised default head stays resettable, so the seeded flag survives an edit.
+      seeded: head.seeded ?? existing?.seeded ?? false,
+    };
+
+    const config = {
+      sac_code: fullHead.sac_code ?? null,
+      ledger_type: fullHead.ledger_type,
+      gst_percent: fullHead.gst_percent,
+      include_in_assessable: fullHead.include_in_assessable,
+      default_treatment: fullHead.default_treatment,
+      default_spread_method: fullHead.default_spread_method,
+      default_itc_eligibility: fullHead.default_itc_eligibility,
+      allowed_sign: fullHead.allowed_sign,
+      seeded: fullHead.seeded,
+    };
+
+    const reply = fullHead.id
+      ? await updateLookup(fullHead.id, { name: fullHead.name, code: fullHead.code, is_active: fullHead.is_active, config },
+          { key: masterWriteKey(`head_${fullHead.id}`) })
+      : await createLookup({ type: "charge_head", name: fullHead.name, code: fullHead.code, is_active: fullHead.is_active, config },
+          { key: masterWriteKey("head") });
+
+    const saved = (reply.raw ?? {}) as Record<string, unknown>;
+
+    return this.toMaster({
+      ...(saved as Partial<ServerLookup>),
+      id: reply.id,
+      type: "charge_head",
+      name: String(saved.name ?? fullHead.name),
+      code: fullHead.code,
+      config,
+      is_active: saved.is_active === undefined ? fullHead.is_active : Boolean(saved.is_active),
+    } as ServerLookup);
+  }
+
+  async deleteHead(id: string): Promise<boolean> {
+    await deleteLookup(id, { key: masterWriteKey(`del_head_${id}`) });
+    return true;
+  }
+
+  private toMaster(row: ServerLookup): ChargeHeadMaster {
+    const cfg = (row.config ?? {}) as Record<string, unknown>;
+    const code = String(row.code || row.name || "").trim().toUpperCase();
+    const assessable = cfg.include_in_assessable === true || cfg.include_in_assessable === 1;
 
     return {
       id: String(row.id),
       type: "charge_head",
       name: String(row.name || "").trim(),
       code,
-      sac_code: (row.sac_code ?? cfg.sac_code) ? String(row.sac_code ?? cfg.sac_code) : undefined,
-      ledger_type: this.oneOf(row.ledger_type ?? cfg.ledger_type, LEDGER_TYPES, "expense"),
-      gst_percent: this.rate(row.gst_percent ?? cfg.gst_percent),
-      include_in_assessable:
-        (row.include_in_assessable ?? cfg.include_in_assessable) === true ||
-        (row.include_in_assessable ?? cfg.include_in_assessable) === 1,
-      default_treatment: this.oneOf(
-        // An assessable charge is spread into the items' value, so it can only be
-        // a cost addition; the two settings never disagree on the way out either.
-        (row.include_in_assessable ?? cfg.include_in_assessable) === true ||
-          (row.include_in_assessable ?? cfg.include_in_assessable) === 1
-          ? "add_to_cost"
-          : row.default_treatment ?? cfg.default_treatment,
-        TREATMENTS,
-        "add_to_cost"
-      ),
-      default_spread_method: this.oneOf(
-        row.default_spread_method ?? cfg.default_spread_method,
-        SPREAD_METHODS,
-        "value"
-      ),
-      default_itc_eligibility: this.oneOf(
-        row.default_itc_eligibility ?? cfg.default_itc_eligibility,
-        ITC_VALUES,
-        "eligible"
-      ),
-      allowed_sign: this.oneOf(row.allowed_sign ?? cfg.allowed_sign, SIGNS, "positive"),
-      is_active: row.is_active === 1 || row.is_active === true,
-      store_id: row.store_id ? String(row.store_id) : undefined,
-      seeded: (row.seeded ?? cfg.seeded) === true || (row.seeded ?? cfg.seeded) === 1,
+      sac_code: cfg.sac_code ? String(cfg.sac_code) : undefined,
+      ledger_type: this.oneOf(cfg.ledger_type, LEDGER_TYPES, "expense"),
+      gst_percent: this.rate(cfg.gst_percent),
+      include_in_assessable: assessable,
+      default_treatment: this.oneOf(assessable ? "add_to_cost" : cfg.default_treatment, TREATMENTS, "add_to_cost"),
+      default_spread_method: this.oneOf(cfg.default_spread_method, SPREAD_METHODS, "value"),
+      default_itc_eligibility: this.oneOf(cfg.default_itc_eligibility, ITC_VALUES, "eligible"),
+      allowed_sign: this.oneOf(cfg.allowed_sign, SIGNS, "positive"),
+      is_active: row.is_active === true || (row.is_active as unknown) === 1,
+      store_id: row.store_id === undefined || row.store_id === null ? undefined : String(row.store_id),
+      seeded: cfg.seeded === true || cfg.seeded === 1,
     };
   }
 
-  /** GST rate as the store writes it: 0–100, four decimals, unreadable values read as 0. */
+  /** GST rate as the store keeps it: 0–100, four decimals, unreadable values read as 0. */
   private rate(value: unknown): number {
     const n = Number(value);
     if (!Number.isFinite(n)) return 0;
@@ -227,7 +373,7 @@ export class ChargeHeadsStore {
 
   /**
    * A head prefills the POS grid, so an invalid preset is refused rather than
-   * silently stored with a different meaning — the same rule the admin API applies.
+   * silently stored with a different meaning — the same rule the server applies.
    */
   private pick<T extends string>(
     value: T | undefined,
@@ -267,246 +413,6 @@ export class ChargeHeadsStore {
     return value === true || value === 1;
   }
 
-  /**
-   * Seed the default head set for the active store when it has no head rows.
-   * Called on purchase-entry app start so the POS charges grid always has heads.
-   */
-  async seedDefaultsIfEmpty(): Promise<ChargeHeadMaster[]> {
-    const existing = await this.getAllHeads(false);
-    if (existing.length > 0) return existing;
-
-    const seeded: ChargeHeadMaster[] = [];
-    for (const def of DEFAULT_CHARGE_HEADS) {
-      seeded.push(await this.upsertHead({ ...def, id: undefined, store_id: this.activeStoreId() || undefined }));
-    }
-    return seeded;
-  }
-
-  /**
-   * Restore the default head set for the active store: missing defaults are
-   * re-seeded, unused custom heads removed, custom heads still referenced by a
-   * posted bill kept (a referenced head can never be silently dropped).
-   */
-  async resetToDefaults(): Promise<{ seeded: string[]; removed: string[]; kept: string[] }> {
-    const before = await this.getAllHeads(false);
-    const defaultNames = new Set(DEFAULT_CHARGE_HEADS.map((d) => d.name.toLowerCase()));
-    const existingNames = new Set(before.map((h) => h.name.toLowerCase()));
-
-    const seeded: string[] = [];
-    for (const def of DEFAULT_CHARGE_HEADS) {
-      if (existingNames.has(def.name.toLowerCase())) continue;
-      await this.upsertHead({ ...def, id: undefined, store_id: this.activeStoreId() || undefined });
-      seeded.push(def.name);
-    }
-
-    const removed: string[] = [];
-    const kept: string[] = [];
-    for (const head of await this.getAllHeads(false)) {
-      if (defaultNames.has(head.name.toLowerCase())) continue;
-      if ((await this.getHeadReferences(head.id)).length > 0) {
-        kept.push(head.name);
-        continue;
-      }
-      await this.deleteHead(head.id);
-      removed.push(head.name);
-    }
-
-    return { seeded, removed, kept };
-  }
-
-  /** Charge heads belonging to the active store. */
-  async getAllHeads(autoSeed = true): Promise<ChargeHeadMaster[]> {
-    try {
-      const records = await sqliteStorage.findAll<any>("master_lookups");
-      const heads = records
-        .filter((r) => r && r.type === "charge_head" && this.isForActiveStore(r))
-        .map((r) => this.toMaster(r));
-
-      if (heads.length === 0 && autoSeed) {
-        return await this.seedDefaultsIfEmpty();
-      }
-
-      return heads;
-    } catch (err) {
-      console.error("Failed to fetch charge heads from master_lookups:", err);
-      return [];
-    }
-  }
-
-  async getHeadById(id: string): Promise<ChargeHeadMaster | null> {
-    const heads = await this.getAllHeads(false);
-    return heads.find((h) => h.id === id) || null;
-  }
-
-  /** Active ledgers offered in one direction's charges section. */
-  async getHeadsForDirection(
-    direction: ChargeHeadLedgerType
-  ): Promise<ChargeHeadMaster[]> {
-    const heads = await this.getAllHeads(true);
-    return heads.filter((h) => h.is_active && h.ledger_type === direction);
-  }
-
-  /** Head by name or code, case-insensitive — how the POS grid resolves a typed head. */
-  async findHeadByNameOrCode(query: string): Promise<ChargeHeadMaster | null> {
-    if (!query || !query.trim()) return null;
-    const clean = query.trim().toLowerCase();
-    const heads = await this.getAllHeads(true);
-    return (
-      heads.find(
-        (h) => h.name.toLowerCase() === clean || h.code.toLowerCase() === clean
-      ) || null
-    );
-  }
-
-  /**
-   * Bills on this till whose charge lines still reference the head, by code or by
-   * name. Deleting a referenced head requires reassigning those lines first (R12).
-   */
-  async getHeadReferences(headId: string): Promise<ChargeHeadReference[]> {
-    const head = await this.getHeadById(headId);
-    if (!head) return [];
-
-    const name = head.name.toLowerCase();
-    const rows = await sqliteStorage.findAll<any>("purchase_charges");
-    const byBill = new Map<string, ChargeHeadReference>();
-    for (const row of rows) {
-      if (!row || !this.isForActiveStore(row)) continue;
-      const code = String(row.head_code || "").trim().toUpperCase();
-      const rowName = String(row.head_name || "").trim().toLowerCase();
-      if (code !== head.code && rowName !== name) continue;
-
-      const purchaseId = String(row.purchase_id || "");
-      const total = Number(row.total_amount ?? row.amount ?? 0);
-      const existing = byBill.get(purchaseId);
-      if (existing) {
-        existing.amount = Math.round((existing.amount + total) * 100) / 100;
-        continue;
-      }
-      byBill.set(purchaseId, {
-        purchase_id: purchaseId,
-        invoice_number: String(row.invoice_number || "") || (await this.invoiceNumberFor(purchaseId)),
-        amount: Math.round(total * 100) / 100,
-      });
-    }
-    return [...byBill.values()];
-  }
-
-  private async invoiceNumberFor(purchaseId: string): Promise<string> {
-    if (!purchaseId) return "";
-    const doc = await sqliteStorage.findById<any>("purchase_documents", purchaseId);
-    return String(doc?.invoice_number || doc?.bill_number || purchaseId);
-  }
-
-  /**
-   * Move every charge line referencing `fromHeadId` onto the replacement head and
-   * delete the source head. Only the head identity moves — posted amounts never change.
-   */
-  async reassignHead(fromHeadId: string, toHeadId: string): Promise<number> {
-    const from = await this.getHeadById(fromHeadId);
-    const to = await this.getHeadById(toHeadId);
-    if (!from || !to) throw new Error("Charge head not found");
-    if (fromHeadId === toHeadId) {
-      throw new Error("The replacement charge head must be different from the head being deleted.");
-    }
-
-    const name = from.name.toLowerCase();
-    const rows = await sqliteStorage.findAll<any>("purchase_charges");
-    let count = 0;
-    for (const row of rows) {
-      if (!row || !this.isForActiveStore(row)) continue;
-      const code = String(row.head_code || "").trim().toUpperCase();
-      const rowName = String(row.head_name || "").trim().toLowerCase();
-      if (code !== from.code && rowName !== name) continue;
-
-      await sqliteStorage.insertRecord("purchase_charges", String(row.id), {
-        ...row,
-        head_code: to.code,
-        head_name: to.name,
-      });
-      count++;
-    }
-
-    await this.deleteHead(fromHeadId);
-    return count;
-  }
-
-  async upsertHead(
-    head: Partial<ChargeHeadMaster> & { name: string }
-  ): Promise<ChargeHeadMaster> {
-    const name = head.name.trim();
-    if (!name) throw new Error("Charge head name is required");
-
-    const id =
-      head.id || `chg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const code = String(head.code || name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4))
-      .trim()
-      .toUpperCase();
-
-    // Never auto-seed here: seeding itself writes through this method.
-    const rows = await this.getAllHeads(false);
-    const existing = head.id
-      ? rows.find((h) => h.id === head.id) || null
-      : rows.find((h) => h.name.toLowerCase() === name.toLowerCase()) || null;
-
-    const fullHead: ChargeHeadMaster = {
-      id: existing?.id ?? id,
-      type: "charge_head",
-      name,
-      code,
-      sac_code: this.normalizeSac(head.sac_code ?? existing?.sac_code),
-      ledger_type: this.pick(head.ledger_type, existing?.ledger_type, LEDGER_TYPES, "expense"),
-      gst_percent: this.pickRate(head.gst_percent, existing?.gst_percent),
-      include_in_assessable: this.pickBoolean(
-        head.include_in_assessable,
-        existing?.include_in_assessable
-      ),
-      default_treatment: this.pick(head.default_treatment, existing?.default_treatment, TREATMENTS, "add_to_cost"),
-      default_spread_method: this.pick(head.default_spread_method, existing?.default_spread_method, SPREAD_METHODS, "value"),
-      default_itc_eligibility: this.pick(
-        head.default_itc_eligibility,
-        existing?.default_itc_eligibility,
-        ITC_VALUES,
-        "eligible"
-      ),
-      allowed_sign: this.pick(head.allowed_sign, existing?.allowed_sign, SIGNS, "positive"),
-      is_active: head.is_active !== false,
-      store_id: head.store_id || existing?.store_id || this.activeStoreId() || undefined,
-      // A customised default head stays resettable, so the seeded flag survives an edit.
-      seeded: head.seeded ?? existing?.seeded ?? false,
-    };
-
-    if (fullHead.include_in_assessable) {
-      // An assessable charge is spread into the items' value, so it can only be a
-      // cost addition; the same rule the admin API applies.
-      fullHead.default_treatment = "add_to_cost";
-    }
-
-    const row = {
-      ...fullHead,
-      is_active: fullHead.is_active ? 1 : 0,
-      // The server keeps presets under config; the till row stays flat for the grid.
-      config: {
-        sac_code: fullHead.sac_code ?? null,
-        ledger_type: fullHead.ledger_type,
-        gst_percent: fullHead.gst_percent,
-        include_in_assessable: fullHead.include_in_assessable,
-        default_treatment: fullHead.default_treatment,
-        default_spread_method: fullHead.default_spread_method,
-        default_itc_eligibility: fullHead.default_itc_eligibility,
-        allowed_sign: fullHead.allowed_sign,
-        seeded: fullHead.seeded,
-      },
-    };
-
-    await sqliteStorage.insertRecord(
-      "master_lookups",
-      fullHead.id,
-      row as unknown as Record<string, unknown>
-    );
-
-    return fullHead;
-  }
-
   private normalizeSac(value?: string | null): string | undefined {
     const sac = String(value ?? "").trim();
     if (sac === "") return undefined;
@@ -514,10 +420,6 @@ export class ChargeHeadsStore {
       throw new Error("Charge head SAC must be a 6 or 8 digit code.");
     }
     return sac;
-  }
-
-  async deleteHead(id: string): Promise<boolean> {
-    return sqliteStorage.deleteRecord("master_lookups", id);
   }
 }
 

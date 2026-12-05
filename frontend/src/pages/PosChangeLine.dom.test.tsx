@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PosBillingPage } from "./PosBillingPage";
 import { posCartService } from "../lib/billing/posCartService";
-import { productsStore } from "../lib/masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
 // jsdom ships no scrollIntoView, and the till scrolls the highlighted row into view.
@@ -53,9 +54,11 @@ const BETA = {
 };
 
 async function seedCatalog() {
-  await productsStore.upsertProduct(ALPHA);
-  await productsStore.upsertProduct(BETA);
-  await productsStore.upsertBatch({
+  // The catalogue and its stock are the server's rows; `mastersFixture` answers the
+  // masters doors from these.
+  await sqliteStorage.insertRecord("products", ALPHA.id, ALPHA);
+  await sqliteStorage.insertRecord("products", BETA.id, BETA);
+  await sqliteStorage.insertRecord("product_batches", "batch_alpha_1", {
     id: "batch_alpha_1",
     product_id: "prod_qa_alpha",
     batch_no: "ALPHA-B1",
@@ -68,7 +71,7 @@ async function seedCatalog() {
     ["batch_beta_1", "BETA-B1"],
     ["batch_beta_2", "BETA-B2"],
   ] as const) {
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", id, {
       id,
       product_id: "prod_qa_beta",
       batch_no: batchNo,
@@ -90,7 +93,14 @@ async function addToBill(productName: string, batchNo: string, packs: number) {
   const batchDialog = screen.queryByRole("dialog", { name: /Select Batch/ });
   if (batchDialog) fireEvent.click(await within(batchDialog).findByText(batchNo));
 
-  await waitFor(() => expect(posCartService.getLines()).toHaveLength(1));
+  try {
+    await waitFor(() => expect(posCartService.getLines()).toHaveLength(1));
+  } catch (err) {
+    console.log("DIAG lines", JSON.stringify(posCartService.getLines().map((l) => l.product.id)));
+    console.log("DIAG input", (screen.getByLabelText("Scan barcode or type product name") as HTMLInputElement).value);
+    console.log("DIAG quickadd", document.body.innerHTML.includes("product-search-quick-add"));
+    throw err;
+  }
   expect(posCartService.getLines()[0].qty).toBe(packs);
 }
 
@@ -105,14 +115,22 @@ describe("a billing line can be re-pointed at another product (POS change line)"
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+    memoryCache.clear();
     localStorage.clear();
     posCartService.clearCart();
+    vi.stubGlobal("fetch", withMasters(vi.fn()));
     await seedCatalog();
     render(
       <MemoryRouter initialEntries={["/pos"]}>
         <PosBillingPage />
       </MemoryRouter>
     );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
+    posCartService.clearCart();
   });
 
   it("chains product → batch and rewrites the clicked line in place", async () => {

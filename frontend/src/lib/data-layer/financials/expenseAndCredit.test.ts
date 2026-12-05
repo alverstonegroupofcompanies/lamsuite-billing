@@ -4,6 +4,7 @@ import { customerCreditService } from "./customerCreditService";
 import { partiesStore } from "../../masters/partiesStore";
 import { cashShiftService } from "../../billing/cashShiftService";
 import { sqliteStorage } from "../../db/sqliteStorage";
+import { mastersServer } from "../../../test/mastersServer";
 
 /** The expense door: the server numbers the row and answers with its own copy. */
 const stubExpenseServer = () => {
@@ -91,11 +92,43 @@ describe("ExpenseService and CustomerCreditService", () => {
   });
 
   it("records customer credit payment and decreases outstanding balance", async () => {
+    // The party door and the receipt door in one server: the directory is the
+    // server's (T3.1), and a receipt settles the balance on its row (ONL-001).
+    const parties = mastersServer({ parties: [] });
+    const calls: Array<{ url: string; init: any }> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: any, init: any) => {
-        const body = JSON.parse(String(init?.body ?? "{}"));
-        return { ok: true, status: 201, json: async () => ({ id: 701, name: body.name, phone: body.phone }) };
+      vi.fn(async (url: any, init: any) => {
+        const target = String(url);
+        if (target.includes("/api/till/masters/parties") || target.includes("/api/customers/")) {
+          return parties.fetch(url, init);
+        }
+
+        calls.push({ url: target, init });
+        const held = (parties.rows.parties ?? []).find((row) => String(row.name) === "Ramesh Kumar");
+        if (held) held.current_balance = "3000.00";
+
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            success: true,
+            payment: {
+              id: 601,
+              document_number: "RCP/2026-27/0001",
+              customer_id: String(
+                (JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>).customer_id ?? ""
+              ),
+              amount: "2000.00",
+              payment_mode: "UPI",
+              reference_no: "UPI-998877",
+              notes: "Part payment for credit purchases",
+              payment_date: "2026-12-04T00:00:00.000000Z",
+              new_balance: 3000,
+              allocations: [],
+            },
+          }),
+        };
       })
     );
 
@@ -107,35 +140,6 @@ describe("ExpenseService and CustomerCreditService", () => {
     });
     customer.outstanding_balance = 5000;
     await partiesStore.upsertCustomer(customer);
-
-    // ONL-001: the server files the receipt; its number and settled balance are mirrored.
-    const calls: Array<{ url: string; init: any }> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: any, init: any) => {
-        calls.push({ url: String(url), init });
-        return {
-          ok: true,
-          status: 201,
-          json: async () => ({
-            success: true,
-            payment: {
-              id: 601,
-              document_number: "RCP/2026-27/0001",
-              customer_id: customer.id,
-              amount: "2000.00",
-              payment_mode: "UPI",
-              reference_no: "UPI-998877",
-              notes: "Part payment for credit purchases",
-              payment_date: "2026-12-04T00:00:00.000000Z",
-              customer: { id: customer.id, name: customer.name },
-              new_balance: 3000,
-              allocations: [],
-            },
-          }),
-        };
-      })
-    );
 
     const payment = await customerCreditService.recordCustomerPayment({
       customer_id: customer.id,

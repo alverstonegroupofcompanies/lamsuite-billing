@@ -37,8 +37,8 @@ describe("search answers from the server, or not at all (ADR 0004)", () => {
     const fetchFn = vi.fn(async (input: any) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes("/api/search/products")) return jsonResponse({ products: [{ id: 5, name: "Dolo 650", barcode: "890" }] });
-      if (url.includes("/api/search/parties")) return jsonResponse({ parties: [{ id: 6, name: "Anand", phone: "9847" }] });
+      if (url.includes("/api/till/masters/products")) return jsonResponse({ products: [{ id: 5, name: "Dolo 650", barcode: "890" }] });
+      if (url.includes("/api/till/masters/parties")) return jsonResponse({ parties: [{ id: 6, name: "Anand", phone: "9847" }] });
       return jsonResponse({ salespeople: [{ id: 7, name: "Sree", code: "SK1" }] });
     }) as unknown as typeof fetch;
 
@@ -47,9 +47,9 @@ describe("search answers from the server, or not at all (ADR 0004)", () => {
     const people = await searchByKind.salesperson("sre", { fetchFn, identity });
 
     expect(calls.map((u) => new URL(u).pathname)).toEqual([
-      "/api/search/products",
-      "/api/search/parties",
-      "/api/search/salespeople",
+      "/api/till/masters/products",
+      "/api/till/masters/parties",
+      "/api/till/masters/salespeople",
     ]);
     expect(new URL(calls[0]).searchParams.get("limit")).toBe("25");
     expect(products[0]).toMatchObject({ type: "product", label: "Dolo 650", subtitle: "890" });

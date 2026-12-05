@@ -7,7 +7,6 @@ import {
   type ProductBatch,
   type ProductItem,
 } from "../lib/masters/productsStore";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
 
 export interface BatchComboboxOption {
   batch: ProductBatch;
@@ -110,8 +109,8 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
   useEffect(() => {
     if (externalBatches) return;
     let isMounted = true;
-    sqliteStorage
-      .findAll<ProductBatch>("product_batches")
+    productsStore
+      .getAllBatches()
       .then((b) => {
         if (isMounted) setInternalBatches(b);
       })

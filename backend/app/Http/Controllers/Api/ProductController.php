@@ -41,14 +41,7 @@ class ProductController
     {
         $storeId = $this->resolveStoreId($request);
 
-        $validated = $request->validate([
-            'barcode' => 'required|string',
-            'name' => 'required|string',
-            'mrp' => 'required|numeric',
-            'sel_rate' => 'required|numeric',
-            'gst_percent' => 'required|numeric',
-            'units_per_pack' => 'nullable|integer',
-        ]);
+        $validated = $request->validate($this->writeRules(onCreate: true));
 
         if ($existing = Product::where('store_id', $storeId)->where('barcode', $validated['barcode'])->first()) {
             return response()->json([
@@ -74,27 +67,7 @@ class ProductController
     {
         $product = $this->findScopedProduct($request, $id);
 
-        $validated = $request->validate([
-            'barcode' => 'sometimes|string',
-            'name' => 'sometimes|string',
-            'print_name' => 'sometimes|nullable|string',
-            'generic_name' => 'sometimes|nullable|string',
-            'hsn_sac_code' => 'sometimes|nullable|string',
-            'category_id' => 'sometimes|nullable|string',
-            'brand_id' => 'sometimes|nullable|string',
-            'manufacturer_id' => 'sometimes|nullable|string',
-            'unit_id' => 'sometimes|nullable|string',
-            'mrp' => 'sometimes|numeric',
-            'sel_rate' => 'sometimes|numeric',
-            'ptr' => 'sometimes|numeric',
-            'pts' => 'sometimes|numeric',
-            'ptss' => 'sometimes|numeric',
-            'gst_percent' => 'sometimes|numeric',
-            'units_per_pack' => 'sometimes|integer',
-            'rack_location' => 'sometimes|nullable|string',
-            'shelf_location' => 'sometimes|nullable|string',
-            'reorder_level' => 'sometimes|numeric',
-        ]);
+        $validated = $request->validate($this->writeRules());
 
         if (isset($validated['barcode'])) {
             $clash = Product::where('store_id', $product->store_id)
@@ -152,6 +125,52 @@ class ProductController
     private function findScopedProduct(Request $request, string $id): Product
     {
         return Product::where('store_id', $this->resolveStoreId($request))->findOrFail($id);
+    }
+
+    /**
+     * One list for both doors. A create that quietly dropped `strength` or the
+     * loose-sale rates left the till with a row it had to re-edit in the panel,
+     * and two rule lists drift apart on the first field someone adds to one.
+     *
+     * @return array<string, string>
+     */
+    private function writeRules(bool $onCreate = false): array
+    {
+        $core = $onCreate ? 'required' : 'sometimes';
+
+        return [
+            'barcode' => $core . '|string',
+            'name' => $core . '|string',
+            'mrp' => $core . '|numeric',
+            'sel_rate' => $core . '|numeric',
+            'gst_percent' => $core . '|numeric',
+            'print_name' => 'sometimes|nullable|string',
+            'generic_name' => 'sometimes|nullable|string',
+            'strength' => 'sometimes|nullable|string',
+            'secondary_barcodes' => 'sometimes|nullable|array',
+            'hsn_sac_code' => 'sometimes|nullable|string',
+            'category_id' => 'sometimes|nullable|string',
+            'brand_id' => 'sometimes|nullable|string',
+            'manufacturer_id' => 'sometimes|nullable|string',
+            'unit_id' => 'sometimes|nullable|string',
+            'unit_name' => 'sometimes|nullable|string',
+            'sub_unit_name' => 'sometimes|nullable|string',
+            'precision' => 'sometimes|nullable|integer|min:0|max:6',
+            'ptr' => 'sometimes|nullable|numeric',
+            'pts' => 'sometimes|nullable|numeric',
+            'ptss' => 'sometimes|nullable|numeric',
+            'units_per_pack' => 'sometimes|nullable|integer',
+            'allow_loose_sale' => 'sometimes|boolean',
+            'loose_mrp' => 'sometimes|nullable|numeric',
+            'loose_selling_rate' => 'sometimes|nullable|numeric',
+            'rack_location' => 'sometimes|nullable|string',
+            'shelf_location' => 'sometimes|nullable|string',
+            'reorder_level' => 'sometimes|nullable|numeric',
+            'schedule_code' => 'sometimes|nullable|string',
+            'drug_schedule_id' => 'sometimes|nullable|string',
+            'external_id' => 'sometimes|nullable|string',
+            'is_active' => 'sometimes|boolean',
+        ];
     }
 
     private function resolveStoreId(Request $request): int

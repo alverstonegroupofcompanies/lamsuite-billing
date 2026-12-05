@@ -42,6 +42,13 @@ class Product extends Model
         'external_id',
         'drug_schedule_id',
         'schedule_code',
+        'unit_name',
+        'sub_unit_name',
+        'precision',
+        'loose_mrp',
+        'loose_selling_rate',
+        'strength',
+        'secondary_barcodes',
         'version',
     ];
 
@@ -54,10 +61,14 @@ class Product extends Model
         'gst_percent' => 'decimal:2',
         'reorder_level' => 'decimal:2',
         'current_stock' => 'decimal:2',
+        'loose_mrp' => 'decimal:2',
+        'loose_selling_rate' => 'decimal:2',
         'is_active' => 'boolean',
         'allow_loose_sale' => 'boolean',
+        'secondary_barcodes' => 'array',
         'version' => 'integer',
         'units_per_pack' => 'integer',
+        'precision' => 'integer',
     ];
 
     public function store(): BelongsTo

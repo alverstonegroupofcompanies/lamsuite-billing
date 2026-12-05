@@ -3,6 +3,8 @@ import { posCartService } from "./posCartService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-001, SYNC-001)", () => {
   let issued = 0;
@@ -59,14 +61,15 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
 
   beforeEach(async () => {
     issued = 0;
-    vi.stubGlobal("fetch", server);
+    vi.stubGlobal("fetch", withMasters(server));
     (onlineTransactionService as any).connectionState = "online";
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     posCartService.clearCart();
 
     // Seed test product and batches
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", "prod_paracetamol", {
       id: "prod_paracetamol",
       name: "Paracetamol 500mg",
       barcode: "8901111",
@@ -78,7 +81,7 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
       is_active: true,
     });
 
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_p1", {
       id: "batch_p1",
       product_id: "prod_paracetamol",
       batch_no: "B-2026-P1",
@@ -222,7 +225,7 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
       mrp: 30,
       selling_rate: 25,
     };
-    await productsStore.upsertBatch(oosBatch);
+    await sqliteStorage.insertRecord("product_batches", "batch_oos", oosBatch);
 
     posCartService.addProductToCart(product, oosBatch, 2, 0);
 
@@ -313,14 +316,14 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
     const product = (await productsStore.getProductById("prod_paracetamol"))!;
     
     // Batch 1 has 1 pack (10 units), Batch 2 has 2 packs (20 units)
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_fefo_1", {
       id: "batch_fefo_1",
       product_id: "prod_paracetamol",
       batch_no: "FEFO-1",
       expiry_date: "2026-11-01",
       stock_qty: 10, // 1 pack in base units
     });
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_fefo_2", {
       id: "batch_fefo_2",
       product_id: "prod_paracetamol",
       batch_no: "FEFO-2",
@@ -397,8 +400,8 @@ describe("POS line product & batch swap (Alt+E change product)", () => {
   };
 
   beforeEach(async () => {
-    await productsStore.upsertProduct(altProduct);
-    await productsStore.upsertBatch(altBatch);
+    await sqliteStorage.insertRecord("products", altProduct.id, altProduct);
+    await sqliteStorage.insertRecord("product_batches", altBatch.id, altBatch);
   });
 
   it("replaces both records outright instead of merging the old product onto the new", async () => {
@@ -468,7 +471,7 @@ describe("POS line product & batch swap (Alt+E change product)", () => {
 
     // Saving to the master is a server write; the cache mirrors its answer.
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: "prod_vitamin_c" }) }));
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", withMasters(fetchMock));
 
     await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any, true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -493,7 +496,7 @@ describe("POS line billed on a trade rate", () => {
 
   const addTradeLine = async (qty: number) => {
     const id = `prod_trade_${++seq}`;
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", id, {
       id,
       name: "Herbal Syrup 200ml",
       barcode: `890222${seq}`,
@@ -507,7 +510,7 @@ describe("POS line billed on a trade rate", () => {
       units_per_pack: 1,
       is_active: true,
     });
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", `batch_${id}`, {
       id: `batch_${id}`,
       product_id: id,
       batch_no: "B-2026-H1",

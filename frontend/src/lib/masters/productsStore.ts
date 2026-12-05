@@ -1,5 +1,23 @@
-import { sqliteStorage } from "../db/sqliteStorage";
+import {
+  fetchProduct,
+  listBatches,
+  listProducts,
+  mirrorHeldBatch,
+  mirrorHeldProduct,
+  removeHeldProduct,
+} from "../data/serverMasters";
 
+/**
+ * GAP-01 / T3.1 — the catalogue this counter sells from is the server's.
+ *
+ * The till used to answer "do we stock this?" from its own database, so a product
+ * created at another counter, a price changed in the panel or a batch received in
+ * a purchase reached this bill only at the next pull. Every list here is a read of
+ * `/api/till/masters/*`, held in memory for the length of a screen's work and
+ * dropped by the write that made it wrong (ONL-013). Nothing is written first and
+ * reconciled later: the `upsert*` methods below only fold a row the server already
+ * authored into the copy this device is holding.
+ */
 export interface ProductBatch {
   id: string;
   product_id: string;
@@ -134,111 +152,183 @@ export interface ProductItem {
   sync_state?: "pending" | "synced";
 }
 
+/** The server hands decimals back as strings and booleans as 0/1. */
+function num(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function text(value: unknown): string | undefined {
+  return value === null || value === undefined || value === "" ? undefined : String(value);
+}
+
+/** Absent means active: a list row that never carried the flag was never withdrawn. */
+function isActive(value: unknown): boolean {
+  return value !== false && value !== 0 && value !== "0" && value !== "false";
+}
+
+function toProduct(row: Record<string, unknown>): ProductItem {
+  const schedule = text(row.schedule_code) ?? text(row.schedule_type);
+
+  return {
+    id: String(row.id),
+    name: String(row.name ?? ""),
+    print_name: text(row.print_name),
+    barcode: text(row.barcode),
+    secondary_barcodes: Array.isArray(row.secondary_barcodes)
+      ? (row.secondary_barcodes as unknown[]).map(String)
+      : [],
+    hsn_sac_code: text(row.hsn_sac_code),
+    category_id: text(row.category_id),
+    brand_id: text(row.brand_id),
+    unit_id: text(row.unit_id),
+    mrp: num(row.mrp),
+    sel_rate: num(row.sel_rate),
+    ptr: num(row.ptr),
+    pts: num(row.pts),
+    ptss: num(row.ptss),
+    gst_percent: num(row.gst_percent),
+    units_per_pack: num(row.units_per_pack, 1),
+    unit_name: text(row.unit_name),
+    sub_unit_name: text(row.sub_unit_name),
+    allow_loose_sale: isActive(row.allow_loose_sale) && row.allow_loose_sale !== undefined,
+    loose_selling_rate: row.loose_selling_rate === undefined ? undefined : num(row.loose_selling_rate),
+    loose_mrp: row.loose_mrp === undefined ? undefined : num(row.loose_mrp),
+    precision: row.precision === undefined ? undefined : num(row.precision),
+    generic_name: text(row.generic_name),
+    strength: text(row.strength),
+    rack_location: text(row.rack_location),
+    shelf_location: text(row.shelf_location),
+    reorder_level: num(row.reorder_level),
+    current_stock: num(row.current_stock),
+    schedule_type: schedule === "NONE" ? undefined : (schedule as ProductItem["schedule_type"]),
+    is_active: isActive(row.is_active),
+    external_id: text(row.external_id),
+    store_id: text(row.store_id),
+    sync_state: "synced",
+  };
+}
+
+function toBatch(row: Record<string, unknown>): ProductBatch {
+  return {
+    id: String(row.id),
+    product_id: String(row.product_id),
+    batch_no: String(row.batch_no ?? ""),
+    mfg_date: text(row.mfg_date),
+    expiry_date: String(row.expiry_date ?? ""),
+    stock_qty: num(row.stock_qty),
+    mrp: row.mrp === undefined ? undefined : num(row.mrp),
+    purchase_rate: row.purchase_rate === undefined ? undefined : num(row.purchase_rate),
+    landed_cost_rate: row.landed_cost_rate === undefined ? undefined : num(row.landed_cost_rate),
+    selling_rate: row.selling_rate === undefined ? undefined : num(row.selling_rate),
+    rack_location: text(row.rack_location),
+    shelf_location: text(row.shelf_location),
+    store_id: text(row.store_id),
+  };
+}
+
+/** A product carries the typed term in more than one place, and a scanner has no patience. */
+function matches(row: ProductItem, needle: string): boolean {
+  const fields = [
+    row.name,
+    row.print_name,
+    row.generic_name,
+    row.barcode,
+    row.hsn_sac_code,
+    ...(row.secondary_barcodes ?? []),
+  ];
+  return fields.some((field) => String(field ?? "").toLowerCase().includes(needle));
+}
+
 export class ProductsStore {
-  /** Rows with no store_id are legacy pre-scope data on this device; they count as this store's. */
-  private isForActiveStore(row: { store_id?: string } | null | undefined): boolean {
-    if (!row || !row.store_id) return true;
-    return String(row.store_id) === sqliteStorage.getActiveStoreId();
+  /**
+   * The store's catalogue, read from the server and held for the length of a
+   * screen's work (ONL-013) — never on the device, so a price changed in the
+   * panel is on this counter before the next bill rather than the next restart.
+   * `force` is what a master screen asks for immediately after it saves.
+   */
+  async getAllProducts(force = false): Promise<ProductItem[]> {
+    return (await listProducts({ force })).map(toProduct);
+  }
+
+  async getProductById(id: string, force = false): Promise<ProductItem | null> {
+    const listed = (await this.getAllProducts(force)).find((row) => String(row.id) === String(id));
+    if (listed) return listed;
+
+    // A long catalogue is paged, so an id the held page does not carry is asked for
+    // by name rather than reported as missing.
+    const raw = await fetchProduct(id).catch(() => null);
+    return raw ? toProduct(raw) : null;
+  }
+
+  /**
+   * Warm the catalogue a screen is about to show. The store is the token's, so the
+   * id a boot sequence passes changes nothing about the answer — it is there so a
+   * caller can say which store it was standing in when it asked.
+   */
+  async ensureCatalogPopulated(_storeId?: string): Promise<{ populated: boolean; count: number; source: string }> {
+    const rows = await this.getAllProducts(true);
+    return { populated: rows.length > 0, count: rows.length, source: "server" };
+  }
+
+  /** A scan is answered by an exact match on the main code or any of the extra ones. */
+  async findProductByBarcode(barcode: string): Promise<ProductItem | null> {
+    const clean = String(barcode || "").trim();
+    if (!clean) return null;
+
+    const rows = (await listProducts({ barcode: clean })).map(toProduct);
+    return rows.find((row) => row.is_active) ?? rows[0] ?? null;
+  }
+
+  /**
+   * Type-ahead. The server narrows on a prefix of the indexed columns, which is
+   * what keeps a keystroke inside the search budget (ONL-006); the list this
+   * screen already holds is scanned for a term typed in the middle of a name,
+   * which costs no request and is what a cashier does all day.
+   */
+  async searchProducts(query: string): Promise<ProductItem[]> {
+    const term = query.trim();
+    if (!term) return [];
+    const needle = term.toLowerCase();
+
+    const server = (await listProducts({ q: term, page_size: 25, ttlMs: 0 }))
+      .map(toProduct)
+      .filter((row) => row.is_active);
+
+    const seen = new Set(server.map((row) => String(row.id)));
+    const held = (await this.getAllProducts())
+      .filter((row) => row.is_active && !seen.has(String(row.id)) && matches(row, needle))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return [...server, ...held];
   }
 
   /** Cache write only: the server door (`serverMasters`) authored this row. */
   async upsertProduct(product: ProductItem): Promise<void> {
-    const storeId = product.store_id || sqliteStorage.getActiveStoreId();
-    const record: ProductItem = {
-      ...product,
-      store_id: storeId || undefined,
-      sync_state: product.sync_state ?? "synced",
-    };
-    await sqliteStorage.insertRecord("products", record.id, record as unknown as Record<string, unknown>);
+    mirrorHeldProduct(product as unknown as Record<string, unknown>);
   }
 
   /** Cache write only: deactivation goes through `deleteProduct` first. */
   async deactivateProduct(id: string): Promise<void> {
-    const existing = await this.getProductById(id);
-    if (!existing) return;
-    const deactivated: ProductItem = { ...existing, is_active: false, sync_state: "synced" };
-    await sqliteStorage.insertRecord("products", id, deactivated as unknown as Record<string, unknown>);
-  }
-
-  async getProductById(id: string): Promise<ProductItem | null> {
-    return await sqliteStorage.findById<ProductItem>("products", id);
-  }
-
-  async getAllProducts(autoSeedIfEmpty = true): Promise<ProductItem[]> {
-    let prods = await sqliteStorage.findAll<ProductItem>("products");
-    prods = (prods || []).filter((p) => this.isForActiveStore(p));
-    if (autoSeedIfEmpty && (!prods || prods.length === 0)) {
-      await sqliteStorage.ensureCatalogReady();
-      prods = ((await sqliteStorage.findAll<ProductItem>("products")) || []).filter((p) => this.isForActiveStore(p));
-    }
-    return prods;
-  }
-
-  async ensureCatalogPopulated(storeId?: string): Promise<{ populated: boolean; count: number; source: string }> {
-    return await sqliteStorage.ensureCatalogReady(storeId);
-  }
-
-  async findProductByBarcode(barcode: string): Promise<ProductItem | null> {
-    const cleanBarcode = String(barcode || "").trim();
-    if (!cleanBarcode) return null;
-
-    const all = await this.getAllProducts();
-
-    for (const item of all) {
-      if (item.barcode && String(item.barcode).trim() === cleanBarcode) return item;
-      if (item.secondary_barcodes && item.secondary_barcodes.some((b) => b && String(b).trim() === cleanBarcode)) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  async searchProducts(query: string): Promise<ProductItem[]> {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-
-    const all = await this.getAllProducts();
-
-    return all.filter((item) => {
-      // Treat as active if true, 1, "1", or undefined/null (default active)
-      const isActive =
-        item.is_active !== false &&
-        (item.is_active as any) !== 0 &&
-        (item.is_active as any) !== "0" &&
-        (item.is_active as any) !== "false";
-      if (!isActive) return false;
-
-      const nameMatch = item.name ? String(item.name).toLowerCase().includes(q) : false;
-      const genericMatch = item.generic_name ? String(item.generic_name).toLowerCase().includes(q) : false;
-      const barcodeMatch = item.barcode ? String(item.barcode).toLowerCase().includes(q) : false;
-      const secondaryBarcodeMatch = item.secondary_barcodes
-        ? item.secondary_barcodes.some((b) => b && String(b).toLowerCase().includes(q))
-        : false;
-      const hsnMatch = item.hsn_sac_code ? String(item.hsn_sac_code).toLowerCase().includes(q) : false;
-      return Boolean(nameMatch || genericMatch || barcodeMatch || secondaryBarcodeMatch || hsnMatch);
-    });
+    removeHeldProduct(id);
   }
 
   /** Cache write only: a new batch goes through `saveBatch` first. */
   async upsertBatch(batch: ProductBatch): Promise<void> {
-    const record: ProductBatch = {
-      ...batch,
-      store_id: batch.store_id || sqliteStorage.getActiveStoreId() || undefined,
-    };
-    await sqliteStorage.insertRecord("product_batches", record.id, record as unknown as Record<string, unknown>);
+    mirrorHeldBatch(batch as unknown as Record<string, unknown>);
   }
 
+  /** FEFO: the batch that leaves the shelf first is the one that expires first. */
   async getBatchesForProduct(productId: string, onlyInStock = true): Promise<ProductBatch[]> {
-    const all = await sqliteStorage.findAll<ProductBatch>("product_batches");
-    const matched = all.filter(
-      (b) =>
-        this.isForActiveStore(b) &&
-        String(b.product_id) === String(productId) &&
-        (!onlyInStock || (b.stock_qty || 0) > 0)
-    );
+    const rows = (await listBatches({ productId })).map(toBatch);
+    return rows
+      .filter((batch) => !onlyInStock || batch.stock_qty > 0)
+      .sort((a, b) => (a.expiry_date || "").localeCompare(b.expiry_date || ""));
+  }
 
-    // Sort FEFO (First-Expiry, First-Out)
-    return matched.sort((a, b) => (a.expiry_date || "").localeCompare(b.expiry_date || ""));
+  /** The store's whole batch register — what the masters screen counts and pages. */
+  async getAllBatches(force = false): Promise<ProductBatch[]> {
+    return (await listBatches({ force })).map(toBatch);
   }
 
   async getEarliestExpiringBatch(productId: string): Promise<ProductBatch | null> {

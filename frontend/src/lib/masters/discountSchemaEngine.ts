@@ -1,4 +1,22 @@
-import { sqliteStorage } from "../db/sqliteStorage";
+import {
+  createLookup,
+  deleteLookup,
+  listLookups,
+  masterWriteKey,
+  updateLookup,
+  type ServerLookup,
+} from "../data/serverMasters";
+
+/**
+ * T3.1 — an offer the store runs is a store master, not a setting on this till.
+ *
+ * A discount rule used to live in the device's `master_lookups` table, so a rule
+ * written at counter one did not price a cart at counter two until the next pull.
+ * Rules are filed on the lookup door now (`type: discount_schema`, the rule id in
+ * `code`), which is the same table the charge heads and units live in and the same
+ * door the panel edits.
+ */
+const RULE_TYPE = "discount_schema";
 
 export interface DiscountSchema {
   id: string;
@@ -35,6 +53,23 @@ export interface CartLineItem {
   discountManual?: boolean;
 }
 
+/** The server's json column arrives parsed; an older row stored the string. */
+function asConfig(config: unknown): Record<string, unknown> {
+  if (typeof config === "string") {
+    try {
+      const parsed = JSON.parse(config) as unknown;
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return config && typeof config === "object" ? (config as Record<string, unknown>) : {};
+}
+
+function isActiveFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === "1";
+}
+
 export class DiscountSchemaEngine {
   private activeRules: DiscountRule[] = [
     {
@@ -47,78 +82,83 @@ export class DiscountSchemaEngine {
     },
   ];
 
+  /** The rule as the store's lookup row carries it. */
+  private payload(rule: DiscountRule): Record<string, unknown> {
+    return {
+      type: RULE_TYPE,
+      code: rule.rule_id,
+      name: rule.name,
+      config: {
+        rule_type: rule.rule_type,
+        discount_percent: rule.discount_percent,
+        min_quantity: rule.min_quantity,
+        free_quantity: rule.free_quantity,
+      },
+      is_active: rule.is_active,
+    };
+  }
+
+  /**
+   * The rule is the store's, so the door authors it and the copy this till applies
+   * is folded in afterwards. A refused save leaves the till pricing as it did.
+   */
   async registerRule(rule: DiscountRule): Promise<void> {
+    const stored = (await listLookups(RULE_TYPE)).find(
+      (row) => String(row.code ?? row.id) === rule.rule_id,
+    );
+
+    if (stored) await updateLookup(stored.id, this.payload(rule), { key: masterWriteKey("lookup") });
+    else await createLookup(this.payload(rule), { key: masterWriteKey("lookup") });
+
     const existingIdx = this.activeRules.findIndex((r) => r.rule_id === rule.rule_id);
     if (existingIdx >= 0) {
       this.activeRules[existingIdx] = rule;
     } else {
       this.activeRules.push(rule);
     }
-
-    try {
-      await sqliteStorage.insertRecord("master_lookups", rule.rule_id, {
-        id: rule.rule_id,
-        type: "discount_schema",
-        name: rule.name,
-        code: rule.rule_id,
-        config: JSON.stringify({
-          rule_type: rule.rule_type,
-          discount_percent: rule.discount_percent,
-          min_quantity: rule.min_quantity,
-          free_quantity: rule.free_quantity,
-        }),
-        is_active: rule.is_active ? 1 : 0,
-      });
-    } catch {
-      // in-memory fallback
-    }
   }
 
   async deleteRule(ruleId: string): Promise<void> {
+    const stored = (await listLookups(RULE_TYPE)).find(
+      (row) => String(row.code ?? row.id) === ruleId,
+    );
+    if (stored) await deleteLookup(stored.id, { key: masterWriteKey("lookup") });
+
     this.activeRules = this.activeRules.filter((r) => r.rule_id !== ruleId);
-    try {
-      await sqliteStorage.deleteRecord("master_lookups", ruleId);
-    } catch {
-      // in-memory fallback
-    }
   }
 
-  async loadRulesFromDb(): Promise<DiscountRule[]> {
+  /**
+   * The store's rules as the server holds them. A read that fails leaves the list
+   * this till is already pricing with rather than emptying the screen.
+   */
+  async loadRules(): Promise<DiscountRule[]> {
+    let rows: ServerLookup[];
     try {
-      const records = await sqliteStorage.findAll<any>("master_lookups");
-      const rules = records
-        .filter((r) => r && r.type === "discount_schema")
-        .map((r) => {
-          let config: any = {};
-          if (typeof r.config === "string") {
-            try { config = JSON.parse(r.config); } catch {}
-          } else if (r.config && typeof r.config === "object") {
-            config = r.config;
-          }
-          return {
-            rule_id: String(r.id || r.code),
-            name: String(r.name),
-            rule_type: (config.rule_type || "percentage") as "percentage" | "buy_x_get_y" | "customer_type",
-            discount_percent: Number(config.discount_percent || 0),
-            min_quantity: Number(config.min_quantity || 1),
-            free_quantity: Number(config.free_quantity || 0),
-            is_active: r.is_active === 1 || r.is_active === true,
-          };
-        });
-
-      if (rules.length > 0) {
-        for (const rule of rules) {
-          const idx = this.activeRules.findIndex((ar) => ar.rule_id === rule.rule_id);
-          if (idx >= 0) {
-            this.activeRules[idx] = rule;
-          } else {
-            this.activeRules.push(rule);
-          }
-        }
-      }
+      rows = await listLookups(RULE_TYPE);
     } catch {
-      // fallback to initial
+      return this.getAllRules();
     }
+
+    for (const row of rows) {
+      const config = asConfig(row.config);
+      const rule: DiscountRule = {
+        rule_id: String(row.code ?? row.id),
+        name: String(row.name ?? ""),
+        rule_type: (config.rule_type || "percentage") as DiscountRule["rule_type"],
+        discount_percent: Number(config.discount_percent ?? 0),
+        min_quantity: Number(config.min_quantity ?? 1),
+        free_quantity: Number(config.free_quantity ?? 0),
+        is_active: isActiveFlag(row.is_active),
+      };
+
+      const idx = this.activeRules.findIndex((ar) => ar.rule_id === rule.rule_id);
+      if (idx >= 0) {
+        this.activeRules[idx] = rule;
+      } else {
+        this.activeRules.push(rule);
+      }
+    }
+
     return this.getAllRules();
   }
 

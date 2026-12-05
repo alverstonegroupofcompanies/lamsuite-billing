@@ -53,7 +53,6 @@ import {
   type ChargeHeadMaster,
   type ChargeHeadReference,
 } from "../lib/masters/chargeHeadsStore";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
 import { ImportWizardModal } from "../lib/data-exchange/ui/ImportWizardModal";
 import { ExportDialogModal } from "../lib/data-exchange/ui/ExportDialogModal";
 import { UnitAutocompleteInput } from "../components/UnitAutocompleteInput";
@@ -233,26 +232,23 @@ export const MastersPage: React.FC = () => {
 
   const loadData = async (forceSync = false) => {
     try {
-      let prods = await sqliteStorage.findAll<ProductItem>("products");
-      if (forceSync || !prods || prods.length === 0) {
+      // T3.1 / ONL-013: the catalogue, its batches and the party directory are the
+      // doors' answers held for this visit. A save re-reads with `force`, so a
+      // product edited in the panel is on this screen before the next bill.
+      let prods = await productsStore.getAllProducts(forceSync);
+      if (prods.length === 0) {
         setIsSyncing(true);
         await productsStore.ensureCatalogPopulated();
-        prods = await sqliteStorage.findAll<ProductItem>("products");
+        prods = await productsStore.getAllProducts(true);
         setIsSyncing(false);
       }
       setProducts(prods);
 
-      const allBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-      setBatches(allBatches);
+      setBatches(await productsStore.getAllBatches(forceSync));
 
-      const existingParties = await partiesStore.getAllParties();
-      if (forceSync || !existingParties || existingParties.length === 0 || existingParties.some((p) => p.id === "cust_1" || p.id === "cust_seed_1")) {
-        await partiesStore.ensurePartiesPopulated(forceSync).catch(() => {});
-      }
-      const allParties = await partiesStore.getAllParties();
-      setParties(allParties);
+      setParties(await partiesStore.getAllParties(forceSync));
 
-      const rules = await discountSchemaEngine.loadRulesFromDb();
+      const rules = await discountSchemaEngine.loadRules();
       setDiscountRules(rules);
 
       const allUnits = await unitsStore.getAllUnits(true);
@@ -348,6 +344,12 @@ export const MastersPage: React.FC = () => {
           gst_percent: Number(prodForm.gst_percent) || 0,
           units_per_pack: Number(prodForm.units_per_pack) || 1,
           generic_name: prodForm.generic_name || "",
+          // The labels the bill prints and the scanner reads: a pack saved without
+          // its unit cannot be sold in packs, and an extra code left off the row
+          // cannot be found by the barcode that came off the strip.
+          unit_name: prodForm.unit_name?.trim() || undefined,
+          sub_unit_name: prodForm.sub_unit_name?.trim() || undefined,
+          secondary_barcodes: prodForm.secondary_barcodes || [],
           rack_location: prodForm.rack_location || "",
           shelf_location: prodForm.shelf_location || "",
           reorder_level: Number(prodForm.reorder_level) || 0,
@@ -654,6 +656,8 @@ export const MastersPage: React.FC = () => {
       address: partyForm.address || "",
       outstanding_balance: Number(partyForm.outstanding_balance) || 0,
       credit_limit: Number(partyForm.credit_limit) || 0,
+      // The form has no field for it yet, so an edit carries whatever the row had.
+      default_discount_percent: Number(partyForm.default_discount_percent ?? 0),
       credit_period_days: Number(partyForm.credit_period_days) || 0,
       medical_reg_no: partyForm.medical_reg_no || "",
       clinic_name: partyForm.clinic_name || "",
@@ -662,36 +666,54 @@ export const MastersPage: React.FC = () => {
       is_active: partyForm.is_active ?? true,
     };
 
-    // Customers have a till door; suppliers, doctors and patients have none yet,
-    // so those stay in this device's register.
-    if (partyType === "customer") {
-      try {
-        const reply = await saveParty(
-          {
-            name: party.name,
-            phone: party.phone || undefined,
-            gstin: party.gstin,
-            address: party.address || undefined,
-            state_code: partyForm.state_code || undefined,
-            credit_limit: party.credit_limit,
+    // T3.1 / ONL-013: a party of any kind is the server's row and this device keeps
+    // only the reply it got back. A refusal — a clinical type at a store that sells
+    // no medicines, a GSTIN that disagrees with its state — now leaves the operator
+    // with the reason instead of a party that exists on this till alone.
+    try {
+      const reply = await saveParty(
+        {
+          type: partyType,
+          name: party.name,
+          phone: party.phone || undefined,
+          gstin: party.gstin,
+          address: party.address || undefined,
+          state_code: partyForm.state_code || undefined,
+          credit_limit: party.credit_limit,
+          default_discount_percent: party.default_discount_percent,
+          opening_balance: party.outstanding_balance,
+          reg_no: party.medical_reg_no || undefined,
+          is_active: party.is_active ?? true,
+          meta: {
+            credit_period_days: party.credit_period_days,
+            clinic_name: party.clinic_name,
+            age: party.age,
+            gender: party.gender,
           },
-          { id: editingParty?.id ?? undefined, key: masterWriteKey("party") }
-        );
-        const server = reply.raw ?? {};
-        party.id = String(reply.id);
-        if (typeof server.name === "string") party.name = server.name;
-        if (typeof server.phone === "string") party.phone = server.phone;
-        if (typeof server.gstin === "string") party.gstin = server.gstin;
-        if (typeof server.address === "string") party.address = server.address;
-        if (typeof server.state_code === "string") party.state_code = server.state_code;
-        if (server.credit_limit !== undefined && server.credit_limit !== null) {
-          party.credit_limit = Number(server.credit_limit);
-        }
-        party.is_active = server.is_active !== false;
-      } catch (err: any) {
-        showNotification(err?.message || "The server refused the party", "error");
-        return;
+        },
+        { id: editingParty?.id ?? undefined, key: masterWriteKey("party") }
+      );
+      const server = reply.raw ?? {};
+      party.id = String(reply.id);
+      if (typeof server.name === "string") party.name = server.name;
+      if (typeof server.phone === "string") party.phone = server.phone;
+      if (typeof server.gstin === "string") party.gstin = server.gstin;
+      if (typeof server.address === "string") party.address = server.address;
+      if (typeof server.state_code === "string") party.state_code = server.state_code;
+      if (typeof server.reg_no === "string") party.medical_reg_no = server.reg_no;
+      if (server.credit_limit !== undefined && server.credit_limit !== null) {
+        party.credit_limit = Number(server.credit_limit);
       }
+      if (server.default_discount_percent !== undefined && server.default_discount_percent !== null) {
+        party.default_discount_percent = Number(server.default_discount_percent);
+      }
+      if (server.current_balance !== undefined && server.current_balance !== null) {
+        party.outstanding_balance = Number(server.current_balance);
+      }
+      party.is_active = server.is_active !== false;
+    } catch (err: any) {
+      showNotification(err?.message || "The server refused the party", "error");
+      return;
     }
 
     await partiesStore.upsertParty(party);
@@ -720,14 +742,24 @@ export const MastersPage: React.FC = () => {
       is_active: discForm.is_active ?? true,
     };
 
-    await discountSchemaEngine.registerRule(rule);
+    try {
+      await discountSchemaEngine.registerRule(rule);
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "Failed to save discount schema", "error");
+      return;
+    }
     showNotification(`Discount schema "${rule.name}" ${isEditing ? "updated" : "added"}`);
     setIsDiscountModalOpen(false);
     loadData();
   };
 
   const handleToggleDiscountRule = async (rule: DiscountRule) => {
-    await discountSchemaEngine.registerRule({ ...rule, is_active: !rule.is_active });
+    try {
+      await discountSchemaEngine.registerRule({ ...rule, is_active: !rule.is_active });
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "Failed to change discount schema", "error");
+      return;
+    }
     showNotification(`Discount schema "${rule.name}" ${rule.is_active ? "disabled" : "enabled"}`);
     loadData();
   };

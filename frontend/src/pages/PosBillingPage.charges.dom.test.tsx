@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PosBillingPage } from "./PosBillingPage";
 import { posCartService } from "../lib/billing/posCartService";
 import type { ProductBatch, ProductItem } from "../lib/masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
 /**
@@ -67,8 +69,18 @@ describe("POS inline income ledgers (EXP-02)", () => {
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+    memoryCache.clear();
     localStorage.clear();
     vi.restoreAllMocks();
+    posCartService.clearCart();
+    // The ledgers this block offers are the server's; the fixture answers that door
+    // with the store's default head set.
+    vi.stubGlobal("fetch", withMasters(vi.fn()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
     posCartService.clearCart();
   });
 

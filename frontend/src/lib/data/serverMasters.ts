@@ -1,12 +1,15 @@
-import { apiRequest, type ApiRequestOptions } from "./transport";
+import { apiRequest, ServerRefusal, type ApiRequestOptions } from "./transport";
+import { memoryCache, type CacheScope } from "./memoryCache";
 import type { MasterKind } from "./types";
 
 /**
- * ONL-001 — master writes are server writes too.
+ * ONL-001 / T3.1 — the masters this till shows are the server's.
  *
- * A dialog that adds a product, a party or a salesperson gets the server's row
- * back (with its server id); nothing is written locally first and reconciled
- * later. Reads live in `serverSearch`.
+ * Writes go to the door that owns the row and return its reply (with the server
+ * id); nothing is written locally first and reconciled later. Reads go to
+ * `/api/till/masters/*` and are held in `memoryCache` only — a screen that needs
+ * the newest answer passes `force`, and a write drops the tags it touched.
+ * A type-ahead over the same rows lives in `serverSearch`.
  */
 
 interface MasterDoor {
@@ -15,7 +18,10 @@ interface MasterDoor {
 
 const DOORS: Record<MasterKind, MasterDoor> = {
   product: { collection: "/api/products" },
-  party: { collection: "/api/customers" },
+  // T3.1: the whole party directory — customer, supplier, doctor, patient — is the
+  // server's `parties` table, and the till writes it through the same rules the
+  // panel applies. `/api/customers` stays the customer-only door for old clients.
+  party: { collection: "/api/till/masters/parties" },
   salesperson: { collection: "/api/salespeople" },
 };
 
@@ -140,3 +146,429 @@ export const saveSalesperson = (
 export function masterWriteKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
 }
+
+/* -------------------------------------------------------------------------- */
+/* T3.1 — the read model                                                      */
+/* -------------------------------------------------------------------------- */
+
+export type MasterEntity = "product" | "party" | "batch" | "salesperson" | "lookup";
+
+/** `master_lookups` as the server stores it: the symbol is `code`, the rest is `config`. */
+export interface ServerLookup {
+  id: number | string;
+  type: string;
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  config?: Record<string, unknown> | null;
+  is_active: boolean;
+  store_id?: number | string | null;
+}
+
+export interface MasterReadParams {
+  fetchFn?: typeof fetch;
+  identity?: ApiRequestOptions["identity"];
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /** Shorter than the scope's cap, never longer — the cache owns the ceiling. */
+  ttlMs?: number;
+  /** Ignore the held copy — what a screen does immediately after it saves. */
+  force?: boolean;
+  /** Ask for one page of a long list; the cache key carries it. */
+  page?: number;
+  page_size?: number;
+  /** Narrow on the server: the same `q` the type-ahead sends, the same door answers. */
+  q?: string;
+  /** Only for `product`: a scanned code, matched whole on the main or extra barcodes. */
+  barcode?: string;
+  /** Only for `party` (customer/supplier/doctor/patient) and `lookup` (unit/charge_head). */
+  type?: string;
+  /** Only for `party`: `frequent` ranks by how often the store bills the customer. */
+  sort?: string;
+  /** Only for `batch`. */
+  productId?: number | string;
+}
+
+const ROW_KEYS: Record<MasterEntity, string[]> = {
+  product: ["products", "data"],
+  party: ["parties", "customers", "data"],
+  batch: ["batches", "data"],
+  salesperson: ["salespeople", "people", "data"],
+  lookup: ["lookups", "data"],
+};
+
+const COLLECTIONS: Record<MasterEntity, string> = {
+  product: "products",
+  party: "parties",
+  batch: "batches",
+  salesperson: "salespeople",
+  lookup: "lookups",
+};
+
+/** A batch row carries stock, so it lives and dies on the stock clock. */
+function scopeOf(entity: MasterEntity): CacheScope {
+  return entity === "batch" ? "stock" : "masters";
+}
+
+/** `masters:lookup:unit` and `stock:batch:7` are different answers about different rows. */
+function cacheKey(entity: MasterEntity, params: MasterReadParams): string {
+  const parts: string[] = [scopeOf(entity), entity];
+  if ((entity === "lookup" || entity === "party") && params.type) parts.push(params.type);
+  if (entity === "batch" && params.productId !== undefined) parts.push(String(params.productId));
+  // A search is its own held answer: the full list must stay whole for the screen
+  // that scrolls it, and the narrowed one must not be reused for another term.
+  // "Most billed" and "all by name" are different answers about the same rows.
+  if (params.sort) parts.push(`s${params.sort}`);
+  if (params.q) parts.push(`q${params.q.toLowerCase()}`);
+  if (params.barcode) parts.push(`b${params.barcode}`);
+  if (params.page !== undefined) parts.push(`p${params.page}`);
+  return parts.join(":");
+}
+
+async function readMasters<T>(
+  entity: MasterEntity,
+  params: MasterReadParams,
+): Promise<T[]> {
+  const key = cacheKey(entity, params);
+
+  return memoryCache.load(key, async () => {
+    const response = await apiRequest<Record<string, unknown>>({
+      method: "GET",
+      path: `/api/till/masters/${COLLECTIONS[entity]}`,
+      query: {
+        type: entity === "party" || entity === "lookup" ? params.type : undefined,
+        sort: entity === "party" ? params.sort : undefined,
+        product_id: entity === "batch" ? params.productId : undefined,
+        q: params.q,
+        barcode: entity === "product" ? params.barcode : undefined,
+        page: params.page,
+        page_size: params.page_size,
+      },
+      fetchFn: params.fetchFn,
+      identity: params.identity,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+    });
+
+    const body = response.body ?? {};
+    for (const rowKey of ROW_KEYS[entity]) {
+      const rows = body[rowKey];
+      if (Array.isArray(rows)) return rows as T[];
+    }
+    const data = body.data;
+    if (data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).data)) {
+      return (data as Record<string, unknown>).data as T[];
+    }
+
+    throw new Error(`The server answered the ${entity} list without a list in it.`);
+  }, { scope: scopeOf(entity), force: params.force, ttlMs: params.ttlMs });
+}
+
+export const listProducts = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
+  readMasters("product", params);
+
+/**
+ * One product by id. The masters door is a list door, and a catalogue longer than
+ * a page means a row can be named by an id the held list does not carry — a batch
+ * event from another counter, a line restored from a draft. The store still comes
+ * from the token, so an id from another branch answers as missing.
+ */
+export async function fetchProduct(
+  id: string | number,
+  params: MasterReadParams = {},
+): Promise<Record<string, unknown> | null> {
+  let body: Record<string, unknown>;
+  try {
+    const response = await apiRequest<Record<string, unknown>>({
+      method: "GET",
+      path: `/api/products/${encodeURIComponent(String(id))}`,
+      fetchFn: params.fetchFn,
+      identity: params.identity,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+    });
+    body = response.body ?? {};
+  } catch (refusal) {
+    // Another branch's product is a product this store does not have, not a request
+    // that went wrong.
+    if (refusal instanceof ServerRefusal && refusal.status === 404) return null;
+    throw refusal;
+  }
+
+  const record =
+    (body.product as Record<string, unknown> | undefined) ??
+    (body.data as Record<string, unknown> | undefined) ??
+    body;
+
+  return record.id === undefined || record.id === null ? null : record;
+}
+
+export const listParties = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
+  readMasters("party", params);
+
+/**
+ * One party by id, for an id the held page does not carry (a bill recalled from
+ * another counter, a line restored from a draft). The door is store-scoped by the
+ * token, so an id from another branch answers as missing.
+ */
+export async function fetchParty(
+  id: string | number,
+  params: MasterReadParams = {},
+): Promise<Record<string, unknown> | null> {
+  let body: Record<string, unknown>;
+  try {
+    const response = await apiRequest<Record<string, unknown>>({
+      method: "GET",
+      path: `/api/customers/${encodeURIComponent(String(id))}`,
+      fetchFn: params.fetchFn,
+      identity: params.identity,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+    });
+    body = response.body ?? {};
+  } catch (refusal) {
+    if (refusal instanceof ServerRefusal && refusal.status === 404) return null;
+    throw refusal;
+  }
+
+  const record =
+    (body.party as Record<string, unknown> | undefined) ??
+    (body.customer as Record<string, unknown> | undefined) ??
+    (body.data as Record<string, unknown> | undefined) ??
+    body;
+
+  return record.id === undefined || record.id === null ? null : record;
+}
+
+export const listBatches = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
+  readMasters("batch", params);
+
+export const listSalespeople = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
+  readMasters("salesperson", params);
+
+export const listLookups = (type: string, params: MasterReadParams = {}): Promise<ServerLookup[]> =>
+  readMasters<ServerLookup>("lookup", { ...params, type });
+
+/**
+ * A change was written here, so the copies this device holds are wrong now.
+ * The live notice does the same thing for another counter's change; this is the
+ * one that must not wait for the socket.
+ */
+export function invalidateMasters(...entities: MasterEntity[]): void {
+  for (const entity of entities) memoryCache.dropTag(entity);
+}
+
+/**
+ * The keys holding one store's answers, named so a module outside the seam — the
+ * type-ahead, whose questions are per keystroke — can drop the same copies.
+ */
+export const MASTER_CACHE_KEYS = {
+  products: (page?: number, q?: string): string => cacheKey("product", { page, q }),
+  parties: (type?: string, page?: number, q?: string): string => cacheKey("party", { type, page, q }),
+  salespeople: (page?: number, q?: string): string => cacheKey("salesperson", { page, q }),
+  batches: (productId?: number | string, page?: number, q?: string): string => cacheKey("batch", { productId, page, q }),
+  lookups: (type: string, page?: number, q?: string): string => cacheKey("lookup", { type, page, q }),
+};
+
+/**
+ * A row the till wrote through the server, folded into the copy it holds.
+ *
+ * The server authored the row, so putting it in the held list is not the till
+ * keeping its own books: the list still dies on the clock it was born on
+ * (`memoryCache.replace` keeps the expiry), and a list nobody is holding stays
+ * unheld so the next screen asks the server. This is what lets a cashier edit a
+ * price and see it on the same bill without refetching a thousand rows.
+ */
+function mirrorRow(key: string, row: Record<string, unknown>, remove = false): void {
+  const held = memoryCache.peek<Record<string, unknown>[]>(key);
+  if (!Array.isArray(held)) return;
+
+  const id = String(row.id ?? "");
+  const index = held.findIndex((existing) => String(existing.id) === id);
+  if (index < 0) {
+    if (remove || id === "") return;
+    memoryCache.replace(key, [...held, row]);
+    return;
+  }
+
+  if (remove) {
+    memoryCache.replace(key, held.filter((_, at) => at !== index));
+    return;
+  }
+
+  const next = [...held];
+  next[index] = row;
+  memoryCache.replace(key, next);
+}
+
+export const mirrorHeldProduct = (row: Record<string, unknown>): void =>
+  mirrorRow(MASTER_CACHE_KEYS.products(), row);
+
+export const removeHeldProduct = (id: string | number): void =>
+  mirrorRow(MASTER_CACHE_KEYS.products(), { id }, true);
+
+/** A batch row belongs to the batch list of the product it was read for. */
+export const mirrorHeldBatch = (row: Record<string, unknown>): void =>
+  mirrorRow(MASTER_CACHE_KEYS.batches(String(row.product_id ?? "")), row);
+
+/**
+ * A party is listed both by kind (the POS customer box, the supplier picker) and
+ * whole (the masters directory), so a row the server authored is folded into both
+ * copies the device is holding.
+ */
+export function mirrorHeldParty(row: Record<string, unknown>): void {
+  mirrorRow(MASTER_CACHE_KEYS.parties(), row);
+  const type = row.type === undefined ? undefined : String(row.type);
+  if (type) mirrorRow(MASTER_CACHE_KEYS.parties(type), row);
+}
+
+/**
+ * A store switch and a sign-out. The server scopes every answer by the token that
+ * asked, so the copy of the old store's catalogue is not merely useless — it is
+ * the wrong store's, and a screen that reads it would sell the wrong price.
+ */
+export function clearMastersScope(): void {
+  memoryCache.clear();
+}
+
+export interface LookupWriteOptions extends SaveMasterDeps {
+  key?: string;
+}
+
+async function sendLookup(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  body: Record<string, unknown> | undefined,
+  options: LookupWriteOptions,
+): Promise<Record<string, unknown>> {
+  try {
+    const response = await apiRequest<Record<string, unknown>>({
+      method,
+      path,
+      body,
+      idempotencyKey: options.key,
+      fetchFn: options.fetchFn,
+      identity: options.identity,
+      timeoutMs: options.timeoutMs,
+    });
+    return response.body ?? {};
+  } catch (refusal) {
+    // A 409 here is the server describing the rows that block it, which the caller
+    // turns into a choice for the operator — not a request that went wrong.
+    if (refusal instanceof ServerRefusal && refusal.status === 409) {
+      return refusal.body ?? { code: refusal.code, message: refusal.message };
+    }
+    throw refusal;
+  }
+}
+
+/** Creating a unit, a charge head or a schedule is a keyed server write. */
+export async function createLookup(
+  payload: Record<string, unknown>,
+  options: LookupWriteOptions = {},
+): Promise<MasterReply> {
+  const body = await sendLookup("POST", "/api/till/masters/lookups", payload, options);
+  invalidateMasters("lookup");
+  const record = (body.lookup as Record<string, unknown> | undefined) ?? body;
+  const id = record.id ?? body.id;
+  if (id === undefined || id === null) {
+    throw new Error("The server answered without the saved lookup's id.");
+  }
+  return { id: id as string | number, raw: record };
+}
+
+export async function updateLookup(
+  id: number | string,
+  payload: Record<string, unknown>,
+  options: LookupWriteOptions = {},
+): Promise<MasterReply> {
+  const body = await sendLookup(
+    "PUT",
+    `/api/till/masters/lookups/${encodeURIComponent(String(id))}`,
+    payload,
+    options,
+  );
+  invalidateMasters("lookup");
+  const record = (body.lookup as Record<string, unknown> | undefined) ?? body;
+  return { id: (record.id ?? id) as string | number, raw: record };
+}
+
+/**
+ * A unit assigned to products, or a charge head a posted bill used, is not
+ * deletable until those rows are moved onto a replacement. The server names both
+ * so the dialog can offer the change instead of failing on a number.
+ */
+export class LookupInUse extends Error {
+  readonly references: unknown[];
+  readonly candidates: unknown[];
+
+  constructor(message: string, references: unknown[], candidates: unknown[]) {
+    super(message);
+    this.name = "LookupInUse";
+    this.references = references;
+    this.candidates = candidates;
+  }
+}
+
+export async function deleteLookup(
+  id: number | string,
+  options: LookupWriteOptions & { reassignTo?: number | string } = {},
+): Promise<number> {
+  const body = await sendLookup(
+    "DELETE",
+    `/api/till/masters/lookups/${encodeURIComponent(String(id))}`,
+    options.reassignTo === undefined ? undefined : { reassign_to: options.reassignTo },
+    options,
+  );
+
+  if (body.reassignment_required === true || body.code === "LOOKUP_IN_USE") {
+    throw new LookupInUse(
+      String(body.message ?? "This record is still in use."),
+      (body.referencing_products ?? body.referencing_bills ?? body.references ?? []) as unknown[],
+      (body.candidate_units ?? body.candidate_heads ?? body.candidates ?? []) as unknown[],
+    );
+  }
+
+  invalidateMasters("lookup");
+
+  return Number(body.reassigned_count ?? 0);
+}
+
+/**
+ * What a delete would be refused for, read without attempting it: the rows still
+ * naming this unit or head, and the replacements that could take them.
+ */
+export async function lookupReferences(
+  id: number | string,
+  options: SaveMasterDeps = {},
+): Promise<{ references: unknown[]; candidates: unknown[] }> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: `/api/till/masters/lookups/${encodeURIComponent(String(id))}/references`,
+    fetchFn: options.fetchFn,
+    identity: options.identity,
+    timeoutMs: options.timeoutMs,
+  });
+
+  const body = response.body ?? {};
+
+  return {
+    references: (body.references ?? []) as unknown[],
+    candidates: (body.candidates ?? []) as unknown[],
+  };
+}
+
+/** Restore the store's default unit / charge head set; the server decides what is unused. */
+export async function resetLookups(
+  type: "unit" | "charge_head",
+  options: LookupWriteOptions = {},
+): Promise<{ seeded: string[]; removed: string[]; kept: string[] }> {
+  const body = await sendLookup("POST", `/api/till/masters/lookups/reset-${type === "unit" ? "units" : "charge-heads"}`, {}, options);
+  invalidateMasters("lookup");
+  return {
+    seeded: (body.seeded as string[] | undefined) ?? [],
+    removed: (body.removed as string[] | undefined) ?? [],
+    kept: (body.kept as string[] | undefined) ?? [],
+  };
+}
+

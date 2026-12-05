@@ -112,6 +112,20 @@ export class MemoryCache {
     });
   }
 
+  /**
+   * Update a held answer in place, keeping the age it already had. A till that
+   * wrote one row through the server may fold it into the list it holds; what it
+   * must not do is buy that list a second life, which is how a courtesy cache
+   * quietly becomes a database. A key nobody holds is left unheld — the next read
+   * asks the server, and gets the answer that includes the row.
+   */
+  replace(key: string, value: unknown): boolean {
+    const held = this.entries.get(key);
+    if (!held || held.expiresAt <= this.now()) return false;
+    this.entries.set(key, { value, expiresAt: held.expiresAt, tags: held.tags });
+    return true;
+  }
+
   drop(key: string): boolean {
     return this.forget(key);
   }

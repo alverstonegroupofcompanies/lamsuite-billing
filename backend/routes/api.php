@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\CustomerDebitNoteController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\TillPurchaseOrderController;
+use App\Http\Controllers\Api\TillMasterController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SyncController;
@@ -317,6 +318,25 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::get('/search/products', [SearchController::class, 'products']);
     Route::get('/search/parties', [SearchController::class, 'parties']);
     Route::get('/search/salespeople', [SearchController::class, 'salespeople']);
+
+    // T3.1 / ONL-013 — the masters a counter reads, and the lookup rules it applies.
+    // One door for the list and the type-ahead: the screens page it, typing narrows it.
+    Route::get('/till/masters/products', [TillMasterController::class, 'products']);
+    Route::get('/till/masters/parties', [TillMasterController::class, 'parties']);
+    // T3.1: the party directory a till keeps — customers, suppliers, doctors,
+    // patients — is the server's table, written through the panel's own rules.
+    Route::post('/till/masters/parties', [TillMasterController::class, 'storeParty'])->middleware(['billing.allowed', 'idempotency']);
+    Route::put('/till/masters/parties/{id}', [TillMasterController::class, 'updateParty'])->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/till/masters/parties/{id}', [TillMasterController::class, 'deleteParty'])->middleware(['billing.allowed', 'idempotency']);
+    Route::get('/till/masters/batches', [TillMasterController::class, 'batches']);
+    Route::get('/till/masters/salespeople', [TillMasterController::class, 'salespeople']);
+    Route::get('/till/masters/lookups', [TillMasterController::class, 'lookups']);
+    Route::get('/till/masters/lookups/{id}/references', [TillMasterController::class, 'lookupReferences']);
+    Route::post('/till/masters/lookups', [TillMasterController::class, 'storeLookup'])->middleware(['billing.allowed', 'idempotency']);
+    Route::put('/till/masters/lookups/{id}', [TillMasterController::class, 'updateLookup'])->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/till/masters/lookups/{id}', [TillMasterController::class, 'deleteLookup'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/till/masters/lookups/reset-units', [TillMasterController::class, 'resetUnits'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/till/masters/lookups/reset-charge-heads', [TillMasterController::class, 'resetChargeHeads'])->middleware(['billing.allowed', 'idempotency']);
 
     Route::get('/purchases', [PurchaseController::class, 'index']);
     Route::post('/purchases', [PurchaseController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);

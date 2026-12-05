@@ -2,12 +2,19 @@ import { apiRequest, recordLatency, type ApiRequestOptions } from "./transport";
 import type { MasterKind } from "./types";
 
 /**
- * ONL-006 — the server is the search authority (ADR 0004: no cache in phase
- * 1). Prefix queries against indexed columns; the server reports its own
- * duration in `took_ms` and on `X-Search-Time-Ms`.
+ * ONL-006 / T3.1 — the server is the search authority (ADR 0004: no cache in
+ * phase 1), and it is searched through the same door the master lists are read
+ * from: `/api/till/masters/*`, scoped by the counter's own token. `/api/search/*`
+ * answers the same rows with a narrower projection for the omnibox; both take the
+ * store from the token, never from a header the browser could type.
  *
- * Latency is measured here on every answer; ADR 0004 reads these numbers if
- * the cache decision is ever revisited.
+ * The server reports its own duration in `took_ms` and on `X-Search-Time-Ms`,
+ * and latency is measured on every answer; ADR 0004 reads these numbers if the
+ * cache decision is ever revisited.
+ *
+ * Matching is a prefix on the indexed columns (ONL-006), which is what keeps a
+ * keystroke inside the 50 ms server budget; a term typed in the middle of a name
+ * is found by the list the till already holds, not by a table scan.
  */
 
 export interface SearchHit {
@@ -20,6 +27,8 @@ export interface SearchHit {
 
 export interface SearchDeps {
   fetchFn?: typeof fetch;
+  /** Narrow a party search to one kind: the counter asks for its customers. */
+  type?: string;
   identity?: ApiRequestOptions["identity"];
   timeoutMs?: number;
   limit?: number;
@@ -51,8 +60,8 @@ export async function searchProducts(query: string, deps: SearchDeps = {}): Prom
   const { body } = await timed(() =>
     apiRequest<Record<string, unknown>>({
       method: "GET",
-      path: "/api/search/products",
-      query: { query, limit: deps.limit ?? 25 },
+      path: "/api/till/masters/products",
+      query: { q: query, limit: deps.limit ?? 25 },
       fetchFn: deps.fetchFn,
       identity: deps.identity,
       timeoutMs: deps.timeoutMs,
@@ -72,8 +81,8 @@ export async function searchParties(query: string, deps: SearchDeps = {}): Promi
   const { body } = await timed(() =>
     apiRequest<Record<string, unknown>>({
       method: "GET",
-      path: "/api/search/parties",
-      query: { query, limit: deps.limit ?? 25 },
+      path: "/api/till/masters/parties",
+      query: { q: query, type: deps.type, limit: deps.limit ?? 25 },
       fetchFn: deps.fetchFn,
       identity: deps.identity,
       timeoutMs: deps.timeoutMs,
@@ -93,8 +102,8 @@ export async function searchSalespeople(query: string, deps: SearchDeps = {}): P
   const { body } = await timed(() =>
     apiRequest<Record<string, unknown>>({
       method: "GET",
-      path: "/api/search/salespeople",
-      query: { query, limit: deps.limit ?? 25 },
+      path: "/api/till/masters/salespeople",
+      query: { q: query, limit: deps.limit ?? 25 },
       fetchFn: deps.fetchFn,
       identity: deps.identity,
       timeoutMs: deps.timeoutMs,

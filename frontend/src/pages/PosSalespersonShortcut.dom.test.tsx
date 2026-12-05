@@ -5,7 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { PosBillingPage } from "./PosBillingPage";
 import { posCartService } from "../lib/billing/posCartService";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
-import { salespersonStore } from "../lib/masters/salespersonStore";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
@@ -14,19 +15,19 @@ import { resetMockHandlers } from "../lib/ipc/ipcBridge";
  *
  * The store default is that every bill names a person, so the field has to be
  * reachable the way everything else in the header is reachable: a chord. Alt+S
- * lands on it, the type-ahead answers from the device cache with no network,
- * and the owner switching the column off takes both the field and the chord
- * away — a key that focuses nothing must not swallow the keystroke.
+ * lands on it, the type-ahead answers from the roster the server hands back, and
+ * the owner switching the column off takes both the field and the chord away — a
+ * key that focuses nothing must not swallow the keystroke.
  */
 
 async function seedPeople() {
-  await salespersonStore.ingest(
-    [
-      { id: 11, store_id: 1, name: "Rina Thomas", code: "SP-01", phone: "9847111222", is_active: true },
-      { id: 12, store_id: 1, name: "Abdul Samad", code: "SP-02", phone: "9847333444", is_active: true },
-    ],
-    "1"
-  );
+  // The roster is the server's now; `mastersFixture` answers that door from here.
+  for (const row of [
+    { id: 11, store_id: 1, name: "Rina Thomas", code: "SP-01", phone: "9847111222", is_active: true },
+    { id: 12, store_id: 1, name: "Abdul Samad", code: "SP-02", phone: "9847333444", is_active: true },
+  ]) {
+    await sqliteStorage.insertRecord("salespeople", String(row.id), row);
+  }
 }
 
 function openPos() {
@@ -46,8 +47,10 @@ beforeEach(async () => {
   sqliteStorage.registerMockIpcHandlers();
   getMockDatabase().reset();
   await sqliteStorage.initDatabase();
+  memoryCache.clear();
   localStorage.clear();
   posCartService.clearCart();
+  vi.stubGlobal("fetch", withMasters(vi.fn()));
   await seedPeople();
   // The app shell installs the listener; a screen rendered on its own has to.
   uninstallDispatcher = shortcutDispatcher.install();
@@ -55,6 +58,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   uninstallDispatcher();
+  vi.unstubAllGlobals();
+  memoryCache.clear();
   cleanup();
 });
 

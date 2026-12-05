@@ -5,6 +5,8 @@ import { PurchaseEntryForm } from "./purchases/PurchaseEntryForm";
 import { productsStore } from "../lib/masters/productsStore";
 import { unitsStore } from "../lib/masters/unitsStore";
 import { sqliteStorage, getMockDatabase } from "../lib/db/sqliteStorage";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
 vi.mock("../lib/purchases/supplierLedgerService", async (importOriginal) => {
@@ -23,11 +25,13 @@ describe("ConversionModal & Purchase product master persistence", () => {
     resetMockHandlers();
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
+    memoryCache.clear();
     window.localStorage.clear();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("checks 'Update Product Master permanently' by default in ConversionModal", async () => {
@@ -64,7 +68,9 @@ describe("ConversionModal & Purchase product master persistence", () => {
   });
 
   it("saves updated product unit conversion to master DB when edited from PurchaseEntryForm", async () => {
-    await productsStore.upsertProduct({
+    // The catalogue is the server's now, so the row this bill sells is seeded where
+    // the masters door reads it (`mastersFixture` answers that door from here).
+    await sqliteStorage.insertRecord("products", "prod_pur_1", {
       id: "prod_pur_1",
       name: "Dolo 650",
       barcode: "890123",
@@ -81,10 +87,8 @@ describe("ConversionModal & Purchase product master persistence", () => {
 
     vi.spyOn(unitsStore, "ensureUnitExists").mockResolvedValue({} as any);
     // The master edit is a server write; the cache mirrors the server's row.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 501, name: "Dolo 650", units_per_pack: 12 }) })),
-    );
+    const server = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 501, name: "Dolo 650", units_per_pack: 12 }) }));
+    vi.stubGlobal("fetch", withMasters(server));
     const upsertSpy = vi.spyOn(productsStore, "upsertProduct");
 
     render(

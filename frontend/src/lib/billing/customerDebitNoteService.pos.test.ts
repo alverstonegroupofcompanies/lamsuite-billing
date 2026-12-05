@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sqliteStorage } from "../db/sqliteStorage";
-import { productsStore } from "../masters/productsStore";
+import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { partiesStore } from "../masters/partiesStore";
 import { companySettingsService } from "../settings/companySettingsService";
 import { documentPlaceOfSupply } from "../gst/stateCodes";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 import { customerDebitNoteService } from "./customerDebitNoteService";
 
 /**
@@ -35,48 +36,51 @@ describe("Customer debit notes at a Karnataka store (TAX-03 / ONL-001)", () => {
     const calls: Array<{ body: any }> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: any, init: any) => {
-        const body = init?.body ? JSON.parse(init.body) : null;
-        calls.push({ body });
-        return {
-          ok: true,
-          status: 201,
-          json: async () => ({
-            success: true,
-            debit_note: {
-              id: "701",
-              debit_note_number: body?.debit_note_number,
-              debit_note_date: body?.debit_note_date,
-              received_date: "2026-11-20",
-              customer_id: "41",
-              customer_name: body?.customer_name,
-              customer_gstin: "33AAACQ1234F1Z1",
-              place_of_supply: placeOfSupply,
-              customer_dn_amount: 472,
-              our_calculated_amount: 472,
-              variance: 0,
-              credit_note_option: "B",
-              status: "received",
-              lines: body?.lines ?? [],
-              credit_notes_issued: [],
-              audit_log: [{ timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: "Counter", details: "registered" }],
-              created_at: Date.now(),
-              updated_at: Date.now(),
-            },
-          }),
-        };
-      }),
+      withMasters(
+        vi.fn(async (url: any, init: any) => {
+          const body = init?.body ? JSON.parse(init.body) : null;
+          calls.push({ body });
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              debit_note: {
+                id: "701",
+                debit_note_number: body?.debit_note_number,
+                debit_note_date: body?.debit_note_date,
+                received_date: "2026-11-20",
+                customer_id: "41",
+                customer_name: body?.customer_name,
+                customer_gstin: "33AAACQ1234F1Z1",
+                place_of_supply: placeOfSupply,
+                customer_dn_amount: 472,
+                our_calculated_amount: 472,
+                variance: 0,
+                credit_note_option: "B",
+                status: "received",
+                lines: body?.lines ?? [],
+                credit_notes_issued: [],
+                audit_log: [
+                  { timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: "Counter", details: "registered" },
+                ],
+                created_at: Date.now(),
+                updated_at: Date.now(),
+              },
+            }),
+          };
+        }),
+      ),
     );
     return calls;
   };
 
   beforeEach(async () => {
+    getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
-    for (const t of ["customer_debit_notes", "credit_notes", "invoices", "invoice_items", "products", "product_batches", "customers", "sync_queue"]) {
-      await sqliteStorage.clearTable(t);
-    }
     await companySettingsService.saveLocalSettings({ state_code: "29" } as any);
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", "prod_ka", {
       id: "prod_ka",
       name: "QA Ruby Lipstick",
       mrp: 472,
@@ -84,7 +88,7 @@ describe("Customer debit notes at a Karnataka store (TAX-03 / ONL-001)", () => {
       gst_percent: 18,
       units_per_pack: 1,
       is_active: true,
-    } as any);
+    });
   });
 
   afterEach(() => {
@@ -104,7 +108,7 @@ describe("Customer debit notes at a Karnataka store (TAX-03 / ONL-001)", () => {
   };
 
   it("sends the store's state as its suggestion for an unregistered buyer", async () => {
-    await partiesStore.upsertCustomer({
+    await sqliteStorage.insertRecord("customers", "cust_walkin_ka", {
       id: "cust_walkin_ka",
       name: "QA Beauty Client",
       phone: "9876500000",
@@ -120,10 +124,10 @@ describe("Customer debit notes at a Karnataka store (TAX-03 / ONL-001)", () => {
   });
 
   it("keeps the state the server derived, not the one the till suggested", async () => {
-    await partiesStore.upsertCustomer({
+    await sqliteStorage.insertRecord("customers", "cust_tn", {
       id: "cust_tn",
       name: "QA Chennai Retail",
-      // The till's copy is stale: it thinks she is a Kerala buyer.
+      // The directory row the door answers with is stale: it files her as a Kerala buyer.
       gstin: "32AAACQ1234F1Z1",
       phone: "9876500001",
       outstanding_balance: 0,

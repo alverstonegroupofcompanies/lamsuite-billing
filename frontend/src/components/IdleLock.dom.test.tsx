@@ -11,6 +11,8 @@ import { storeDeviceService } from "../lib/auth/storeDeviceService";
 import { posCartService } from "../lib/billing/posCartService";
 import { productsStore } from "../lib/masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
 /**
@@ -55,21 +57,31 @@ function installFetch(routes: Array<ReturnType<typeof route>>) {
 
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init: any = {}) => {
+    withMasters(vi.fn(async (input: RequestInfo | URL, init: any = {}) => {
       const url = typeof input === "string" ? input : String(input);
       const match = routes.find((r) => url.includes(r.path));
       calls.push({ url, init });
       if (!match) throw new TypeError(`Network access disabled in tests: ${url}`);
       return match.reply();
-    })
+    }))
   );
 
   return calls;
 }
 
 async function seedCart(): Promise<void> {
-  await productsStore.upsertProduct({ id: "prod_lock", name: "Dolo 650", mrp: 50, gst_percent: 5 });
-  await productsStore.upsertBatch({
+  // The catalogue and its stock are the server's rows now; the fixture answers the
+  // masters doors from these.
+  await sqliteStorage.insertRecord("products", "prod_lock", {
+    id: "prod_lock",
+    name: "Dolo 650",
+    mrp: 50,
+    sel_rate: 50,
+    gst_percent: 5,
+    units_per_pack: 1,
+    is_active: true,
+  });
+  await sqliteStorage.insertRecord("product_batches", "batch_lock", {
     id: "batch_lock",
     product_id: "prod_lock",
     batch_no: "B1",
@@ -95,6 +107,7 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+    memoryCache.clear();
 
     posCartService.clearCart();
     counterLockingService.unload();
@@ -111,6 +124,7 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    memoryCache.clear();
   });
 
   it("locks after the idle minutes the owner set for this counter", async () => {

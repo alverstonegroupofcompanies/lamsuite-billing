@@ -1,5 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { memoryCache } from "../data/memoryCache";
+import { mastersServer, type MastersServer } from "../../test/mastersServer";
+
+/**
+ * MST-01 — the state a new customer is filed under comes from the GSTIN, then from
+ * what the cashier chose, then from the store's own state, and the till posts it so
+ * the server's `place_of_supply` on the bill can never disagree with the GSTIN.
+ *
+ * (T3.1: the create is the party door's, so this asserts what the door was told.)
+ */
 
 vi.mock("../../config/env", () => ({
   getResolvedApiBaseUrl: () => "http://api.test",
@@ -13,20 +22,22 @@ vi.mock("../settings/companySettingsService", () => ({
 
 import { partiesStore } from "./partiesStore";
 
-function lastPostedBody(): Record<string, unknown> {
-  const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
-  const call = fetchMock.mock.calls.at(-1);
-  return JSON.parse(String(call?.[1]?.body ?? "{}"));
+function lastPosted(): Record<string, unknown> {
+  const post = server.calls.filter((call) => call.method === "POST").at(-1);
+  return post?.body ?? {};
 }
 
+let server: MastersServer;
+
 describe("partiesStore.quickCreateCustomer — party state (MST-01)", () => {
-  beforeEach(async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ customer: { id: "server_1" } }),
-    }) as unknown as typeof fetch;
+  beforeEach(() => {
+    memoryCache.clear();
+    server = mastersServer({ parties: [] });
+    vi.stubGlobal("fetch", server.fetch);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("takes the state from the GSTIN prefix and posts it", async () => {
@@ -37,7 +48,7 @@ describe("partiesStore.quickCreateCustomer — party state (MST-01)", () => {
 
     expect(created.state_code).toBe("29");
     expect(created.place_of_supply).toBe("29-Karnataka");
-    expect(lastPostedBody().state_code).toBe("29");
+    expect(lastPosted().state_code).toBe("29");
   });
 
   it("falls back to the store's own state when there is no GSTIN", async () => {
@@ -48,7 +59,7 @@ describe("partiesStore.quickCreateCustomer — party state (MST-01)", () => {
 
     expect(created.state_code).toBe("33");
     expect(created.place_of_supply).toBe("33-Tamil Nadu");
-    expect(lastPostedBody().state_code).toBe("33");
+    expect(lastPosted().state_code).toBe("33");
   });
 
   it("honours an explicit state choice that has no GSTIN", async () => {
@@ -59,15 +70,36 @@ describe("partiesStore.quickCreateCustomer — party state (MST-01)", () => {
 
     expect(created.state_code).toBe("27");
     expect(created.place_of_supply).toBe("27-Maharashtra");
-    expect(lastPostedBody().state_code).toBe("27");
+    expect(lastPosted().state_code).toBe("27");
   });
 
-  it("never stores a garbage state value", async () => {
+  it("never posts a garbage state value", async () => {
     const created = await partiesStore.quickCreateCustomer({
       name: "Bad State Buyer",
       state_code: "3232",
     });
 
     expect(created.state_code).toBe("33");
+    expect(lastPosted().state_code).toBe("33");
+  });
+
+  it("carries the standing discount the bill prints to the server row", async () => {
+    const created = await partiesStore.quickCreateCustomer({
+      name: "Regular Buyer",
+      default_discount_percent: 7.5,
+    });
+
+    expect(lastPosted().default_discount_percent).toBe(7.5);
+    expect(created.default_discount_percent).toBe(7.5);
+  });
+
+  it("tells the cashier the server's reason when the store forbids the party", async () => {
+    server.rows.refuseParty = {
+      message: "Clinical party types are strictly permitted for Pharmacy stores only.",
+    };
+
+    await expect(
+      partiesStore.quickCreateCustomer({ name: "Blocked Buyer", state_code: "33" }),
+    ).rejects.toThrow(/Pharmacy/);
   });
 });

@@ -171,10 +171,25 @@ class UnitDefaultsService
             abort(422, 'The replacement unit must be different from the unit being deleted.');
         }
 
-        $count = $this->referenceQuery($storeId, $unit)->update([
-            'unit_id' => $replacement->name,
-            'version' => DB::raw('version + 1'),
-        ]);
+        $name = mb_strtolower($unit->name);
+        $ids = $this->referenceQuery($storeId, $unit)->pluck('id');
+
+        if ($ids->isNotEmpty()) {
+            // Each label moves with the product; leaving a stale `unit_name` would
+            // keep printing the deleted unit on the bill.
+            Product::whereIn('id', $ids)->update(['unit_id' => $replacement->name]);
+            Product::whereIn('id', $ids)
+                ->where('store_id', $storeId)
+                ->whereRaw('LOWER(unit_name) = ?', [$name])
+                ->update(['unit_name' => $replacement->name]);
+            Product::whereIn('id', $ids)
+                ->where('store_id', $storeId)
+                ->whereRaw('LOWER(sub_unit_name) = ?', [$name])
+                ->update(['sub_unit_name' => $replacement->name]);
+            Product::whereIn('id', $ids)->update(['version' => DB::raw('version + 1')]);
+        }
+
+        $count = $ids->count();
 
         $oldData = $unit->toArray();
         $unit->delete();
@@ -189,9 +204,16 @@ class UnitDefaultsService
 
     private function referenceQuery(int $storeId, MasterLookup $unit): \Illuminate\Database\Eloquent\Builder
     {
-        return Product::where('store_id', $storeId)->where(function ($q) use ($unit) {
-            $q->whereRaw('LOWER(unit_id) = ?', [mb_strtolower($unit->name)])
-              ->orWhere('unit_id', (string) $unit->id);
+        $name = mb_strtolower($unit->name);
+
+        // A product names its unit three ways: the id string the till stored, the
+        // unit name it prints, and the sub-unit a pack breaks into. Missing any of
+        // them lets a "free" delete strip a label off a bill.
+        return Product::where('store_id', $storeId)->where(function ($q) use ($unit, $name) {
+            $q->whereRaw('LOWER(unit_id) = ?', [$name])
+              ->orWhere('unit_id', (string) $unit->id)
+              ->orWhereRaw('LOWER(unit_name) = ?', [$name])
+              ->orWhereRaw('LOWER(sub_unit_name) = ?', [$name]);
         });
     }
 }

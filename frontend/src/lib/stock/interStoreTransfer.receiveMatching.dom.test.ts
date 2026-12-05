@@ -1,6 +1,8 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage, getMockDatabase } from "../db/sqliteStorage";
 import { interStoreTransferService, type InterStoreTransfer } from "./interStoreTransferService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 /**
  * P-STORE-SCOPE: a till receives a transfer into ITS OWN store. The transfer
@@ -11,6 +13,7 @@ import { interStoreTransferService, type InterStoreTransfer } from "./interStore
 describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
   beforeEach(() => {
     getMockDatabase().reset();
+    memoryCache.clear();
     window.localStorage.setItem("lamsuite_active_store_id", "store_B");
     getMockDatabase().setStore("store_B");
   });
@@ -107,10 +110,12 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
     const calls: Array<{ url: string; init: any }> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: any, init: any) => {
-        calls.push({ url: String(url), init });
-        return { ok: status < 400, status, json: async () => body };
-      })
+      withMasters(
+        vi.fn(async (url: any, init: any) => {
+          calls.push({ url: String(url), init });
+          return { ok: status < 400, status, json: async () => body };
+        })
+      )
     );
     return calls;
   }

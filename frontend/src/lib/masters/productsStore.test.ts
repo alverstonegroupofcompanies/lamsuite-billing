@@ -1,151 +1,185 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  productsStore,
+  formatExpiryDisplay,
   isBatchExpired,
   isBatchSelectable,
-  formatExpiryDisplay,
   parseExpiryDateParts,
-  type ProductItem,
+  productsStore,
   type ProductBatch,
+  type ProductItem,
 } from "./productsStore";
-import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
+import { memoryCache } from "../data/memoryCache";
+import { mastersServer, type MastersServer } from "../../test/mastersServer";
 
-describe("ProductsStore & FEFO Batch Engine (MST-001, POS-001, POS-002)", () => {
-  beforeEach(async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
+/**
+ * ProductsStore against the store server (MST-001, POS-001, POS-002 → ONL-006).
+ *
+ * A scan and a type-ahead used to be answered by the device's own copy of the
+ * catalogue. They are the server's doors now: an exact barcode match including the
+ * extra codes, and a prefix match on the indexed columns so a keystroke stays
+ * inside the search budget. The pure expiry rules below are the parts the till keeps
+ * deciding for itself, because they are arithmetic on the answer it was given.
+ */
+
+const AMOX: Record<string, unknown> = {
+  id: 41,
+  name: "Amoxicillin 500mg",
+  barcode: "8901001",
+  secondary_barcodes: ["BOX-8901001", "STRIP-8901001"],
+  hsn_sac_code: "3004",
+  mrp: "65.00",
+  sel_rate: "55.00",
+  gst_percent: "12.00",
+  units_per_pack: 10,
+  generic_name: "Amoxicillin Trihydrate",
+  strength: "500 mg",
+  unit_name: "Capsule",
+  sub_unit_name: "Capsule",
+  is_active: 1,
+  store_id: 7,
+};
+
+const AUGMENTIN: Record<string, unknown> = {
+  id: 42,
+  name: "Augmentin 625mg",
+  generic_name: "Amoxycillin and Potassium Clavulanate",
+  barcode: "8902002",
+  hsn_sac_code: "30041010",
+  mrp: 200,
+  sel_rate: 180,
+  gst_percent: 12,
+  units_per_pack: 10,
+  is_active: true,
+  store_id: 7,
+};
+
+describe("ProductsStore & FEFO Batch Engine", () => {
+  let server: MastersServer;
+
+  beforeEach(() => {
+    memoryCache.clear();
+    server = mastersServer({
+      products: [{ ...AMOX }, { ...AUGMENTIN }, { id: 43, name: "Product Without Barcode", barcode: null, mrp: 50, sel_rate: 45, gst_percent: 5, units_per_pack: 1, is_active: true, store_id: 7 }],
+      batches: [
+        { id: 1, product_id: 41, batch_no: "D28", expiry_date: "2028-05-31", stock_qty: 50, store_id: 7 },
+        { id: 2, product_id: 41, batch_no: "D26", expiry_date: "2026-11-30", stock_qty: 20, store_id: 7 },
+        { id: 3, product_id: 41, batch_no: "D00", expiry_date: "2026-08-31", stock_qty: 0, store_id: 7 },
+      ],
+    });
+    vi.stubGlobal("fetch", server.fetch);
   });
 
-  it("finds product by primary barcode and secondary box barcodes", async () => {
-    const product: ProductItem = {
-      id: "prod_amox",
-      name: "Amoxicillin 500mg",
-      barcode: "8901001",
-      secondary_barcodes: ["BOX-8901001", "STRIP-8901001"],
-      hsn_sac_code: "3004",
-      mrp: 65,
-      sel_rate: 55,
-      gst_percent: 12,
-      units_per_pack: 10,
-      generic_name: "Amoxicillin Trihydrate",
-      is_active: true,
-    };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    await productsStore.upsertProduct(product);
-
-    // Primary barcode lookup
+  it("asks the server for a scanned code, primary or secondary", async () => {
     const byPrimary = await productsStore.findProductByBarcode("8901001");
-    expect(byPrimary?.id).toBe("prod_amox");
+    expect(byPrimary?.id).toBe("41");
+    expect(byPrimary?.mrp).toBe(65);
+    expect(byPrimary?.secondary_barcodes).toEqual(["BOX-8901001", "STRIP-8901001"]);
 
-    // Secondary barcode lookup
-    const byBox = await productsStore.findProductByBarcode("BOX-8901001");
-    expect(byBox?.id).toBe("prod_amox");
+    expect((await productsStore.findProductByBarcode("BOX-8901001"))?.id).toBe("41");
+    expect((await productsStore.findProductByBarcode("STRIP-8901001"))?.id).toBe("41");
 
-    const byStrip = await productsStore.findProductByBarcode("STRIP-8901001");
-    expect(byStrip?.id).toBe("prod_amox");
+    const scans = server.calls.filter((call) => call.query.barcode);
+    expect(scans).toHaveLength(3);
+    expect(scans.every((call) => call.query.q === undefined)).toBe(true);
+    expect(await productsStore.findProductByBarcode("nope")).toBeNull();
   });
 
-  it("returns batches sorted strictly by FEFO (First-Expiry, First-Out)", async () => {
-    const productId = "prod_dolo";
+  it("asks for the store's rows without naming a store, because the token is the store", async () => {
+    await productsStore.getAllProducts();
+    await productsStore.searchProducts("Amox");
+    await productsStore.findProductByBarcode("8901001");
+    await productsStore.getBatchesForProduct("41", true);
 
-    const batch1: ProductBatch = {
-      id: "batch_2028",
-      product_id: productId,
-      batch_no: "D28",
-      expiry_date: "2028-05-31",
-      stock_qty: 50,
-    };
-
-    const batch2: ProductBatch = {
-      id: "batch_2026",
-      product_id: productId,
-      batch_no: "D26",
-      expiry_date: "2026-11-30", // Earlier expiry
-      stock_qty: 20,
-    };
-
-    const batchEmpty: ProductBatch = {
-      id: "batch_empty",
-      product_id: productId,
-      batch_no: "D00",
-      expiry_date: "2026-08-31",
-      stock_qty: 0, // Zero stock
-    };
-
-    await productsStore.upsertBatch(batch1);
-    await productsStore.upsertBatch(batch2);
-    await productsStore.upsertBatch(batchEmpty);
-
-    const availableBatches = await productsStore.getBatchesForProduct(productId, true);
-    expect(availableBatches.length).toBe(2);
-    expect(availableBatches[0].batch_no).toBe("D26"); // Earliest expiry first
-    expect(availableBatches[1].batch_no).toBe("D28");
-
-    const earliest = await productsStore.getEarliestExpiringBatch(productId);
-    expect(earliest?.batch_no).toBe("D26");
+    expect(server.calls.length).toBeGreaterThan(1);
+    for (const call of server.calls) {
+      expect(call.query.store_id).toBeUndefined();
+      expect(call.query.active_store_id).toBeUndefined();
+      expect(call.body?.store_id).toBeUndefined();
+    }
   });
 
-  it("searches products across name, generic name, barcode, and HSN", async () => {
-    await productsStore.upsertProduct({
-      id: "prod_1",
-      name: "Augmentin 625mg",
-      generic_name: "Amoxycillin and Potassium Clavulanate",
-      barcode: "8902002",
-      hsn_sac_code: "30041010",
-      mrp: 200,
-      sel_rate: 180,
-      gst_percent: 12,
-      units_per_pack: 10,
-      is_active: true,
-    });
+  it("returns batches sorted strictly FEFO, and can show the empty ones", async () => {
+    const available = await productsStore.getBatchesForProduct("41", true);
 
-    // Search by partial generic name
+    expect(available.map((batch) => batch.batch_no)).toEqual(["D26", "D28"]);
+    expect(await productsStore.getEarliestExpiringBatch("41")).toMatchObject({ batch_no: "D26" });
+
+    const every = await productsStore.getBatchesForProduct("41", false);
+    expect(every.map((batch) => batch.batch_no)).toEqual(["D00", "D26", "D28"]);
+
+    const ask = server.calls.find((call) => call.path === "/api/till/masters/batches");
+    expect(ask?.query.product_id).toBe("41");
+  });
+
+  it("narrowing a search is the server's question, ranked where the prefix cannot reach", async () => {
+    const byName = await productsStore.searchProducts("Augmentin");
+    expect(byName.map((row) => row.id)).toEqual(["42"]);
+    expect(server.calls.some((call) => call.query.q === "Augmentin")).toBe(true);
+
+    // A term in the middle of a field is no index the server can use, so the list
+    // this screen already holds is scanned instead of the request being widened.
     const byGeneric = await productsStore.searchProducts("clavulanate");
-    expect(byGeneric.length).toBe(1);
-    expect(byGeneric[0].name).toBe("Augmentin 625mg");
+    expect(byGeneric.map((row) => row.name)).toEqual(["Augmentin 625mg"]);
 
-    // Search by HSN
-    const byHsn = await productsStore.searchProducts("30041010");
-    expect(byHsn.length).toBe(1);
+    expect((await productsStore.searchProducts("8902002")).map((row) => row.id)).toEqual(["42"]);
+    expect((await productsStore.searchProducts("Without Barcode")).map((row) => row.id)).toEqual(["43"]);
+    expect(await productsStore.searchProducts("NonExistentItem999")).toEqual([]);
+    expect(await productsStore.searchProducts("   ")).toEqual([]);
+  });
 
-    // Product with null / undefined barcode does not throw error during search
-    await productsStore.upsertProduct({
-      id: "prod_no_barcode",
-      name: "Product Without Barcode",
-      barcode: null as any,
-      mrp: 50,
-      sel_rate: 45,
-      gst_percent: 5,
-      units_per_pack: 1,
-      is_active: true,
-    });
+  it("folds a row the till saved into the held list rather than refetching it", async () => {
+    const listed = await productsStore.getAllProducts();
+    const edited: ProductItem = { ...listed.find((row) => row.id === "41")!, mrp: 70 };
 
-    const searchNullBarcode = await productsStore.searchProducts("Without Barcode");
-    expect(searchNullBarcode.length).toBe(1);
-    expect(searchNullBarcode[0].id).toBe("prod_no_barcode");
+    await productsStore.upsertProduct(edited);
 
-    // Search query for something else should safely filter without TypeError
-    const searchNoMatch = await productsStore.searchProducts("NonExistentItem999");
-    expect(searchNoMatch.length).toBe(0);
+    const again = await productsStore.getAllProducts();
+    expect(again.find((row) => row.id === "41")?.mrp).toBe(70);
+    expect(server.calls.filter((call) => call.method === "GET")).toHaveLength(1);
 
-    // findProductByBarcode safely handles null barcode in stored products
-    const foundByBarcode = await productsStore.findProductByBarcode("8902002");
-    expect(foundByBarcode?.id).toBe("prod_1");
+    await productsStore.deactivateProduct("41");
+    expect((await productsStore.getAllProducts()).map((row) => row.id)).not.toContain("41");
+  });
+
+  it("mirrors a batch onto that product's list without a second read", async () => {
+    await productsStore.getBatchesForProduct("41", false);
+    const edited: ProductBatch = {
+      id: "2",
+      product_id: "41",
+      batch_no: "D26",
+      expiry_date: "2026-11-30",
+      stock_qty: 7,
+    };
+
+    await productsStore.upsertBatch(edited);
+
+    const after = await productsStore.getBatchesForProduct("41", true);
+    expect(after.find((batch) => batch.batch_no === "D26")?.stock_qty).toBe(7);
+  });
+
+  it("reads a product the held page does not carry by its own door", async () => {
+    server.set("products", []);
+
+    expect(await productsStore.getProductById("41")).toBeNull();
+
+    server.set("products", [{ ...AMOX }]);
+    expect((await productsStore.getProductById("41"))?.name).toBe("Amoxicillin 500mg");
+    expect(server.calls.some((call) => call.path === "/api/products/41")).toBe(true);
   });
 
   it("accurately detects expired and selectable batches", () => {
     const refDate = new Date("2026-09-30T12:00:00Z");
 
-    // Past expiry
     expect(isBatchExpired("2026-08-31", refDate)).toBe(true);
     expect(isBatchExpired("2026-08", refDate)).toBe(true);
-
-    // Current month / future
     expect(isBatchExpired("2026-09-30", refDate)).toBe(false);
     expect(isBatchExpired("2026-10", refDate)).toBe(false);
     expect(isBatchExpired("2027-12-31", refDate)).toBe(false);
 
-    // Selectability: allows out of stock by default when allowNegativeStock is true, but requires allowNegativeStock=false to block
     const validBatch: ProductBatch = {
       id: "b1",
       product_id: "p1",
@@ -155,14 +189,8 @@ describe("ProductsStore & FEFO Batch Engine (MST-001, POS-001, POS-002)", () => 
     };
     expect(isBatchSelectable(validBatch, refDate)).toBe(true);
 
-    const outOfStockBatch: ProductBatch = {
-      ...validBatch,
-      id: "b2",
-      stock_qty: 0,
-    };
-    // Default allows out of stock
+    const outOfStockBatch: ProductBatch = { ...validBatch, id: "b2", stock_qty: 0 };
     expect(isBatchSelectable(outOfStockBatch, refDate, true)).toBe(true);
-    // When selling negative stock is disabled
     expect(isBatchSelectable(outOfStockBatch, refDate, false)).toBe(false);
 
     const expiredBatch: ProductBatch = {
@@ -176,7 +204,6 @@ describe("ProductsStore & FEFO Batch Engine (MST-001, POS-001, POS-002)", () => 
   });
 
   it("formats raw ISO expiry timestamps as MM/YY without 1-day UTC conversion shift", () => {
-    // 2027-10-09T18:30:00.000000Z is midnight Oct 10 2027 in India (+5:30)
     const rawIsoTimestamp = "2027-10-09T18:30:00.000000Z";
     expect(formatExpiryDisplay(rawIsoTimestamp)).toBe("10/27");
 
@@ -185,7 +212,6 @@ describe("ProductsStore & FEFO Batch Engine (MST-001, POS-001, POS-002)", () => 
     expect(parts?.year).toBe("27");
     expect(parts?.fullDateStr).toBe("2027-10-10");
 
-    // Other standard formats
     expect(formatExpiryDisplay("2027-12-31")).toBe("12/27");
     expect(formatExpiryDisplay("2028-05")).toBe("05/28");
     expect(formatExpiryDisplay("06/29")).toBe("06/29");

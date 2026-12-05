@@ -5,10 +5,13 @@ import { productsStore, type ProductBatch } from "../masters/productsStore";
 import { supplierLedgerService } from "./supplierLedgerService";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, STK-001)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
   });
 
@@ -197,7 +200,7 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
         const body = init?.body ? JSON.parse(String(init.body)) : {};
         return purchaseReply(body);
       });
-      vi.stubGlobal("fetch", server);
+      vi.stubGlobal("fetch", withMasters(server));
       return server;
     };
 
@@ -348,14 +351,16 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
     it("refuses to report success when the server says no", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => ({
-          ok: false,
-          status: 422,
-          json: async () => ({
-            message: "Supplier invoice #SUP-INV-9902 is already recorded",
-            errors: {},
-          }),
-        })) as any
+        withMasters(
+          vi.fn(async () => ({
+            ok: false,
+            status: 422,
+            json: async () => ({
+              message: "Supplier invoice #SUP-INV-9902 is already recorded",
+              errors: {},
+            }),
+          })) as any
+        )
       );
 
       await expect(
@@ -529,10 +534,12 @@ describe("purchaseService - inward bills held on the server", () => {
     const calls: any[][] = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (...args: any[]) => {
-        calls.push(args);
-        return { ok: true, json: async () => ({ data: rows }) };
-      })
+      withMasters(
+        vi.fn(async (...args: any[]) => {
+          calls.push(args);
+          return { ok: true, json: async () => ({ data: rows }) };
+        })
+      )
     );
     return calls;
   };
@@ -605,9 +612,11 @@ describe("purchaseService - inward bills held on the server", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => {
-        throw new Error("network down");
-      })
+      withMasters(
+        vi.fn(async () => {
+          throw new Error("network down");
+        })
+      )
     );
 
     const docs = await purchaseService.getAllPurchaseDocuments();

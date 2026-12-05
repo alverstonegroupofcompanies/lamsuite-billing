@@ -162,6 +162,28 @@ final class CounterActionRegistry
         'GET search/products' => ['action' => 'catalog.view'],
         'GET search/parties' => ['action' => 'customer.view'],
         'GET search/salespeople' => ['action' => 'salesperson.view'],
+
+        // T3.1 / ONL-013 — the same lists, read whole instead of narrowed. A
+        // counter that may sell needs the product, the party, the batch and the
+        // unit behind the price, so each read answers to the screen that shows it.
+        'GET till/masters/products' => ['action' => 'catalog.view'],
+        'GET till/masters/parties' => ['action' => 'customer.view'],
+        // The directory the till keeps is the server's, so a party written at a
+        // counter is a POS-module write like the customer door it replaces.
+        'POST till/masters/parties' => ['action' => 'customer.manage'],
+        'PUT till/masters/parties/{id}' => ['action' => 'customer.manage'],
+        'DELETE till/masters/parties/{id}' => ['action' => 'customer.manage'],
+        'GET till/masters/batches' => ['action' => 'catalog.view'],
+        'GET till/masters/salespeople' => ['action' => 'salesperson.view'],
+        'GET till/masters/lookups' => ['action' => 'catalog.view'],
+        'GET till/masters/lookups/{id}/references' => ['action' => 'catalog.view'],
+
+        // A unit or charge head is a master row: writing one is the masters screen.
+        'POST till/masters/lookups' => ['action' => 'catalog.manage'],
+        'PUT till/masters/lookups/{id}' => ['action' => 'catalog.manage'],
+        'DELETE till/masters/lookups/{id}' => ['action' => 'catalog.manage'],
+        'POST till/masters/lookups/reset-units' => ['action' => 'catalog.manage'],
+        'POST till/masters/lookups/reset-charge-heads' => ['action' => 'catalog.manage'],
         'POST products' => ['action' => 'catalog.manage'],
         'PUT products/{id}' => ['action' => 'catalog.manage'],
         'DELETE products/{id}' => ['action' => 'catalog.manage'],

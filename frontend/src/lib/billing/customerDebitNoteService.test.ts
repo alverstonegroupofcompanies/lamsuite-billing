@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sqliteStorage } from "../db/sqliteStorage";
+import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore } from "../masters/productsStore";
 import { partiesStore } from "../masters/partiesStore";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 import {
   customerDebitNoteService,
   checkSec34TimeLimit,
@@ -88,164 +90,171 @@ const startFakeRegister = () => {
 
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: any, init: any) => {
-      const path = String(url);
-      const method = String(init?.method ?? "GET").toUpperCase();
-      const body = init?.body ? JSON.parse(init.body) : null;
-      calls.push({ url: path, method, body });
+    withMasters(
+      vi.fn(async (url: any, init: any) => {
+        const path = String(url);
+        const method = String(init?.method ?? "GET").toUpperCase();
+        const body = init?.body ? JSON.parse(init.body) : null;
+        calls.push({ url: path, method, body });
 
-      if (path.includes("/api/returns/sales") && method === "POST") {
-        const id = nextReturnId++;
-        const seq = returns.length + 1;
-        const items = (body.items ?? []).map((item: any, at: number) => ({
-          ...item,
-          id: id * 100 + at,
-          qty: Number(item.qty),
-          unit_price: Number(item.unit_price),
-          taxable_amount: round2(Number(item.qty) * Number(item.unit_price)),
-          total_amount: round2(Number(item.qty) * Number(item.unit_price) * 1.12),
-        }));
-        const subtotal = round2(items.reduce((s: number, i: any) => s + i.taxable_amount, 0));
-        const created = {
-          id,
-          module_key: "credit_note",
-          invoice_number: `SR/2026-27/${String(seq).padStart(4, "0")}`,
-          invoice_date: "2026-12-05",
-          customer_name: SERVER_PARTY.name,
-          place_of_supply: SERVER_PARTY.place_of_supply,
-          subtotal,
-          taxable_subtotal: subtotal,
-          tax_total: round2(subtotal * 0.12),
-          cgst_total: round2((subtotal * 0.12) / 2),
-          sgst_total: round2((subtotal * 0.12) / 2),
-          igst_total: 0,
-          round_off: 0,
-          grand_total: round2(subtotal * 1.12),
-          paid_amount: round2(subtotal * 1.12),
-          payment_mode: "Credit Adjust",
-          status: "issued",
-          original_invoice_number: body.original_invoice_number,
-          items,
-        };
-        returns.push(created);
-        return json({ success: true, credit_note_number: created.invoice_number, invoice: created }, 201);
-      }
-
-      if (path.endsWith("/api/customer-debit-notes") && method === "POST") {
-        const replay = notes.find((n) => n.external_id === body.external_id);
-        if (replay) return json({ success: true, is_idempotent_replay: true, debit_note: record(replay) });
-
-        if (String(body.debit_note_number).startsWith("DN-DUP")) {
-          return json(
-            { success: false, error: "DUPLICATE_DEBIT_NOTE", message: `Debit Note #${body.debit_note_number} is already registered for this customer.` },
-            422
-          );
-        }
-        if (unknownInvoice(body.lines ?? [])) {
-          return json(
-            { success: false, code: "UNKNOWN_INVOICE", message: "The note names an invoice this store does not have.", field: "lines" },
-            422
-          );
+        if (path.includes("/api/returns/sales") && method === "POST") {
+          const id = nextReturnId++;
+          const seq = returns.length + 1;
+          const items = (body.items ?? []).map((item: any, at: number) => ({
+            ...item,
+            id: id * 100 + at,
+            qty: Number(item.qty),
+            unit_price: Number(item.unit_price),
+            taxable_amount: round2(Number(item.qty) * Number(item.unit_price)),
+            total_amount: round2(Number(item.qty) * Number(item.unit_price) * 1.12),
+          }));
+          const subtotal = round2(items.reduce((s: number, i: any) => s + i.taxable_amount, 0));
+          const created = {
+            id,
+            module_key: "credit_note",
+            invoice_number: `SR/2026-27/${String(seq).padStart(4, "0")}`,
+            invoice_date: "2026-12-05",
+            customer_name: SERVER_PARTY.name,
+            place_of_supply: SERVER_PARTY.place_of_supply,
+            subtotal,
+            taxable_subtotal: subtotal,
+            tax_total: round2(subtotal * 0.12),
+            cgst_total: round2((subtotal * 0.12) / 2),
+            sgst_total: round2((subtotal * 0.12) / 2),
+            igst_total: 0,
+            round_off: 0,
+            grand_total: round2(subtotal * 1.12),
+            paid_amount: round2(subtotal * 1.12),
+            payment_mode: "Credit Adjust",
+            status: "issued",
+            original_invoice_number: body.original_invoice_number,
+            items,
+          };
+          returns.push(created);
+          return json({ success: true, credit_note_number: created.invoice_number, invoice: created }, 201);
         }
 
-        const { lines, ourTotal } = compute(body.lines ?? []);
-        const customerAmount = round2(Number(body.customer_dn_amount) || 0);
-        notes.push({
-          id: String(nextNoteId++),
-          external_id: body.external_id,
-          debit_note_number: body.debit_note_number,
-          debit_note_date: body.debit_note_date,
-          received_date: body.received_date ?? "2026-12-05",
-          // The server's masters name the buyer and her state, whatever the till sent.
-          customer_id: String(SERVER_PARTY.id),
-          customer_name: SERVER_PARTY.name,
-          customer_gstin: SERVER_PARTY.gstin,
-          customer_phone: SERVER_PARTY.phone,
-          place_of_supply: SERVER_PARTY.place_of_supply,
-          customer_dn_amount: customerAmount,
-          our_calculated_amount: ourTotal,
-          variance: round2(customerAmount - ourTotal),
-          credit_note_option: body.credit_note_option ?? "B",
-          status: "received",
-          lines,
-          credit_notes_issued: [],
-          notes: body.notes ?? null,
-          audit_log: [{ timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: "Counter", details: "registered" }],
-          created_at: Date.now(),
-          updated_at: Date.now(),
-        });
-        return json({ success: true, debit_note: record(notes[notes.length - 1]) }, 201);
-      }
+        if (path.endsWith("/api/customer-debit-notes") && method === "POST") {
+          const replay = notes.find((n) => n.external_id === body.external_id);
+          if (replay) return json({ success: true, is_idempotent_replay: true, debit_note: record(replay) });
 
-      const cancelMatch = path.match(/\/api\/invoices\/(\d+)\/cancel$/);
-      if (cancelMatch && method === "POST") {
-        const target = returns.find((r) => String(r.id) === cancelMatch[1]);
-        if (!target) return json({ success: false, message: "Credit note not found." }, 404);
-        target.status = "cancelled";
-        return json({ success: true, status: "cancelled", invoice: target });
-      }
+          if (String(body.debit_note_number).startsWith("DN-DUP")) {
+            return json(
+              {
+                success: false,
+                error: "DUPLICATE_DEBIT_NOTE",
+                message: `Debit Note #${body.debit_note_number} is already registered for this customer.`,
+              },
+              422
+            );
+          }
+          if (unknownInvoice(body.lines ?? [])) {
+            return json(
+              {
+                success: false,
+                code: "UNKNOWN_INVOICE",
+                message: "The note names an invoice this store does not have.",
+                field: "lines",
+              },
+              422
+            );
+          }
 
-      const putMatch = path.match(/\/api\/customer-debit-notes\/([^/?]+)$/);
-      if (putMatch && (method === "PUT" || method === "PATCH")) {
-        const note = notes.find((n) => n.id === putMatch[1] || n.external_id === putMatch[1]);
-        if (!note) return json({ success: false, message: "Debit note not found in this store." }, 404);
-        // An issued note is closed to re-editing, but it still has to be settled or cancelled.
-        const closing = ["settled", "cancelled"].includes(String(body.status)) && body.status !== note.status;
-        if (["credit_note_issued", "settled", "cancelled"].includes(note.status) && !closing) {
-          return json(
-            { success: false, error: "DEBIT_NOTE_LOCKED", message: `Cannot modify debit note with status "${note.status}".` },
-            422
-          );
+          const { lines, ourTotal } = compute(body.lines ?? []);
+          const customerAmount = round2(Number(body.customer_dn_amount) || 0);
+          notes.push({
+            id: String(nextNoteId++),
+            external_id: body.external_id,
+            debit_note_number: body.debit_note_number,
+            debit_note_date: body.debit_note_date,
+            received_date: body.received_date ?? "2026-12-05",
+            // The server's masters name the buyer and her state, whatever the till sent.
+            customer_id: String(SERVER_PARTY.id),
+            customer_name: SERVER_PARTY.name,
+            customer_gstin: SERVER_PARTY.gstin,
+            customer_phone: SERVER_PARTY.phone,
+            place_of_supply: SERVER_PARTY.place_of_supply,
+            customer_dn_amount: customerAmount,
+            our_calculated_amount: ourTotal,
+            variance: round2(customerAmount - ourTotal),
+            credit_note_option: body.credit_note_option ?? "B",
+            status: "received",
+            lines,
+            credit_notes_issued: [],
+            notes: body.notes ?? null,
+            audit_log: [{ timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: "Counter", details: "registered" }],
+            created_at: Date.now(),
+            updated_at: Date.now(),
+          });
+          return json({ success: true, debit_note: record(notes[notes.length - 1]) }, 201);
         }
-        const { lines, ourTotal } = compute(body.lines ?? note.lines);
-        const customerAmount = round2(Number(body.customer_dn_amount ?? note.customer_dn_amount) || 0);
-        Object.assign(note, {
-          lines,
-          notes: body.notes ?? note.notes,
-          status: body.status ?? note.status,
-          customer_dn_amount: customerAmount,
-          our_calculated_amount: ourTotal,
-          variance: round2(customerAmount - ourTotal),
-          credit_notes_issued: body.credit_notes_issued ?? note.credit_notes_issued,
-          approval_notes: Object.prototype.hasOwnProperty.call(body, "approval_notes") ? body.approval_notes : note.approval_notes,
-          approved_by: Object.prototype.hasOwnProperty.call(body, "approval_notes") ? "Counter" : note.approved_by,
-          updated_at: Date.now(),
-        });
-        if (Array.isArray(body.credit_notes_issued)) note.credit_notes_issued = body.credit_notes_issued;
-        note.audit_log = [...note.audit_log, { timestamp: 2, action: body.status ? `STATUS_${body.status}` : "DEBIT_NOTE_UPDATED", user: "Counter", details: "updated" }];
-        return json({ success: true, debit_note: record(note) });
-      }
 
-      if (path.includes("/api/customer-debit-notes") && method === "GET") {
-        return json({ success: true, debit_notes: notes.map(record) });
-      }
+        const cancelMatch = path.match(/\/api\/invoices\/(\d+)\/cancel$/);
+        if (cancelMatch && method === "POST") {
+          const target = returns.find((r) => String(r.id) === cancelMatch[1]);
+          if (!target) return json({ success: false, message: "Credit note not found." }, 404);
+          target.status = "cancelled";
+          return json({ success: true, status: "cancelled", invoice: target });
+        }
 
-      return json({ success: false, message: `Unhandled door ${method} ${path}` }, 404);
-    }),
+        const putMatch = path.match(/\/api\/customer-debit-notes\/([^/?]+)$/);
+        if (putMatch && (method === "PUT" || method === "PATCH")) {
+          const note = notes.find((n) => n.id === putMatch[1] || n.external_id === putMatch[1]);
+          if (!note) return json({ success: false, message: "Debit note not found in this store." }, 404);
+          // An issued note is closed to re-editing, but it still has to be settled or cancelled.
+          const closing = ["settled", "cancelled"].includes(String(body.status)) && body.status !== note.status;
+          if (["credit_note_issued", "settled", "cancelled"].includes(note.status) && !closing) {
+            return json(
+              {
+                success: false,
+                error: "DEBIT_NOTE_LOCKED",
+                message: `Cannot modify debit note with status "${note.status}".`,
+              },
+              422
+            );
+          }
+          const { lines, ourTotal } = compute(body.lines ?? note.lines);
+          const customerAmount = round2(Number(body.customer_dn_amount ?? note.customer_dn_amount) || 0);
+          Object.assign(note, {
+            lines,
+            notes: body.notes ?? note.notes,
+            status: body.status ?? note.status,
+            customer_dn_amount: customerAmount,
+            our_calculated_amount: ourTotal,
+            variance: round2(customerAmount - ourTotal),
+            credit_notes_issued: body.credit_notes_issued ?? note.credit_notes_issued,
+            approval_notes: Object.prototype.hasOwnProperty.call(body, "approval_notes")
+              ? body.approval_notes
+              : note.approval_notes,
+            approved_by: Object.prototype.hasOwnProperty.call(body, "approval_notes") ? "Counter" : note.approved_by,
+            updated_at: Date.now(),
+          });
+          if (Array.isArray(body.credit_notes_issued)) note.credit_notes_issued = body.credit_notes_issued;
+          note.audit_log = [
+            ...note.audit_log,
+            { timestamp: 2, action: body.status ? `STATUS_${body.status}` : "DEBIT_NOTE_UPDATED", user: "Counter", details: "updated" },
+          ];
+          return json({ success: true, debit_note: record(note) });
+        }
+
+        if (path.includes("/api/customer-debit-notes") && method === "GET") {
+          return json({ success: true, debit_notes: notes.map(record) });
+        }
+
+        return json({ success: false, message: `Unhandled door ${method} ${path}` }, 404);
+      }),
+    ),
   );
 
   return { calls, notes, returns };
 }
 
 const seed = async () => {
+  getMockDatabase().reset();
+  memoryCache.clear();
   await sqliteStorage.initDatabase();
-  for (const table of [
-    "customer_debit_notes",
-    "credit_notes",
-    "sales_returns",
-    "invoices",
-    "invoice_items",
-    "invoice_charges",
-    "stock_transactions",
-    "products",
-    "product_batches",
-    "customers",
-    "sync_queue",
-  ]) {
-    await sqliteStorage.clearTable(table);
-  }
 
-  await productsStore.upsertProduct({
+  await sqliteStorage.insertRecord("products", "prod_dolo_cdn", {
     id: "prod_dolo_cdn",
     name: "Dolo 650 Tablet",
     barcode: "8901234000555",
@@ -254,25 +263,25 @@ const seed = async () => {
     gst_percent: 12,
     units_per_pack: 1,
     is_active: true,
-  } as any);
-  await productsStore.upsertBatch({
+  });
+  await sqliteStorage.insertRecord("product_batches", "batch_dolo_cdn1", {
     id: "batch_dolo_cdn1",
     product_id: "prod_dolo_cdn",
     batch_no: "DL2601",
     expiry_date: "2027-10",
     stock_qty: 50,
     selling_rate: 30.0,
-  } as any);
-  await productsStore.upsertBatch({
+  });
+  await sqliteStorage.insertRecord("product_batches", "batch_dolo_cdn2", {
     id: "batch_dolo_cdn2",
     product_id: "prod_dolo_cdn",
     batch_no: "DL2602",
     expiry_date: "2027-12",
     stock_qty: 40,
     selling_rate: 28.0,
-  } as any);
+  });
 
-  await partiesStore.upsertCustomer({
+  await sqliteStorage.insertRecord("customers", "cust_medicare_b2b", {
     id: "cust_medicare_b2b",
     name: "MediCare Pharma B2B",
     gstin: "32AAACM1234F1Z1",
@@ -280,7 +289,7 @@ const seed = async () => {
     outstanding_balance: 15000,
     credit_limit: 50000,
     is_active: true,
-  } as any);
+  });
 
   // INV-101: 6 strips of DL2601 @ 30. INV-118: 10 strips of DL2602 @ 28.
   await sqliteStorage.insertRecord("invoices", "inv_101", {

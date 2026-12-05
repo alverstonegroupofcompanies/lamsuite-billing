@@ -7,6 +7,7 @@ use Illuminate\Http\JsonResponse;
 use App\Models\Party;
 use App\Models\Store;
 use App\Services\Gst\PartyStateResolver;
+use App\Services\Masters\MasterSyncNotifier;
 use App\Support\GstStateCodes;
 use App\Support\RequestTenant;
 use Illuminate\Validation\Rule;
@@ -14,6 +15,10 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerController
 {
+    public function __construct(private MasterSyncNotifier $mastersChanged)
+    {
+    }
+
     public function index(Request $request): JsonResponse
     {
         $search = $request->query('search', $request->query('query', ''));
@@ -51,6 +56,7 @@ class CustomerController
             'email' => 'nullable|email|max:255',
             'state_code' => ['nullable', 'string', Rule::in(GstStateCodes::all())],
             'credit_limit' => 'nullable|numeric|min:0',
+            'default_discount_percent' => 'nullable|numeric|min:0|max:100',
             'opening_balance' => 'nullable|numeric',
         ]);
 
@@ -86,6 +92,7 @@ class CustomerController
                 Store::find($storeId)
             ),
             'credit_limit' => $validated['credit_limit'] ?? 0,
+            'default_discount_percent' => $validated['default_discount_percent'] ?? 0,
             'opening_balance' => $validated['opening_balance'] ?? 0,
             'current_balance' => $validated['opening_balance'] ?? 0,
             'reg_no' => 'CUST-' . strtoupper(substr(uniqid(), -6)),
@@ -94,19 +101,22 @@ class CustomerController
             'external_id' => 'cust_' . time() . '_' . substr(bin2hex(random_bytes(4)), 0, 8),
         ]);
 
+        $this->mastersChanged->notify((int) $storeId, 'party', (string) $customer->id, 'created');
+
         return response()->json($customer, 201);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
-        $customer = Party::where('type', 'customer')->with('invoices')->findOrFail($id);
+        $customer = $this->findScoped($request, $id)->load('invoices');
         return response()->json($customer);
     }
 
+    /** The standing discount travels with the row so an edit can keep or clear it. */
     public function update(Request $request, string $id): JsonResponse
     {
-        $customer = Party::where('type', 'customer')->findOrFail($id);
-        
+        $customer = $this->findScoped($request, $id);
+
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
             'phone' => 'nullable|string|max:20',
@@ -115,6 +125,7 @@ class CustomerController
             'email' => 'nullable|email|max:255',
             'state_code' => ['nullable', 'string', Rule::in(GstStateCodes::all())],
             'credit_limit' => 'nullable|numeric|min:0',
+            'default_discount_percent' => 'nullable|numeric|min:0|max:100',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -137,7 +148,24 @@ class CustomerController
         }
 
         $customer->update($validated);
+        $this->mastersChanged->notify((int) $customer->store_id, 'party', (string) $customer->id);
+
         return response()->json($customer);
+    }
+
+    /**
+     * T3.1 / ONL-013: a counter reads and edits its own store's customers. A row
+     * carrying no store is the legacy shared book `index` already lists, so it stays
+     * reachable; a row belonging to another branch answers as missing rather than
+     * handing out that branch's address book to whoever guesses the id.
+     */
+    private function findScoped(Request $request, string $id): Party
+    {
+        $storeId = RequestTenant::requireStoreId($request);
+
+        return Party::where('type', 'customer')
+            ->where(fn ($q) => $q->where('store_id', $storeId)->orWhereNull('store_id'))
+            ->findOrFail($id);
     }
 
     private function assertGstinMatchesState(?string $gstin, ?string $stateCode): void

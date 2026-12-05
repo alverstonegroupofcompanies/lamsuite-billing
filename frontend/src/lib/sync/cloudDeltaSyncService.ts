@@ -1,6 +1,7 @@
 import { productsStore, type ProductItem, type ProductBatch } from "../masters/productsStore";
 import { partiesStore, type PartyMaster } from "../masters/partiesStore";
 import { sqliteStorage } from "../db/sqliteStorage";
+import { legacyMirror } from "../db/legacyMirror";
 
 export interface MasterDeltaResponse {
   watermark: number;
@@ -160,7 +161,7 @@ export class CloudDeltaSyncService {
           credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
           outstanding_balance: party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : undefined,
         };
-        await partiesStore.upsertParty(normalizedParty);
+        await legacyMirror.party(normalizedParty);
         appliedParties += 1;
       }
     }

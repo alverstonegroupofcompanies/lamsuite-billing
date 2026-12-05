@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PurchaseEntryForm } from "./PurchaseEntryForm";
@@ -10,6 +10,9 @@ import {
 } from "../../lib/purchases/purchaseService";
 import type { PurchaseChargeRecord } from "../../lib/reports/purchaseChargeRegister";
 import { purchaseDraftService } from "../../lib/purchases/purchaseDraftService";
+import { getMockDatabase } from "../../lib/db/sqliteStorage";
+import { memoryCache } from "../../lib/data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 /**
  * CR-C Task 4.8 / PUR-007 & PUR-017 on the bill itself.
@@ -209,9 +212,22 @@ async function goodsOnlyBill() {
   await payable(rupee(GOODS_TOTAL));
 }
 
+/** The masters this bill reads are the server's; the fixture answers from the default head set. */
+function openMasters() {
+  getMockDatabase().reset();
+  memoryCache.clear();
+  vi.stubGlobal("fetch", withMasters(vi.fn()));
+}
+
 describe("Purchase screen charges grid (PUR-007)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    openMasters();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("raises the grid on Alt+F and Escape returns to the bill", async () => {
@@ -347,6 +363,12 @@ describe("Purchase screen charges grid (PUR-007)", () => {
 describe("Purchase screen charge recall (PUR-017)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    openMasters();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("opens a pre-CR-C bill with its freight as a 0% Freight row, priced once", async () => {

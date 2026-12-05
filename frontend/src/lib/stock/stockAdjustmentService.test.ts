@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { DEFAULT_STOCK_ADJUSTMENT_POLICY, type StockAdjustmentPolicyConfig } from "../settings/companySettingsService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 import {
   StockAdjustmentPolicyError,
   computeAdjustmentQty,
@@ -51,10 +53,10 @@ const policy = (overrides: Partial<StockAdjustmentPolicyConfig> = {}): StockAdju
 });
 
 async function seed(): Promise<void> {
-  await productsStore.upsertProduct(product({ id: "p1" }));
-  await productsStore.upsertProduct(product({ id: "p2", name: "Dolo 650mg", barcode: "8901002", current_stock: 40 }));
-  await productsStore.upsertBatch(batch({ id: "b1", product_id: "p1", stock_qty: 100 }));
-  await productsStore.upsertBatch(batch({ id: "b2", product_id: "p2", batch_no: "D-02", stock_qty: 40 }));
+  await sqliteStorage.insertRecord("products", "p1", product({ id: "p1" }));
+  await sqliteStorage.insertRecord("products", "p2", product({ id: "p2", name: "Dolo 650mg", barcode: "8901002", current_stock: 40 }));
+  await sqliteStorage.insertRecord("product_batches", "b1", batch({ id: "b1", product_id: "p1", stock_qty: 100 }));
+  await sqliteStorage.insertRecord("product_batches", "b2", batch({ id: "b2", product_id: "p2", batch_no: "D-02", stock_qty: 40 }));
 }
 
 const postedReply = (overrides: Record<string, any> = {}) => ({
@@ -79,10 +81,12 @@ function stubServer(body: Record<string, any>, status = 201) {
   const calls: Array<{ url: string; init: any }> = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: any, init: any) => {
-      calls.push({ url: String(url), init });
-      return { ok: status < 400, status, json: async () => body };
-    }),
+    withMasters(
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return { ok: status < 400, status, json: async () => body };
+      }),
+    ),
   );
   return calls;
 }
@@ -90,6 +94,7 @@ function stubServer(body: Record<string, any>, status = 201) {
 describe("Stock adjustment documents (items 27-28)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
     await seed();

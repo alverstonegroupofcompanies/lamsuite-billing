@@ -27,9 +27,11 @@ class Party extends Model
         'address',
         'state_code',
         'credit_limit',
+        'default_discount_percent',
         'opening_balance',
         'current_balance',
         'reg_no',
+        'meta',
         'is_active',
         'version',
         'external_id',
@@ -37,9 +39,11 @@ class Party extends Model
 
     protected $casts = [
         'credit_limit' => 'decimal:2',
+        'default_discount_percent' => 'decimal:2',
         'opening_balance' => 'decimal:2',
         'current_balance' => 'decimal:2',
         'is_active' => 'boolean',
+        'meta' => 'array',
         'version' => 'integer',
     ];
 

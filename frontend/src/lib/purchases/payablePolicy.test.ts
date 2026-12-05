@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { chargeHeadsStore } from "../masters/chargeHeadsStore";
 import { companySettingsService } from "../settings/companySettingsService";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 import {
   calculateDocumentTaxes,
   type TaxEngineChargeInput,
@@ -255,7 +257,7 @@ function stubServer(billTotals: Record<string, unknown> = {}, noteTotals: Record
     if (url.includes("/api/returns/purchase")) return returnReply(body, noteTotals);
     return purchaseReply(body, billTotals);
   });
-  vi.stubGlobal("fetch", server);
+  vi.stubGlobal("fetch", withMasters(server));
   return server;
 }
 
@@ -267,6 +269,7 @@ function sentBody(callIndex = 0) {
 describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-007)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     await chargeHeadsStore.resetToDefaults();
     await companySettingsService.loadSettings();
@@ -343,6 +346,7 @@ describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-00
 describe("CR-C-11 returns follow the bill at the server (PUR-013, PUR-015, PUR-016)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     await chargeHeadsStore.resetToDefaults();
     await companySettingsService.loadSettings();

@@ -3,6 +3,8 @@ import { interStoreTransferService, type InterStoreTransfer } from "./interStore
 import { storeService, INITIAL_BRANCH_STORES } from "../masters/storeService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 type StubReply = { status?: number; body: Record<string, any> };
 
@@ -10,18 +12,20 @@ function stubServer(replies: { dispatch?: StubReply; receive?: StubReply; cancel
   const calls: Array<{ url: string; init: any }> = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: any, init: any) => {
-      const target = String(url);
-      calls.push({ url: target, init });
-      const reply = target.includes("/receive")
-        ? replies.receive
-        : target.includes("/cancel")
-        ? replies.cancel
-        : replies.dispatch;
-      if (!reply) return { ok: false, status: 404, json: async () => ({ message: "unexpected call" }) };
-      const status = reply.status ?? 201;
-      return { ok: status < 400, status, json: async () => reply.body };
-    }),
+    withMasters(
+      vi.fn(async (url: any, init: any) => {
+        const target = String(url);
+        calls.push({ url: target, init });
+        const reply = target.includes("/receive")
+          ? replies.receive
+          : target.includes("/cancel")
+          ? replies.cancel
+          : replies.dispatch;
+        if (!reply) return { ok: false, status: 404, json: async () => ({ message: "unexpected call" }) };
+        const status = reply.status ?? 201;
+        return { ok: status < 400, status, json: async () => reply.body };
+      }),
+    ),
   );
   return calls;
 }
@@ -43,6 +47,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
   beforeEach(async () => {
     vi.spyOn(storeService, "fetchBranchesFromApi").mockResolvedValue([]);
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     for (const store of INITIAL_BRANCH_STORES) {
       await sqliteStorage.insertRecord("stores", store.id, store as unknown as Record<string, unknown>);
@@ -69,7 +74,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       is_active: true,
       current_stock: 150,
     };
-    await productsStore.upsertProduct(prodA);
+    await sqliteStorage.insertRecord("products", prodA.id, prodA as unknown as Record<string, unknown>);
 
     const batchA1: ProductBatch = {
       id: "batch_dolo_1",
@@ -81,7 +86,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       selling_rate: 30,
       purchase_rate: 20,
     };
-    await productsStore.upsertBatch(batchA1);
+    await sqliteStorage.insertRecord("product_batches", batchA1.id, batchA1 as unknown as Record<string, unknown>);
 
     const batchA2: ProductBatch = {
       id: "batch_dolo_2",
@@ -93,7 +98,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       selling_rate: 30,
       purchase_rate: 20,
     };
-    await productsStore.upsertBatch(batchA2);
+    await sqliteStorage.insertRecord("product_batches", batchA2.id, batchA2 as unknown as Record<string, unknown>);
 
     const prodB: ProductItem = {
       id: "prod_syrup",
@@ -108,7 +113,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       is_active: true,
       current_stock: 40,
     };
-    await productsStore.upsertProduct(prodB);
+    await sqliteStorage.insertRecord("products", prodB.id, prodB as unknown as Record<string, unknown>);
 
     const batchB1: ProductBatch = {
       id: "batch_benadryl_1",
@@ -120,7 +125,7 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       selling_rate: 110,
       purchase_rate: 80,
     };
-    await productsStore.upsertBatch(batchB1);
+    await sqliteStorage.insertRecord("product_batches", batchB1.id, batchB1 as unknown as Record<string, unknown>);
   };
 
   describe("Draft Creation & Multi-Product Aggregation", () => {

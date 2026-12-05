@@ -8,6 +8,8 @@ import { storeRegistryService } from "../auth/storeRegistryService";
 import { cashShiftService } from "./cashShiftService";
 import { ApprovalRequiredError, requestApprovalGrant } from "./approvalGateService";
 import { parseBusinessRuleError } from "../errors/businessRuleError";
+import { memoryCache } from "../data/memoryCache";
+import { withMasters } from "../../test/mastersFixture";
 
 const jsonResponse = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -15,10 +17,11 @@ const jsonResponse = (body: unknown, status: number) =>
 describe("Approval gate (APR-003..010)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     posCartService.clearCart();
 
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", "prod_para", {
       id: "prod_para",
       name: "Paracetamol 500mg",
       barcode: "8902222",
@@ -29,7 +32,7 @@ describe("Approval gate (APR-003..010)", () => {
       units_per_pack: 10,
       is_active: true,
     });
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_p1", {
       id: "batch_p1",
       product_id: "prod_para",
       batch_no: "B-APR-1",

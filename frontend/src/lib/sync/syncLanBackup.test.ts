@@ -3,12 +3,14 @@ import { cloudDeltaSyncService, type MasterDeltaResponse } from "./cloudDeltaSyn
 import { lanPeerService, type LanMasterSnapshot, type LanPeerInfo } from "../lan/lanPeerService";
 import { backupService, type BackupPackage } from "../backup/backupService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { productsStore, type ProductItem, type ProductBatch } from "../masters/productsStore";
-import { partiesStore, type PartyMaster } from "../masters/partiesStore";
+import { type ProductItem, type ProductBatch } from "../masters/productsStore";
+import { partiesStore } from "../masters/partiesStore";
+import { memoryCache } from "../data/memoryCache";
 
 describe("Cloud Delta Sync, LAN Peer Sharing & Backup Recovery (SYNC-003, SYNC-005, SYNC-006)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
   });
 
@@ -90,7 +92,7 @@ describe("Cloud Delta Sync, LAN Peer Sharing & Backup Recovery (SYNC-003, SYNC-0
         units_per_pack: 1,
         is_active: true,
       };
-      await productsStore.upsertProduct(prod);
+      await sqliteStorage.insertRecord("products", prod.id, prod as unknown as Record<string, unknown>);
 
       const batch: ProductBatch = {
         id: "batch_lan_1",
@@ -99,7 +101,7 @@ describe("Cloud Delta Sync, LAN Peer Sharing & Backup Recovery (SYNC-003, SYNC-0
         expiry_date: "2027-05-31",
         stock_qty: 25,
       };
-      await productsStore.upsertBatch(batch);
+      await sqliteStorage.insertRecord("product_batches", batch.id, batch as unknown as Record<string, unknown>);
 
       // Main station exports snapshot
       lanPeerService.configureStation("main_station", "Main Cash Counter 1", 8089);

@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PosBillingPage } from "./PosBillingPage";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
+import { memoryCache } from "../lib/data/memoryCache";
+import { withMasters } from "../test/mastersFixture";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
 
 /**
@@ -30,8 +32,17 @@ describe("billing search gives the cashier a way forward (PRD-02)", () => {
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+    memoryCache.clear();
     localStorage.clear();
     vi.restoreAllMocks();
+    // The catalogue is the server's: this fixture answers that door with an empty
+    // catalogue, which is exactly the world where a typed name has no match.
+    vi.stubGlobal("fetch", withMasters(vi.fn()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
   });
 
   it("offers to create the product under the name that was typed", async () => {

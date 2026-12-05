@@ -46,8 +46,6 @@
     "lib/ipc/ipcBridge.ts": "the mock vault the tests run on",
     "lib/lan/lanDiscoveryService.ts": "T4.1 — deleted with LAN sync",
     "lib/lan/lanServerControlService.ts": "T4.1 — deleted with LAN sync",
-    "lib/masters/partiesStore.ts": "T3.1 — masters come from the server, cached in memory",
-    "lib/masters/salespersonStore.ts": "T3.1 — same",
     "lib/printing/printerManagerService.ts": "T3.8 — printer choice is a preference",
     "lib/printing/printingEngine.ts": "T3.8 — same",
     "lib/settings/autoUpdateService.ts": "T3.8 — update channel is a preference",

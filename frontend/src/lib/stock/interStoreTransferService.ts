@@ -9,7 +9,7 @@ import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
-
+import { legacyMirror } from "../db/legacyMirror";
 export type TransferStatus =
   | "draft"
   | "dispatched"
@@ -635,12 +635,12 @@ export class InterStoreTransferService {
       if (!batch) continue;
 
       batch.stock_qty = round2(Number(batch.stock_qty || 0) - line.transfer_total_qty);
-      await productsStore.upsertBatch(batch);
+      await legacyMirror.batch(batch);
 
       const product = await productsStore.getProductById(line.product_id);
       if (product) {
         product.current_stock = round2(Number(product.current_stock || 0) - line.transfer_total_qty);
-        await productsStore.upsertProduct(product);
+        await legacyMirror.product(product);
       }
 
       const txId = `st_tx_out_${now}_${index + 1}`;
@@ -775,7 +775,7 @@ export class InterStoreTransferService {
       const existingDestBatch = await sqliteStorage.findById<ProductBatch>("product_batches", destBatchId);
       if (existingDestBatch) {
         existingDestBatch.stock_qty = round2(Number(existingDestBatch.stock_qty || 0) + receivedQty);
-        await productsStore.upsertBatch(existingDestBatch);
+        await legacyMirror.batch(existingDestBatch);
       } else {
         const newBatch: ProductBatch = {
           id: destBatchId,
@@ -787,11 +787,11 @@ export class InterStoreTransferService {
           selling_rate: line.unit_rate,
           purchase_rate: line.purchase_rate || line.loose_rate,
         };
-        await productsStore.upsertBatch(newBatch);
+        await legacyMirror.batch(newBatch);
       }
 
       destProduct.current_stock = round2(Number(destProduct.current_stock || 0) + receivedQty);
-      await productsStore.upsertProduct(destProduct);
+      await legacyMirror.product(destProduct);
 
       const inTxId = `st_tx_in_${now}_${index + 1}`;
       await sqliteStorage.insertRecord("stock_transactions", inTxId, {
@@ -861,13 +861,13 @@ export class InterStoreTransferService {
         const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
         if (batch) {
           batch.stock_qty = round2(Number(batch.stock_qty || 0) + line.transfer_total_qty);
-          await productsStore.upsertBatch(batch);
+          await legacyMirror.batch(batch);
         }
 
         const product = await productsStore.getProductById(line.product_id);
         if (product) {
           product.current_stock = round2(Number(product.current_stock || 0) + line.transfer_total_qty);
-          await productsStore.upsertProduct(product);
+          await legacyMirror.product(product);
         }
 
         const txId = `st_tx_cnl_${now}_${index + 1}`;

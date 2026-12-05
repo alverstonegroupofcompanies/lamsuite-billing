@@ -1,4 +1,5 @@
 import { sqliteStorage } from "../db/sqliteStorage";
+import { legacyMirror } from "../db/legacyMirror";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 
 export interface StockReconciliationResult {
@@ -81,13 +82,13 @@ export class MultiCounterStockService {
         const batch = await sqliteStorage.findById<ProductBatch>("product_batches", evt.batch_id);
         if (batch) {
           batch.stock_qty = (batch.stock_qty || 0) + evt.qty_delta;
-          await productsStore.upsertBatch(batch);
+          await legacyMirror.batch(batch);
         }
 
         const prod = await productsStore.getProductById(evt.product_id);
         if (prod) {
           prod.current_stock = (prod.current_stock || 0) + evt.qty_delta;
-          await productsStore.upsertProduct(prod);
+          await legacyMirror.product(prod);
         }
       }
     }

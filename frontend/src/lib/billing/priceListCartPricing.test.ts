@@ -3,15 +3,17 @@ import { posCartService } from "./posCartService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { memoryCache } from "../data/memoryCache";
 
 describe("POS price list negotiation", () => {
   beforeEach(async () => {
     (onlineTransactionService as any).connectionState = "offline";
     getMockDatabase().reset();
+    memoryCache.clear();
     await sqliteStorage.initDatabase();
     posCartService.resetCart();
 
-    await productsStore.upsertProduct({
+    await sqliteStorage.insertRecord("products", "prod_dolo", {
       id: "prod_dolo",
       name: "Dolo 650",
       barcode: "8902222",
@@ -23,7 +25,7 @@ describe("POS price list negotiation", () => {
       is_active: true,
     });
 
-    await productsStore.upsertBatch({
+    await sqliteStorage.insertRecord("product_batches", "batch_dolo", {
       id: "batch_dolo",
       product_id: "prod_dolo",
       batch_no: "D-001",

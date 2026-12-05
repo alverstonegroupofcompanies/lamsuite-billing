@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { purchaseService, type PurchaseDocumentInput, type PurchaseLineItemInput } from "./purchaseService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { chargeHeadsStore } from "../masters/chargeHeadsStore";
+import { withMasters } from "../../test/mastersFixture";
 
 /**
  * CR-C on the till after ONL-001. The bill's charge lines are still keyed here, but the
@@ -91,7 +92,7 @@ function stubServer(overrides: Record<string, unknown> = {}) {
     }
     return purchaseReply(body, overrides);
   });
-  vi.stubGlobal("fetch", server);
+  vi.stubGlobal("fetch", withMasters(server));
   return server;
 }
 
