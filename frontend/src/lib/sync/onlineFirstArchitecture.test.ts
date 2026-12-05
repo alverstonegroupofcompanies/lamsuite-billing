@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService, type OnlineInvoicePayload } from "./onlineTransactionService";
 import { counterSequenceService } from "../auth/counterSequenceService";
-import { documentLockService } from "../billing/documentLockService";
+import { invoiceManagementService } from "../billing/invoiceManagementService";
 
 describe("LamSuite Billing Online-First Architecture & Resilient Offline Fallback", () => {
   beforeEach(async () => {
@@ -12,7 +12,6 @@ describe("LamSuite Billing Online-First Architecture & Resilient Offline Fallbac
     await sqliteStorage.clearTable("invoices");
     await sqliteStorage.clearTable("invoice_items");
     await sqliteStorage.clearTable("stock_transactions");
-    await sqliteStorage.clearTable("document_locks");
 
     onlineTransactionService.setBaseUrl("http://localhost:8000");
     (onlineTransactionService as any).connectionState = "online";
@@ -242,38 +241,26 @@ describe("LamSuite Billing Online-First Architecture & Resilient Offline Fallbac
     expect(await sqliteStorage.findAll("invoices")).toHaveLength(0);
   });
 
-  it("5. Live cross-counter document locking", async () => {
-    // Counter 1 locks invoice 501 on server
+  it("5. Document locking is the store's row, and the till only asks it to release", async () => {
+    const calls: Array<{ url: string; init: any }> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ success: true, message: "Locked" }),
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return { ok: true, status: 200, json: async () => ({ success: true, message: "Invoice lock released." }) };
       })
     );
 
-    const lock1 = await documentLockService.acquireLock("501", "invoice", "C01", "u1", "Cashier Alice");
-    expect(lock1.acquired).toBe(true);
-
-    // Counter 2 attempts to lock the same invoice: server returns 423
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: false,
-        status: 423,
-        json: () =>
-          Promise.resolve({
-            success: false,
-            message: "Invoice is currently being edited on Counter C01.",
-            locked_by_counter_id: "C01",
-          }),
-      })
-    );
-
-    const lock2 = await documentLockService.acquireLock("501", "invoice", "C02", "u2", "Cashier Bob");
-    expect(lock2.acquired).toBe(false);
-    expect(lock2.message?.toLowerCase()).toContain("counter c01");
+    // The offline-era `documentLockService` kept a `document_locks` table on the till and fell back
+    // to it whenever the server was unreachable. T3.3 deletes it: the lock is the store's
+    // `invoices.locked_by_counter_id` (a second counter is answered 423 there, RemoteCounterSyncTest),
+    // and what the till still does is release its own hold through the data seam — the token says
+    // which store and counter, so the body names neither.
+    expect(await invoiceManagementService.releaseInvoiceLock("501")).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/invoices/501/unlock");
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(calls[0].init.body)).toEqual({});
   });
 
   it("6. Billing screen response time under slow connection: sub-300ms local cache render", async () => {

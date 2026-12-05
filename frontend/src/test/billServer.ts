@@ -36,6 +36,8 @@ export interface BillServerOptions {
   refuse?: { method?: string; path: string | RegExp; status?: number; body?: BillRow }[];
   /** What `GET /api/writes/{key}` says about a write the till never saw answered. */
   writeStatus?: { status: string; reason?: string; document?: BillRow };
+  /** A bill another counter holds the store's edit lock on: the bill's ref → that counter's code. */
+  locks?: Record<string, string>;
   /**
    * How doors this fake does not own answer. A DOM test needs the page's other reads — masters,
    * settings — to keep working without pretending this file knows them; a unit test leaves it out so
@@ -151,6 +153,12 @@ export function billServer(options: BillServerOptions = {}): BillServer {
     else bills.push(stored);
     return stored;
   };
+
+  // `invoices.locked_by_counter_id`, keyed by the store's own row id: which counter holds the edit
+  // lock on a bill right now.
+  const locks = new Map<string, string>(
+    Object.entries(options.locks ?? {}).map(([ref, holder]) => [String(find(ref)?.id ?? ref), holder])
+  );
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
@@ -457,7 +465,7 @@ export function billServer(options: BillServerOptions = {}): BillServer {
       return json(answer);
     }
 
-    const single = path.match(/^\/api\/invoices\/([^/]+)(?:\/(cancel|unlock))?$/);
+    const single = path.match(/^\/api\/invoices\/([^/]+)(?:\/(cancel|lock|unlock))?$/);
     if (single) {
       const bill = find(decodeURIComponent(single[1]));
       const action = single[2];
@@ -468,7 +476,31 @@ export function billServer(options: BillServerOptions = {}): BillServer {
 
       if (!bill) return json({ message: "Not found" }, 404);
 
+      // `SyncController::lockInvoice`: the holder is the asking counter's token, and a live lock
+      // belonging to another counter is answered 423 with the holder named.
+      if (action === "lock" && method === "POST") {
+        const holder = locks.get(String(bill.id));
+        if (holder && holder !== COUNTER_CODE) {
+          return json(
+            {
+              success: false,
+              locked: true,
+              message: `Invoice is currently being edited on another counter (Counter ID: ${holder}).`,
+              locked_by_counter_id: holder,
+            },
+            423
+          );
+        }
+        locks.set(String(bill.id), COUNTER_CODE);
+        return json({ success: true, message: `Invoice lock acquired by counter ${COUNTER_CODE}.` });
+      }
+
       if (action === "unlock" && method === "POST") {
+        const holder = locks.get(String(bill.id));
+        if (holder && holder !== COUNTER_CODE) {
+          return json({ success: false, message: `Locked by counter ${holder}.` }, 423);
+        }
+        locks.delete(String(bill.id));
         return json({ success: true, message: "Invoice lock released." });
       }
 

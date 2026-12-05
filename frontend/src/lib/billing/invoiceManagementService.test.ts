@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { billLine, billRow, billServer, type BillServer, type BillServerOptions } from "../../test/billServer";
 import {
   invoiceManagementService,
@@ -700,6 +702,25 @@ describe("InvoiceManagementService", () => {
       bills: server.bills,
       refuse: [{ method: "POST", path: "/api/invoices/77/unlock", status: 500, body: { message: "No door" } }],
     });
+    server.install();
+
+    expect(await invoiceManagementService.releaseInvoiceLock("77")).toBe(false);
+  });
+
+  it("holds the edit lock on the store's row, not in a table on the till", async () => {
+    servedBill();
+
+    // The till took its own lock in SQLite and quietly fell back to it when the server was
+    // unreachable. `documentLockService` is gone with that fallback: the lock is a column on the
+    // store's invoice, the holder is the counter's token, and another counter is answered 423.
+    const billingDir = join(process.cwd(), "src/lib/billing");
+    const lockedSources = readdirSync(billingDir)
+      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+      .filter((name) => readFileSync(join(billingDir, name), "utf8").includes("document_locks"));
+    expect(lockedSources).toEqual([]);
+
+    // A counter may release only its own hold, which is the store's answer rather than the till's.
+    server = billServer({ bills: server.bills, locks: { "77": "C02" } });
     server.install();
 
     expect(await invoiceManagementService.releaseInvoiceLock("77")).toBe(false);

@@ -1,11 +1,10 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import { masterWriteKey } from "../data/serverMasters";
 import { storeToday } from "../dateTimeUtils";
-import type { InvoiceRecord, InvoiceItemRecord } from "../reports/reportEngine";
+import type { InvoiceRecord } from "../reports/reportEngine";
 
 export interface QuotationLineInput {
   product_id: string;
@@ -75,7 +74,7 @@ export class PosSalesReturnService {
     };
 
     const document = await this.runQuotationCommand("quotation.create", key, payload);
-    const quotation = await this.mirrorQuotation(document);
+    const quotation = this.asQuotationRow(document);
 
     return { success: true, quotationId: quotation.id, quotationNumber: quotation.invoice_number };
   }
@@ -87,7 +86,7 @@ export class PosSalesReturnService {
       key,
       { id: quotationId }
     );
-    const quotation = await this.mirrorQuotation(document);
+    const quotation = this.asQuotationRow(document);
 
     return { success: true, quotation };
   }
@@ -122,15 +121,13 @@ export class PosSalesReturnService {
     );
   }
 
-  /** The local invoice row is the server's quotation, kept for the list and the print. */
-  private async mirrorQuotation(document: ServerDocument): Promise<InvoiceRecord> {
+  /** The store's quotation, held in memory for the number on screen and the conversion message. */
+  private asQuotationRow(document: ServerDocument): InvoiceRecord {
     const server = (document.raw ?? {}) as Record<string, any>;
-    const serverItems = Array.isArray(server.items) ? server.items : [];
     const id = String(server.id ?? document.id);
     const number = document.number ?? String(server.invoice_number ?? "");
-    const now = Date.now();
 
-    const quotationRow = {
+    return {
       ...server,
       id,
       server_id: id,
@@ -138,24 +135,8 @@ export class PosSalesReturnService {
       module_key: "quotation",
       invoice_number: number,
       status: String(server.status ?? (document.kind === "quotation.convert" ? "converted" : "issued")),
-      sync_state: "synced",
-      created_at: now,
+      created_at: Date.now(),
     } as unknown as InvoiceRecord;
-
-    await sqliteStorage.insertRecord("invoices", id, quotationRow);
-
-    for (let i = 0; i < serverItems.length; i++) {
-      const item = serverItems[i] as Record<string, any>;
-      const itemId = String(item.id ?? `qi_${id}_${i}`);
-      await sqliteStorage.insertRecord("invoice_items", itemId, {
-        ...item,
-        id: itemId,
-        invoice_id: id,
-        hsn_code: item.hsn_code ?? item.hsn_sac_code,
-      } as unknown as InvoiceItemRecord);
-    }
-
-    return quotationRow;
   }
 }
 

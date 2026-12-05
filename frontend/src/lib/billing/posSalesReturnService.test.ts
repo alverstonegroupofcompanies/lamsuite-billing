@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { posSalesReturnService } from "./posSalesReturnService";
-import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 
 /**
- * ONL-001 / T2.5: the server owns the quotation. It draws the number, it does the
- * GST math, and the till only ever caches the row it is handed back — nothing is
- * previewed or queued locally.
+ * ONL-001 / T2.5 / T3.3: the store owns the quotation — it draws the number and does the GST math —
+ * and since T3.3 the till holds no copy of it either. The row handed back is the store's reply in
+ * memory, for the print and the conversion message, and nothing is written to the device database.
  */
-describe("Quotations (RET-002) — the server files them", () => {
+describe("Quotations (RET-002) — the store files them and the till keeps no copy", () => {
   const line = (overrides: Record<string, unknown> = {}) => ({
     product_id: "p1",
     product_name: "Thermometer",
@@ -68,17 +69,12 @@ describe("Quotations (RET-002) — the server files them", () => {
     return calls;
   };
 
-  beforeEach(async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("sends one quotation write and keeps the server's number and lines", async () => {
+  it("asks the store once and hands back the row the store drew", async () => {
     const calls = stubServer();
 
     const res = await posSalesReturnService.createQuotation(
@@ -113,34 +109,22 @@ describe("Quotations (RET-002) — the server files them", () => {
       unit_price: 200,
       gst_percent: 18,
     });
-
-    const stored = await sqliteStorage.findById<{
-      module_key: string;
-      status: string;
-      sync_state: string;
-      invoice_number: string;
-      server_id: string;
-      grand_total: number;
-    }>("invoices", res.quotationId);
-    expect(stored).toMatchObject({
-      module_key: "quotation",
-      status: "issued",
-      sync_state: "synced",
-      invoice_number: "QUO/2026-27/0001",
-      server_id: "88",
-      grand_total: 1180,
-    });
-
-    const items = await sqliteStorage.findAll<{ invoice_id: string; batch_no: string; expiry_date: string }>(
-      "invoice_items"
-    );
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ invoice_id: "88", batch_no: "TH2601", expiry_date: "2028-05-31" });
-
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
-  it("asks the server to convert and mirrors the status it returns", async () => {
+  it("returns the store's figures without a book of its own", async () => {
+    stubServer();
+    const res = await posSalesReturnService.createQuotation(undefined, "Dr. Rajesh", [line()]);
+    expect(res.quotationNumber).toBe("QUO/2026-27/0001");
+
+    // The bills screen reads quotations from the store's list, so a save that also wrote a device
+    // row would leave a second, unstamped copy of the same bill on the till.
+    const source = readFileSync(join(process.cwd(), "src/lib/billing/posSalesReturnService.ts"), "utf8");
+    expect(source).not.toContain("sqliteStorage");
+    expect(source).not.toContain("invoice_items");
+    expect(source).not.toContain("sync_state");
+  });
+
+  it("asks the store to convert and shows the status it answers", async () => {
     const createCalls = stubServer();
     const res = await posSalesReturnService.createQuotation(undefined, "Acme Traders", [
       line({ qty: 2, unit_price: 300, discount_percent: 10 }),
@@ -160,31 +144,24 @@ describe("Quotations (RET-002) — the server files them", () => {
 
     expect(convRes.success).toBe(true);
     expect(convRes.quotation.status).toBe("converted");
+    expect(convRes.quotation.invoice_number).toBe("QUO/2026-27/0001");
     expect(convRes.quotation.grand_total).toBe(1180);
-
     expect(convertCalls).toHaveLength(1);
     expect(convertCalls[0].url).toContain("/api/quotations/88/convert");
     expect(JSON.parse(convertCalls[0].init.body).id).toBe("88");
-
-    const storedAfter = await sqliteStorage.findById<{ status: string; sync_state: string }>(
-      "invoices",
-      res.quotationId
-    );
-    expect(storedAfter).toMatchObject({ status: "converted", sync_state: "synced" });
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
-  it("refuses an empty quotation before asking the server", async () => {
+  it("refuses an empty quotation before asking the store", async () => {
     const calls = stubServer();
 
-    await expect(
-      posSalesReturnService.createQuotation(undefined, "Nobody", [])
-    ).rejects.toThrow(/without line items/i);
+    await expect(posSalesReturnService.createQuotation(undefined, "Nobody", [])).rejects.toThrow(
+      /without line items/i
+    );
 
     expect(calls).toHaveLength(0);
   });
 
-  it("passes the server's refusal through and caches nothing", async () => {
+  it("passes the store's refusal through and asks once", async () => {
     const calls = stubServer(
       {
         code: "BATCH_QTY_INVALID",
@@ -197,12 +174,10 @@ describe("Quotations (RET-002) — the server files them", () => {
       422
     );
 
-    await expect(
-      posSalesReturnService.createQuotation(undefined, "Dr. Rajesh", [line()])
-    ).rejects.toThrow(/Line 1: Qty in batch units \(packs\) must be at least 1\./i);
+    await expect(posSalesReturnService.createQuotation(undefined, "Dr. Rajesh", [line()])).rejects.toThrow(
+      /Line 1: Qty in batch units \(packs\) must be at least 1\./i
+    );
 
     expect(calls).toHaveLength(1);
-    expect(await sqliteStorage.findAll("invoices")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 });

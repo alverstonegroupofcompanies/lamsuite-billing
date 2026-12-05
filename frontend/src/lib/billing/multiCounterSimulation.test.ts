@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { counterSequenceService } from "../auth/counterSequenceService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
-import { documentLockService } from "./documentLockService";
 import { claimHeldBill } from "../data/serverHeldBills";
 import { cashShiftService } from "./cashShiftService";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
@@ -12,7 +11,6 @@ describe("Multi-Counter Concurrent Billing & Synchronization Simulation", () => 
     await sqliteStorage.initDatabase();
     await sqliteStorage.clearTable("counter_sequences");
     await sqliteStorage.clearTable("stock_transactions");
-    await sqliteStorage.clearTable("document_locks");
     await sqliteStorage.clearTable("cash_shifts");
     await sqliteStorage.clearTable("store_day_closes");
   });
@@ -166,48 +164,11 @@ describe("Multi-Counter Concurrent Billing & Synchronization Simulation", () => 
     expect(result.counter_breakdown["Counter 02"]).toBe(-8);
   });
 
-  it("locks a bill being edited or cancelled on one counter from being modified concurrently on another", async () => {
-    const invoiceId = "inv_test_lock_1001";
-
-    // Counter 01 acquires edit lock
-    const lock1 = await documentLockService.acquireLock(
-      invoiceId,
-      "invoice",
-      "cntr_01",
-      "usr_cashier_01",
-      "Ananya Nair",
-      300
-    );
-    expect(lock1.acquired).toBe(true);
-
-    // Counter 02 attempts to edit or cancel the same bill concurrently -> blocked!
-    const lock2 = await documentLockService.acquireLock(
-      invoiceId,
-      "invoice",
-      "cntr_02",
-      "usr_cashier_02",
-      "Rahul Verma",
-      300
-    );
-    expect(lock2.acquired).toBe(false);
-    expect(lock2.lockedBy?.counterId).toBe("cntr_01");
-    expect(lock2.lockedBy?.userName).toBe("Ananya Nair");
-
-    // Counter 01 finishes and releases lock
-    const released = await documentLockService.releaseLock(invoiceId, "cntr_01");
-    expect(released).toBe(true);
-
-    // Now Counter 02 can acquire lock
-    const lock3 = await documentLockService.acquireLock(
-      invoiceId,
-      "invoice",
-      "cntr_02",
-      "usr_cashier_02",
-      "Rahul Verma",
-      300
-    );
-    expect(lock3.acquired).toBe(true);
-  });
+  // T3.3: the till has no lock book of its own any more. `documentLockService` kept a
+  // `document_locks` row per bill and fell back to it whenever the server was unreachable, which is
+  // the offline behaviour ONL-001 retires. The lock is the store's `locked_by_counter_id` —
+  // `RemoteCounterSyncTest` proves a second counter is answered 423 and `invoiceManagementService`
+  // holds the only call the till still makes.
 
   it("handles race conditions when recalling the same held bill on two counters", async () => {
     // The hold is a server record and the claim is one guarded update, so a
