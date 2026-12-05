@@ -86,20 +86,48 @@ class VersionGateTest extends TestCase
         $this->bill('3.0.0')->assertStatus(422);
     }
 
-    public function test_reads_continue_for_an_old_build(): void
+    /** ONL-007 / UPG-005 (CR 2026-12-05): an old build does not operate at all — reads included. */
+    public function test_an_old_build_is_refused_on_reads_too(): void
     {
         $this->setMinVersion('3.0.0');
 
         $this->getJson('/api/invoices', ['X-Device-Token' => $this->token, 'X-App-Version' => '2.5.8'])
-            ->assertOk();
+            ->assertStatus(426)
+            ->assertJsonPath('error', 'APP_VERSION_TOO_OLD')
+            ->assertJsonPath('min_version', '3.0.0');
     }
 
-    public function test_a_request_that_does_not_report_its_version_is_left_to_the_heartbeat(): void
+    /** The owner still sees an old till on the counters list, and it learns why it is blocked. */
+    public function test_an_old_build_still_reports_presence_and_reads_its_context(): void
+    {
+        $this->setMinVersion('3.0.0');
+        $headers = ['X-Device-Token' => $this->token, 'X-App-Version' => '2.5.8'];
+
+        $this->assertNotSame(426, $this->postJson('/api/device-sessions/heartbeat', [], $headers)->getStatusCode());
+        $this->getJson('/api/counter/context', $headers)->assertOk();
+    }
+
+    /** UPG-005: after cutover a request that does not say its build is treated as an old one. */
+    public function test_after_cutover_a_request_without_a_version_is_refused(): void
+    {
+        $this->setMinVersion('3.0.0');
+        config(['desktop.require_version_header' => true]);
+
+        $this->bill(null)
+            ->assertStatus(426)
+            ->assertJsonPath('error', 'APP_VERSION_TOO_OLD')
+            ->assertJsonPath('min_version', '3.0.0');
+
+        $this->getJson('/api/invoices', ['X-Device-Token' => $this->token])->assertStatus(426);
+        $this->bill('3.0.0')->assertStatus(422);
+    }
+
+    public function test_before_cutover_a_request_without_a_version_is_let_through(): void
     {
         $this->setMinVersion('3.0.0');
 
-        // The heartbeat already marks such a till read-only; the write gate does
-        // not guess at an absent header.
+        // During the flush window old builds that never sent the header keep
+        // working; the cutover switch closes that (test above).
         $this->bill(null)->assertStatus(422);
     }
 

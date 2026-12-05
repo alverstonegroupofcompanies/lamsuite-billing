@@ -50,6 +50,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // ONL-007 / R7: a suspended store, a retired counter or an old build
             // refuses the write here with its own code; reads stay open.
             'billing.allowed' => \App\Http\Middleware\EnsureBillingAllowed::class,
+            // ONL-007 / UPG-005: a build below the floor does not operate at all.
+            'app.version' => \App\Http\Middleware\EnsureAppVersion::class,
             // 'session.timeout' => \App\Http\Middleware\CheckSessionTimeout::class,
         ]);
     })

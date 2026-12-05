@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use App\Models\Counter;
 use App\Models\Store;
-use App\Services\Sync\SyncVersionGate;
 use App\Support\RequestTenant;
 use Closure;
 use Illuminate\Http\Request;
@@ -17,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * It sits on write doors only. Reads of existing documents stay open, so a till
  * on a blocked store can still show the owner what happened before the block
- * and tell the cashier what to do about it.
+ * and tell the cashier what to do about it. A build below the floor is refused
+ * earlier, on every route, by EnsureAppVersion.
  */
 class EnsureBillingAllowed
 {
@@ -40,21 +40,7 @@ class EnsureBillingAllowed
             return $this->refuse('COUNTER_LOCKED', 'This counter has been locked by the store owner. Ask to have it unlocked.', 403);
         }
 
-        $reported = trim((string) $request->header('X-App-Version', ''));
-
-        if ($reported !== '') {
-            $gate = app(SyncVersionGate::class);
-
-            if (!$gate->supports($reported, $store?->id)) {
-                return response()->json([
-                    'success' => false,
-                    'error' => 'APP_VERSION_TOO_OLD',
-                    'min_version' => $gate->minVersion($store?->id),
-                    'message' => "This desktop build ({$reported}) is older than the minimum this store requires. Update the app to keep billing.",
-                ], 426);
-            }
-        }
-
+        // The build floor is EnsureAppVersion's: it refuses reads as well.
         return $next($request);
     }
 

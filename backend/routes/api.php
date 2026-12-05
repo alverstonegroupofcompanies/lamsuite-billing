@@ -105,7 +105,7 @@ Route::post('/staff/login', [StaffAuthController::class, 'login'])->middleware('
 
 // Workstation-scoped endpoints: the paired device token decides which store
 // the request may read credentials from or write tenant data to.
-Route::middleware(['device.auth', 'counter.profile'])->group(function () {
+Route::middleware(['device.auth', 'counter.profile', 'app.version'])->group(function () {
     Route::get('/counter/context', [CounterContextController::class, 'show']);
     // ONL-004: what happened to the write that timed out. Store-scoped by the
     // device token, answered before the till is allowed to retry.
@@ -113,8 +113,8 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     // ONL-003: the open cart as a server record. No number is drawn for a draft.
     Route::get('/drafts', [\App\Http\Controllers\Api\DraftController::class, 'index']);
     Route::get('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'show']);
-    Route::put('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'update']);
-    Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy']);
+    Route::put('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'update'])->middleware('billing.allowed');
+    Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy'])->middleware('billing.allowed');
     // PRF-004: the watermark alone, cheap enough for a till to ask often.
     Route::get('/counter/profile-version', [CounterContextController::class, 'version']);
     // DOC-001 / DOC-012: the store's series, display only. Every counter sees the
@@ -137,8 +137,8 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     Route::post('/till/staff', [AdminUserController::class, 'store'])->middleware('billing.allowed');
     Route::put('/till/staff/{id}', [AdminUserController::class, 'update'])->middleware('billing.allowed');
     Route::delete('/till/staff/{id}', [AdminUserController::class, 'destroy'])->middleware('billing.allowed');
-    Route::post('/till/staff/{id}/unlock', [AdminUserController::class, 'unlock']);
-    Route::post('/till/staff/{id}/reset-pin', [AdminUserController::class, 'resetPin']);
+    Route::post('/till/staff/{id}/unlock', [AdminUserController::class, 'unlock'])->middleware('billing.allowed');
+    Route::post('/till/staff/{id}/reset-pin', [AdminUserController::class, 'resetPin'])->middleware('billing.allowed');
 
     // MIG-01: the wizard at the till drives the server-side pipeline — the one that
     // writes to the store's real database. Until now it only wrote to that till's own
@@ -146,14 +146,14 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     // The device token decides the branch, counter.profile decides whether this
     // counter may migrate (migration.run), and the store's Menu & Feature Control
     // decides whether migration is open here at all.
-    Route::post('/till/migrations/bundle', [MigrationController::class, 'upload']);
-    Route::post('/till/migrations/precheck', [MigrationController::class, 'precheck']);
-    Route::post('/till/migrations/start', [MigrationController::class, 'start'])->middleware('throttle:6,1,migration-start');
+    Route::post('/till/migrations/bundle', [MigrationController::class, 'upload'])->middleware('billing.allowed');
+    Route::post('/till/migrations/precheck', [MigrationController::class, 'precheck'])->middleware('billing.allowed');
+    Route::post('/till/migrations/start', [MigrationController::class, 'start'])->middleware(['billing.allowed', 'throttle:6,1,migration-start']);
     Route::get('/till/migrations', [MigrationController::class, 'index']);
     Route::get('/till/migrations/{uuid}', [MigrationController::class, 'show']);
-    Route::post('/till/migrations/{uuid}/reconcile', [MigrationController::class, 'reconcile']);
-    Route::post('/till/migrations/{uuid}/rollback', [MigrationController::class, 'rollback'])->middleware('throttle:6,1,migration-rollback');
-    Route::post('/till/migrations/{uuid}/cutover', [MigrationController::class, 'cutover']);
+    Route::post('/till/migrations/{uuid}/reconcile', [MigrationController::class, 'reconcile'])->middleware('billing.allowed');
+    Route::post('/till/migrations/{uuid}/rollback', [MigrationController::class, 'rollback'])->middleware(['billing.allowed', 'throttle:6,1,migration-rollback']);
+    Route::post('/till/migrations/{uuid}/cutover', [MigrationController::class, 'cutover'])->middleware('billing.allowed');
 
     // PRF-006 / T4.3: the counter's own unlock PIN, verified here and nowhere
     // else. No credential hash leaves the server in phase 1.
@@ -196,7 +196,7 @@ Route::get('/network/public-ip', [DeviceSessionController::class, 'publicIp']);
 | token, never from the request; tests/Feature/RouteAuthAllowlistTest keeps a
 | new route from slipping back out of a group.
 */
-Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
+Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(function () {
     // Central store configuration for the till (the panel uses /admin/settings).
     Route::get('/settings', [AdminSettingController::class, 'index']);
     Route::post('/settings', [AdminSettingController::class, 'update'])->middleware('billing.allowed');
@@ -251,7 +251,7 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     Route::get('/price-lists/resolve', [AdminPriceListController::class, 'resolve']);
 
     // Electronic Dispatch & WhatsApp Gateway (OpenWA)
-    Route::post('/whatsapp/send-invoice', [WhatsAppController::class, 'sendInvoice']);
+    Route::post('/whatsapp/send-invoice', [WhatsAppController::class, 'sendInvoice'])->middleware('billing.allowed');
     Route::post('/whatsapp/test-connection', [WhatsAppController::class, 'testConnection']);
     Route::get('/whatsapp/sessions', [WhatsAppController::class, 'sessions']);
     Route::get('/whatsapp/config', [WhatsAppController::class, 'getConfig']);
@@ -268,7 +268,7 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     // Counters of this store the till's switcher lists. The series lease that used
     // to hang off this group is retired with the offline counter (ONL-001).
     Route::get('/counters', [CounterController::class, 'index']);
-    Route::post('/stores/day-close', [CounterController::class, 'closeStoreDay']);
+    Route::post('/stores/day-close', [CounterController::class, 'closeStoreDay'])->middleware('billing.allowed');
 
     Route::get('/inventory/negative-stock-report', [SyncController::class, 'getNegativeStockReport']);
 });
@@ -295,7 +295,7 @@ Route::get('/app/update/{target}/{current_version}', [DesktopUpdateController::c
 | makes the counter the tenant principal, so a till with nobody signed in is
 | still authorised for its own store.
 */
-Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
+Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(function () {
     Route::get('/store', [StoreController::class, 'show']);
     Route::put('/store', [StoreController::class, 'update'])->middleware('billing.allowed');
 
@@ -377,21 +377,21 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
 
     // Data Exchange (Universal Import / Export)
     Route::post('/data-exchange/preview', [DataExchangeController::class, 'preview']);
-    Route::post('/data-exchange/commit', [DataExchangeController::class, 'commit']);
+    Route::post('/data-exchange/commit', [DataExchangeController::class, 'commit'])->middleware('billing.allowed');
     Route::get('/data-exchange/templates/{type}', [DataExchangeController::class, 'template']);
     Route::get('/data-exchange/export/{type}', [DataExchangeController::class, 'export']);
     Route::get('/data-exchange/history', [DataExchangeController::class, 'history']);
 
     // Payments & Returns API (MCP client parity)
-    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment'])->middleware('idempotency');
-    Route::post('/payments/supplier', [AdminTransactionController::class, 'storeSupplierPayment'])->middleware('idempotency');
+    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/payments/supplier', [AdminTransactionController::class, 'storeSupplierPayment'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/payments/upi-intent', [PaymentIntentController::class, 'upiIntent']);
     Route::get('/gift-cards/lookup', [AdminGiftCardController::class, 'lookup']);
-    Route::post('/returns/sales', [AdminTransactionController::class, 'storeSalesReturn'])->middleware('idempotency');
-    Route::post('/returns/purchase', [AdminTransactionController::class, 'storePurchaseReturn'])->middleware('idempotency');
+    Route::post('/returns/sales', [AdminTransactionController::class, 'storeSalesReturn'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/returns/purchase', [AdminTransactionController::class, 'storePurchaseReturn'])->middleware(['billing.allowed', 'idempotency']);
     // ONL-001: voiding a debit note gives its units and its charge credit back exactly once,
     // and keeps the note's number — the same door the inward bill uses.
-    Route::post('/returns/purchase/{id}/cancel', [PurchaseController::class, 'cancel'])->middleware('idempotency');
+    Route::post('/returns/purchase/{id}/cancel', [PurchaseController::class, 'cancel'])->middleware(['billing.allowed', 'idempotency']);
 });
 
 /*
@@ -608,7 +608,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::put('/expenses/{id}', [AdminTransactionController::class, 'updateExpense'])->middleware('rbac:transactions,edit');
     Route::delete('/expenses/{id}', [AdminTransactionController::class, 'destroyExpense'])->middleware('rbac:transactions,edit');
     Route::get('/customer-payments', [AdminTransactionController::class, 'customerPayments'])->middleware('rbac:transactions,view');
-    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment'])->middleware('rbac:transactions,create');
+    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment'])->middleware(['rbac:transactions,create']);
     Route::get('/supplier-payments', [AdminTransactionController::class, 'supplierPayments'])->middleware('rbac:transactions,view');
     Route::post('/supplier-payments', [AdminTransactionController::class, 'storeSupplierPayment'])->middleware('rbac:transactions,create');
     // PAY-05: what a receipt may be tied to, before the operator records it.
@@ -780,7 +780,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
 
     // Module 15: Universal Data Exchange
     Route::post('/data-exchange/preview', [DataExchangeController::class, 'preview'])->middleware('rbac:masters,create');
-    Route::post('/data-exchange/commit', [DataExchangeController::class, 'commit'])->middleware('rbac:masters,create');
+    Route::post('/data-exchange/commit', [DataExchangeController::class, 'commit'])->middleware(['rbac:masters,create']);
     Route::get('/data-exchange/templates/{type}', [DataExchangeController::class, 'template'])->middleware('rbac:masters,view');
     Route::get('/data-exchange/export/{type}', [DataExchangeController::class, 'export'])->middleware('rbac:masters,view');
     Route::get('/data-exchange/history', [DataExchangeController::class, 'history'])->middleware('rbac:audit,view');
