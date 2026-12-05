@@ -50,7 +50,6 @@ export function StaffManagementPanel() {
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [terminalStoreName, setTerminalStoreName] = useState("");
@@ -87,30 +86,11 @@ export function StaffManagementPanel() {
     try {
       const list = await staffAuthService.listManageableStaff();
       setStaff(list);
-      setUsingOfflineCache(false);
     } catch (err: any) {
-      // Server unreachable or offline: fall back to the read-only cached
-      // directory so the terminal still shows who can sign in locally.
-      try {
-        const cached = await staffAuthService.listStaffDirectory();
-        setStaff(
-          cached.map((u) => ({
-            id: u.id,
-            name: u.full_name,
-            email: "",
-            username: u.username,
-            role: u.role,
-            store_id: null,
-            permissions: null,
-            locked_until: u.locked_until ? new Date(u.locked_until).toISOString() : null,
-          }))
-        );
-        setUsingOfflineCache(true);
-        setErrorMsg(err?.message || "Showing the cached staff directory. Connect to the server to make changes.");
-      } catch {
-        setStaff([]);
-        setErrorMsg(err?.message || "Could not load staff accounts.");
-      }
+      // ONL-008: there is no local roster to fall back to. The panel shows the
+      // store's reason and an empty list rather than names from an older answer.
+      setStaff([]);
+      setErrorMsg(err?.message || "Could not load staff accounts.");
     } finally {
       setIsLoading(false);
     }
@@ -433,12 +413,6 @@ export function StaffManagementPanel() {
             </tbody>
           </table>
         </div>
-      )}
-
-      {usingOfflineCache && (
-        <p className="text-[10px] text-amber-700">
-          Showing cached accounts only. Reconnect to the server to create, edit or delete staff.
-        </p>
       )}
 
       {formMode && (

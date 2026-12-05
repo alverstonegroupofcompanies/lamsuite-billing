@@ -13,6 +13,7 @@ export * from "./serverDrafts";
 export * from "./serverHeldBills";
 export * from "./serverInvoice";
 export * from "./serverTender";
+export * from "./serverStaff";
 export * from "./serverShift";
 export * from "./serverHealth";
 export * from "./writeResolver";

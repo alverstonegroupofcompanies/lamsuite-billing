@@ -142,12 +142,17 @@ Route::middleware(['device.auth', 'counter.profile', 'app.version'])->group(func
     // store, not by a person. Same controller the admin panel uses, so the
     // terminal rules (own branch only, no Super Admin, no multi-branch grant)
     // are enforced in one place; the audit names the counter.
+    //
+    // T3.2 (ONL-004): an account, an unlock and a PIN reset are writes, so each
+    // carries the till's command id. A create whose answer was lost would
+    // otherwise leave a second cashier, or a duplicate-email refusal standing
+    // over an account the till is no longer sure exists.
     Route::get('/till/staff', [AdminUserController::class, 'index']);
-    Route::post('/till/staff', [AdminUserController::class, 'store'])->middleware('billing.allowed');
-    Route::put('/till/staff/{id}', [AdminUserController::class, 'update'])->middleware('billing.allowed');
-    Route::delete('/till/staff/{id}', [AdminUserController::class, 'destroy'])->middleware('billing.allowed');
-    Route::post('/till/staff/{id}/unlock', [AdminUserController::class, 'unlock'])->middleware('billing.allowed');
-    Route::post('/till/staff/{id}/reset-pin', [AdminUserController::class, 'resetPin'])->middleware('billing.allowed');
+    Route::post('/till/staff', [AdminUserController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
+    Route::put('/till/staff/{id}', [AdminUserController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/till/staff/{id}', [AdminUserController::class, 'destroy'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/till/staff/{id}/unlock', [AdminUserController::class, 'unlock'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/till/staff/{id}/reset-pin', [AdminUserController::class, 'resetPin'])->middleware(['billing.allowed', 'idempotency']);
 
     // MIG-01: the wizard at the till drives the server-side pipeline — the one that
     // writes to the store's real database. Until now it only wrote to that till's own

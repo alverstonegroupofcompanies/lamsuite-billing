@@ -91,19 +91,26 @@ describe("the counter is the account at the till (SEC-001)", () => {
 
   it("staff management at the till is asked for by the counter, not a person", () => {
     const source = readFileSync(join(SRC, "lib/auth/staffAuthService.ts"), "utf8");
-    const panel = source.slice(
+    const transport = readFileSync(join(SRC, "lib/data/serverStaff.ts"), "utf8");
+    const gate = source.slice(
       source.indexOf("private async getStaffAdminContext"),
       source.indexOf("private async findStaff")
     );
 
-    expect(panel).not.toEqual("");
-    // A16b: the counter-authorised twin of the admin staff routes, device token
-    // only — a bearer token here would mean the panel silently needs a sign-in.
-    expect(panel).toContain("${API_BASE_URL}/api/till${path}");
-    expect(source).not.toMatch(/staffAdminRequest[^\n]*[`"]\/users/);
-    expect(panel).toContain('deviceHeaders["X-Device-Token"]');
-    expect(panel).not.toContain("Authorization");
-    expect(panel).not.toContain("Bearer");
+    expect(gate).not.toEqual("");
+    // A16b: the till uses the counter-authorised twin of the admin staff routes.
+    // T3.2 moved those calls onto the keyed transport, so what stays here is the
+    // proof the terminal holds a device token. No bearer token in either file
+    // means the panel can never silently need a sign-in.
+    expect(gate).toContain('deviceHeaders["X-Device-Token"]');
+    expect(gate).toContain("Claim this terminal to a counter");
+    expect(transport).toContain("apiRequest");
+    expect(transport).toContain("/api/till/staff");
+    expect(source).not.toContain("staffAdminRequest");
+    for (const text of [source, transport]) {
+      expect(text).not.toContain("Authorization");
+      expect(text).not.toContain("Bearer");
+    }
   });
 
   it("presence and locks belong to the counter", () => {

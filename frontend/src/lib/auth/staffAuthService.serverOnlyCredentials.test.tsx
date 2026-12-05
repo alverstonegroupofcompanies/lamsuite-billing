@@ -5,8 +5,9 @@ import { sqliteStorage } from "../db/sqliteStorage";
 
 /**
  * ONL-008 / SEC-001 — a credential is checked by the store server and nowhere
- * else. The till keeps a staff mirror for its screens, and that mirror carries no
- * hash, so with no link the answer is a refusal rather than a local comparison.
+ * else. The roster is read from there too (T3.2), so with no link the answer is a
+ * refusal rather than a local comparison, and nothing on this machine can be
+ * mistaken for the people who work at this counter.
  */
 
 const CASHIER_LOGIN = {
@@ -160,16 +161,13 @@ describe("StaffAuthService server-only credentials (ONL-008)", () => {
       })
     );
 
-    const roster = await staffAuthService.syncStaffFromBackend("1");
+    const roster = await staffAuthService.listActiveStaff();
     expect(roster.map((u) => u.username)).toEqual(["server_cashier"]);
     expect(JSON.stringify(roster)).not.toContain("$2y$10$");
 
-    const rows = await sqliteStorage.findAll<any>("staff_users");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].password_hash).toBe("");
-    expect(rows[0].pin_hash).toBe("");
-    // The legacy row carried a hash the till could compare; it is gone with the sync.
-    expect(rows.find((r) => r.id === "legacy_cashier")).toBeUndefined();
+    // T3.2: the roster is read, never kept. Nothing is written here, and the
+    // hashed row an older build left behind is wiped with the table.
+    expect(await sqliteStorage.findAll("staff_users")).toHaveLength(0);
   });
 
   it("uploads security audit events the till logged while it had no link", async () => {

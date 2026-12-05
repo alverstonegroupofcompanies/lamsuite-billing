@@ -15,55 +15,57 @@ const TEST_CASHIER_PIN = "6153";
 const TEST_MANAGER_PASSWORD = "test-manager-pass-91";
 const TEST_ADMIN_PIN = "9071";
 
-async function seedTestStaff(): Promise<void> {
-  const existing = await sqliteStorage.findAll<any>("staff_users");
-  for (const user of existing || []) {
-    if (user.id.startsWith("test_usr_")) {
-      await sqliteStorage.deleteRecord("staff_users", user.id);
+const ROSTER = [
+  {
+    id: "test_usr_admin",
+    store_id: 1,
+    name: "Test Administrator",
+    username: "test_admin",
+    role: "admin",
+    permissions: ["*"],
+    enabled_menus: ["pos", "bills"],
+  },
+  {
+    id: "test_usr_manager",
+    store_id: 1,
+    name: "Test Manager",
+    username: "test_manager",
+    role: "manager",
+    permissions: ["*"],
+    enabled_menus: ["pos", "bills"],
+  },
+  {
+    id: "test_usr_cashier",
+    store_id: 1,
+    name: "Test Cashier",
+    username: "test_cashier",
+    role: "cashier",
+    permissions: ["pos.bill", "bills.view"],
+    enabled_menus: ["pos", "bills"],
+  },
+];
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+/**
+ * T3.2: the roster is a server read. A test that needs a person to exist answers
+ * `/api/till/staff` — there is nothing on the device to seed any more.
+ */
+function stubRoster() {
+  claimTerminal();
+  return vi.fn(async (url: any, init?: any) => {
+    if (String(url).includes("/api/till/staff")) {
+      if ((init?.method ?? "GET") === "GET") return jsonResponse({ data: ROSTER, current_page: 1, last_page: 1 });
+      return jsonResponse({ id: 44, name: "Test Cashier", must_change_password: false });
     }
-  }
-
-  const records = [
-    {
-      id: "test_usr_admin",
-      username: "test_admin",
-      full_name: "Test Administrator",
-      role: "admin",
-    },
-    {
-      id: "test_usr_manager",
-      username: "test_manager",
-      full_name: "Test Manager",
-      role: "manager",
-    },
-    {
-      id: "test_usr_cashier",
-      username: "test_cashier",
-      full_name: "Test Cashier",
-      role: "cashier",
-    },
-  ];
-
-  for (const record of records) {
-    await sqliteStorage.insertRecord("staff_users", record.id, {
-      id: record.id,
-      store_id: "1",
-      username: record.username,
-      full_name: record.full_name,
-      role: record.role,
-      // ONL-008: the mirror is a roster, not a credential store.
-      password_hash: "",
-      pin_hash: "",
-      is_active: 1,
-      must_change_password: 0,
-      biometric_registered: 0,
-      failed_attempts: 0,
-      locked_until: null,
-      permissions_json: JSON.stringify(record.role === "cashier" ? ["pos.bill", "bills.view"] : ["*"]),
-      enabled_menus_json: JSON.stringify(["pos", "bills"]),
-      updated_at: Date.now(),
-    });
-  }
+    return jsonResponse({ id: "test_usr_cashier", username: "test_cashier", name: "Test Cashier", role: "cashier" });
+  });
 }
 
 function loginReply(user: Record<string, unknown>, status = 200) {
@@ -79,7 +81,7 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
 
   beforeEach(async () => {
     await sqliteStorage.initDatabase();
-    await seedTestStaff();
+    await sqliteStorage.clearTable("staff_users");
     staffAuthService.logout();
   });
 
@@ -107,7 +109,7 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
     expect(res.success).toBe(true);
     expect(res.user?.username).toBe("test_cashier");
     expect(res.user?.role).toBe("cashier");
-    // The mirror the till keeps answers nothing about credentials.
+    // The roster the till reads says nothing about credentials.
     expect(res.user?.password_hash).toBeUndefined();
     expect(res.user?.pin_hash).toBeUndefined();
 
@@ -138,21 +140,23 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
 
   it("carries the server's lockout answer and counts no attempts of its own", async () => {
     process.env.NODE_ENV = "development";
-    const before = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
+    claimTerminal();
 
     const fetchMock = vi.fn(async (url: any) => {
       if (String(url).includes("/api/staff/admin-unlock")) {
-        return { ok: true, status: 200, json: async () => ({ success: true }) };
+        return jsonResponse({ success: true });
       }
-      return {
-        ok: false,
-        status: 423,
-        json: async () => ({
+      if (String(url).includes("/api/till/staff")) {
+        return jsonResponse({ data: ROSTER, current_page: 1, last_page: 1 });
+      }
+      return jsonResponse(
+        {
           success: false,
           message: "Account locked for 15 minutes due to 5 failed attempts. Contact Admin to unlock immediately.",
           remaining_attempts: 0,
-        }),
-      };
+        },
+        423
+      );
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -161,12 +165,11 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
     expect(res.error).toContain("Account locked for 15 minutes");
     expect(res.error).not.toContain("no connection");
 
-    const after = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
-    expect(after.failed_attempts).toBe(before.failed_attempts);
-    expect(after.locked_until).toBe(before.locked_until);
+    // T3.2: the till keeps no roster and no attempt counter of its own, so there
+    // is no row on this machine for a failed PIN to move.
+    expect(await sqliteStorage.findAll("staff_users")).toHaveLength(0);
 
     // An administrator unlock is a server call; the till has no local answer for it.
-    claimTerminal();
     const unlock = await staffAuthService.adminUnlock("test_admin", TEST_ADMIN_PIN, "test_cashier");
     expect(unlock.success).toBe(true);
     expect(
@@ -176,7 +179,8 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
   });
 
   it("rejects weak password and PIN changes", async () => {
-    const fetchMock = vi.fn();
+    process.env.NODE_ENV = "development";
+    const fetchMock = stubRoster();
     vi.stubGlobal("fetch", fetchMock);
 
     const weakPin = await staffAuthService.changePasswordOrPin("test_usr_cashier", undefined, "1234");
@@ -188,48 +192,45 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
     expect(weakPassword.error).toContain("at least 8");
 
     // A credential the till can already reject is never sent to the register.
-    expect(fetchMock).not.toHaveBeenCalled();
+    const writes = fetchMock.mock.calls.filter((c) => String(c[1]?.method ?? "GET") !== "GET");
+    expect(writes).toHaveLength(0);
     vi.unstubAllGlobals();
   });
 
-  it("hands a credential change to the server and keeps the server's answer", async () => {
+  it("files a credential change on the store under a command id", async () => {
+    process.env.NODE_ENV = "development";
     claimTerminal();
     const calls: Array<{ url: string; init: any }> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: any, init: any) => {
         calls.push({ url: String(url), init });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ id: 44, name: "Test Cashier", must_change_password: false }),
-        };
+        if (String(url).includes("/api/till/staff") && (init?.method ?? "GET") === "GET") {
+          return jsonResponse({ data: ROSTER, current_page: 1, last_page: 1 });
+        }
+        return jsonResponse({ id: 44, name: "Test Cashier", must_change_password: false });
       })
     );
 
     const res = await staffAuthService.changePasswordOrPin("test_usr_cashier", "brand-new-pass-12", "2574");
     expect(res.success).toBe(true);
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toContain("/api/till/staff/test_usr_cashier");
-    expect(calls[0].init.method).toBe("PUT");
-    const body = JSON.parse(calls[0].init.body);
+    const write = calls.find((c) => c.init.method === "PUT");
+    expect(write?.url).toContain("/api/till/staff/test_usr_cashier");
+    expect(write?.init.headers["X-Idempotency-Key"]).toBeTruthy();
+    const body = JSON.parse(write!.init.body);
     expect(body).toEqual({ password: "brand-new-pass-12", pin: "2574" });
     // The register hashes; the till never ships a hash of its own choosing.
     expect(body.password_hash).toBeUndefined();
     expect(body.pin_hash).toBeUndefined();
 
-    // And it keeps none either: the mirror the change touches holds no credential.
-    const server = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
-    expect(server.password_hash).toBe("");
-    expect(server.pin_hash).toBe("");
-
+    // And it keeps nothing: no roster row, and no work queued for a later sync.
+    expect(await sqliteStorage.findAll("staff_users")).toHaveLength(0);
     expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
     vi.unstubAllGlobals();
   });
 
   it("keeps the signed-in person's session on the server's answer", async () => {
-    claimTerminal();
     process.env.NODE_ENV = "development";
     vi.stubGlobal(
       "fetch",
@@ -243,47 +244,41 @@ describe("StaffAuthService and Multi-Counter Sequencing", () => {
       })
     );
     await staffAuthService.authenticateWithPin("test_cashier", TEST_CASHIER_PIN);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 44, name: "Renamed Cashier", must_change_password: true }),
-      }))
+
+    const roster = stubRoster();
+    vi.stubGlobal("fetch", roster);
+    // The roster's cashier is the signed-in person; the store now says they must
+    // change the credential on next sign-in.
+    roster.mockImplementation(async (url: any, init?: any) =>
+      String(url).includes("/api/till/staff") && (init?.method ?? "GET") === "GET"
+        ? jsonResponse({ data: [{ ...ROSTER[2], must_change_password: true }], current_page: 1, last_page: 1 })
+        : jsonResponse({ id: 44, name: "Renamed Cashier", must_change_password: true })
     );
 
     const res = await staffAuthService.changePasswordOrPin("test_usr_cashier", undefined, "2574");
     expect(res.success).toBe(true);
 
-    const session = staffAuthService.getCurrentSession();
-    const server = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
-    expect(session?.user.must_change_password).toBe(Boolean(server.must_change_password));
-    expect(session?.user.must_change_password).toBe(true);
+    expect(staffAuthService.getCurrentSession()?.user.must_change_password).toBe(true);
+    expect(await sqliteStorage.findAll("staff_users")).toHaveLength(0);
     vi.unstubAllGlobals();
   });
 
   it("changes nothing local when the server refuses the credential change", async () => {
-    claimTerminal();
-    const before = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: false,
-        status: 422,
-        json: async () => ({ message: "This PIN has been used before on this account." }),
-      }))
+    process.env.NODE_ENV = "development";
+    const roster = stubRoster();
+    vi.stubGlobal("fetch", roster);
+    roster.mockImplementation(async (url: any, init?: any) =>
+      String(url).includes("/api/till/staff") && (init?.method ?? "GET") === "GET"
+        ? jsonResponse({ data: ROSTER, current_page: 1, last_page: 1 })
+        : jsonResponse({ message: "This PIN has been used before on this account." }, 422)
     );
 
     const res = await staffAuthService.changePasswordOrPin("test_usr_cashier", undefined, "2574");
     expect(res.success).toBe(false);
     expect(res.error).toContain("used before");
 
-    const after = await sqliteStorage.findById<any>("staff_users", "test_usr_cashier");
-    expect(after.must_change_password).toBe(before.must_change_password);
-    expect(after.password_hash).toBe("");
-    expect(after.pin_hash).toBe("");
-
-    // Nothing is held back for a later sync either.
+    // Nothing is held back for a later sync, and no copy of the person is kept.
+    expect(await sqliteStorage.findAll("staff_users")).toHaveLength(0);
     expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
     vi.unstubAllGlobals();
   });
