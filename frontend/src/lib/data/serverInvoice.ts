@@ -43,6 +43,8 @@ export interface InvoiceReadDeps {
   fetchFn?: typeof fetch;
   identity?: ApiRequestOptions["identity"];
   timeoutMs?: number;
+  /** The store's own clock, so a bill keeps the date the counter struck it on. */
+  timeZone?: string;
 }
 
 function asCharge(row: Record<string, unknown>): ServerInvoiceCharge {
@@ -153,6 +155,10 @@ function asPayments(raw: unknown): InvoiceRecord["payments"] {
 function asBill(row: Record<string, unknown>, timeZone?: string): InvoiceRecord {
   const text = (key: string): string => (row[key] === null || row[key] === undefined ? "" : String(row[key]));
   const num = (key: string): number => (row[key] === null || row[key] === undefined ? 0 : Number(row[key]) || 0);
+  const opt = (key: string): number | undefined =>
+    row[key] === null || row[key] === undefined ? undefined : Number(row[key]) || 0;
+  const flag = (key: string): boolean | undefined =>
+    row[key] === null || row[key] === undefined ? undefined : Boolean(row[key]);
 
   return {
     id: String(row.id ?? text("external_id")),
@@ -169,7 +175,6 @@ function asBill(row: Record<string, unknown>, timeZone?: string): InvoiceRecord 
     place_of_supply: text("place_of_supply") || undefined,
     tax_type: text("tax_type") || undefined,
     subtotal: num("subtotal"),
-    taxable_subtotal: row.taxable_subtotal === null || row.taxable_subtotal === undefined ? undefined : num("taxable_subtotal"),
     discount_total: num("discount_total"),
     tax_total: num("tax_total"),
     cgst_total: num("cgst_total"),
@@ -192,10 +197,21 @@ function asBill(row: Record<string, unknown>, timeZone?: string): InvoiceRecord 
     notes: text("notes") || undefined,
     irn: text("irn") || undefined,
     irn_ack_no: text("irn_ack_no") || undefined,
+    irn_ack_date: text("irn_ack_date") || undefined,
     irn_qr: text("irn_qr") || undefined,
     irn_status: text("irn_status") || undefined,
+    irn_cancelled_at: text("irn_cancelled_at") || undefined,
+    irn_cancel_reason: text("irn_cancel_reason") || undefined,
+    irn_error: text("irn_error") || undefined,
+    irn_status_effective: text("irn_status_effective") || undefined,
+    irn_applicable: flag("irn_applicable"),
     ewb_number: text("ewb_number") || undefined,
+    ewb_date: text("ewb_date") || undefined,
+    ewb_valid_until: text("ewb_valid_until") || undefined,
     ewb_status: text("ewb_status") || undefined,
+    ewb_status_effective: text("ewb_status_effective") || undefined,
+    ewb_applicable: flag("ewb_applicable"),
+    taxable_subtotal: opt("taxable_subtotal"),
     created_at: row.created_at ? new Date(String(row.created_at)).getTime() : undefined,
     updated_at: row.updated_at ? new Date(String(row.updated_at)).getTime() : undefined,
   } as InvoiceRecord;
@@ -236,3 +252,139 @@ export async function listBills(filters: BillFilters = {}, deps: InvoiceReadDeps
     totalStoreBills: Number(response.body?.total_store_invoices ?? rows.length),
   };
 }
+
+/**
+ * T3.3 — one bill as the store filed it: its lines, its tenders, the ledgers on it
+ * and the trail of every change the store made.
+ *
+ * The edit screen used to read all of this off the till's own cached rows, and a bill
+ * the till had never cached had no detail at all. A bill the store has not filed is a
+ * `ServerRefusal` from the door, which the caller shows as "no such bill"; a store that
+ * does not answer is a `TransportError`, which is not the same thing and is not a blank
+ * drawer.
+ */
+export interface ServerBillLine {
+  id: string;
+  invoice_id: string;
+  product_id: string;
+  product_name: string;
+  hsn_code: string | null;
+  batch_no: string;
+  expiry_date: string | null;
+  qty: number;
+  loose_qty: number;
+  free_qty: number;
+  free_loose_qty: number;
+  units_per_pack: number;
+  unit_price: number;
+  mrp: number | null;
+  discount_percent: number;
+  discount_amount: number;
+  taxable_amount: number;
+  gst_percent: number;
+  cess_percent: number;
+  tax_amount: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  cess_amount: number;
+  total_amount: number;
+}
+
+export interface ServerBillHistoryEntry {
+  action: "revised" | "cancelled";
+  at: string | null;
+  actor: string | null;
+  reason: string | null;
+  summary: string | null;
+  old_total: number | null;
+  new_total: number | null;
+  counter_code: string | null;
+  approval_id: string | null;
+  approval_mode: string | null;
+}
+
+export interface ServerBillDetail {
+  bill: InvoiceRecord;
+  items: ServerBillLine[];
+  charges: ServerInvoiceCharge[];
+  history: ServerBillHistoryEntry[];
+}
+
+function asLine(row: Record<string, unknown>, invoiceId: string): ServerBillLine {
+  const num = (key: string): number => Number(row[key] ?? 0) || 0;
+  const text = (key: string): string => (row[key] === null || row[key] === undefined ? "" : String(row[key]));
+
+  return {
+    id: text("id"),
+    invoice_id: text("invoice_id") || invoiceId,
+    product_id: text("product_id"),
+    product_name: text("product_name"),
+    hsn_code: text("hsn_code") || null,
+    batch_no: text("batch_no") || "NO_BATCH",
+    expiry_date: text("expiry_date") || null,
+    qty: num("qty"),
+    loose_qty: num("loose_qty"),
+    free_qty: num("free_qty"),
+    free_loose_qty: num("free_loose_qty"),
+    units_per_pack: num("units_per_pack") || 1,
+    unit_price: num("unit_price"),
+    mrp: row.mrp === null || row.mrp === undefined ? null : num("mrp"),
+    discount_percent: num("discount_percent"),
+    discount_amount: num("discount_amount"),
+    taxable_amount: num("taxable_amount"),
+    gst_percent: num("gst_percent"),
+    cess_percent: num("cess_percent"),
+    tax_amount: num("tax_amount"),
+    cgst_amount: num("cgst_amount"),
+    sgst_amount: num("sgst_amount"),
+    igst_amount: num("igst_amount"),
+    cess_amount: num("cess_amount"),
+    total_amount: num("total_amount"),
+  };
+}
+
+function asHistory(row: Record<string, unknown>): ServerBillHistoryEntry {
+  const action = String(row.action ?? "");
+
+  return {
+    action: action === "cancelled" ? "cancelled" : "revised",
+    at: row.at === null || row.at === undefined ? null : String(row.at),
+    actor: row.actor === null || row.actor === undefined ? null : String(row.actor),
+    reason: row.reason === null || row.reason === undefined ? null : String(row.reason),
+    summary: row.summary === null || row.summary === undefined ? null : String(row.summary),
+    old_total: row.old_total === null || row.old_total === undefined ? null : Number(row.old_total),
+    new_total: row.new_total === null || row.new_total === undefined ? null : Number(row.new_total),
+    counter_code: row.counter_code === null || row.counter_code === undefined ? null : String(row.counter_code),
+    approval_id: row.approval_id === null || row.approval_id === undefined ? null : String(row.approval_id),
+    approval_mode: row.approval_mode === null || row.approval_mode === undefined ? null : String(row.approval_mode),
+  };
+}
+
+export async function readInvoice(invoiceId: string, deps: InvoiceReadDeps = {}): Promise<ServerBillDetail> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: `/api/invoices/${encodeURIComponent(invoiceId)}`,
+    fetchFn: deps.fetchFn,
+    identity: deps.identity,
+    timeoutMs: deps.timeoutMs,
+  });
+
+  const row = (response.body?.invoice ?? response.body) as Record<string, unknown>;
+  const bill = asBill(row, deps.timeZone);
+  const rawItems = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [];
+  const rawHistory = Array.isArray(row.history) ? (row.history as Record<string, unknown>[]) : [];
+  const rawCharges = Array.isArray(row.charges) ? (row.charges as Record<string, unknown>[]) : [];
+
+  return {
+    bill: {
+      ...bill,
+      // The store's own trail is what makes a bill revised: the till no longer marks it so.
+      is_revised: rawHistory.some((entry) => String(entry.action ?? "") === "revised") || Boolean(row.is_revised),
+    },
+    items: rawItems.map((item) => asLine(item, bill.id)),
+    charges: rawCharges.map((charge) => asCharge(charge)).sort((a, b) => a.seq - b.seq),
+    history: rawHistory.map(asHistory),
+  };
+}
+

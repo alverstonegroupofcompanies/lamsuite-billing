@@ -1,23 +1,20 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoiceCacheIdentity";
-import { partiesStore } from "../masters/partiesStore";
-import { storeRegistryService } from "../auth/storeRegistryService";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { listBills, readInvoice, readInvoiceCharges } from "../data/serverInvoice";
+import type { ServerBillHistoryEntry, ServerBillLine, ServerInvoiceCharge } from "../data/serverInvoice";
+import { ServerRefusal, apiRequest } from "../data/transport";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import type { PosCartLine } from "./posCartService";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
-import { cacheServerInvoiceCharges } from "../db/invoiceChargeMirror";
 import {
   chargesFromPayload,
   invoiceChargePayload,
   type ResolvedInvoiceCharge,
 } from "./invoiceCharges";
 import { companySettingsService } from "../settings/companySettingsService";
-import { addDaysToDateString, formatInStoreTZ, getStoreTimezone, serverTimeToEpoch, storeToday } from "../dateTimeUtils";
+import { addDaysToDateString, getStoreTimezone, storeToday } from "../dateTimeUtils";
 
 export interface InvoiceAuditEntry {
   timestamp: number;
@@ -73,7 +70,6 @@ export interface InvoiceRecord {
   status: "issued" | "cancelled" | "converted";
   cancel_reason?: string;
   is_revised?: boolean | number;
-  edit_history?: string | InvoiceAuditEntry[];
   user_counter?: string;
   sync_state?: string;
   patient_name?: string;
@@ -144,8 +140,6 @@ export interface InvoiceFilterCriteria {
   endDate?: string;
   paymentMode?: string;
   status?: string;
-  user?: string;
-  storeId?: string | number;
 }
 
 export interface InvoiceDiffResult {
@@ -219,86 +213,102 @@ function serverInvoiceRef(invoice: InvoiceRecord): string {
   return named ?? "";
 }
 
+/** The bill's lines as the store filed them, in the shape the edit screen and the print build read. */
+function asItemRecord(line: ServerBillLine): InvoiceItemRecord {
+  return {
+    id: line.id,
+    invoice_id: line.invoice_id,
+    product_id: line.product_id,
+    product_name: line.product_name,
+    hsn_code: line.hsn_code ?? undefined,
+    batch_no: line.batch_no,
+    expiry_date: line.expiry_date ?? "",
+    qty: line.qty,
+    loose_qty: line.loose_qty,
+    free_qty: line.free_qty,
+    free_loose_qty: line.free_loose_qty,
+    units_per_pack: line.units_per_pack,
+    unit_price: line.unit_price,
+    mrp: line.mrp ?? undefined,
+    discount_percent: line.discount_percent,
+    discount_amount: line.discount_amount,
+    taxable_amount: line.taxable_amount,
+    gst_percent: line.gst_percent,
+    tax_amount: line.tax_amount,
+    cgst_amount: line.cgst_amount,
+    sgst_amount: line.sgst_amount,
+    igst_amount: line.igst_amount,
+    cess_percent: line.cess_percent,
+    cess_amount: line.cess_amount,
+    total_amount: line.total_amount,
+  };
+}
+
+/**
+ * The drawer's audit list is the store's trail: every revision and void the server filed, with the
+ * approver's grant and the counter that pressed it. There is no till-side notebook behind it any more.
+ */
+function asAuditEntry(entry: ServerBillHistoryEntry): InvoiceAuditEntry {
+  const at = entry.at ? new Date(entry.at).getTime() : NaN;
+
+  return {
+    timestamp: Number.isFinite(at) ? at : Date.now(),
+    user: entry.actor ?? entry.counter_code ?? "Counter",
+    action: entry.action === "cancelled" ? "CANCELLED" : "EDITED",
+    reason: entry.reason ?? undefined,
+    diffSummary: entry.summary ?? undefined,
+    oldTotal: entry.old_total ?? undefined,
+    newTotal: entry.new_total ?? undefined,
+    approvalId: entry.approval_id ?? undefined,
+    approvalMode: entry.approval_mode ?? undefined,
+  };
+}
+
+const REGISTER_PAGE_SIZE = 200;
+const REGISTER_MAX_PAGES = 10;
+
 export class InvoiceManagementService {
   /**
-   * List invoices with filtering, full search across invoice/customer/product, and offline availability
+   * ONL-002: the register is the store's list. The till sends the window and the filters the
+   * cashier set, and shows what comes back — a store that cannot answer is a failed load, never
+   * the bills this machine happened to keep. The store is the counter's token (R12), so nothing
+   * here names one.
    */
   async listInvoices(filters?: InvoiceFilterCriteria): Promise<InvoiceRecord[]> {
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-    const allCustomers = await sqliteStorage.findAll<any>("customers").catch(() => []);
+    const settings = companySettingsService.getSettings();
+    const storeTimeZone = getStoreTimezone(settings);
+    const todayStr = storeToday(settings);
 
-    const phoneByCustId = new Map<string, string>();
-    const phoneByCustName = new Map<string, string>();
-    for (const c of allCustomers) {
-      if (c.phone) {
-        if (c.id) phoneByCustId.set(String(c.id), c.phone);
-        if (c.server_id) phoneByCustId.set(String(c.server_id), c.phone);
-        if (c.external_id) phoneByCustId.set(String(c.external_id), c.phone);
-        if (c.name && c.name.toLowerCase() !== "walk-in customer") {
-          phoneByCustName.set(c.name.toLowerCase(), c.phone);
-        }
-      }
-    }
-
-    for (const inv of allInvoices) {
-      if (!inv.customer_phone) {
-        if (inv.customer_id && phoneByCustId.has(String(inv.customer_id))) {
-          inv.customer_phone = phoneByCustId.get(String(inv.customer_id));
-        } else if (inv.customer_name && phoneByCustName.has(inv.customer_name.toLowerCase())) {
-          inv.customer_phone = phoneByCustName.get(inv.customer_name.toLowerCase());
-        }
-      }
-    }
-
-    // Map invoice_id -> array of items for product-level searching
-    const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
-    for (const item of allItems) {
-      if (!itemsByInvoice.has(item.invoice_id)) {
-        itemsByInvoice.set(item.invoice_id, []);
-      }
-      itemsByInvoice.get(item.invoice_id)!.push(item);
-    }
-
-    const now = new Date();
-    const storeTimeZone = getStoreTimezone(companySettingsService.getSettings());
-
-    const todayStr = storeToday(companySettingsService.getSettings(), now);
-    const yesterdayStr = addDaysToDateString(todayStr, -1);
-    const sevenDaysAgoStr = addDaysToDateString(todayStr, -6);
-
-    const monthStartStr = `${todayStr.slice(0, 7)}-01`;
-    const lastDayOfMonth = new Date(
-      Date.UTC(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)), 0)
-    ).getUTCDate();
-    const monthEndStr = `${todayStr.slice(0, 7)}-${String(lastDayOfMonth).padStart(2, "0")}`;
-    const formatStoreDate = (d: Date) => formatInStoreTZ(d, storeTimeZone);
-
-    let startFilter = filters?.startDate;
-    let endFilter = filters?.endDate;
+    let startDate = filters?.startDate;
+    let endDate = filters?.endDate;
 
     if (filters?.dateRange === "today") {
-      startFilter = todayStr;
-      endFilter = todayStr;
+      startDate = todayStr;
+      endDate = todayStr;
     } else if (filters?.dateRange === "yesterday") {
-      startFilter = yesterdayStr;
-      endFilter = yesterdayStr;
+      const yesterdayStr = addDaysToDateString(todayStr, -1);
+      startDate = yesterdayStr;
+      endDate = yesterdayStr;
     } else if (filters?.dateRange === "last7days") {
-      startFilter = sevenDaysAgoStr;
-      endFilter = todayStr;
+      startDate = addDaysToDateString(todayStr, -6);
+      endDate = todayStr;
     } else if (filters?.dateRange === "month") {
-      startFilter = monthStartStr;
-      endFilter = monthEndStr;
+      const lastDayOfMonth = new Date(
+        Date.UTC(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)), 0)
+      ).getUTCDate();
+      startDate = `${todayStr.slice(0, 7)}-01`;
+      endDate = `${todayStr.slice(0, 7)}-${String(lastDayOfMonth).padStart(2, "0")}`;
     } else if (filters?.dateRange === "all") {
-      startFilter = undefined;
-      endFilter = undefined;
-    } else if (!filters?.dateRange && !startFilter) {
-      // Default to today
-      startFilter = todayStr;
-      endFilter = todayStr;
+      startDate = undefined;
+      endDate = undefined;
+    } else if (!filters?.dateRange && !filters?.startDate) {
+      startDate = todayStr;
+      endDate = todayStr;
     }
 
-    const query = filters?.searchQuery?.trim().toLowerCase();
+    // A date typed in the search box asks for that day's bills, which is a window the store can
+    // answer — the register's own search only matches numbers, names, phones and products.
+    const query = filters?.searchQuery?.trim() ?? "";
     const queryDate = (() => {
       if (!query) return null;
       if (/^\d{4}-\d{2}-\d{2}$/.test(query)) return query;
@@ -306,338 +316,70 @@ export class InvoiceManagementService {
       if (!dmy) return null;
       return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
     })();
+    const searchAsDate = queryDate !== null && !filters?.startDate && !filters?.endDate;
 
-    const parseInvoiceDate = (inv: InvoiceRecord): string => {
-      const raw = (inv.invoice_date || "").trim();
-      if (!raw && inv.created_at) {
-        return formatStoreDate(new Date(inv.created_at));
-      }
-      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-        return raw;
-      }
-      if (raw.includes("Z") || raw.includes("+") || (raw.includes("T") && !raw.includes(" "))) {
-        try {
-          const d = new Date(raw);
-          if (!isNaN(d.getTime())) {
-            return formatStoreDate(d);
-          }
-        } catch {}
-      }
-      if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-        return raw.slice(0, 10);
-      }
-      try {
-        const d = new Date(raw);
-        if (!isNaN(d.getTime())) {
-          return formatStoreDate(d);
-        }
-      } catch {}
-      return raw.slice(0, 10);
-    };
+    const bills: InvoiceRecord[] = [];
+    for (let page = 1; page <= REGISTER_MAX_PAGES; page++) {
+      const list = await listBills(
+        {
+          page,
+          perPage: REGISTER_PAGE_SIZE,
+          startDate: searchAsDate ? queryDate ?? undefined : startDate,
+          endDate: searchAsDate ? queryDate ?? undefined : endDate,
+          status: filters?.status,
+          paymentMode: filters?.paymentMode,
+          search: searchAsDate ? undefined : query || undefined,
+          timeZone: storeTimeZone,
+        },
+        { timeoutMs: 8000 }
+      );
 
-    const filtered = allInvoices.filter((inv) => {
-      // Store filter
-      if (filters?.storeId) {
-        const sId = String(filters.storeId);
-        if (inv.store_id && String(inv.store_id) !== sId) return false;
-      }
+      bills.push(...list.bills);
+      if (page >= list.lastPage) break;
+    }
 
-      // Date filter (compare billing date in Asia/Kolkata store timezone)
-      const invDateOnly = parseInvoiceDate(inv);
-      if (startFilter && invDateOnly < startFilter) return false;
-      if (endFilter && invDateOnly > endFilter) return false;
-
-      // Status filter
-      if (filters?.status && filters.status.toLowerCase() !== "all") {
-        if ((inv.status || "issued").toLowerCase() !== filters.status.toLowerCase()) return false;
-      }
-
-      // Payment mode filter
-      if (filters?.paymentMode && filters.paymentMode.toLowerCase() !== "all") {
-        const targetPm = filters.paymentMode.toLowerCase();
-        const invPm = (inv.payment_mode || "").toLowerCase();
-        if (invPm !== targetPm && !invPm.includes(targetPm)) return false;
-      }
-
-      // User / Counter filter
-      if (filters?.user && filters.user.toLowerCase() !== "all") {
-        const u = inv.user_counter || (inv as any).counter_code || (inv as any).counter_name || "Counter 01";
-        if (!u.toLowerCase().includes(filters.user.toLowerCase())) return false;
-      }
-
-      // Query Search: matches invoice number, customer name, customer phone,
-      // billing date, or any product in items
-      if (query) {
-        const invNumMatch = inv.invoice_number?.toLowerCase().includes(query);
-        const custNameMatch = inv.customer_name?.toLowerCase().includes(query);
-        const custPhoneMatch = inv.customer_phone?.includes(query);
-        const dateMatch = queryDate ? invDateOnly === queryDate : false;
-        const items = itemsByInvoice.get(inv.id) || [];
-        const productMatch = items.some(
-          (it) =>
-            it.product_name?.toLowerCase().includes(query) ||
-            it.batch_no?.toLowerCase().includes(query)
-        );
-
-        if (!invNumMatch && !custNameMatch && !custPhoneMatch && !dateMatch && !productMatch) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-
-    // Sort newest first
-    return filtered.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    return bills;
   }
 
   /**
-   * Fetch invoice details with its items and parsed audit history
+   * T3.3 (ONL-002): one bill, its lines, its ledgers and its trail — all as the store filed them.
+   *
+   * A bill the store has never taken is `null`, which the screens say as "not found". A store that
+   * does not answer throws, because "unreachable" is not evidence that the bill does not exist.
    */
   async getInvoiceWithDetails(
     invoiceIdOrNumber: string
-  ): Promise<{ invoice: InvoiceRecord; items: InvoiceItemRecord[]; auditLog: InvoiceAuditEntry[] } | null> {
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    let invoice = allInvoices.find(
-      (inv) =>
-        String(inv.id) === String(invoiceIdOrNumber) ||
-        inv.invoice_number === invoiceIdOrNumber ||
-        (inv as any).external_id === invoiceIdOrNumber
-    );
+  ): Promise<{ invoice: InvoiceRecord; items: InvoiceItemRecord[]; auditLog: InvoiceAuditEntry[]; charges: ServerInvoiceCharge[] } | null> {
+    try {
+      const detail = await readInvoice(invoiceIdOrNumber, {
+        timeZone: getStoreTimezone(companySettingsService.getSettings()),
+        timeoutMs: 8000,
+      });
 
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-    let items = invoice
-      ? allItems.filter(
-          (it) =>
-            String(it.invoice_id) === String(invoice!.id) ||
-            String(it.invoice_id) === String(invoice!.invoice_number) ||
-            String(it.invoice_id) === String(invoiceIdOrNumber) ||
-            ((invoice as any).external_id && String(it.invoice_id) === String((invoice as any).external_id))
-        )
-      : [];
-
-    // Fallback: If invoice not found in local cache OR items are empty, fetch from authoritative backend API
-    // A locally-pending bill outranks that snapshot: the till has a revision the server has not
-    // been given yet, and re-seeding from the server would put the pre-edit figures back.
-    const isPendingLocal =
-      !!invoice && (invoice.sync_state === "pending" || (invoice as { sync_status?: string }).sync_status === "pending");
-
-    if ((!invoice || items.length === 0) && !isPendingLocal) {
-      try {
-        const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-        const activeStore = storeRegistryService.getActiveStore();
-        const storeId = activeStore?.id || "1";
-        const res = await fetch(`${baseUrl}/api/invoices/${encodeURIComponent(invoiceIdOrNumber)}`, {
-          headers: {
-            Accept: "application/json",
-            "X-Store-Id": String(storeId),
-            "Store-Id": String(storeId),
-          },
-        });
-        if (res.ok) {
-          const sinv = await res.json();
-          if (sinv && (sinv.id || sinv.invoice_number)) {
-            // Write the snapshot onto whichever key this device already uses for the bill, so
-            // pulling one up from the server cannot leave the till holding it twice.
-            const identity = await canonicalizeInvoiceIdentity({
-              id: sinv.id,
-              external_id: sinv.external_id,
-              invoice_number: sinv.invoice_number,
-              store_id: sinv.store_id || storeId,
-            });
-            const invoiceKey = identity.canonicalKey || String(sinv.id);
-            // An unpushed edit of this bill is still on the till, so the server copy in front of us
-            // is older than the till's own book: read it, write nothing.
-            const mirrorAllowed = !identity.skip;
-            const serverInvoiceRecord: InvoiceRecord = {
-              id: invoiceKey,
-              external_id: identity.external_id,
-              store_id: sinv.store_id,
-              module_key: "invoice",
-              invoice_number: sinv.invoice_number,
-              invoice_date: sinv.invoice_date,
-              customer_id: sinv.customer_id ? String(sinv.customer_id) : undefined,
-              customer_name: sinv.customer_name || sinv.customer?.name || "Walk-in Customer",
-              customer_phone: sinv.customer_phone || sinv.customer?.phone || (sinv as any).phone || "",
-              customer_gstin: sinv.customer_gstin || sinv.customer?.gstin || "",
-              place_of_supply: sinv.place_of_supply || "",
-              subtotal: Number(sinv.subtotal) || 0,
-              taxable_subtotal:
-                sinv.taxable_subtotal != null ? Number(sinv.taxable_subtotal) || 0 : undefined,
-              discount_total: Number(sinv.discount_total) || 0,
-              tax_total: Number(sinv.tax_total) || 0,
-              cgst_total: Number(sinv.cgst_total) || 0,
-              sgst_total: Number(sinv.sgst_total) || 0,
-              igst_total: Number(sinv.igst_total) || 0,
-              round_off: Number(sinv.round_off) || 0,
-              grand_total: Number(sinv.grand_total) || 0,
-              paid_amount:
-                sinv.paid_amount != null
-                  ? Number(sinv.paid_amount) || 0
-                  : Number(sinv.grand_total) || 0,
-              payment_mode: sinv.payment_mode || "Cash",
-              payment_status: sinv.payment_status || "paid",
-              status: sinv.status || "issued",
-              user_counter: sinv.counter_code ? `Counter ${sinv.counter_code}` : (sinv.user_counter || "Counter 01"),
-              sync_state: "synced",
-              created_at: sinv.created_at ? new Date(sinv.created_at).getTime() : Date.now(),
-              updated_at: sinv.updated_at ? new Date(sinv.updated_at).getTime() : Date.now(),
-              bill_discount_percent: sinv.bill_discount_percent ? Number(sinv.bill_discount_percent) : undefined,
-              bill_discount_amount: sinv.bill_discount_amount ? Number(sinv.bill_discount_amount) : undefined,
-              edit_history: sinv.edit_history || undefined,
-            };
-
-            Object.assign(serverInvoiceRecord, extractComplianceFields(sinv));
-            if (mirrorAllowed) {
-              await sqliteStorage.insertRecord("invoices", invoiceKey, serverInvoiceRecord);
-              await clearInvoiceChildren(invoiceKey);
-            }
-
-            const serverItems: InvoiceItemRecord[] = [];
-            if (Array.isArray(sinv.items)) {
-              for (let idx = 0; idx < sinv.items.length; idx++) {
-                const it = sinv.items[idx];
-                const itemRec: InvoiceItemRecord = {
-                  id: String(it.id || `item_${invoiceKey}_${idx}`),
-                  invoice_id: invoiceKey,
-                  product_id: String(it.product_id),
-                  product_name: it.product_name,
-                  batch_no: it.batch_no || "NO_BATCH",
-                  expiry_date: it.expiry_date || "",
-                  qty: Number(it.qty || 0),
-                  loose_qty: Number(it.loose_qty || 0),
-                  free_qty: Number(it.free_qty || 0),
-                  free_loose_qty: Number(it.free_loose_qty || 0),
-                  units_per_pack: Number(it.units_per_pack || 1),
-                  unit_price: Number(it.unit_price || 0),
-                  mrp: Number(it.mrp || it.unit_price || 0),
-                  discount_percent: Number(it.discount_percent || 0),
-                  discount_amount: Number(it.discount_amount || 0),
-                  taxable_amount: it.taxable_amount != null ? Number(it.taxable_amount) : undefined,
-                  gst_percent: Number(it.gst_percent || 0),
-                  tax_amount: Number(it.tax_amount || 0),
-                  cgst_amount: Number(it.cgst_amount || 0),
-                  sgst_amount: Number(it.sgst_amount || 0),
-                  igst_amount: Number(it.igst_amount || 0),
-                  cess_amount: Number(it.cess_amount || 0),
-                  total_amount: Number(it.total_amount || 0),
-                };
-                serverItems.push(itemRec);
-                if (mirrorAllowed) await sqliteStorage.insertRecord("invoice_items", itemRec.id, itemRec);
-              }
-            }
-
-            if (mirrorAllowed && Array.isArray(sinv.charges) && sinv.charges.length > 0) {
-              await cacheServerInvoiceCharges(
-                sinv.charges,
-                invoiceKey,
-                String(sinv.store_id),
-                (id) => id
-              );
-            }
-
-            if (Array.isArray(sinv.payments)) {
-              for (let idx = 0; idx < sinv.payments.length; idx++) {
-                const p = sinv.payments[idx];
-                const paymentRec: any = {
-                  id: String(p.id || `pay_${invoiceKey}_${idx}`),
-                  store_id: p.store_id ? String(p.store_id) : String(sinv.store_id),
-                  invoice_id: invoiceKey,
-                  counter_id: p.counter_id ? String(p.counter_id) : undefined,
-                  counter_code: p.counter_code ?? undefined,
-                  payment_mode: p.payment_mode || p.mode || "Cash",
-                  amount: Number(p.amount) || 0,
-                  reference_no: p.reference_no ?? undefined,
-                  status: p.status || "received",
-                  extra_fields:
-                    typeof p.extra_fields === "string"
-                      ? p.extra_fields
-                      : p.extra_fields
-                        ? JSON.stringify(p.extra_fields)
-                        : undefined,
-                  notes: p.notes ?? undefined,
-                  received_by: p.received_by ?? undefined,
-                  created_at: p.created_at ? new Date(p.created_at).getTime() : Date.now(),
-                  updated_at: p.updated_at ? new Date(p.updated_at).getTime() : Date.now(),
-                };
-                if (mirrorAllowed) await sqliteStorage.insertRecord("invoice_payments", paymentRec.id, paymentRec);
-              }
-            }
-
-            if (mirrorAllowed) {
-              invoice = serverInvoiceRecord;
-              items = serverItems;
-            }
-          }
-        }
-      } catch (err) {
-        console.warn("[getInvoiceWithDetails] Remote invoice lookup failed:", err);
-      }
+      return {
+        invoice: detail.bill,
+        items: detail.items.map(asItemRecord),
+        auditLog: detail.history.map(asAuditEntry),
+        charges: detail.charges,
+      };
+    } catch (err) {
+      if (err instanceof ServerRefusal && err.status === 404) return null;
+      throw err;
     }
-
-    if (!invoice) return null;
-
-    const allPayments = await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => []);
-    const payments = allPayments.filter((p) => p.invoice_id === invoice.id);
-    // Cached invoices may carry their tender lines inline when the payments table is empty.
-    invoice.payments = payments.length > 0 ? payments : invoice.payments;
-
-    let auditLog: InvoiceAuditEntry[] = [];
-    if (typeof invoice.edit_history === "string") {
-      try {
-        auditLog = JSON.parse(invoice.edit_history);
-      } catch {
-        auditLog = [];
-      }
-    } else if (Array.isArray(invoice.edit_history)) {
-      auditLog = invoice.edit_history;
-    }
-
-    return { invoice, items, auditLog };
   }
 
   /**
-   * Pull the authoritative IRN / e-way bill registry for an invoice and merge it
-   * onto the cached local record. Returns null when offline or not applicable.
+   * The IRN / e-way bill registry entry the store holds for this bill. Compliance references are
+   * recorded in the admin panel after the bill is filed, so the drawer re-reads them on demand.
+   * Nothing is cached: the next read asks the store again.
    */
   async refreshCompliance(invoiceIdOrNumber: string): Promise<ComplianceFields | null> {
     try {
-      const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-      const activeStore = storeRegistryService.getActiveStore();
-      const storeId = activeStore?.id || "1";
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(`${baseUrl}/api/invoices/${encodeURIComponent(invoiceIdOrNumber)}`, {
-        headers: {
-          Accept: "application/json",
-          "X-Store-Id": String(storeId),
-          "Store-Id": String(storeId),
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (!res.ok) return null;
+      const detail = await readInvoice(invoiceIdOrNumber, { timeoutMs: 4000 });
+      const compliance = extractComplianceFields(detail.bill);
+      const hasCompliance = Object.values(compliance).some((v) => v !== undefined && v !== null && v !== "");
 
-      const sinv = await res.json();
-      const compliance = extractComplianceFields(sinv);
-      const hasCompliance = Object.values(compliance).some(
-        (v) => v !== undefined && v !== null && v !== ""
-      );
-      if (!hasCompliance) return null;
-
-      const rows = await sqliteStorage.findAll<InvoiceRecord>("invoices").catch(() => []);
-      const cached =
-        rows.find((r) => r.server_id != null && String(r.server_id) === String(sinv.id)) ||
-        rows.find((r) => r.invoice_number === (sinv.invoice_number || invoiceIdOrNumber)) ||
-        rows.find(
-          (r) =>
-            String(r.id) === String(invoiceIdOrNumber) ||
-            String((r as any).external_id) === String(invoiceIdOrNumber)
-        );
-      if (cached) {
-        await sqliteStorage.insertRecord("invoices", String(cached.id), { ...cached, ...compliance });
-      }
-      return compliance;
+      return hasCompliance ? compliance : null;
     } catch {
       return null;
     }
@@ -721,15 +463,12 @@ export class InvoiceManagementService {
   }
 
   /**
-   * EXP-02: the income-ledger rows this bill already carries, in billing order. The edit screen
-   * reloads them into the cart and the revision re-prices them, so a revision never drops money
-   * the customer was charged.
+   * EXP-02: the income-ledger rows this bill carries are the store's rows. The edit screen reloads
+   * them into the cart and the revision re-prices them, so a revision never drops money the
+   * customer was charged.
    */
-  async getInvoiceChargeRows(invoiceId: string): Promise<Record<string, any>[]> {
-    const rows = await sqliteStorage.findAll<Record<string, any>>("invoice_charges").catch(() => []);
-    return rows
-      .filter((row) => String(row.invoice_id) === String(invoiceId))
-      .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+  async getInvoiceChargeRows(invoiceId: string): Promise<ServerInvoiceCharge[]> {
+    return readInvoiceCharges(invoiceId, { timeoutMs: 8000 });
   }
 
   /**
@@ -764,86 +503,9 @@ export class InvoiceManagementService {
   }
 
   /**
-   * The bill as the server filed it, written onto the one key this till holds for it. Stock is
-   * not recomputed here: the units the server moved reach the till with the server's own deltas.
-   */
-  private async mirrorInvoiceAnswer(
-    document: ServerDocument,
-    tillKey: string,
-    /** What only the till knows — its own edit trail. */
-    localOnly: Record<string, unknown> = {}
-  ): Promise<string> {
-    const raw = (document.raw ?? {}) as Record<string, any>;
-    const storeId = String(raw.store_id || storeRegistryService.getActiveStore()?.id || "1");
-
-    const identity = await canonicalizeInvoiceIdentity({
-      id: document.id,
-      external_id: raw.external_id ?? tillKey,
-      invoice_number: document.number ?? raw.invoice_number,
-      store_id: storeId,
-    });
-    const key = identity.canonicalKey || String(document.id ?? "") || tillKey;
-
-    await clearInvoiceChildren(key);
-    await sqliteStorage.insertRecord("invoices", key, {
-      ...raw,
-      id: key,
-      external_id: identity.external_id ?? raw.external_id ?? tillKey,
-      server_id: document.id,
-      store_id: storeId,
-      module_key: raw.module_key || "invoice",
-      invoice_number: document.number ?? raw.invoice_number,
-      invoice_date: String(raw.invoice_date ?? "").slice(0, 10),
-      customer_phone: raw.customer_phone || raw.customer?.phone || "",
-      created_at: serverTimeToEpoch(raw.created_at) || Date.now(),
-      updated_at: Date.now(),
-      sync_state: "synced",
-      ...localOnly,
-    });
-
-    if (Array.isArray(raw.items)) {
-      for (let idx = 0; idx < raw.items.length; idx++) {
-        const item = raw.items[idx];
-        const itemId = `item_${String(item?.id ?? `${key}_${idx}`)}`;
-        await sqliteStorage.insertRecord("invoice_items", itemId, {
-          ...item,
-          id: itemId,
-          invoice_id: key,
-          store_id: storeId,
-        });
-      }
-    }
-
-    // An empty list is an answer too: the ledger the revision removed has no row left.
-    if (Array.isArray(raw.charges)) {
-      await cacheServerInvoiceCharges(raw.charges, key, storeId);
-    }
-
-    if (Array.isArray(raw.payments)) {
-      for (let idx = 0; idx < raw.payments.length; idx++) {
-        const payment = raw.payments[idx];
-        const payId = String(payment?.id ?? `srv_pay_${key}_${idx}`);
-        await sqliteStorage.insertRecord("invoice_payments", payId, {
-          ...payment,
-          id: payId,
-          invoice_id: key,
-          store_id: storeId,
-          payment_mode: payment?.payment_mode || payment?.mode || "Cash",
-          amount: Number(payment?.amount) || 0,
-          status: payment?.status || "received",
-          created_at: serverTimeToEpoch(payment?.created_at) || Date.now(),
-          updated_at: Date.now(),
-        });
-      }
-    }
-
-    return key;
-  }
-
-  /**
-   * ONL-001 — revise a bill the till already filed. The till sends the lines, the income
-   * ledgers and the tender in front of the operator; the server re-prices them, moves only the
-   * stock that differs, keeps the number it issued, and the till caches that answer.
+   * ONL-001 — revise a bill the store filed. The till sends the lines, the income ledgers and the
+   * tender in front of the operator; the server re-prices them, moves only the stock that differs,
+   * keeps the number it issued and files the revision in the bill's own trail.
    */
   async saveInvoiceEdit(
     originalInvoiceId: string,
@@ -866,7 +528,7 @@ export class InvoiceManagementService {
       throw new Error(`Invoice ${originalInvoiceId} not found`);
     }
 
-    const { invoice: originalInvoice, items: originalItems, auditLog } = existing;
+    const { invoice: originalInvoice, items: originalItems } = existing;
 
     if (originalInvoice.status === "cancelled") {
       throw new Error("Cancelled invoices cannot be edited.");
@@ -901,9 +563,10 @@ export class InvoiceManagementService {
 
     // EXP-02: the income ledgers this bill already carries are part of what is being revised;
     // dropping them here would silently unbill money the customer was charged. The screen
-    // hands over the rows as revised; only a caller that sends none reloads the stored ones.
+    // hands over the rows as revised; only a caller that sends none reloads the store's ones.
     const revisionCharges =
-      payload.charges ?? chargesFromPayload(await this.getInvoiceChargeRows(originalInvoice.id));
+      payload.charges ??
+      chargesFromPayload(await this.getInvoiceChargeRows(serverInvoiceRef(originalInvoice)));
 
     // A revision has to be re-priced with the store's own GST profile. Hard-coding a mode here
     // silently re-bases every exclusive-mode bill to inclusive the moment a cashier edits it.
@@ -948,11 +611,11 @@ export class InvoiceManagementService {
     // The edit screen charges one payable in one mode, so the money the counter took under the
     // old figures is superseded by the tender named here. Sending the charge list even when it is
     // empty is what removes a ledger the cashier deleted.
-    const storedTenders = (
-      await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => [])
-    ).filter((p) => String(p.invoice_id) === String(originalInvoice.id) && p.status !== "refunded");
+    const openTender = (originalInvoice.payments ?? []).filter((p) => p.status !== "refunded");
     const tenderMode =
-      payload.paymentMode || storedTenders[0]?.payment_mode || originalInvoice.payment_mode || "Cash";
+      payload.paymentMode || openTender[0]?.payment_mode || originalInvoice.payment_mode || "Cash";
+
+    const diff = this.computeDiff(originalItems, payload.lines);
 
     const document = await this.runInvoiceCommand(
       "invoice.revise",
@@ -964,6 +627,10 @@ export class InvoiceManagementService {
         customer_gstin: payload.customerGstin ?? originalInvoice.customer_gstin ?? null,
         payment_mode: tenderMode,
         notes: payload.notes ?? originalInvoice.notes,
+        // The trail is filed by the store, so the reason and the person at the keyboard are part
+        // of the write rather than a note in the till's own book.
+        reason: payload.reason || "Invoice revised from POS screen",
+        operator: payload.operatorUser || undefined,
         grand_total: totals.grand_total,
         taxable_subtotal: totals.taxable_subtotal,
         tax_total: totals.total_tax,
@@ -975,36 +642,12 @@ export class InvoiceManagementService {
       }
     );
 
-    // The till's audit trail records the revision it just had filed, against the figures the
-    // operator was shown while deciding it.
-    const diff = this.computeDiff(originalItems, payload.lines);
-    const auditEntry: InvoiceAuditEntry = {
-      timestamp: now,
-      user: payload.approval?.approvedByName || payload.operatorUser || "Counter 01",
-      action: "EDITED",
-      reason: payload.reason || "Invoice revised from POS screen",
-      diffSummary: `${diff.changes.length} change(s) made. Total changed from ₹${diff.oldTotal} to ₹${diff.newTotal}`,
-      oldTotal: diff.oldTotal,
-      newTotal: diff.newTotal,
-      approvedBy: payload.approval?.approvedByName,
-      approvalId: payload.approval?.id,
-      approvalMode: payload.approval?.mode,
-    };
-    const updatedAuditLog = [...auditLog, auditEntry];
-
-    // The till's own edit trail is the one thing it still writes for itself: no column of the
-    // server's document carries it, and the bills drawer reads it off the cached row.
-    const invoiceId = await this.mirrorInvoiceAnswer(document, originalInvoice.id, {
-      is_revised: 1,
-      edit_history: JSON.stringify(updatedAuditLog),
-    });
-
-    return { success: true, invoiceId };
+    return { success: true, invoiceId: String(document.id ?? serverInvoiceRef(originalInvoice)) };
   }
 
   /**
-   * Cancel an invoice: the server restores the stock, reverses the money and keeps the number.
-   * The till caches that answer and records the cancellation in its own edit trail.
+   * Cancel an invoice: the server restores the stock, reverses the money, keeps the number and
+   * files the void against the approver's grant in the bill's own trail.
    */
   async cancelInvoice(
     invoiceId: string,
@@ -1021,7 +664,7 @@ export class InvoiceManagementService {
       throw new Error(`Invoice ${invoiceId} not found`);
     }
 
-    const { invoice, auditLog } = existing;
+    const { invoice } = existing;
 
     if (invoice.status === "cancelled") {
       throw new Error("Invoice is already cancelled");
@@ -1036,39 +679,24 @@ export class InvoiceManagementService {
 
     // ONL-001: the void is the server's — it restores the stock, refunds the tenders, gives the
     // customer's credit back and keeps the number the bill was filed under.
-    const document = await this.runInvoiceCommand(
-      "invoice.cancel",
-      `inv_cnl_${invoice.external_id || invoice.id}_${now}`,
-      {
-        id: serverInvoiceRef(invoice),
-        reason: reason.trim(),
-        // G12: the server redeems this against the invoice; without it the void is refused.
-        approval_token: approval?.token,
-      }
-    );
-
-    const auditEntry: InvoiceAuditEntry = {
-      timestamp: now,
-      user: approval?.approvedByName || operatorUser,
-      action: "CANCELLED",
+    await this.runInvoiceCommand("invoice.cancel", `inv_cnl_${invoice.external_id || invoice.id}_${now}`, {
+      id: serverInvoiceRef(invoice),
       reason: reason.trim(),
-      oldTotal: invoice.grand_total,
-      newTotal: 0,
-      diffSummary: `Invoice marked cancelled. ₹${invoice.grand_total} reversed.`,
-      approvedBy: approval?.approvedByName,
-      approvalId: approval?.id,
-      approvalMode: approval?.mode,
-    };
-
-    await this.mirrorInvoiceAnswer(document, invoice.id, {
-      edit_history: JSON.stringify([...auditLog, auditEntry]),
+      // G12: the server redeems this against the invoice; without it the void is refused.
+      approval_token: approval?.token,
+      operator: operatorUser || undefined,
     });
 
     return { success: true };
   }
 
   /**
-   * Receive payment against a credit or partially-paid invoice.
+   * Receive money against a bill. The store files the receipt: it numbers it, moves the customer's
+   * balance and applies it to this bill, and the till reports back what that answer says rather
+   * than its own arithmetic.
+   *
+   * A receipt is money in against a party account, so a walk-in bill — which has no account on the
+   * store's book — cannot be settled this way. The counter takes that money in the tender screen.
    */
   async recordInvoiceReceipt(
     invoiceId: string,
@@ -1080,60 +708,76 @@ export class InvoiceManagementService {
     if (!existing) throw new Error("Invoice not found");
     const { invoice } = existing;
 
-    const amt = Number(payment.amount) || 0;
+    const amt = Math.round(((Number(payment.amount) || 0) + Number.EPSILON) * 100) / 100;
     if (amt <= 0) throw new Error("Payment amount must be greater than zero");
 
-    const now = Date.now();
-    const paymentId = payment.id || `rcpt_${now}_${Math.random().toString(16).slice(2, 6)}`;
-    const storeId = String(invoice.store_id || storeRegistryService.getActiveStore()?.id || "1");
-
-    // 1. Insert payment record
-    const pRec: any = {
-      id: paymentId,
-      store_id: storeId,
-      invoice_id: invoice.id,
-      counter_id: counterId,
-      payment_mode: payment.mode,
-      amount: amt,
-      reference_no: payment.reference_no,
-      status: payment.status || "received",
-      extra_fields: payment.extra_fields ? JSON.stringify(payment.extra_fields) : undefined,
-      notes: payment.notes || "Receipt against pending balance",
-      received_by: operator,
-      created_at: now,
-      updated_at: now,
-    };
-    await sqliteStorage.insertRecord("invoice_payments", paymentId, pRec as unknown as Record<string, unknown>);
-
-    // 2. Update Invoice paid_amount and payment_status
-    const newPaid = Math.round(((Number(invoice.paid_amount) || 0) + amt + Number.EPSILON) * 100) / 100;
-    const gTotal = Math.round(((Number(invoice.grand_total) || 0) + Number.EPSILON) * 100) / 100;
-    const newStatus = newPaid >= gTotal - 0.01 ? "paid" : "partially_paid";
-
-    await sqliteStorage.insertRecord("invoices", invoice.id, {
-      ...invoice,
-      paid_amount: newPaid,
-      payment_status: newStatus,
-      updated_at: now,
-    });
-
-    // 3. Update customer outstanding if registered
-    if (invoice.customer_id) {
-      const cust = await sqliteStorage.findById<any>("customers", invoice.customer_id);
-      if (cust) {
-        await sqliteStorage.insertRecord("customers", invoice.customer_id, {
-          ...cust,
-          current_balance: Math.max(0, (Number(cust.current_balance) || 0) - amt),
-          outstanding_balance: Math.max(0, (Number(cust.outstanding_balance) || 0) - amt),
-          updated_at: now,
-        });
-      }
+    const customerId = Number(invoice.customer_id);
+    if (!invoice.customer_id || !Number.isFinite(customerId) || customerId <= 0) {
+      throw new Error(
+        "This bill has no customer account on the store's book, so a receipt cannot be filed against it."
+      );
     }
 
-    // 4. The counter's drawer is not touched here. Once this receipt reaches the
-    // server's payment door, the shift the server holds counts it (T3.2/T3.3).
+    const invoiceServerId = invoice.server_id ?? Number(invoice.id);
+    if (!Number.isFinite(invoiceServerId) || invoiceServerId <= 0) {
+      throw new Error("This bill is not on the store's book yet, so its receipt cannot be filed.");
+    }
 
-    return { success: true, newPaidAmount: newPaid, newStatus };
+    const now = Date.now();
+    const key = `inv_rcpt_${invoice.external_id || invoice.id}_${now}`;
+    const payload: Record<string, unknown> = {
+      external_id: key,
+      customer_id: customerId,
+      amount: amt,
+      payment_mode: payment.mode || invoice.payment_mode || "Cash",
+      reference_no: payment.reference_no?.trim() || undefined,
+      notes: payment.notes || "Receipt against pending balance",
+      payment_date: storeToday(companySettingsService.getSettings()),
+      allocations: [{ invoice_id: invoiceServerId, amount: amt }],
+    };
+
+    let outcome: SaveOutcome;
+    try {
+      outcome = await writeResolver.run({ key, kind: "payment.customer", payload });
+    } catch (error) {
+      if (error instanceof SaveInProgressError) {
+        throw new Error("A receipt is already being saved. Wait for the server's answer.");
+      }
+      throw error;
+    }
+
+    if (outcome.status !== "saved") {
+      if (outcome.status === "not_saved") {
+        const rule = parseBusinessRuleError(outcome.body ?? null);
+        throw new Error(rule ? formatBusinessRuleError(rule) : outcome.reason || "The server refused the receipt.");
+      }
+      uncertainSavesStore.record({ key, kind: "payment.customer", payload }, outcome);
+      throw new Error("The server never confirmed this receipt. Do not post it again — retry it from Failed saves.");
+    }
+
+    // The drawer re-reads the bill from the store, so the balance shown is the one the receipt
+    // actually left behind. If that read fails the money is still filed, and the figures the
+    // receipt carried are reported instead of pretending the receipt did not happen.
+    try {
+      const settled = await readInvoice(String(invoiceServerId), { timeoutMs: 8000 });
+
+      return {
+        success: true,
+        newPaidAmount: settled.bill.paid_amount,
+        newStatus: settled.bill.payment_status ?? "partially_paid",
+      };
+    } catch {
+      const applied = ((outcome.document.raw as Record<string, any>)?.allocations ?? [])
+        .filter((a: Record<string, any>) => Number(a?.document_id) === invoiceServerId)
+        .reduce((sum: number, a: Record<string, any>) => sum + (Number(a?.amount) || 0), 0);
+      const newPaid = Math.round(((invoice.paid_amount + applied) + Number.EPSILON) * 100) / 100;
+
+      return {
+        success: true,
+        newPaidAmount: newPaid,
+        newStatus: newPaid >= invoice.grand_total - 0.01 ? "paid" : "partially_paid",
+      };
+    }
   }
 
   /**
@@ -1161,22 +805,19 @@ export class InvoiceManagementService {
   }
 
   /**
-   * Release the edit lock a counter holds on an invoice. Safe to call when the
-   * terminal is offline: the lock also expires server-side after five minutes.
+   * Release the edit lock the counter holds on a bill. The lock is the store's and the counter is
+   * its token, so the request names neither; a store that will not answer leaves the lock to expire.
    */
-  async releaseInvoiceLock(invoiceId: string, counterCode = "C01"): Promise<boolean> {
+  async releaseInvoiceLock(invoiceId: string): Promise<boolean> {
     try {
-      const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-      const res = await fetch(`${baseUrl}/api/invoices/${encodeURIComponent(invoiceId)}/unlock`, {
+      const res = await apiRequest<{ success?: boolean }>({
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-Store-Id": String(storeRegistryService.getActiveStore()?.id || ""),
-        },
-        body: JSON.stringify({ counter_code: counterCode }),
+        path: `/api/invoices/${encodeURIComponent(invoiceId)}/unlock`,
+        body: {},
+        timeoutMs: 5000,
       });
-      return res.ok;
+
+      return res.status >= 200 && res.status < 300;
     } catch {
       return false;
     }

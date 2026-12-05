@@ -52,7 +52,6 @@
     "lib/settings/companySettingsService.ts": "T3.8 — company settings are server state",
     "lib/sync/invoicePullService.ts": "T4.1 — deleted with the change feed",
     "lib/sync/remoteSyncManager.ts": "T4.1 — deleted with the change feed",
-    "pages/BillsPage.tsx": "T3.3 — a list view state is a preference",
     "pages/PosBillingPage.tsx": "T3.2 — a cart is a server draft",
     "reports/components/ReportViewContainer.tsx": "T3.7 — report layout choices are preferences",
     "reports/components/ReportsHub.tsx": "T3.7 — same",

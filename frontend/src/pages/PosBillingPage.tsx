@@ -116,7 +116,7 @@ import {
 } from "../lib/billing/invoiceCharges";
 import { saveParty, masterWriteKey } from "../lib/data/serverMasters";
 import { newCommandKey } from "../lib/data/commands";
-import { readInvoiceCharges } from "../lib/data/serverInvoice";
+
 import {
   claimHeldBill,
   holdBill as holdBillOnServer,
@@ -768,7 +768,14 @@ export const PosBillingPage: React.FC = () => {
     }
 
     const loadForEdit = async () => {
-      const details = await invoiceManagementService.getInvoiceWithDetails(editInvoiceParam);
+      let details: Awaited<ReturnType<typeof invoiceManagementService.getInvoiceWithDetails>>;
+      try {
+        details = await invoiceManagementService.getInvoiceWithDetails(editInvoiceParam);
+      } catch (err) {
+        showNotification(err instanceof Error ? err.message : "The store could not answer", "error");
+        setSearchParams({});
+        return;
+      }
       if (!details) {
         showNotification(`Invoice ${editInvoiceParam} not found`, "error");
         setSearchParams({});
@@ -800,22 +807,10 @@ export const PosBillingPage: React.FC = () => {
 
       await hydrateCartFromDocument(details.invoice, details.items, matchedCust);
 
-      // EXP-02: the bill's income-ledger rows are part of what is being revised; they come
-      // back from the server that priced them, so the screen re-bills the money the customer
-      // was actually charged. A bill whose ledgers cannot be read is not opened for editing:
-      // revising it without them would silently unbill them.
-      let serverCharges;
-      try {
-        serverCharges = await readInvoiceCharges(details.invoice.invoice_number || details.invoice.id);
-      } catch (err) {
-        showNotification(
-          err instanceof Error ? err.message : "This bill's income ledgers could not be read.",
-          "error",
-        );
-        setSearchParams({});
-        return;
-      }
-      const draftRows = chargeDraftsFromResolved(chargesFromPayload(serverCharges));
+      // EXP-02: the bill's income-ledger rows are part of what is being revised; they come back
+      // from the store that priced them, in the same read as the bill, so the screen re-bills the
+      // money the customer was actually charged.
+      const draftRows = chargeDraftsFromResolved(chargesFromPayload(details.charges));
       posCartService.setChargeDrafts(draftRows);
       setSalesChargeRows(draftRows);
       if (draftRows.length > 0) {
@@ -835,7 +830,14 @@ export const PosBillingPage: React.FC = () => {
     }
 
     const loadForConversion = async () => {
-      const details = await invoiceManagementService.getInvoiceWithDetails(convertQuotationParam);
+      let details: Awaited<ReturnType<typeof invoiceManagementService.getInvoiceWithDetails>>;
+      try {
+        details = await invoiceManagementService.getInvoiceWithDetails(convertQuotationParam);
+      } catch (err) {
+        showNotification(err instanceof Error ? err.message : "The store could not answer", "error");
+        setSearchParams({});
+        return;
+      }
       if (!details || details.invoice.module_key !== "quotation") {
         showNotification("Quotation not found", "error");
         setSearchParams({});
@@ -1020,11 +1022,7 @@ export const PosBillingPage: React.FC = () => {
 
   const cancelEditingMode = () => {
     if (editingInvoice) {
-      const counterCode =
-        storeRegistryService.getActiveStore()?.counter_code ||
-        counterSessionService.state().counterCode ||
-        "C01";
-      void invoiceManagementService.releaseInvoiceLock(editingInvoice.id, counterCode);
+      void invoiceManagementService.releaseInvoiceLock(editingInvoice.id);
       invoiceApprovalService.clearGrant(editingInvoice.id);
     }
     setEditingInvoice(null);
@@ -3331,12 +3329,7 @@ export const PosBillingPage: React.FC = () => {
         }
 
         invoiceApprovalService.clearGrant(editingInvoice.id);
-        void invoiceManagementService.releaseInvoiceLock(
-          editingInvoice.id,
-          storeRegistryService.getActiveStore()?.counter_code ||
-            counterSessionService.state().counterCode ||
-            "C01"
-        );
+        void invoiceManagementService.releaseInvoiceLock(editingInvoice.id);
         posCartService.clearCart();
         refreshCartState();
         setIsDiffModalOpen(false);

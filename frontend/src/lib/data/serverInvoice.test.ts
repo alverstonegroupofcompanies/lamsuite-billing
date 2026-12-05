@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { listBills, readInvoiceCharges } from "./serverInvoice";
+import { listBills, readInvoice, readInvoiceCharges } from "./serverInvoice";
 import { ServerRefusal, TransportError } from "./transport";
 
 /**
@@ -197,5 +197,159 @@ describe("the bills register is the store's answer", () => {
 
     const refused = vi.fn(async () => jsonResponse({ success: false, error: "STORE_DISABLED" }, 403));
     await expect(listBills({}, { fetchFn: refused, identity })).rejects.toBeInstanceOf(ServerRefusal);
+  });
+});
+
+/**
+ * T3.3 — one bill, as the store filed it. The detail drawer, the edit screen and the
+ * receipt dialog all read this one answer instead of the till's cached rows, so a bill
+ * on the register and a bill re-opened after a reboot show the same figures.
+ */
+describe("one bill comes from the store with its lines and its trail", () => {
+  it("reads the bill, the lines it was sold on and the changes the store filed", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({
+        success: true,
+        invoice: {
+          id: 77,
+          external_id: "till_key_edit",
+          store_id: 7,
+          invoice_number: "INV/2627/000077",
+          invoice_date: "2026-12-05T18:45:00.000000Z",
+          customer_name: null,
+          customer_phone: "9876543210",
+          subtotal: "28.57",
+          taxable_subtotal: "28.57",
+          tax_total: "3.43",
+          round_off: "0.00",
+          grand_total: "32.00",
+          paid_amount: "32.00",
+          payment_mode: "Cash",
+          status: "issued",
+          counter_code: "C02",
+          irn: "IRN-77",
+          irn_ack_no: "ACK-77",
+          irn_status: "ACTIVE",
+          ewb_number: null,
+          items: [
+            {
+              id: 901,
+              invoice_id: 77,
+              product_id: "prod_dolo",
+              product_name: "Dolo 650 Tablet",
+              batch_no: "DL650-B1",
+              expiry_date: "2027-12-31",
+              qty: "1.000",
+              unit_price: "32.00",
+              gst_percent: "12.00",
+              taxable_amount: "28.57",
+              cgst_amount: "1.72",
+              sgst_amount: "1.71",
+              total_amount: "32.00",
+            },
+          ],
+          charges: [
+            { id: 3, seq: 2, head_code: "COURIER", head_name: "Courier", amount: "20.00", allocations: [] },
+            { id: 2, seq: 1, head_code: "FREIGHT", head_name: "Freight", amount: "10.00", allocations: [] },
+          ],
+          payments: [{ id: 880, payment_mode: "Cash", amount: "32.00", status: "received" }],
+          history: [
+            {
+              action: "revised",
+              at: "2026-12-05T19:00:00+05:30",
+              actor: "Floor Manager",
+              reason: "Customer reduced pack quantity",
+              summary: "1 line(s) filed. Total changed from ₹60.00 to ₹32.00",
+              old_total: 60,
+              new_total: "32.00",
+              counter_code: "C02",
+              approval_id: "14",
+              approval_mode: "manager",
+            },
+            {
+              action: "cancelled",
+              at: "2026-12-05T19:30:00+05:30",
+              reason: "Took the medicine back",
+              old_total: "32.00",
+              new_total: 0,
+              counter_code: "C01",
+            },
+          ],
+        },
+      }),
+    );
+
+    const detail = await readInvoice("77", { fetchFn, identity, timeZone: "Asia/Kolkata" });
+
+    expect(String(fetchFn.mock.calls[0][0])).toContain("/api/invoices/77");
+    expect(detail.bill).toMatchObject({
+      id: "77",
+      server_id: 77,
+      external_id: "till_key_edit",
+      invoice_number: "INV/2627/000077",
+      // 18:45 UTC is the next billing day in Kolkata, which is the date on the printout.
+      invoice_date: "2026-12-06",
+      customer_name: "Walk-in Customer",
+      grand_total: 32,
+      paid_amount: 32,
+      user_counter: "Counter C02",
+      irn: "IRN-77",
+      irn_ack_no: "ACK-77",
+    });
+    // A revision the store filed is what marks the bill revised, not a till's own flag.
+    expect(detail.bill.is_revised).toBe(true);
+    expect(detail.bill.payments).toMatchObject([{ id: "880", amount: 32 }]);
+
+    expect(detail.items).toHaveLength(1);
+    expect(detail.items[0]).toMatchObject({
+      id: "901",
+      invoice_id: "77",
+      qty: 1,
+      unit_price: 32,
+      taxable_amount: 28.57,
+      total_amount: 32,
+      units_per_pack: 1,
+    });
+
+    expect(detail.charges.map((c) => c.seq)).toEqual([1, 2]);
+
+    expect(detail.history).toHaveLength(2);
+    expect(detail.history[0]).toMatchObject({
+      action: "revised",
+      actor: "Floor Manager",
+      reason: "Customer reduced pack quantity",
+      old_total: 60,
+      new_total: 32,
+      counter_code: "C02",
+      approval_id: "14",
+      approval_mode: "manager",
+    });
+    expect(detail.history[1]).toMatchObject({ action: "cancelled", new_total: 0, counter_code: "C01" });
+  });
+
+  it("answers a bill nobody changed with empty lines and an empty trail", async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({ id: 78, invoice_number: "INV/2627/000078", grand_total: "112.00" }),
+    );
+
+    const detail = await readInvoice("INV/2627/000078", { fetchFn, identity });
+
+    expect(String(fetchFn.mock.calls[0][0])).toContain("/api/invoices/INV%2F2627%2F000078");
+    expect(detail.bill.invoice_number).toBe("INV/2627/000078");
+    expect(detail.bill.is_revised).toBeFalsy();
+    expect(detail.items).toEqual([]);
+    expect(detail.charges).toEqual([]);
+    expect(detail.history).toEqual([]);
+  });
+
+  it("says the store has no such bill rather than showing an empty drawer", async () => {
+    const fetchFn = vi.fn(async () => jsonResponse({ message: "No query results for model [App\\Models\\Invoice] 999" }, 404));
+
+    await expect(readInvoice("999", { fetchFn, identity })).rejects.toBeInstanceOf(ServerRefusal);
+
+    const dead = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(readInvoice("999", { fetchFn: dead, identity })).rejects.toBeInstanceOf(TransportError);
   });
 });

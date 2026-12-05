@@ -26,7 +26,10 @@ class InvoiceCancellationService
         Invoice $invoice,
         string $reason,
         ?int $userId = null,
-        ?string $approvalToken = null
+        ?string $approvalToken = null,
+        // T3.3: the cashier the counter names at the keyboard. A device token carries no
+        // person, and the void's trail has to say who pressed it for the store's own audit.
+        ?string $operatorName = null
     ): Invoice {
         $invoice->load('items');
 
@@ -42,7 +45,7 @@ class InvoiceCancellationService
             );
         }
 
-        DB::transaction(function () use ($invoice, $reason, $userId, $approvalToken, $quotation) {
+        DB::transaction(function () use ($invoice, $reason, $userId, $approvalToken, $quotation, $operatorName) {
             $oldStatus = (string) $invoice->status;
 
             $approval = null;
@@ -106,6 +109,7 @@ class InvoiceCancellationService
                     'stock_restored' => true,
                     'approval_id' => $approval?->id,
                     'approved_by_user_id' => $approval?->approved_by_user_id,
+                    'operator' => $operatorName,
                     // G12: the workstation that pressed cancel, which need not be the one that sold.
                     'cancelled_on_counter_id' => \App\Support\RequestTenant::counterId(request()),
                     'sold_on_counter_id' => $invoice->counter_id,

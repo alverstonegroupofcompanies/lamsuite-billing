@@ -1,33 +1,43 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../lib/db/sqliteStorage";
+import { billRow, billServer, type BillServer } from "../test/billServer";
 import { invoiceManagementService, type InvoiceRecord } from "../lib/billing/invoiceManagementService";
 import { storeRegistryService } from "../lib/auth/storeRegistryService";
 import { remoteSyncManager } from "../lib/sync/remoteSyncManager";
 
 describe("Invoice Register & Bills Page Reliability", () => {
+  let server: BillServer;
+
   beforeEach(async () => {
     await sqliteStorage.clearTable("invoices");
     await sqliteStorage.clearTable("invoice_items");
   });
 
+  afterEach(() => {
+    // The register tests answer from a fake store; the probes below must not inherit it.
+    vi.unstubAllGlobals();
+  });
+
   it("lists invoices with paging and search across store invoices", async () => {
     // Generate mock invoices
-    for (let i = 1; i <= 25; i++) {
-      const invNum = `INV-TEST-${String(i).padStart(4, "0")}`;
-      await sqliteStorage.insertRecord("invoices", String(i), {
-        id: String(i),
-        module_key: "invoice",
-        invoice_number: invNum,
-        invoice_date: "2026-10-29",
-        customer_name: i % 2 === 0 ? "Walk-in Retail Customer" : "Rahul Medicals",
-        customer_phone: "9876543210",
-        grand_total: 150 * i,
-        payment_mode: i % 3 === 0 ? "UPI" : "Cash",
-        status: "issued",
-        created_at: 1793264028000 + i * 1000,
-        sync_state: "synced",
-      });
-    }
+    server = billServer({
+      bills: Array.from({ length: 25 }, (_, index) => {
+        const i = index + 1;
+        return billRow({
+          id: i,
+          module_key: "invoice",
+          invoice_number: `INV-TEST-${String(i).padStart(4, "0")}`,
+          invoice_date: "2026-10-29",
+          customer_name: i % 2 === 0 ? "Walk-in Retail Customer" : "Rahul Medicals",
+          customer_phone: "9876543210",
+          grand_total: 150 * i,
+          payment_mode: i % 3 === 0 ? "UPI" : "Cash",
+          status: "issued",
+          created_at: new Date(1793264028000 + i * 1000).toISOString(),
+        });
+      }),
+    });
+    server.install();
 
     const allBills = await invoiceManagementService.listInvoices({ dateRange: "all" });
     expect(allBills.length).toBe(25);
@@ -37,6 +47,14 @@ describe("Invoice Register & Bills Page Reliability", () => {
 
     const searchCash = await invoiceManagementService.listInvoices({ paymentMode: "Cash", dateRange: "all" });
     expect(searchCash.length).toBe(17);
+
+    // The narrowing is the store's: the till asks once per filter rather than paging the whole
+    // register and cutting it down here.
+    expect(server.sent("GET")).toHaveLength(3);
+    const last = server.calls.at(-1)!.query;
+    expect(last.payment_mode).toBe("Cash");
+    expect(last.search).toBeUndefined();
+    expect(last.start_date).toBeUndefined();
   });
 
   it("reflects bills from a second counter via remote delta synchronization", async () => {
@@ -76,63 +94,73 @@ describe("Invoice Register & Bills Page Reliability", () => {
   });
 
   it("correctly identifies 'Today' near midnight in India (Asia/Kolkata timezone)", async () => {
-    // Invoice billed at 23:45 IST on 2026-10-29 (UTC: 2026-10-29 18:15:00)
-    await sqliteStorage.insertRecord("invoices", "late_ist_1", {
-      id: "late_ist_1",
-      module_key: "invoice",
-      invoice_number: "INV-LATE-001",
-      invoice_date: "2026-10-29T18:15:00.000000Z", // 23:45 IST
-      customer_name: "Late Night Customer",
-      grand_total: 120,
-      payment_mode: "Cash",
-      status: "issued",
-      created_at: new Date("2026-10-29T18:15:00.000Z").getTime(),
+    // A bill struck at 23:45 IST on 2026-10-29 and one at 00:15 IST on the 29th, both filed as UTC
+    // instants: their UTC date parts differ, and neither is the day the counter billed them on.
+    server = billServer({
+      bills: [
+        billRow({
+          id: 3001,
+          invoice_number: "INV-LATE-001",
+          invoice_date: "2026-10-29T18:15:00.000000Z",
+          customer_name: "Late Night Customer",
+          grand_total: 120,
+          payment_mode: "Cash",
+        }),
+        billRow({
+          id: 3002,
+          invoice_number: "INV-EARLY-001",
+          invoice_date: "2026-10-28T18:45:00.000000Z",
+          customer_name: "Midnight Customer",
+          grand_total: 85,
+          payment_mode: "UPI",
+        }),
+      ],
     });
+    server.install();
 
-    // Invoice billed at 00:15 IST on 2026-10-29 (UTC: 2026-10-28 18:45:00)
-    await sqliteStorage.insertRecord("invoices", "early_ist_1", {
-      id: "early_ist_1",
-      module_key: "invoice",
-      invoice_number: "INV-EARLY-001",
-      invoice_date: "2026-10-28T18:45:00.000000Z", // 00:15 IST on 2026-10-29
-      customer_name: "Midnight Customer",
-      grand_total: 85,
-      payment_mode: "UPI",
-      status: "issued",
-      created_at: new Date("2026-10-28T18:45:00.000Z").getTime(),
-    });
-
-    // When queried with startDate = "2026-10-29" and endDate = "2026-10-29"
-    const todayBills = await invoiceManagementService.listInvoices({
+    const onThe29th = await invoiceManagementService.listInvoices({
       startDate: "2026-10-29",
       endDate: "2026-10-29",
     });
 
-    const numbers = todayBills.map((b) => b.invoice_number);
-    expect(numbers).toContain("INV-LATE-001");
-    expect(numbers).toContain("INV-EARLY-001");
+    // The window travels as the store's calendar days, never as an instant or a machine-local date.
+    expect(server.calls.at(-1)!.query).toMatchObject({ start_date: "2026-10-29", end_date: "2026-10-29" });
+    expect(onThe29th.map((b) => b.invoice_number)).toEqual(["INV-LATE-001"]);
+    // The bill filed at 23:45 IST stays on the 29th however this machine's clock is set.
+    expect(onThe29th[0].invoice_date).toBe("2026-10-29");
+
+    // The 00:15-IST bill is stored on the UTC day it landed in, and the register still shows it on
+    // the day the counter struck it.
+    const onThe28th = await invoiceManagementService.listInvoices({
+      startDate: "2026-10-28",
+      endDate: "2026-10-28",
+    });
+    expect(onThe28th.map((b) => [b.invoice_number, b.invoice_date])).toEqual([["INV-EARLY-001", "2026-10-29"]]);
   });
 
   it("displays invoices with legacy statuses, missing customers, and zero taxable amounts", async () => {
     // Migrated invoice with no customer_id, no doctor, zero taxable
-    await sqliteStorage.insertRecord("invoices", "mig_1", {
-      id: "mig_1",
-      module_key: "invoice",
-      invoice_number: "INV-2026-LIVE-001",
-      invoice_date: "2026-10-14T18:30:00.000000Z",
-      customer_id: null,
-      customer_name: "Dr. Rajesh Varma",
-      customer_phone: null,
-      subtotal: 0,
-      taxable_subtotal: 0,
-      tax_total: 54,
-      grand_total: 450,
-      paid_amount: 450,
-      payment_mode: "UPI",
-      status: "issued", // Legacy lowercase status
-      created_at: 1792043915000,
-      sync_state: "synced",
+    server = billServer({
+      bills: [
+        billRow({
+          id: 3100,
+          module_key: "invoice",
+          invoice_number: "INV-2026-LIVE-001",
+          invoice_date: "2026-10-14T18:30:00.000000Z",
+          customer_id: null,
+          customer_name: "Dr. Rajesh Varma",
+          customer_phone: null,
+          subtotal: 0,
+          taxable_subtotal: 0,
+          tax_total: 54,
+          grand_total: 450,
+          paid_amount: 450,
+          payment_mode: "UPI",
+          status: "issued", // Legacy lowercase status
+        }),
+      ],
     });
+    server.install();
 
     const list = await invoiceManagementService.listInvoices({
       dateRange: "all",
@@ -140,10 +168,16 @@ describe("Invoice Register & Bills Page Reliability", () => {
       paymentMode: "all",
     });
 
+    // A status the cashier picks from a list is matched by the store, case and all, and "All modes"
+    // is no filter at all.
+    expect(server.calls.at(-1)!.query).toMatchObject({ status: "Issued" });
+    expect(server.calls.at(-1)!.query.payment_mode).toBeUndefined();
     expect(list.some((inv) => inv.invoice_number === "INV-2026-LIVE-001")).toBe(true);
     const found = list.find((inv) => inv.invoice_number === "INV-2026-LIVE-001")!;
     expect(found.grand_total).toBe(450);
     expect(found.customer_name).toBe("Dr. Rajesh Varma");
+    expect(found.customer_id).toBeUndefined();
+    expect(found.taxable_subtotal).toBe(0);
   });
 
   it("proves multi-store isolation and unambiguous store identification", async () => {

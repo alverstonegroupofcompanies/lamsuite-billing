@@ -1127,8 +1127,62 @@ class InvoiceController
     {
         $invoice = $this->findStoreInvoice($request, $id, ['items', 'payments', 'charges.allocations', 'customer']);
         app(ComplianceService::class)->decorate($invoice);
+        $invoice->setAttribute('history', $this->editTrail($invoice));
 
         return response()->json($invoice);
+    }
+
+    /**
+     * T3.3 (ONL-002): the trail of who changed this bill, in the order the store filed
+     * it. The till used to keep this as `edit_history` on its own cached row, so the
+     * record of a revision existed only on the machine that pressed the key. The
+     * revision and the void are the server's writes now, so the server keeps their
+     * trail and hands it back with the bill.
+     */
+    private function editTrail(Invoice $invoice): array
+    {
+        $rows = AuditLog::query()
+            ->where('store_id', $invoice->store_id)
+            ->where('entity_type', 'Invoice')
+            ->where('entity_id', (string) $invoice->id)
+            ->whereIn('action', ['invoice_revised', 'invoice_cancelled'])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->limit(50)
+            ->with('user:id,name')
+            ->get();
+
+        $counterIds = $rows->flatMap(fn (AuditLog $row) => [
+            $row->new_values['counter_id'] ?? null,
+            $row->new_values['cancelled_on_counter_id'] ?? null,
+        ])->filter()->map(fn ($id) => (int) $id)->unique()->all();
+
+        $counterCodes = Counter::query()
+            ->whereIn('id', $counterIds)
+            ->pluck('counter_code', 'id');
+
+        return $rows->map(function (AuditLog $row) use ($invoice, $counterCodes): array {
+            $new = (array) ($row->new_values ?? []);
+            $old = (array) ($row->old_values ?? []);
+            $isCancel = $row->action === 'invoice_cancelled';
+            $counterId = isset($new['counter_id']) ? (int) $new['counter_id'] : null;
+            $cancelledOn = isset($new['cancelled_on_counter_id']) ? (int) $new['cancelled_on_counter_id'] : null;
+
+            return [
+                'action' => $isCancel ? 'cancelled' : 'revised',
+                'at' => $row->created_at ? $row->created_at->toIso8601String() : null,
+                'actor' => $new['operator'] ?? $new['approved_by_name'] ?? $row->user?->name ?? null,
+                'reason' => $new['reason'] ?? null,
+                'summary' => $new['summary'] ?? null,
+                'old_total' => array_key_exists('grand_total', $old) ? (float) $old['grand_total'] : null,
+                'new_total' => array_key_exists('grand_total', $new)
+                    ? (float) $new['grand_total']
+                    : ($isCancel ? 0.0 : null),
+                'counter_code' => $counterCodes[$counterId] ?? $counterCodes[$cancelledOn] ?? $invoice->counter_code,
+                'approval_id' => isset($new['approval_id']) ? (string) $new['approval_id'] : null,
+                'approval_mode' => $new['approval_mode'] ?? null,
+            ];
+        })->all();
     }
 
     /**
@@ -1157,6 +1211,9 @@ class InvoiceController
             'customer_gstin' => 'nullable|string|max:20',
             'payment_mode' => 'nullable|string|max:40',
             'notes' => 'nullable|string|max:2000',
+            // T3.3: why the operator revised the bill. The store keeps it in the trail.
+            'reason' => 'nullable|string|max:500',
+            'operator' => 'nullable|string|max:100',
             'charges' => 'nullable|array',
             'payments' => 'nullable|array',
             'approval_token' => 'nullable|string|max:191',
@@ -1203,7 +1260,7 @@ class InvoiceController
         // PRF-003/Q9: a profile that deferred this edit is settled against the bill the
         // grant names before the revision is applied — a spent grant is the cost of an
         // edit that then fails, never an edit that went unapproved.
-        app(\App\Services\Counter\ApprovalService::class)->settle(
+        $approval = app(\App\Services\Counter\ApprovalService::class)->settle(
             (array) $request->attributes->get('counter_approvals_required', []),
             $validated['approval_token'] ?? null,
             $storeId,
@@ -1215,6 +1272,8 @@ class InvoiceController
 
         // Only what the operator changed travels; everything else keeps the value the
         // server filed. The document number is never part of an edit.
+        $beforeTotal = (float) $invoice->grand_total;
+        $beforeLines = $invoice->items->count();
         $rev = $invoice->toArray();
         unset($rev['id'], $rev['items'], $rev['payments'], $rev['charges'], $rev['customer']);
         $rev = array_merge($rev, $request->all());
@@ -1223,6 +1282,9 @@ class InvoiceController
             $rev['invoice_number'],
             $rev['document_number'],
             $rev['approval_token'],
+            // The reason belongs to the trail, not to a column of the bill.
+            $rev['reason'],
+            $rev['operator'],
             $rev['pharmacist_id'],
             $rev['pharmacist_pin']
         );
@@ -1237,6 +1299,34 @@ class InvoiceController
         }
 
         $revised = app(SyncController::class)->upsertSingleInvoice($request, $rev);
+
+        // T3.3: the revision is filed, so the store records what it changed — the money
+        // before and after as the server priced them, who approved, and why.
+        AuditLog::log(
+            'invoice_revised',
+            'Invoice',
+            (string) $revised->id,
+            ['grand_total' => $beforeTotal, 'items_count' => $beforeLines],
+            [
+                'grand_total' => (float) $revised->grand_total,
+                'items_count' => InvoiceItem::where('invoice_id', $revised->id)->count(),
+                'reason' => trim((string) ($validated['reason'] ?? '')) ?: null,
+                'summary' => sprintf(
+                    '%d line(s) filed. Total changed from ₹%.2f to ₹%.2f',
+                    InvoiceItem::where('invoice_id', $revised->id)->count(),
+                    $beforeTotal,
+                    (float) $revised->grand_total
+                ),
+                'counter_id' => (int) $counter->id,
+                'counter_code' => $counter->counter_code,
+                'operator' => trim((string) ($validated['operator'] ?? '')) ?: null,
+                'approval_id' => $approval?->id,
+                'approval_mode' => $approval?->mode,
+                'approved_by_name' => $approval?->approved_by_name,
+            ],
+            $storeId,
+            $request->user()?->id
+        );
 
         if ($pharmacist !== null) {
             PharmacistGate::record(
@@ -1282,6 +1372,8 @@ class InvoiceController
 
         $validated = $request->validate([
             'reason' => 'nullable|string|max:1000',
+            // T3.3: the cashier at the keyboard, named by the counter filing the void.
+            'operator' => 'nullable|string|max:100',
             'approval_token' => 'nullable|string|max:191',
             'pharmacist_id' => 'nullable',
             'pharmacist_pin' => 'nullable|string|max:64',
@@ -1309,7 +1401,8 @@ class InvoiceController
             $invoice,
             $reason,
             $request->user()?->id,
-            $validated['approval_token'] ?? null
+            $validated['approval_token'] ?? null,
+            trim((string) ($validated['operator'] ?? '')) ?: null
         );
 
         if ($pharmacist !== null) {

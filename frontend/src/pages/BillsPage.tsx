@@ -460,7 +460,13 @@ export const BillsPage: React.FC = () => {
   }, [selectedIndex]);
 
   const openDetailModal = async (invoice: InvoiceRecord) => {
-    const details = await invoiceManagementService.getInvoiceWithDetails(invoice.id);
+    let details: Awaited<ReturnType<typeof invoiceManagementService.getInvoiceWithDetails>>;
+    try {
+      details = await invoiceManagementService.getInvoiceWithDetails(invoice.id);
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "The store could not answer", "error");
+      return;
+    }
     if (!details) {
       showNotification("Could not load invoice details", "error");
       return;

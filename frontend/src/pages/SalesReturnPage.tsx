@@ -186,7 +186,7 @@ export const SalesReturnPage: React.FC = () => {
         await selectInvoice(details.invoice);
       }
     } catch (e) {
-      // ignore
+      showToast(e instanceof Error ? e.message : "The store could not answer", "error");
     }
   };
 
@@ -228,11 +228,15 @@ export const SalesReturnPage: React.FC = () => {
       setInvoiceSearchResults([]);
       return;
     }
-    const results = await invoiceManagementService.listInvoices({
-      searchQuery: q,
-      dateRange: "all",
-    });
-    setInvoiceSearchResults(results.filter((r) => r.status !== "cancelled").slice(0, 8));
+    try {
+      const results = await invoiceManagementService.listInvoices({
+        searchQuery: q,
+        dateRange: "all",
+      });
+      setInvoiceSearchResults(results.filter((r) => r.status !== "cancelled").slice(0, 8));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "The store could not answer", "error");
+    }
   };
 
   const handleCustomerSearch = async (q: string) => {
@@ -305,6 +309,8 @@ export const SalesReturnPage: React.FC = () => {
       });
       setInvoiceSearchResults(matches.slice(0, 20));
       setActiveInvoiceIndex(0);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "The store could not answer", "error");
     } finally {
       setCustomerInvoicesLoading(false);
     }
@@ -316,7 +322,13 @@ export const SalesReturnPage: React.FC = () => {
     setInvoiceSearchQuery(inv.invoice_number);
 
     // Load items via getInvoiceWithDetails
-    const details = await invoiceManagementService.getInvoiceWithDetails(inv.id);
+    let details: Awaited<ReturnType<typeof invoiceManagementService.getInvoiceWithDetails>>;
+    try {
+      details = await invoiceManagementService.getInvoiceWithDetails(inv.id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "The store could not answer", "error");
+      return;
+    }
     const items: InvoiceItemRecord[] = details?.items || [];
     setInvoiceItems(items);
 
