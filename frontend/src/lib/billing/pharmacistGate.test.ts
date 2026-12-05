@@ -7,7 +7,6 @@ import {
   withoutPharmacistPin,
 } from "./pharmacistGate";
 import { posCartService } from "./posCartService";
-import { cashShiftService } from "./cashShiftService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { memoryCache } from "../data/memoryCache";
@@ -218,7 +217,6 @@ describe("posCartService pharmacist hold", () => {
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
-    vi.spyOn(cashShiftService, "recordSaleTenders").mockResolvedValue(undefined as never);
 
     const saved = await posCartService.finalizeInvoice("INV-PHR-2", "Cash", {
       autoClear: false,

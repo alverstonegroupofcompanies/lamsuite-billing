@@ -10,7 +10,6 @@ import type { SaveOutcome, ServerDocument } from "../data/types";
 import type { PosCartLine } from "./posCartService";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
-import { cashShiftService } from "./cashShiftService";
 import {
   cacheServerInvoiceCharges,
   chargesFromPayload,
@@ -1131,8 +1130,8 @@ export class InvoiceManagementService {
       }
     }
 
-    // 4. Record tender in active counter shift
-    await cashShiftService.recordSaleTenders(counterId, [payment], 0);
+    // 4. The counter's drawer is not touched here. Once this receipt reaches the
+    // server's payment door, the shift the server holds counts it (T3.2/T3.3).
 
     return { success: true, newPaidAmount: newPaid, newStatus };
   }

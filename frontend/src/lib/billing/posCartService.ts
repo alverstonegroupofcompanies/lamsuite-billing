@@ -19,7 +19,6 @@ import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import type { Command } from "../data/types";
 import { parseBusinessRuleError } from "../errors/businessRuleError";
 import { billingTenderService, type PaymentTenderLine } from "./billingTenderService";
-import { cashShiftService } from "./cashShiftService";
 import { ApprovalRequiredError } from "./approvalGateService";
 import {
   PharmacistConfirmationRequiredError,
@@ -1066,8 +1065,7 @@ export class PosCartService {
       outcome.document.stockEffect as Array<{ product_id: any; batch_id: any; batch_no: string; remaining_stock: number }> | undefined,
     );
 
-    // Record tender in active counter shift
-    await cashShiftService.recordSaleTenders(activeCounterId, settled.lines, options?.cashChange || 0);
+    // The drawer is the server's: posting this bill already moved it (T3.2).
 
     // Reset Cart only if autoClear is not explicitly disabled
     if (options?.autoClear !== false) {

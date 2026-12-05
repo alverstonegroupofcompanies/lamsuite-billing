@@ -21,8 +21,9 @@ use Illuminate\Http\Request;
  * which a till can never reach.
  *
  * What the counter profile allows is decided by `counter.profile` on the route
- * (`shift.open`, `shift.close`, `pos.cash_drawer`); this controller does not
- * re-read the profile, so there is one answer and one refusal path.
+ * (`shift.open`, `shift.close`, `shift.movement`, `pos.cash_drawer`); this
+ * controller does not re-read the profile, so there is one answer and one
+ * refusal path.
  */
 class CounterShiftController
 {
@@ -47,15 +48,7 @@ class CounterShiftController
             'counter_id' => (int) $counter->id,
             'counter_code' => $counter->counter_code,
             'shift' => $open ? $this->present($open) : null,
-            'expected_cash' => $open
-                ? CounterShiftService::expectedCash([
-                    'opening_float' => (float) $open->opening_float,
-                    'cash_in' => (float) $open->cash_in,
-                    'cash_sales' => (float) $open->cash_sales,
-                    'cash_refunds' => (float) $open->cash_refunds,
-                    'cash_drops' => (float) $open->cash_drops,
-                ])
-                : null,
+            'expected_cash' => $open ? $this->shifts->liveExpectedCash($counter, $open) : null,
             'recent' => CounterShift::where('counter_id', $counter->id)
                 ->where('status', 'closed')
                 ->latest('closed_at')
@@ -99,6 +92,55 @@ class CounterShiftController
             'message' => $alreadyOpen
                 ? "Counter {$counter->counter_code} was already standing in a shift; its float is unchanged."
                 : "Shift opened with opening float ₹" . number_format((float) $shift->opening_float, 2) . '.',
+        ]);
+    }
+
+    /**
+     * A float taken in or a drop sent out against the shift standing open here.
+     * The PIN is proved before the drawer is touched, and a movement with no open
+     * shift is refused rather than silently building one.
+     */
+    public function movement(Request $request): JsonResponse
+    {
+        $counter = $this->counter($request);
+
+        if (!$counter) {
+            return $this->unclaimed();
+        }
+
+        $validated = $request->validate([
+            'pin' => 'required|string|max:8',
+            'kind' => 'required|in:cash_in,cash_drop',
+            'amount' => 'required|numeric|min:0.01',
+            'reason' => 'nullable|string|max:200',
+        ]);
+
+        $verdict = $this->pins->verify($counter, $validated['pin']);
+
+        if (!$verdict['ok']) {
+            return $this->refusal($verdict);
+        }
+
+        $shift = $this->shifts->current($counter);
+
+        if (!$shift) {
+            return response()->json([
+                'success' => false,
+                'code' => 'shift_not_open',
+                'message' => "Counter {$counter->counter_code} has no shift standing open. Open one before moving cash.",
+            ], 409);
+        }
+
+        $result = $this->shifts->recordMovement($counter, $shift, $validated);
+        $amount = number_format((float) $validated['amount'], 2);
+
+        return response()->json([
+            'success' => true,
+            'shift' => $this->present($result['shift']),
+            'expected_cash' => $result['expected_cash'],
+            'message' => $validated['kind'] === 'cash_in'
+                ? "Cash in of ₹{$amount} added to the drawer."
+                : "Drop of ₹{$amount} sent out of the drawer.",
         ]);
     }
 

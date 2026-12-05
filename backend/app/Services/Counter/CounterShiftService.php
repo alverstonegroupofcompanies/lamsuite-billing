@@ -112,6 +112,67 @@ class CounterShiftService
     }
 
     /**
+     * Money this drawer took in or sent out while the shift stood open (T3.2).
+     *
+     * A cash expense is not booked here — the expense door already writes the row
+     * the server counts at close, and taking the same money out twice would settle
+     * a drawer that is short by whatever was spent on tea.
+     *
+     * @param array{kind?: string, amount?: mixed, reason?: ?string} $input
+     * @return array{shift: CounterShift, expected_cash: float}
+     */
+    public function recordMovement(Counter $counter, CounterShift $shift, array $input): array
+    {
+        $kind = strtolower(trim((string) ($input['kind'] ?? '')));
+        $amount = self::money($input['amount'] ?? 0);
+
+        if (!in_array($kind, ['cash_in', 'cash_drop'], true)) {
+            throw new InvalidArgumentException("Only a float taken in or a drop sent out can be added to a drawer. Got '{$kind}'.");
+        }
+
+        $column = $kind === 'cash_in' ? 'cash_in' : 'cash_drops';
+        $shift->increment($column, $amount);
+        $shift = $shift->fresh();
+
+        AuditLog::log('counter_shift_movement', 'CounterShift', (string) $shift->id, null, [
+            'kind' => $kind,
+            'amount' => $amount,
+            'reason' => $input['reason'] ?? null,
+            'movement_total' => (float) $shift->{$column},
+        ], (int) $shift->store_id);
+
+        return [
+            'shift' => $shift,
+            'expected_cash' => $this->liveExpectedCash($counter, $shift),
+        ];
+    }
+
+    /**
+     * What the drawer should hold right now — the same answer the close settles
+     * against. Collected, refunded and spent come from the documents the server
+     * holds for the span the shift stood open; only a float taken in and a drop
+     * sent out come from the drawer's own reports, since no document records
+     * them. A total the till typed is never part of this number.
+     */
+    public function liveExpectedCash(Counter $counter, CounterShift $shift): float
+    {
+        $server = $this->serverTally(
+            $counter,
+            ($shift->opened_at ?? now())->toDateTimeString(),
+            now()->toDateTimeString()
+        );
+
+        return self::expectedCash([
+            'opening_float' => (float) $shift->opening_float,
+            'cash_in' => (float) $shift->cash_in,
+            'cash_drops' => (float) $shift->cash_drops,
+            'cash_sales' => $server['cash_collected'],
+            'cash_refunds' => $server['cash_refunded'],
+            'cash_expenses' => $server['cash_expenses'],
+        ]);
+    }
+
+    /**
      * The drawer a till counted while the cloud was down, recorded on the terms
      * it was counted on. The device token says which counter stood behind it and
      * `opened_via` says how the PIN was proved — at the counter against the hash

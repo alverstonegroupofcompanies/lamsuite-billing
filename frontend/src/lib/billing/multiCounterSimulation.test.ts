@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { counterSequenceService } from "../auth/counterSequenceService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
@@ -235,66 +235,71 @@ describe("Multi-Counter Concurrent Billing & Synchronization Simulation", () => 
     expect(claim2.error).toContain("already been recalled");
   });
 
-  it("calculates per-counter shifts, drawer variance, and ties out store consolidated day close perfectly", async () => {
-    const today = "2026-10-10";
+  /**
+   * T3.2: a till stands in one counter's drawer — the one its device token names —
+   * and the store-wide consolidation is arithmetic the server does over the shifts
+   * it holds (see `StoreDayCloseService` and the backend shift suite). What is
+   * proved here is that the till neither picks a counter nor keeps its own numbers.
+   */
+  it("opens, moves and closes only the drawer its own token names", async () => {
+    const calls: Array<{ url: string; body: any }> = [];
+    let shift: Record<string, unknown> | null = null;
 
-    // Counter 01 opens shift: opening float 2000
-    const shiftC1 = await cashShiftService.openShift(
-      "cntr_01",
-      "Counter 01",
-      "usr_01",
-      "Cashier 1",
-      2000,
-      "Morning Shift",
-      today
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: any, init: any) => {
+        const body = init?.body ? JSON.parse(init.body) : null;
+        calls.push({ url: String(url), body });
+        const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+
+        const answer = (payload: unknown, status = 200) =>
+          new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+
+        if (path === "/api/counter/shift/open") {
+          shift = {
+            id: 11,
+            store_id: 4,
+            counter_id: 7,
+            status: "open",
+            opening_float: Number(body.opening_float),
+            cash_in: 0,
+            cash_sales: 0,
+            digital_sales: 0,
+            cash_refunds: 0,
+            cash_drops: 0,
+            expected_cash: null,
+            opened_at: "2026-10-10T09:00:00+05:30",
+          };
+          return answer({ success: true, already_open: false, shift });
+        }
+        if (path === "/api/counter/shift/movement") {
+          shift = { ...shift!, cash_in: Number(shift!.cash_in) + Number(body.amount) };
+          return answer({ success: true, shift, expected_cash: 2500 });
+        }
+        if (path === "/api/counter/shift/close") {
+          const settled = { ...shift!, status: "closed", expected_cash: 2500, closing_cash_actual: Number(body.closing_cash_actual) };
+          return answer({ success: true, shift: settled, expected_cash: 2500, variance: Number(body.closing_cash_actual) - 2500 });
+        }
+        throw new Error(`Unfaked till shift call: ${path}`);
+      })
     );
-    // Sale on C1: 1500 Cash, 1000 UPI
-    await cashShiftService.recordSaleTender("cntr_01", "Cash", 1500);
-    await cashShiftService.recordSaleTender("cntr_01", "UPI", 1000);
-    // Cash in on C1: 500
-    await cashShiftService.recordCashMovement(shiftC1.id, "cash_in", 500, "Cash Float top-up");
 
-    // Close Shift C1: expected cash = 2000 + 1500 + 500 = 4000. Physical counted = 4000 -> variance 0
-    const closeC1 = await cashShiftService.closeShift(shiftC1.id, 4000);
-    expect(closeC1.variance).toBe(0);
+    await cashShiftService.openShift("1234", 2000, "Morning Shift");
+    await cashShiftService.recordCashMovement("1234", "cash_in", 500, "Cash Float top-up");
+    const closed = await cashShiftService.closeShift("1234", 2460, "Handover");
 
-    // Counter 02 opens shift: opening float 1000
-    const shiftC2 = await cashShiftService.openShift(
-      "cntr_02",
-      "Counter 02",
-      "usr_02",
-      "Cashier 2",
-      1000,
-      "Afternoon Shift",
-      today
-    );
-    // Sale on C2: 800 Cash, 1200 Card
-    await cashShiftService.recordSaleTender("cntr_02", "Cash", 800);
-    await cashShiftService.recordSaleTender("cntr_02", "Card", 1200);
-
-    // Close Shift C2: expected cash = 1000 + 800 = 1800. Physical counted = 1760 -> variance -40
-    const closeC2 = await cashShiftService.closeShift(shiftC2.id, 1760);
-    expect(closeC2.variance).toBe(-40);
-
-    // Store Consolidated Day Close
-    const storeClose = await cashShiftService.generateStoreConsolidatedDayClose(
-      "store_main",
-      today,
-      "usr_admin",
-      "Store Owner"
-    );
-
-    // Consolidated Tender breakdown ties out:
-    // Cash: 1500 + 800 = 2300
-    // UPI: 1000
-    // Card: 1200
-    // Gross: 4500
-    expect(storeClose.consolidated_by_tender.Cash).toBe(2300);
-    expect(storeClose.consolidated_by_tender.UPI).toBe(1000);
-    expect(storeClose.consolidated_by_tender.Card).toBe(1200);
-    expect(storeClose.consolidated_sales).toBe(4500);
-    expect(storeClose.total_cash_variance).toBe(-40);
-    expect(storeClose.counters_included).toContain("cntr_01");
-    expect(storeClose.counters_included).toContain("cntr_02");
+    expect(closed.variance).toBe(-40);
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(call.url).toContain("/api/counter/shift/");
+      // No counter, store or user is named by the till: the token already said.
+      expect(call.body).not.toHaveProperty("counter_id");
+      expect(call.body).not.toHaveProperty("counter_name");
+      expect(call.body).not.toHaveProperty("user_id");
+    }
+    // And nothing was kept on the device to reconcile later.
+    expect(await sqliteStorage.findAll("cash_shifts")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("store_day_closes")).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });

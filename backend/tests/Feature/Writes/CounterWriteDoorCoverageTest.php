@@ -60,7 +60,6 @@ class CounterWriteDoorCoverageTest extends TestCase
         'DELETE till/staff/{id}', 'POST till/staff', 'PUT till/staff/{id}',
         'POST till/staff/{id}/reset-pin', 'POST till/staff/{id}/unlock',
         'POST approvals/grant',
-        'POST counter/shift/close', 'POST counter/shift/open',
         'POST coupons/redeem', 'POST loyalty/earn', 'POST loyalty/redeem',
         'POST data-exchange/commit',
         'POST settings', 'PUT settings', 'PUT store',

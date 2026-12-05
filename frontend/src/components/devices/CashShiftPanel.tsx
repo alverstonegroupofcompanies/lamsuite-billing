@@ -1,101 +1,77 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ArrowDownCircle, ArrowUpCircle, Lock, RefreshCw, Wallet } from "lucide-react";
-import { cashShiftService, type CashShift } from "../../lib/billing/cashShiftService";
-import { storeDeviceService } from "../../lib/auth/storeDeviceService";
+import { cashShiftService, type ShiftView } from "../../lib/billing/cashShiftService";
+import { ServerRefusal } from "../../lib/data/transport";
 
 const money = (value: number | null | undefined): string =>
   `₹${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/**
+ * B8b / T3.2 — this counter's drawer, as the server counts it.
+ *
+ * The shift is keyed to the counter the device token names, so the panel never
+ * picks one; the counter's PIN is what opens and closes it, and the expected
+ * figure is the server's, taken from the bills it holds. The only numbers typed
+ * here are the float, the movements no document records and the cash counted.
+ */
 export const CashShiftPanel: React.FC = () => {
-  // B8b: the shift belongs to the counter this till claimed, not to a person.
-  const [counter, setCounter] = useState<{ id: string; name: string }>({ id: "", name: "" });
-  const [activeShift, setActiveShift] = useState<CashShift | null>(null);
+  const [view, setView] = useState<ShiftView | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [pin, setPin] = useState("");
   const [openingCash, setOpeningCash] = useState("");
   const [countedCash, setCountedCash] = useState("");
   const [closeNotes, setCloseNotes] = useState("");
-  const [movementType, setMovementType] = useState<"cash_in" | "cash_out">("cash_in");
+  const [movementType, setMovementType] = useState<"cash_in" | "cash_drop">("cash_in");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    storeDeviceService
-      .getDeviceProfile()
-      .then((profile) => {
-        if (cancelled || !profile) return;
-        setCounter({
-          id: profile.counter_id,
-          name: profile.counter_name || profile.counter_code || profile.counter_id,
-        });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const counterId = counter.id;
-  const counterName = counter.name;
+  const activeShift = view?.shift ?? null;
+  const expected = view?.expected_cash ?? null;
+  const counterName = view?.counter_code || "";
 
   const refresh = useCallback(async () => {
-    if (!counterId) {
-      setActiveShift(null);
-      setIsLoading(false);
-      return;
-    }
     setIsLoading(true);
     try {
-      const shift = await cashShiftService.getActiveShift(counterId);
-      setActiveShift(shift);
+      setView(await cashShiftService.snapshot());
+      setError(null);
     } catch (err: any) {
-      setError(err?.message || "Unable to load the active shift.");
+      setError(err instanceof ServerRefusal ? err.message : err?.message || "Unable to load this counter's drawer.");
     } finally {
       setIsLoading(false);
     }
-  }, [counterId]);
+  }, []);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const expected = useMemo(() => {
-    if (!activeShift) return 0;
-    return (
-      Number(activeShift.opening_cash || 0) +
-      Number(activeShift.cash_in || 0) -
-      Number(activeShift.cash_out || 0) +
-      Number(activeShift.payment_totals?.Cash || 0)
-    );
-  }, [activeShift]);
+  const takePin = (): string | null => {
+    if (!/^\d{4,8}$/.test(pin.trim())) {
+      setError("Enter this counter's PIN.");
+      return null;
+    }
+    return pin.trim();
+  };
 
-  const variance = useMemo(() => {
-    if (countedCash.trim() === "") return null;
-    const counted = Number(countedCash);
-    if (Number.isNaN(counted)) return null;
-    return Math.round((counted - expected) * 100) / 100;
-  }, [countedCash, expected]);
+  const settle = (message: string) => {
+    setNotice(message);
+    setPin("");
+    setError(null);
+    refresh();
+  };
 
   const handleOpenShift = async () => {
-    if (!counterId) return;
+    const entered = takePin();
+    if (!entered) return;
     setIsBusy(true);
-    setError(null);
-    setNotice(null);
     try {
-      const shift = await cashShiftService.openShift(
-        counterId,
-        counterName,
-        counterId,
-        counterName,
-        Number(openingCash || 0)
-      );
-      setActiveShift(shift);
+      const shift = await cashShiftService.openShift(entered, Number(openingCash || 0));
       setOpeningCash("");
-      setNotice(`Shift opened with ${money(shift.opening_cash)} float.`);
+      settle(`Shift opened with ${money(shift.opening_float)} float.`);
     } catch (err: any) {
       setError(err?.message || "Failed to open shift.");
     } finally {
@@ -104,26 +80,19 @@ export const CashShiftPanel: React.FC = () => {
   };
 
   const handleCloseShift = async () => {
-    if (!activeShift) return;
+    const entered = takePin();
+    if (!entered) return;
     if (countedCash.trim() === "" || Number.isNaN(Number(countedCash))) {
       setError("Enter the cash counted in the drawer.");
       return;
     }
     setIsBusy(true);
-    setError(null);
-    setNotice(null);
     try {
-      const result = await cashShiftService.closeShift(
-        activeShift.id,
-        Number(countedCash),
-        closeNotes.trim() || undefined
-      );
-      setActiveShift(null);
+      const result = await cashShiftService.closeShift(entered, Number(countedCash), closeNotes.trim() || undefined);
       setCountedCash("");
       setCloseNotes("");
-      setNotice(
-        `Shift closed. Expected ${money(result.shift.expected_cash)} · Variance ${money(result.variance)}.`
-      );
+      const agrees = result.reconciliation?.matches_server === false ? " The cloud's tally differs — check Failed saves." : "";
+      settle(`${money(result.variance)} variance against ${money(result.expected_cash)} expected.${agrees}`);
     } catch (err: any) {
       setError(err?.message || "Failed to close shift.");
     } finally {
@@ -132,34 +101,35 @@ export const CashShiftPanel: React.FC = () => {
   };
 
   const handleMovement = async () => {
-    if (!activeShift) return;
+    const entered = takePin();
+    if (!entered) return;
     const amount = Number(movementAmount);
     if (!amount || amount <= 0) {
       setError("Enter a cash amount greater than zero.");
       return;
     }
     setIsBusy(true);
-    setError(null);
-    setNotice(null);
     try {
       await cashShiftService.recordCashMovement(
-        activeShift.id,
+        entered,
         movementType,
         amount,
-        movementReason.trim() || (movementType === "cash_in" ? "Cash float in" : "Cash drop")
+        movementReason.trim() || (movementType === "cash_in" ? "Cash float in" : "Cash drop"),
       );
       setMovementAmount("");
       setMovementReason("");
-      await refresh();
-      setNotice(
-        `${movementType === "cash_in" ? "Cash in" : "Cash drop"} of ${money(amount)} recorded.`
-      );
+      settle(`${movementType === "cash_in" ? "Cash in" : "Drop"} of ${money(amount)} recorded by the server.`);
     } catch (err: any) {
       setError(err?.message || "Failed to record cash movement.");
     } finally {
       setIsBusy(false);
     }
   };
+
+  const variance =
+    expected === null || countedCash.trim() === "" || Number.isNaN(Number(countedCash))
+      ? null
+      : Math.round((Number(countedCash) - expected) * 100) / 100;
 
   const card = "rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs";
 
@@ -169,10 +139,10 @@ export const CashShiftPanel: React.FC = () => {
         <div>
           <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-2">
             <Wallet className="w-4 h-4 text-emerald-600" />
-            Cash Shift · {counterName || "No counter"}
+            Cash Shift · {counterName || "This counter"}
           </h3>
           <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-            Opening float, drawer movement and end-of-shift cash count for this counter.
+            The drawer the server holds for this workstation: its float, its own movements and the cash it booked.
           </p>
         </div>
         <button
@@ -186,9 +156,7 @@ export const CashShiftPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {error}
-        </div>
+        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
       )}
       {notice && (
         <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
@@ -196,11 +164,22 @@ export const CashShiftPanel: React.FC = () => {
         </div>
       )}
 
-      {!counterId ? (
-        <p className="mt-3 text-xs text-[var(--color-text-muted)]">
-          This terminal is not claimed to a counter yet. Claim a counter to open and close cash shifts.
-        </p>
-      ) : isLoading && !activeShift ? (
+      <div className="mt-3">
+        <label className="text-xs font-medium text-[var(--color-text-muted)]">
+          Counter PIN
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder="••••"
+            className="mt-1 block w-32 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+          />
+        </label>
+      </div>
+
+      {isLoading && !view ? (
         <p className="mt-3 text-xs text-[var(--color-text-muted)]">Loading shift…</p>
       ) : !activeShift ? (
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -223,6 +202,12 @@ export const CashShiftPanel: React.FC = () => {
           >
             {isBusy ? "Opening…" : "Open Shift"}
           </button>
+          {(view?.recent.length ?? 0) > 0 && (
+            <div className="text-[11px] text-[var(--color-text-muted)]">
+              {view!.recent.length} shift{view!.recent.length === 1 ? "" : "s"} closed here recently; the newest counted{" "}
+              {money(view!.recent[0].closing_discrepancy)} variance.
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
@@ -231,18 +216,16 @@ export const CashShiftPanel: React.FC = () => {
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Opened</div>
                 <div className="font-semibold text-[var(--color-text)]">
-                  {new Date(activeShift.opened_at).toLocaleString("en-IN")}
+                  {activeShift.opened_at ? new Date(activeShift.opened_at).toLocaleString("en-IN") : "—"}
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Opening Float</div>
-                <div className="font-semibold text-[var(--color-text)]">{money(activeShift.opening_cash)}</div>
+                <div className="font-semibold text-[var(--color-text)]">{money(activeShift.opening_float)}</div>
               </div>
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Cash Sales</div>
-                <div className="font-semibold text-[var(--color-text)]">
-                  {money(activeShift.payment_totals?.Cash || 0)}
-                </div>
+                <div className="font-semibold text-[var(--color-text)]">{money(activeShift.cash_sales)}</div>
               </div>
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Expected Drawer</div>
@@ -263,11 +246,12 @@ export const CashShiftPanel: React.FC = () => {
                 <div className="mt-1 flex items-center gap-1.5">
                   <select
                     value={movementType}
-                    onChange={(e) => setMovementType(e.target.value as "cash_in" | "cash_out")}
+                    aria-label="Cash movement kind"
+                    onChange={(e) => setMovementType(e.target.value as "cash_in" | "cash_drop")}
                     className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs text-[var(--color-text)]"
                   >
                     <option value="cash_in">Cash in</option>
-                    <option value="cash_out">Cash drop</option>
+                    <option value="cash_drop">Cash drop</option>
                   </select>
                   <input
                     type="number"
@@ -276,6 +260,7 @@ export const CashShiftPanel: React.FC = () => {
                     value={movementAmount}
                     onChange={(e) => setMovementAmount(e.target.value)}
                     placeholder="Amount"
+                    title="Cash movement amount"
                     className="w-24 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs text-[var(--color-text)]"
                   />
                   <input

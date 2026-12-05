@@ -126,8 +126,13 @@ Route::middleware(['device.auth', 'counter.profile', 'app.version'])->group(func
     // PRF-007: this counter's own drawer. The device token says which counter,
     // the PIN says a person stood at it, and no parameter names either.
     Route::get('/counter/shift', [CounterShiftController::class, 'show']);
-    Route::post('/counter/shift/open', [CounterShiftController::class, 'open'])->middleware(['billing.allowed', 'throttle:20,1,counter-shift']);
-    Route::post('/counter/shift/close', [CounterShiftController::class, 'close'])->middleware(['billing.allowed', 'throttle:20,1,counter-shift']);
+    // R3: a drawer write carries the till's command id — a retry replays the same
+    // answer instead of taking the float twice or closing a closed shift again.
+    Route::post('/counter/shift/open', [CounterShiftController::class, 'open'])->middleware(['billing.allowed', 'idempotency', 'throttle:20,1,counter-shift']);
+    Route::post('/counter/shift/close', [CounterShiftController::class, 'close'])->middleware(['billing.allowed', 'idempotency', 'throttle:20,1,counter-shift']);
+    // T3.2: the drawer's own cash in and drops live on the server's shift row, so
+    // the figure the panel shows and the figure the close settles are the same one.
+    Route::post('/counter/shift/movement', [CounterShiftController::class, 'movement'])->middleware(['billing.allowed', 'idempotency', 'throttle:30,1,counter-shift']);
     // EXP-01: money out of this counter's drawer, recorded by the drawer itself.
     Route::post('/expenses', [TillExpenseController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::post('/staff/admin-unlock', [StaffAuthController::class, 'adminUnlock'])->middleware('throttle:6,1,staff-admin-unlock');

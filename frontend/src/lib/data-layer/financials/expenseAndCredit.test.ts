@@ -2,7 +2,6 @@ import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { expenseService } from "./expenseService";
 import { customerCreditService } from "./customerCreditService";
 import { partiesStore } from "../../masters/partiesStore";
-import { cashShiftService } from "../../billing/cashShiftService";
 import { sqliteStorage } from "../../db/sqliteStorage";
 import { mastersServer } from "../../../test/mastersServer";
 
@@ -171,10 +170,13 @@ describe("ExpenseService and CustomerCreditService", () => {
     expect(updatedCustomer?.outstanding_balance).toBe(3000);
   });
 
-  it("takes a cash expense out of the drawer the counter is standing on", async () => {
-    stubExpenseServer();
-    // No device profile in the test harness, so this is the counter the till charges.
-    await cashShiftService.openShift("Counter 01", "Counter 01", "staff_exp", "Counter 01", 1000);
+  /**
+   * T3.2: an expense the server took is already a drawer movement — its row names
+   * the counter that paid it and the shift close deducts it. A till that also
+   * shortened its own copy would settle a drawer short twice.
+   */
+  it("leaves the drawer to the server that booked the expense", async () => {
+    const calls = stubExpenseServer();
 
     await expenseService.recordExpense({
       expense_head: "Refreshments & Tea",
@@ -182,25 +184,14 @@ describe("ExpenseService and CustomerCreditService", () => {
       payment_mode: "Cash",
     });
 
-    const afterCash = await cashShiftService.getActiveShift("Counter 01");
-    expect(afterCash?.cash_out).toBe(50);
-    expect(afterCash?.expected_cash).toBe(950);
-
-    // Money that did not leave the drawer is not the drawer's business.
-    await expenseService.recordExpense({
-      expense_head: "Shop Rent",
-      amount: 500,
-      payment_mode: "Bank Transfer",
-      reference_no: "NEFT-EXP-1",
-    });
-
-    const afterBank = await cashShiftService.getActiveShift("Counter 01");
-    expect(afterBank?.cash_out).toBe(50);
-    expect(afterBank?.expected_cash).toBe(950);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/expenses");
+    expect(calls[0].body).toMatchObject({ expense_head: "Refreshments & Tea", amount: 50, payment_mode: "Cash" });
+    // No device shift, and nothing keyed to one.
+    expect(await sqliteStorage.findAll("cash_shifts")).toHaveLength(0);
   });
 
   it("charges nothing when the server refuses the expense", async () => {
-    await cashShiftService.openShift("Counter 01", "Counter 01", "staff_exp", "Counter 01", 1000);
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
@@ -219,8 +210,7 @@ describe("ExpenseService and CustomerCreditService", () => {
     ).rejects.toThrow(/reference is required/i);
 
     expect(await sqliteStorage.findAll("expenses")).toHaveLength(0);
-    const shift = await cashShiftService.getActiveShift("Counter 01");
-    expect(shift?.cash_out).toBe(0);
+    expect(await sqliteStorage.findAll("cash_shifts")).toHaveLength(0);
     expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 });

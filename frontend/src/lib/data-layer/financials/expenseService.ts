@@ -6,8 +6,6 @@ import type { SaveOutcome, ServerDocument } from "../../data/types";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../../errors/businessRuleError";
 import { storeToday } from "../../dateTimeUtils";
 import { companySettingsService } from "../../settings/companySettingsService";
-import { storeDeviceService } from "../../auth/storeDeviceService";
-import { cashShiftService } from "../../billing/cashShiftService";
 
 export interface ExpenseRecord {
   id: string;
@@ -125,24 +123,9 @@ export class ExpenseService {
 
     const record = await this.mirrorExpense(key, document, input.created_by);
 
-    // EXP-01: the drawer this till is standing at only pays out once the server has
-    // taken the expense, so an unanswered write never shortens the shift on its own.
-    if (String(record.payment_mode).toLowerCase().includes("cash")) {
-      try {
-        const profile = await storeDeviceService.getDeviceProfile();
-        const shift = await cashShiftService.getActiveShift(profile?.counter_id || "Counter 01");
-        if (shift) {
-          await cashShiftService.recordCashMovement(
-            shift.id,
-            "cash_out",
-            record.amount,
-            `Expense: ${record.expense_head}`
-          );
-        }
-      } catch (_) {
-        // No open shift to charge: the expense still stands on the server.
-      }
-    }
+    // EXP-01/T3.2: the expense row the server just took IS the drawer movement.
+    // Its shift close deducts every cash expense booked at this counter, so the
+    // till does not shorten the drawer a second time.
 
     return record;
   }

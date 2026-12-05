@@ -74,6 +74,9 @@ final class CounterActionRegistry
         'salesperson.view' => ['control' => 'modules', 'module' => 'pos'],
         'shift.open' => ['control' => 'cash_drawer', 'module' => 'pos'],
         'shift.close' => ['control' => 'cash_drawer', 'module' => 'pos'],
+        // T3.2: taking a float in and sending a drop out are the same drawer the
+        // owner already chose to open at this counter.
+        'shift.movement' => ['control' => 'cash_drawer', 'module' => 'pos'],
         // EXP-01: an expense is money out of the drawer, so it answers to the
         // same control that lets a counter open and close that drawer, and to
         // the Expenses screen itself.
@@ -136,6 +139,7 @@ final class CounterActionRegistry
         'GET counter/shift' => ['action' => 'pos.cash_drawer'],
         'POST counter/shift/open' => ['action' => 'shift.open'],
         'POST counter/shift/close' => ['action' => 'shift.close'],
+        'POST counter/shift/movement' => ['action' => 'shift.movement'],
         'POST expenses' => ['action' => 'expense.create'],
         'POST stores/day-close' => ['action' => 'day_close.run'],
 

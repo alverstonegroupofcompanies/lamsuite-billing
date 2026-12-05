@@ -5,7 +5,6 @@ import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeDeviceService } from "../auth/storeDeviceService";
 import { storeRegistryService } from "../auth/storeRegistryService";
-import { cashShiftService } from "./cashShiftService";
 import { ApprovalRequiredError, requestApprovalGrant } from "./approvalGateService";
 import { parseBusinessRuleError } from "../errors/businessRuleError";
 import { memoryCache } from "../data/memoryCache";
@@ -203,7 +202,6 @@ describe("Approval gate (APR-003..010)", () => {
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
-    vi.spyOn(cashShiftService, "recordSaleTenders").mockResolvedValue(undefined as never);
 
     const result = await posCartService.finalizeInvoice("INV-APR-2", "Cash", {
       autoClear: false,
