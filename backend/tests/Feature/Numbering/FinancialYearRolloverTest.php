@@ -41,17 +41,17 @@ class FinancialYearRolloverTest extends TestCase
         $allocation = $this->allocate('2026-03-31');
 
         $this->assertSame('2025-26', $allocation->financialYear);
-        $this->assertSame('INV/2025-26/0001', $allocation->number);
+        $this->assertSame('INV/2526/000001', $allocation->number);
     }
 
     public function test_april_first_starts_the_new_series_at_one(): void
     {
-        $this->assertSame('INV/2025-26/0001', $this->allocate('2026-03-31')->number);
+        $this->assertSame('INV/2526/000001', $this->allocate('2026-03-31')->number);
 
         $april = $this->allocate('2026-04-01');
 
         $this->assertSame('2026-27', $april->financialYear);
-        $this->assertSame('INV/2026-27/0001', $april->number);
+        $this->assertSame('INV/2627/000001', $april->number);
         $this->assertSame(1, $april->serial);
     }
 

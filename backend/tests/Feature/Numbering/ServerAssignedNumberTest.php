@@ -150,6 +150,6 @@ class ServerAssignedNumberTest extends TestCase
                 ]],
             ])->assertStatus(201);
 
-        $this->assertStringEndsWith('/0001', (string) $res->json('invoice.invoice_number'));
+        $this->assertStringEndsWith('/000001', (string) $res->json('invoice.invoice_number'));
     }
 }

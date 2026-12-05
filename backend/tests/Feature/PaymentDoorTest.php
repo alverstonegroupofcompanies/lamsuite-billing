@@ -67,7 +67,7 @@ class PaymentDoorTest extends TestCase
             ->assertCreated();
 
         $number = (string) $res->json('payment.document_number');
-        $this->assertMatchesRegularExpression('#^RCP/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^RCT/\d{4}/000001$#', $number);
 
         $payment = CustomerPayment::firstOrFail();
         $this->assertSame($number, $payment->document_number);
@@ -95,7 +95,7 @@ class PaymentDoorTest extends TestCase
             ->assertCreated();
 
         $number = (string) $res->json('payment.document_number');
-        $this->assertMatchesRegularExpression('#^PAY/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^PAY/\d{4}/000001$#', $number);
 
         $payment = SupplierPayment::firstOrFail();
         $this->assertSame($number, $payment->document_number);

@@ -14,7 +14,8 @@ return [
     // DOC-006: the default financial-year start, overridable per store.
     'financial_year_start' => env('NUMBERING_FY_START', '04-01'),
 
-    'default_padding' => 4,
+    // Q12: INV/2627/000123 — 15 characters up to serial 999999.
+    'default_padding' => 6,
 
     // T2.2: how long a write may hold its key before the status read and the
     // reaper are allowed to settle it from the document's existence.

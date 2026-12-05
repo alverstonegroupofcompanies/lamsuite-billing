@@ -187,7 +187,7 @@ class WriteResolutionTest extends TestCase
 
         $retry = $this->bill('res-stalled');
         $retry->assertStatus(201);
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $retry->json('invoice.invoice_number'));
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $retry->json('invoice.invoice_number'));
 
         $this->assertSame(1, Invoice::count());
         $this->assertEquals(9.0, (float) $this->batch->fresh()->stock_qty);

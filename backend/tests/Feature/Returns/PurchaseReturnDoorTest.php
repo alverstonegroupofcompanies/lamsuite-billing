@@ -76,7 +76,7 @@ class PurchaseReturnDoorTest extends TestCase
             'store_id' => $this->store->id,
             'supplier_id' => $this->supplier->id,
             'supplier_name' => $this->supplier->name,
-            'document_number' => 'PUR/2026-27/0001',
+            'document_number' => 'PUR/2627/000001',
             'invoice_number' => 'SUP-BILL-101',
             'supplier_invoice_no' => 'SUP-BILL-101',
             'invoice_date' => now()->toDateString(),
@@ -126,7 +126,7 @@ class PurchaseReturnDoorTest extends TestCase
             ->postJson('/api/returns/purchase', $this->returnPayload())
             ->assertCreated();
 
-        $this->assertMatchesRegularExpression('#^DN/\d{4}-\d{2}/0001$#', (string) $res->json('return_number'));
+        $this->assertMatchesRegularExpression('#^PRN/\d{4}/000001$#', (string) $res->json('return_number'));
 
         $note = Purchase::where('module_key', 'purchase_return')->firstOrFail();
         $this->assertSame($res->json('return_number'), $note->invoice_number);
@@ -172,7 +172,7 @@ class PurchaseReturnDoorTest extends TestCase
             ]))
             ->assertCreated();
 
-        $this->assertMatchesRegularExpression('#^DN/\d{4}-\d{2}/0002$#', (string) $second->json('return_number'));
+        $this->assertMatchesRegularExpression('#^PRN/\d{4}/000002$#', (string) $second->json('return_number'));
     }
 
     public function test_an_unknown_original_bill_is_refused(): void
@@ -208,7 +208,7 @@ class PurchaseReturnDoorTest extends TestCase
         $next = $this->withHeader('X-Store-Id', $this->store->id)
             ->postJson('/api/returns/purchase', $this->returnPayload())
             ->assertCreated();
-        $this->assertMatchesRegularExpression('#^DN/\d{4}-\d{2}/0001$#', (string) $next->json('return_number'));
+        $this->assertMatchesRegularExpression('#^PRN/\d{4}/000001$#', (string) $next->json('return_number'));
     }
 
     public function test_a_till_retry_with_the_same_external_id_returns_the_same_note(): void

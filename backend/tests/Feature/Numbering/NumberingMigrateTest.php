@@ -121,7 +121,7 @@ class NumberingMigrateTest extends TestCase
         $this->assertNotNull($sequence);
         $this->assertSame(1002, (int) $sequence->start_number);
         $this->assertSame(1002, (int) $sequence->next_number);
-        $this->assertSame('INV/2026-27/', $sequence->prefix);
+        $this->assertSame('INV/2627/', $sequence->prefix);
 
         $this->invoice('INV-0400', '2026-11-25');
 
@@ -183,7 +183,7 @@ class NumberingMigrateTest extends TestCase
             ->reserve((int) $this->store->id, 'sales_invoice', '2026-12-01'));
 
         $this->assertSame(1000, $allocation->serial);
-        $this->assertSame('INV/2026-27/1000', $allocation->number);
+        $this->assertSame('INV/2627/001000', $allocation->number);
 
         $this->assertFalse((bool) DB::table('document_numbers')->where('serial', 1000)->value('legacy'));
     }

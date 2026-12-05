@@ -191,9 +191,9 @@ class CounterSeriesIntakeTest extends TestCase
 
         // DOC-001: the store owns the series; the counter is a recording on the
         // bill, never a split in the sequence.
-        $this->assertSame("INV/{$fy}/0001", $a1);
-        $this->assertSame("INV/{$fy}/0002", $b1);
-        $this->assertSame("INV/{$fy}/0003", $a2);
+        $this->assertSame($this->docNo('INV', $fy, 1), $a1);
+        $this->assertSame($this->docNo('INV', $fy, 2), $b1);
+        $this->assertSame($this->docNo('INV', $fy, 3), $a2);
         $this->assertSame(3, Invoice::count());
         $this->assertSame('C02', Invoice::where('invoice_number', $b1)->value('counter_code'));
     }
@@ -208,11 +208,11 @@ class CounterSeriesIntakeTest extends TestCase
             $this->offlineBill('offline_inv_temp_1', 'TEMP-C01-4821')
         )->assertOk();
 
-        $this->assertSame("INV/{$fy}/0001", $res->json('renumbered.0.to'));
+        $this->assertSame($this->docNo('INV', $fy, 1), $res->json('renumbered.0.to'));
         $this->assertSame('TEMP-C01-4821', $res->json('renumbered.0.from'));
 
         $invoice = Invoice::where('external_id', 'offline_inv_temp_1')->firstOrFail();
-        $this->assertSame("INV/{$fy}/0001", $invoice->invoice_number);
+        $this->assertSame($this->docNo('INV', $fy, 1), $invoice->invoice_number);
         $this->assertSame(0, Invoice::where('invoice_number', 'like', 'TEMP-%')->count());
         $this->assertSame(0, CounterSequence::where('counter_id', $invoice->counter_id)->count());
     }
@@ -234,7 +234,7 @@ class CounterSeriesIntakeTest extends TestCase
         // The till still holds its queue entry and pushes it a second time; the
         // document must not be renumbered or duplicated by that retry.
         $this->assertSame(1, Invoice::where('external_id', 'offline_inv_temp_2')->count());
-        $this->assertSame("INV/{$fy}/0001", Invoice::where('external_id', 'offline_inv_temp_2')->value('invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 1), Invoice::where('external_id', 'offline_inv_temp_2')->value('invoice_number'));
         $this->assertEmpty($again->json('renumbered'), 'a retry has nothing new to name');
     }
 
@@ -256,7 +256,7 @@ class CounterSeriesIntakeTest extends TestCase
         $this->assertSame(0, CounterSequence::where('counter_id', $claimed['counter']->id)->count());
 
         $next = $this->bill($store, $fixture, 'C01')->assertStatus(201)->json('invoice.invoice_number');
-        $this->assertSame("INV/{$fy}/0001", $next, 'the store series is where the book continues');
+        $this->assertSame($this->docNo('INV', $fy, 1), $next, 'the store series is where the book continues');
     }
 
     public function test_a_number_another_document_already_answers_to_is_replaced(): void
@@ -279,7 +279,7 @@ class CounterSeriesIntakeTest extends TestCase
 
         $this->assertSame(2, Invoice::where('store_id', $store->id)->count());
         $this->assertSame('C01-INV-1001', Invoice::where('external_id', 'first_owner_of_number')->value('invoice_number'));
-        $this->assertSame("INV/{$fy}/0001", Invoice::where('external_id', 'second_owner_of_number')->value('invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 1), Invoice::where('external_id', 'second_owner_of_number')->value('invoice_number'));
         $this->assertSame(1, Invoice::where('invoice_number', 'C01-INV-1001')->count());
     }
 
@@ -291,10 +291,10 @@ class CounterSeriesIntakeTest extends TestCase
         $fy = $this->financialYearOf($store);
 
         $first = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'C01-INV-1001'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0001", $first->json('invoice.invoice_number'), 'the book number is the server\'s, not the screen\'s');
+        $this->assertSame($this->docNo('INV', $fy, 1), $first->json('invoice.invoice_number'), 'the book number is the server\'s, not the screen\'s');
 
         $second = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'C01-INV-1002'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0002", $second->json('invoice.invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 2), $second->json('invoice.invoice_number'));
     }
 
     public function test_every_client_number_is_replaced_by_the_store_series(): void
@@ -306,10 +306,10 @@ class CounterSeriesIntakeTest extends TestCase
         $fy = $this->financialYearOf($store);
 
         $borrowed = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'C02-INV-1001'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0001", $borrowed->json('invoice.invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 1), $borrowed->json('invoice.invoice_number'));
 
         $legacy = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'INV-8301'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0002", $legacy->json('invoice.invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 2), $legacy->json('invoice.invoice_number'));
 
         $this->assertSame(0, Invoice::whereIn('invoice_number', ['C02-INV-1001', 'INV-8301'])->count());
     }
@@ -322,13 +322,13 @@ class CounterSeriesIntakeTest extends TestCase
         $fy = $this->financialYearOf($store);
 
         $first = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'C01-INV-1001'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0001", $first->json('invoice.invoice_number'));
+        $this->assertSame($this->docNo('INV', $fy, 1), $first->json('invoice.invoice_number'));
 
         // A stale screen offers the same header again: the bill still takes the
         // next serial, never the same number twice.
         $second = $this->bill($store, $fixture, 'C01', ['invoice_number' => 'C01-INV-1001'])->assertStatus(201);
-        $this->assertSame("INV/{$fy}/0002", $second->json('invoice.invoice_number'));
-        $this->assertSame(1, Invoice::where('store_id', $store->id)->where('invoice_number', "INV/{$fy}/0001")->count());
+        $this->assertSame($this->docNo('INV', $fy, 2), $second->json('invoice.invoice_number'));
+        $this->assertSame(1, Invoice::where('store_id', $store->id)->where('invoice_number', $this->docNo('INV', $fy, 1))->count());
         $this->assertSame(2, Invoice::count());
     }
 
@@ -344,7 +344,7 @@ class CounterSeriesIntakeTest extends TestCase
         $invoice = Invoice::firstOrFail();
         $this->assertSame($claimed['counter']->id, (int) $invoice->counter_id);
         $this->assertSame('C01', $invoice->counter_code);
-        $this->assertSame("INV/{$fy}/0001", $invoice->invoice_number);
+        $this->assertSame($this->docNo('INV', $fy, 1), $invoice->invoice_number);
     }
 
     public function test_a_sales_return_offline_is_filed_under_the_store_credit_note_series(): void
@@ -370,7 +370,7 @@ class CounterSeriesIntakeTest extends TestCase
         ])->assertOk();
 
         $row = Invoice::where('external_id', 'offline_sr_temp')->firstOrFail();
-        $this->assertSame("CN/{$fy}/0001", $row->invoice_number);
+        $this->assertSame($this->docNo('SRN', $fy, 1), $row->invoice_number);
         $this->assertStringNotContainsString('TEMP', $row->invoice_number);
     }
 
@@ -406,9 +406,9 @@ class CounterSeriesIntakeTest extends TestCase
         ])->assertOk();
 
         $this->assertSame('TEMP-C01-PUR-1188', $pushedPurchase->json('renumbered.0.from'));
-        $this->assertSame("PUR/2026-27/0001", $pushedPurchase->json('renumbered.0.to'));
+        $this->assertSame("PUR/2627/000001", $pushedPurchase->json('renumbered.0.to'));
         $this->assertSame('purchase_bill', $pushedPurchase->json('renumbered.0.doc_type'));
-        $this->assertSame("PUR/2026-27/0001", Purchase::where('store_id', $store->id)->value('invoice_number'));
+        $this->assertSame("PUR/2627/000001", Purchase::where('store_id', $store->id)->value('invoice_number'));
 
         $destination = $this->store('SEQ17B');
         $pushedTransfer = $this->push($claimed['token'], '/api/sync/push/transfers', [
@@ -423,13 +423,13 @@ class CounterSeriesIntakeTest extends TestCase
         ])->assertOk();
 
         $this->assertSame(
-            [['from' => 'TEMP-C01-TRF-4477', 'to' => "TRF/{$fy}/0001", 'doc_type' => 'stock_transfer']],
+            [['from' => 'TEMP-C01-TRF-4477', 'to' => $this->docNo('TRF', $fy, 1), 'doc_type' => 'stock_transfer']],
             array_map(
                 fn (array $row) => array_intersect_key($row, ['from' => 1, 'to' => 1, 'doc_type' => 1]),
                 $pushedTransfer->json('renumbered')
             )
         );
-        $this->assertSame("TRF/{$fy}/0001", StockTransfer::where('from_store_id', $store->id)->value('transfer_number'));
+        $this->assertSame($this->docNo('TRF', $fy, 1), StockTransfer::where('from_store_id', $store->id)->value('transfer_number'));
     }
 
     public function test_the_intake_leaves_the_series_it_numbers_without_holes(): void
@@ -443,7 +443,7 @@ class CounterSeriesIntakeTest extends TestCase
             $this->offlineBill('gap_inv_2', 'TEMP-C01-2')
         )->assertOk();
 
-        $this->assertSame(["INV/{$fy}/0001", "INV/{$fy}/0002"], Invoice::orderBy('id')->pluck('invoice_number')->all());
+        $this->assertSame([$this->docNo('INV', $fy, 1), $this->docNo('INV', $fy, 2)], Invoice::orderBy('id')->pluck('invoice_number')->all());
 
         foreach ($this->seriesReport($store->id) as $row) {
             $this->assertSame([], $row['missing'], $row['doc_type']);

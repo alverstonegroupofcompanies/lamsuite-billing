@@ -81,7 +81,7 @@ class NumberingDryRunTest extends TestCase
         $this->assertSame(3, $row['documents']);
         $this->assertSame(1001, $row['highest_serial']);
         $this->assertSame(1002, $row['proposed_start']);
-        $this->assertSame('INV/2026-27/', $row['prefix']);
+        $this->assertSame('INV/2627/', $row['prefix']);
         $this->assertSame([], $row['duplicates']);
     }
 

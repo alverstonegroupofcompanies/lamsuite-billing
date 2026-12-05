@@ -60,11 +60,34 @@ class NumberFormatterTest extends TestCase
     {
         $formatter = new NumberFormatter();
 
-        $fits = $formatter->preview('INV/{FY}/', '2026-27', 4, true, 1);
-        $this->assertSame('INV/2026-27/0001', $fits['number']);
+        $fits = $formatter->preview('INV/{FY}/', '2026-27', 6, true, 1);
+        $this->assertSame('INV/2627/000001', $fits['number']);
         $this->assertTrue($fits['fits']);
 
-        $doesNotFit = $formatter->preview('LONG-PREFIX-{FY}-', '2026-27', 4, true, 1);
+        $doesNotFit = $formatter->preview('LONG-PREFIX-{FY}-', '2026-27', 6, true, 1);
         $this->assertFalse($doesNotFit['fits']);
+    }
+
+    /** Q12 (CR 2026-12-05): {FY} is the compact year, {FY_LONG} the long one. */
+    public function test_the_year_tokens_render_short_and_long(): void
+    {
+        $formatter = new NumberFormatter();
+
+        $this->assertSame('INV/2526/', $formatter->renderPrefix('INV/{FY}/', '2025-26'));
+        $this->assertSame('INV/2025-26/', $formatter->renderPrefix('INV/{FY_LONG}/', '2025-26'));
+        $this->assertSame('CASH-', $formatter->renderPrefix('CASH-', '2025-26'));
+        $this->assertSame('9900', NumberFormatter::shortYear('2099-00'));
+    }
+
+    /** Q12: the default shape keeps every serial a store can reach inside 16 characters. */
+    public function test_the_default_shape_fits_a_million_documents(): void
+    {
+        $formatter = new NumberFormatter();
+        $prefix = $formatter->renderPrefix('PRN/{FY}/', '2026-27');
+
+        $largest = $formatter->render($prefix, 999999, 6, true);
+        $this->assertSame('PRN/2627/999999', $largest);
+        $formatter->assertLength($largest);
+        $this->assertSame(15, strlen($largest));
     }
 }

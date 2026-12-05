@@ -93,7 +93,7 @@ class OnlineFirstBillingTest extends TestCase
             ]);
 
         $invNumber = $response->json('invoice.invoice_number');
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $invNumber);
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $invNumber);
 
         // Verify remaining stock is 8
         $this->assertEquals(8, $this->batch->fresh()->stock_qty);
@@ -407,7 +407,7 @@ class OnlineFirstBillingTest extends TestCase
             ]);
 
         $response->assertStatus(201);
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $response->json('invoice.invoice_number'));
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $response->json('invoice.invoice_number'));
         $this->assertArrayNotHasKey('temp_mapped_from', $response->json());
     }
 

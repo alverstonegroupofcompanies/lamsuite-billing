@@ -14,6 +14,21 @@ abstract class TestCase extends BaseTestCase
      */
     protected bool $autoIdempotencyKey = true;
 
+    /**
+     * Q12 (CR 2026-12-05): the number the store series prints by default for a
+     * document type tail and a financial year, e.g. docNo('INV', '2026-27', 1)
+     * is INV/2627/000001.
+     */
+    protected function docNo(string $tail, string $financialYear, int $serial): string
+    {
+        return $this->docPrefix($tail, $financialYear) . str_pad((string) $serial, 6, '0', STR_PAD_LEFT);
+    }
+
+    protected function docPrefix(string $tail, string $financialYear): string
+    {
+        return $tail . '/' . \App\Services\DocumentNumbering\NumberFormatter::shortYear($financialYear) . '/';
+    }
+
     public function json($method, $uri, array $data = [], array $headers = [], $options = 0)
     {
         if ($this->autoIdempotencyKey && !in_array(strtoupper($method), ['GET', 'HEAD', 'OPTIONS'], true)) {

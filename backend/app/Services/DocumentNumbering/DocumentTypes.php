@@ -11,36 +11,46 @@ final class DocumentTypes
 {
     public const SALES_INVOICE = 'sales_invoice';
     public const SALES_RETURN = 'sales_return';
+    public const CUSTOMER_DEBIT_NOTE = 'customer_debit_note';
     public const PURCHASE_BILL = 'purchase_bill';
     public const PURCHASE_RETURN = 'purchase_return';
     public const QUOTATION = 'quotation';
+    public const PURCHASE_ORDER = 'purchase_order';
     public const CUSTOMER_RECEIPT = 'customer_receipt';
     public const SUPPLIER_PAYMENT = 'supplier_payment';
     public const STOCK_ADJUSTMENT = 'stock_adjustment';
     public const STOCK_TRANSFER = 'stock_transfer';
+    public const EXPENSE = 'expense';
 
     public const ALL = [
         self::SALES_INVOICE,
         self::SALES_RETURN,
+        self::CUSTOMER_DEBIT_NOTE,
         self::PURCHASE_BILL,
         self::PURCHASE_RETURN,
         self::QUOTATION,
+        self::PURCHASE_ORDER,
         self::CUSTOMER_RECEIPT,
         self::SUPPLIER_PAYMENT,
         self::STOCK_ADJUSTMENT,
         self::STOCK_TRANSFER,
+        self::EXPENSE,
     ];
 
+    /** Q12 (CR 2026-12-05): default prefix tails, e.g. INV/2627/000123. */
     public const TAILS = [
         self::SALES_INVOICE => 'INV',
-        self::SALES_RETURN => 'CN',
+        self::SALES_RETURN => 'SRN',
+        self::CUSTOMER_DEBIT_NOTE => 'CDN',
         self::PURCHASE_BILL => 'PUR',
-        self::PURCHASE_RETURN => 'DN',
+        self::PURCHASE_RETURN => 'PRN',
         self::QUOTATION => 'QUO',
-        self::CUSTOMER_RECEIPT => 'RCP',
+        self::PURCHASE_ORDER => 'PO',
+        self::CUSTOMER_RECEIPT => 'RCT',
         self::SUPPLIER_PAYMENT => 'PAY',
         self::STOCK_ADJUSTMENT => 'ADJ',
         self::STOCK_TRANSFER => 'TRF',
+        self::EXPENSE => 'EXP',
     ];
 
     /** Names the field, older builds and print templates use. */
@@ -68,6 +78,11 @@ final class DocumentTypes
         'adjustment' => self::STOCK_ADJUSTMENT,
         'stock-adjustment' => self::STOCK_ADJUSTMENT,
         'transfer' => self::STOCK_TRANSFER,
+        'customer-debit-note' => self::CUSTOMER_DEBIT_NOTE,
+        'sales_debit_note' => self::CUSTOMER_DEBIT_NOTE,
+        'purchase-order' => self::PURCHASE_ORDER,
+        'po' => self::PURCHASE_ORDER,
+        'expense_voucher' => self::EXPENSE,
         'stock-transfer' => self::STOCK_TRANSFER,
     ];
 

@@ -136,8 +136,8 @@ class NoCounterSeriesScanTest extends TestCase
 
         $this->assertArrayNotHasKey('sequences', $claim);
         $fromClaim = $this->invoiceSeries($claim['numbering']['items']);
-        $this->assertSame("INV/{$fy}/", $fromClaim['prefix']);
-        $this->assertSame("INV/{$fy}/0001", $fromClaim['next_number']);
+        $this->assertSame($this->docPrefix('INV', $fy), $fromClaim['prefix']);
+        $this->assertSame($this->docNo('INV', $fy, 1), $fromClaim['next_number']);
         $this->assertSame($fy, $fromClaim['financial_year']);
         $this->assertFalse($fromClaim['locked']);
 
@@ -169,7 +169,7 @@ class NoCounterSeriesScanTest extends TestCase
                 $this->getJson('/api/numbering/series', ['X-Device-Token' => $token])->assertOk()->json('items')
             );
 
-            $this->assertSame("INV/{$fy}/0002", $row['next_number']);
+            $this->assertSame($this->docNo('INV', $fy, 2), $row['next_number']);
             $this->assertTrue($row['locked'], 'a series that issued a number is locked');
         }
     }
@@ -202,7 +202,7 @@ class NoCounterSeriesScanTest extends TestCase
         ], ['X-Device-Token' => $token])->assertOk();
 
         $this->assertSame(
-            "INV/{$fy}/0001",
+            $this->docNo('INV', $fy, 1),
             DB::table('invoices')->where('external_id', 'straggler_inv_1')->value('invoice_number')
         );
         $this->assertSame(0, DB::table('counter_sequences')->count());

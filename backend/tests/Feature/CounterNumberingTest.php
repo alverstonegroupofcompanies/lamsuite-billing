@@ -169,7 +169,7 @@ class CounterNumberingTest extends TestCase
         $this->bill($store, $fixture, 'C01', [
             'external_id' => 'shown_inv_1042',
             'invoice_number' => 'C01-INV-01042',
-        ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', "INV/{$fy}/0001");
+        ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', $this->docNo('INV', $fy, 1));
 
         $this->assertSame($seriesBefore, CounterSequence::query()
             ->where('counter_id', $claimed['counter']->id)
@@ -178,7 +178,7 @@ class CounterNumberingTest extends TestCase
 
         $this->bill($store, $fixture, 'C01')
             ->assertStatus(201)
-            ->assertJsonPath('invoice.invoice_number', "INV/{$fy}/0002");
+            ->assertJsonPath('invoice.invoice_number', $this->docNo('INV', $fy, 2));
     }
 
     public function test_a_repeated_client_number_never_duplicates_a_serial(): void
@@ -196,7 +196,7 @@ class CounterNumberingTest extends TestCase
             ->assertStatus(201)
             ->json('invoice.invoice_number');
 
-        $this->assertSame("INV/{$fy}/0002", $second);
+        $this->assertSame($this->docNo('INV', $fy, 2), $second);
         $this->assertSame(0, Invoice::where('store_id', $store->id)->where('invoice_number', 'C01-INV-1050')->count());
         $this->assertSame(2, Invoice::query()->count());
     }

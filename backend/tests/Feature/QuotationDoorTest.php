@@ -86,7 +86,7 @@ class QuotationDoorTest extends TestCase
             ->assertOk();
 
         $issuedNumber = (string) $issued->json('quotation.invoice_number');
-        $this->assertMatchesRegularExpression('#^QUO/\d{4}-\d{2}/0001$#', $issuedNumber);
+        $this->assertMatchesRegularExpression('#^QUO/\d{4}/000001$#', $issuedNumber);
 
         $registry = DB::table('document_numbers')
             ->where('store_id', $this->store->id)
@@ -102,7 +102,7 @@ class QuotationDoorTest extends TestCase
     {
         $created = $this->admin()->postJson('/api/admin/quotations', $this->payload())->assertCreated();
         $number = (string) $created->json('quotation.invoice_number');
-        $this->assertMatchesRegularExpression('#^QUO/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^QUO/\d{4}/000001$#', $number);
 
         $edited = $this->admin()->putJson('/api/admin/quotations/' . $created->json('quotation.id'), $this->payload([
             'items' => [['product_name' => 'Estimate Widget', 'qty' => 3, 'unit_price' => 100, 'gst_percent' => 18]],
@@ -120,7 +120,7 @@ class QuotationDoorTest extends TestCase
             ->assertCreated();
 
         $invoiceNumber = (string) $convert->json('invoice.invoice_number');
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $invoiceNumber);
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $invoiceNumber);
 
         $invoice = Invoice::where('module_key', 'invoice')->firstOrFail();
         $this->assertSame($invoiceNumber, $invoice->invoice_number);

@@ -76,7 +76,7 @@ class CanonicalReplyTest extends TestCase
             ])->assertStatus(201);
 
         $number = (string) $res->json('invoice.invoice_number');
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $number);
         $this->assertNotSame('TILL/FAKE/0009', $number);
 
         $invoice = Invoice::firstOrFail();
@@ -97,7 +97,7 @@ class CanonicalReplyTest extends TestCase
         $this->withHeader('X-Store-Id', (string) $this->store->id)
             ->postJson('/api/invoices', [
                 'counter_code' => 'C01',
-                'invoice_number' => 'INV/2026-27/0042',
+                'invoice_number' => 'INV/2627/000042',
                 'customer_name' => 'Walk-in Customer',
                 'payment_mode' => 'Cash',
                 'items' => [[
@@ -107,7 +107,7 @@ class CanonicalReplyTest extends TestCase
                     'unit_price' => 50.00,
                     'gst_percent' => 12.00,
                 ]],
-            ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', fn ($n) => str_ends_with($n, '/0001'));
+            ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', fn ($n) => str_ends_with($n, '/000001'));
 
         $second = $this->withHeader('X-Store-Id', (string) $this->store->id)
             ->postJson('/api/invoices', [
@@ -123,7 +123,7 @@ class CanonicalReplyTest extends TestCase
                 ]],
             ])->assertStatus(201);
 
-        $this->assertStringEndsWith('/0002', (string) $second->json('invoice.invoice_number'));
-        $this->assertSame(0, Invoice::where('invoice_number', 'INV/2026-27/0042')->count());
+        $this->assertStringEndsWith('/000002', (string) $second->json('invoice.invoice_number'));
+        $this->assertSame(0, Invoice::where('invoice_number', 'INV/2627/000042')->count());
     }
 }

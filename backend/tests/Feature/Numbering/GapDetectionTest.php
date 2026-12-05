@@ -71,7 +71,7 @@ class GapDetectionTest extends TestCase
 
         $this->assertSame([1], $report[0]['missing']);
         $this->artisan('numbering:gaps', ['--store' => $this->store->id])->assertExitCode(1);
-        $this->assertSame('INV/2026-27/0002', $second->number);
+        $this->assertSame('INV/2627/000002', $second->number);
     }
 
     public function test_the_command_reports_json(): void

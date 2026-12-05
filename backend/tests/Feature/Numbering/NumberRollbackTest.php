@@ -69,6 +69,6 @@ class NumberRollbackTest extends TestCase
             fn () => app(NumberAllocator::class)->reserve($this->store->id, 'sales_invoice', '2026-05-10')
         );
 
-        $this->assertSame('INV/2026-27/0001', $allocation->number);
+        $this->assertSame('INV/2627/000001', $allocation->number);
     }
 }

@@ -11,7 +11,7 @@ use App\Models\CompanySetting;
  *
  * Stored shape:
  *   { "financial_year_start": "04-01",
- *     "series": { "sales_invoice": { "prefix": "INV/{FY}/", "padding": 4,
+ *     "series": { "sales_invoice": { "prefix": "INV/{FY}/", "padding": 6,
  *                                    "pad_zeros": true, "start": 1 } } }
  */
 class NumberingSettings
@@ -60,7 +60,7 @@ class NumberingSettings
 
         return $all['series'][$docType] ?? [
             'prefix' => DocumentTypes::defaultPrefixTemplate($docType),
-            'padding' => (int) config('numbering.default_padding', 4),
+            'padding' => (int) config('numbering.default_padding', 6),
             'pad_zeros' => true,
             'start' => 1,
         ];
@@ -76,7 +76,7 @@ class NumberingSettings
     {
         $template = $this->series($storeId, $docType)['prefix'];
 
-        return str_replace('{FY}', $financialYear, $template);
+        return (new NumberFormatter())->renderPrefix($template, $financialYear);
     }
 
     private function normalize(array $raw, array $legacy): array
@@ -104,7 +104,7 @@ class NumberingSettings
 
             $series[$type] = [
                 'prefix' => $prefix ?: DocumentTypes::defaultPrefixTemplate($type),
-                'padding' => is_numeric($padding) && (int) $padding > 0 ? (int) $padding : (int) config('numbering.default_padding', 4),
+                'padding' => is_numeric($padding) && (int) $padding > 0 ? (int) $padding : (int) config('numbering.default_padding', 6),
                 'pad_zeros' => $padZeros === null ? true : filter_var($padZeros, FILTER_VALIDATE_BOOLEAN),
                 'start' => is_numeric($startNumber) && (int) $startNumber > 0 ? (int) $startNumber : 1,
             ];

@@ -40,21 +40,21 @@ class NumberAllocationTest extends TestCase
     {
         $allocation = $this->allocate();
 
-        $this->assertSame('INV/2026-27/0001', $allocation->number);
+        $this->assertSame('INV/2627/000001', $allocation->number);
         $this->assertSame(1, $allocation->serial);
         $this->assertSame('2026-27', $allocation->financialYear);
 
         $sequence = DB::table('document_sequences')->first();
         $this->assertNotNull($sequence->locked_at);
         $this->assertSame(2, (int) $sequence->next_number);
-        $this->assertSame('INV/2026-27/', $sequence->prefix);
+        $this->assertSame('INV/2627/', $sequence->prefix);
     }
 
     public function test_numbers_advance_one_by_one(): void
     {
-        $this->assertSame('INV/2026-27/0001', $this->allocate()->number);
-        $this->assertSame('INV/2026-27/0002', $this->allocate()->number);
-        $this->assertSame('INV/2026-27/0003', $this->allocate()->number);
+        $this->assertSame('INV/2627/000001', $this->allocate()->number);
+        $this->assertSame('INV/2627/000002', $this->allocate()->number);
+        $this->assertSame('INV/2627/000003', $this->allocate()->number);
     }
 
     public function test_attach_points_the_registry_at_the_document(): void
@@ -82,7 +82,7 @@ class NumberAllocationTest extends TestCase
 
         $allocation = $this->allocate();
 
-        $this->assertSame('B/2026-27/500', $allocation->number);
+        $this->assertSame('B/2627/500', $allocation->number);
         $this->assertSame(500, $allocation->serial);
     }
 
@@ -124,6 +124,6 @@ class NumberAllocationTest extends TestCase
         $allocation = $this->allocate('2026-05-10', 'credit_note');
 
         $this->assertSame('sales_return', $allocation->docType);
-        $this->assertSame('CN/2026-27/0001', $allocation->number);
+        $this->assertSame('SRN/2627/000001', $allocation->number);
     }
 }

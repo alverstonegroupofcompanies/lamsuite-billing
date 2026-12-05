@@ -104,7 +104,7 @@ class DoubleSubmitTest extends TestCase
         $this->assertSame(1, Invoice::count());
         $this->assertSame($first->json('invoice.id'), $second->json('invoice.id'));
         $this->assertSame($first->json('invoice.invoice_number'), $second->json('invoice.invoice_number'));
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $first->json('invoice.invoice_number'));
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $first->json('invoice.invoice_number'));
         $this->assertEquals(9.0, (float) $this->batch->fresh()->stock_qty);
 
         $row = SyncIdempotencyKey::where('store_id', $this->store->id)
@@ -141,7 +141,7 @@ class DoubleSubmitTest extends TestCase
 
         $fixed = $this->bill($this->store, 'fix-and-retry', $this->cart(1, '2026-11-05'));
         $fixed->assertStatus(201);
-        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $fixed->json('invoice.invoice_number'));
+        $this->assertMatchesRegularExpression('#^INV/\d{4}/000001$#', $fixed->json('invoice.invoice_number'));
         $this->assertSame(1, Invoice::count());
     }
 

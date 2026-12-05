@@ -76,7 +76,7 @@ class QuotationTillDoorTest extends TestCase
             ->assertCreated();
 
         $quotation = $response->json('quotation');
-        $this->assertMatchesRegularExpression('#^QUO/\d{4}-\d{2}/0001$#', $quotation['invoice_number']);
+        $this->assertMatchesRegularExpression('#^QUO/\d{4}/000001$#', $quotation['invoice_number']);
         $this->assertSame('quotation', $quotation['module_key']);
         $this->assertSame(236, (int) round((float) $quotation['grand_total']));
         // The store and the buyer are in the same state, so the ₹36 tax splits CGST/SGST.
@@ -106,7 +106,7 @@ class QuotationTillDoorTest extends TestCase
             'status' => 'issued',
         ]))->assertOk();
 
-        $this->assertMatchesRegularExpression('#^QUO/\d{4}-\d{2}/0001$#', (string) $issued->json('quotation.invoice_number'));
+        $this->assertMatchesRegularExpression('#^QUO/\d{4}/000001$#', (string) $issued->json('quotation.invoice_number'));
     }
 
     public function test_converting_marks_the_quote_without_creating_a_second_document(): void

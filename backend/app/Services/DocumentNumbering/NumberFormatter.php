@@ -12,6 +12,31 @@ class NumberFormatter
 {
     public const MAX_LENGTH = 16;
 
+    /**
+     * Q12 / DOC-006: put the financial year into a prefix template.
+     * `{FY}` prints the compact year (2026-27 → 2627) so the default shape
+     * INV/2627/000123 stays inside 16 characters up to serial 999999;
+     * `{FY_LONG}` prints the year as stored (2026-27).
+     */
+    public function renderPrefix(string $template, string $financialYear): string
+    {
+        return str_replace(
+            ['{FY_LONG}', '{FY}'],
+            [$financialYear, self::shortYear($financialYear)],
+            $template
+        );
+    }
+
+    /** "2026-27" → "2627". A code that is not in the long shape is returned as is. */
+    public static function shortYear(string $financialYear): string
+    {
+        if (preg_match('/^\d{2}(\d{2})-(\d{2})$/', $financialYear, $m)) {
+            return $m[1] . $m[2];
+        }
+
+        return $financialYear;
+    }
+
     public function render(string $prefix, int $serial, int $padding, bool $padZeros): string
     {
         $digits = (string) max(0, $serial);
@@ -48,7 +73,7 @@ class NumberFormatter
      */
     public function preview(string $prefixTemplate, string $financialYear, int $padding, bool $padZeros, int $serial = 1): array
     {
-        $prefix = str_replace('{FY}', $financialYear, $prefixTemplate);
+        $prefix = $this->renderPrefix($prefixTemplate, $financialYear);
         $number = $this->render($prefix, $serial, $padding, $padZeros);
 
         return [

@@ -42,7 +42,7 @@ class CancellationKeepsNumberTest extends TestCase
         $this->assertSame('cancelled', $row->status);
 
         $next = DB::transaction(fn () => $allocator->reserve($this->store->id, 'sales_invoice', '2026-05-10'));
-        $this->assertSame('INV/2026-27/0002', $next->number);
+        $this->assertSame('INV/2627/000002', $next->number);
     }
 
     public function test_a_cancelled_serial_is_not_a_gap(): void

@@ -165,7 +165,7 @@ class SalesReturnTest extends TestCase
             ->assertJsonPath('invoice.original_invoice_number', 'INV-RET-100');
 
         $creditNote = Invoice::where('module_key', 'credit_note')->firstOrFail();
-        $this->assertMatchesRegularExpression('#^CN/\d{4}-\d{2}/0001$#', $creditNote->invoice_number);
+        $this->assertMatchesRegularExpression('#^SRN/\d{4}/000001$#', $creditNote->invoice_number);
         $this->assertSame((string) $this->invoice->id, $creditNote->original_invoice_id);
 
         $item = $creditNote->items()->firstOrFail();

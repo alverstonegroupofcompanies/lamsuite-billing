@@ -94,7 +94,7 @@ class AdjustmentNumberingTest extends TestCase
         $res = $this->postJson('/api/stock/adjustments', $this->adjustment(2))->assertCreated();
 
         $number = (string) $res->json('document_number');
-        $this->assertMatchesRegularExpression('#^ADJ/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^ADJ/\d{4}/000001$#', $number);
 
         $document = StockAdjustmentDocument::firstOrFail();
         $this->assertSame($number, $document->document_number);
@@ -132,7 +132,7 @@ class AdjustmentNumberingTest extends TestCase
         $this->assertSame('approved', $approve->json('document.status'));
 
         $number = (string) $approve->json('document.document_number');
-        $this->assertMatchesRegularExpression('#^ADJ/\d{4}-\d{2}/0001$#', $number);
+        $this->assertMatchesRegularExpression('#^ADJ/\d{4}/000001$#', $number);
 
         $registry = DB::table('document_numbers')
             ->where('store_id', $this->store->id)
@@ -162,6 +162,6 @@ class AdjustmentNumberingTest extends TestCase
         $this->assertSame(0, DB::table('document_numbers')->where('store_id', $this->store->id)->count());
 
         $res = $this->postJson('/api/stock/adjustments', $this->adjustment(1))->assertCreated();
-        $this->assertMatchesRegularExpression('#^ADJ/\d{4}-\d{2}/0001$#', (string) $res->json('document_number'));
+        $this->assertMatchesRegularExpression('#^ADJ/\d{4}/000001$#', (string) $res->json('document_number'));
     }
 }
