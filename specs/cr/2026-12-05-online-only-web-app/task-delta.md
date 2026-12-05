@@ -139,7 +139,7 @@ Approved with defaults on 2026-12-05. Branch `cr/online-only-web`; baseline tag 
 | 2026-12-05 | T1.5 billing gate on every counter write (router scan); version floor refuses reads too; cutover switch | `11b1936` | done |
 | 2026-12-05 | T1.4 live notices (StoreNotice on `private-store.{id}`, after commit; device channel auth; context `realtime`) | `ea2aa93` | done |
 | 2026-12-05 | T1.7 search: in-stock batch count, limit 20, server budget 50 ms (SQLite p95 45.3 ms) | `f3dcd56` | done — re-measure on MySQL |
-| 2026-12-05 | T1.8 report door + sales register (1 of 32) | see git log | in progress |
+| 2026-12-05 | T1.8 all 32 counter reports on `GET /api/till-reports/{key}` | see git log | server done (SQLite only); screens switch in T3.7 |
 | 2026-12-05 | T0.3 MySQL concurrency gate | — | **blocked**: local Homebrew `mysqld` fails to load `libprotobuf-lite.28.2.0` (needs `brew reinstall mysql` or a CI/staging MySQL) |
 | — | T1.6 rename `sync_idempotency_keys` → `write_idempotency_keys` | — | deferred to W4 so the legacy intake keeps working through the flush window |
 
@@ -154,6 +154,19 @@ Corrections to the approved package found while implementing:
   writes that are gated but still accept a call without an idempotency key, because today's till calls them
   with a plain fetch. Each comes off the list as its screen moves to the keyed transport (W2/W3); the list
   must be empty before W4.
+- **Report figures that differ from the till's local versions** (intended; confirm on real data in T3.7):
+  - sales register "All bills" includes cancelled bills;
+  - GSTR-1 B2C Large uses `gst.b2cl_threshold`, default ₹1,00,000 (till: ₹2,50,000) — owner's accountant to confirm;
+  - GSTR-1 header-only bills report the rate their header implies (till: assumed 12%);
+  - item-wise purchase takes a return's tax off the cost (till added it when the line stored no `total_tax`);
+  - gross and daily profit cost a line from its product's batch (till fell back to 70% of selling rate when the line had no batch id);
+  - purchase register lists supplier bills only (returns have their own register);
+  - supplier and customer ledgers count a recorded payment once and open with the prior balance;
+  - stock movement ledger reads the server stock ledger, so adjustments, transfers and opening stock appear;
+  - GSTR-3B and GST slab figures come from the admin panel's working paper.
+- **Filter names for T3.7.** The server takes `from`, `to`, `q`, `sort`, `dir`, `page`, `page_size` and
+  snake_case filters (`payment_mode`, `payment_status`, `has_charges`, `stock_filter`, `threshold_days`,
+  `dormancy_days`, `movement_type`, `itc_eligibility`, `section`, `supplier_id`, `customer_id`, `patient`).
 - **Version floor now covers reads.** The 12-04 build let an old build read; CR 2026-12-05 Step 2.9 says it
   must not operate, so reads below the floor get 426 too (heartbeat and counter context stay open).
 - **Defect fixed in legacy intake:** a pushed bill with its own identity was matched on a number another

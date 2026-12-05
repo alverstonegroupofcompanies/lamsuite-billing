@@ -76,6 +76,21 @@ final class ReportSql
         return "CASE WHEN {$purchase}.module_key IN ('purchase_return','debit_note') THEN -1 ELSE 1 END";
     }
 
+    /**
+     * Cost of one sold line: the batch's landed rate when a charge moved it,
+     * else its purchase rate, else 70% of the product's selling rate. The batch
+     * is matched on product and batch number together (the till looked a line up
+     * by batch id or bare batch number, so a line without a batch id never
+     * matched and was costed at the 70% estimate).
+     * Expects aliases ii (invoice_items), b (product_batches), pr (products).
+     */
+    public static function lineCost(): string
+    {
+        $unit = 'COALESCE(NULLIF(b.landed_cost_rate, 0), NULLIF(b.purchase_rate, 0), COALESCE(pr.sel_rate, pr.mrp, 0) * 0.7)';
+
+        return "(COALESCE(ii.qty,0) + COALESCE(ii.loose_qty,0) / COALESCE(NULLIF(ii.units_per_pack,0),1)) * {$unit}";
+    }
+
     /** +1 for a sale, -1 for a return. */
     public static function sign(string $invoice): string
     {

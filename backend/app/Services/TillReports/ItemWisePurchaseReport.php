@@ -7,7 +7,8 @@ use Illuminate\Database\Query\Builder;
 /**
  * Quantity, cost and landed cost per product bought in the window, returns
  * netted off once (till row: ItemWisePurchaseRow). The till's own version
- * signed a return's taxable value twice, so returns added to the cost.
+ * derived a line's tax from an already negated taxable value and negated it
+ * again, so a return's tax was added to the cost instead of taken off.
  */
 class ItemWisePurchaseReport extends SqlTillReport
 {

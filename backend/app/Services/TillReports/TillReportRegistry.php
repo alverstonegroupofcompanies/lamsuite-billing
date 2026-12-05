@@ -31,6 +31,14 @@ final class TillReportRegistry
         'hsn-summary' => HsnSummaryReport::class,
         'tax-reconciliation' => TaxReconciliationReport::class,
         'gstr-2-itc' => Gstr2ItcReport::class,
+        'gross-profit-report' => GrossProfitReport::class,
+        'daily-profit-summary' => DailyProfitSummaryReport::class,
+        'customer-ageing' => CustomerAgeingReport::class,
+        'customer-ledger' => CustomerLedgerReport::class,
+        'doctor-prescription-report' => DoctorPrescriptionReport::class,
+        'patient-history' => PatientHistoryReport::class,
+        'schedule-h-register' => ScheduleHRegisterReport::class,
+        'daily-collection' => DailyCollectionReport::class,
     ];
 
     /** @return list<string> */
