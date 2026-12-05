@@ -1,40 +1,27 @@
+import { prefs } from "../prefs";
 import type { WorkspaceSettings } from "./companySettingsService";
 
-const STORAGE_KEY = "lamsuite_workspace_settings";
+const PREF_NAME = "workspace_settings";
 
-let inMemoryStore: Record<string, string> = {};
+const DEFAULTS: WorkspaceSettings = {
+  theme: "light",
+  density: "comfortable",
+  fontSize: "base",
+  notificationsEnabled: true,
+  autoUpdateCheck: true,
+  wifiStrengthSimulator: 100,
+  defaultLandingPage: "dashboard",
+};
 
-function safeGetItem(key: string): string | null {
-  try {
-    if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
-      return localStorage.getItem(key);
-    }
-  } catch {
-    // fallback
-  }
-  return inMemoryStore[key] || null;
-}
-
-function safeSetItem(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== "undefined" && typeof localStorage.setItem === "function") {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    // fallback
-  }
-  inMemoryStore[key] = value;
-}
+/**
+ * Private mode and a full quota make the device store refuse writes, so the
+ * session keeps its own copy and a remount still reads the operator's choices.
+ */
+let sessionCopy: WorkspaceSettings | null = null;
 
 export function clearWorkspaceMemoryCache(): void {
-  inMemoryStore = {};
-  try {
-    if (typeof localStorage !== "undefined" && typeof localStorage.removeItem === "function") {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-  } catch {
-    // fallback
-  }
+  sessionCopy = null;
+  prefs.remove(PREF_NAME);
 }
 
 /**
@@ -79,9 +66,9 @@ export function applyWorkspaceSettings(settings: Partial<WorkspaceSettings>): vo
   }
 
   // Cache settings
-  const existing = getCachedWorkspaceSettings();
-  const merged = { ...existing, ...settings };
-  safeSetItem(STORAGE_KEY, JSON.stringify(merged));
+  const merged = { ...getCachedWorkspaceSettings(), ...settings };
+  sessionCopy = merged;
+  prefs.setJSON(PREF_NAME, merged);
 
   // Broadcast event for active components
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
@@ -93,24 +80,7 @@ export function applyWorkspaceSettings(settings: Partial<WorkspaceSettings>): vo
  * Read cached workspace settings
  */
 export function getCachedWorkspaceSettings(): WorkspaceSettings {
-  try {
-    const raw = safeGetItem(STORAGE_KEY);
-    if (raw) {
-      return JSON.parse(raw);
-    }
-  } catch {
-    // ignore
-  }
-
-  return {
-    theme: "light",
-    density: "comfortable",
-    fontSize: "base",
-    notificationsEnabled: true,
-    autoUpdateCheck: true,
-    wifiStrengthSimulator: 100,
-    defaultLandingPage: "dashboard",
-  };
+  return prefs.getJSON<WorkspaceSettings>(PREF_NAME, sessionCopy ?? DEFAULTS);
 }
 
 /**

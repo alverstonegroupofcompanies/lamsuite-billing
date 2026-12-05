@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { prefs } from "../prefs";
 import { POS_LOCALE_LABELS, PosLocale, posDictionaries } from "./dictionaries";
 
 interface I18nContextType {
@@ -9,7 +10,7 @@ interface I18nContextType {
   locales: Array<{ id: PosLocale; label: string }>;
 }
 
-const STORAGE_KEY = "pos_locale";
+const LOCALE_PREF = "locale";
 
 const isLocale = (value: string | null): value is PosLocale => value === "en" || value === "ml";
 
@@ -23,12 +24,12 @@ const I18nContext = createContext<I18nContextType>({
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [locale, setLocaleState] = useState<PosLocale>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = prefs.get(LOCALE_PREF);
     return isLocale(stored) ? stored : "en";
   });
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, locale);
+    prefs.set(LOCALE_PREF, locale);
     document.documentElement.lang = locale;
   }, [locale]);
 

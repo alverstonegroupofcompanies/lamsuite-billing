@@ -2,7 +2,8 @@
  * Application environment and configuration constants.
  * Centralizes all environment variables and fallback values.
  */
-import { isTauri } from "../lib/ipc/ipcBridge";
+import { platform } from "../lib/platform";
+import { prefs } from "../lib/prefs";
 
 declare global {
   interface Window {
@@ -19,12 +20,8 @@ declare global {
 
 function resolveApiBaseUrl(): string {
   // 0. Runtime stored URL from user configuration
-  if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
-    try {
-      const custom = localStorage.getItem("lamsuite_custom_api_url");
-      if (custom?.trim()) return custom.trim().replace(/\/+$/, "");
-    } catch {}
-  }
+  const custom = prefs.get("custom_api_url");
+  if (custom?.trim()) return custom.trim().replace(/\/+$/, "");
 
   // 1. Runtime environment injected via Docker entrypoint / env.js
   if (typeof window !== "undefined" && window.__ENV__?.VITE_API_BASE_URL) {
@@ -89,11 +86,7 @@ export let API_BASE_URL: string = resolveApiBaseUrl();
 export function setApiBaseUrl(url: string): void {
   const cleaned = url.trim().replace(/\/+$/, "");
   API_BASE_URL = cleaned;
-  if (typeof localStorage !== "undefined" && typeof localStorage.setItem === "function") {
-    try {
-      localStorage.setItem("lamsuite_custom_api_url", cleaned);
-    } catch {}
-  }
+  prefs.set("custom_api_url", cleaned);
 }
 
 export function getCandidateApiUrls(): string[] {
@@ -191,25 +184,20 @@ export const DEFAULT_LAN_PORT: number =
   ) || 8000;
 
 export function getResolvedApiBaseUrl(): string {
-  if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
-    const custom = localStorage.getItem("lamsuite_custom_api_url");
-    if (custom?.trim()) {
-      return custom.trim().replace(/\/+$/, "");
-    }
-    const hubIp = localStorage.getItem("lamsuite_hub_ip");
-    const hubPort = localStorage.getItem("lamsuite_hub_port") || "8000";
-    if (
-      hubIp &&
-      hubIp !== "127.0.0.1" &&
-      hubIp !== "localhost" &&
-      !hubIp.includes("tauri.localhost")
-    ) {
-      // In an HTTPS web browser, direct LAN IPs will fail mixed-content / PNA checks
-      if (typeof window !== "undefined" && window.location.protocol === "https:" && !isTauri()) {
-        return API_BASE_URL;
-      }
-      return `http://${hubIp.trim()}:${hubPort}`;
-    }
+  const custom = prefs.get("custom_api_url");
+  if (custom?.trim()) {
+    return custom.trim().replace(/\/+$/, "");
   }
+
+  const hubIp = prefs.get("hub_ip");
+  const hubPort = prefs.get("hub_port") || "8000";
+  if (hubIp && hubIp !== "127.0.0.1" && hubIp !== "localhost" && !hubIp.includes("tauri.localhost")) {
+    // In an HTTPS web browser, direct LAN IPs will fail mixed-content / PNA checks
+    if (typeof window !== "undefined" && window.location.protocol === "https:" && platform().kind !== "tauri") {
+      return API_BASE_URL;
+    }
+    return `http://${hubIp.trim()}:${hubPort}`;
+  }
+
   return API_BASE_URL;
 }

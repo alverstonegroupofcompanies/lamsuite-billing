@@ -1,34 +1,18 @@
+import { prefs } from "../prefs";
+
 export type UserPreferences = Record<string, unknown>;
 
-const STORAGE_PREFIX = "lamsuite_user_prefs_";
 const memoryStore = new Map<string, UserPreferences>();
 
-function storage(): Storage | null {
-  try {
-    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
-    if (typeof localStorage !== "undefined") return localStorage;
-  } catch {
-    // Access can throw in private mode.
-  }
-  return null;
-}
+const prefName = (scopeKey: string): string => `user_${scopeKey}`;
 
 function readLocal(key: string): UserPreferences {
-  try {
-    const raw = storage()?.getItem(`${STORAGE_PREFIX}${key}`);
-    return raw ? (JSON.parse(raw) as UserPreferences) : (memoryStore.get(key) ?? {});
-  } catch {
-    return memoryStore.get(key) ?? {};
-  }
+  return prefs.getJSON<UserPreferences | null>(prefName(key), null) ?? memoryStore.get(key) ?? {};
 }
 
-function writeLocal(key: string, prefs: UserPreferences): void {
-  memoryStore.set(key, prefs);
-  try {
-    storage()?.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(prefs));
-  } catch {
-    // Quota or private mode: the in-memory copy still serves this session.
-  }
+function writeLocal(key: string, next: UserPreferences): void {
+  memoryStore.set(key, next);
+  prefs.setJSON(prefName(key), next);
 }
 
 /**

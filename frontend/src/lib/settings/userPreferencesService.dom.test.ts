@@ -14,9 +14,17 @@ describe("UserPreferencesService", () => {
     await service.set("cntr_7", "bills.period", "this_month");
 
     expect(service.get("cntr_7")["bills.period"]).toBe("this_month");
-    expect(JSON.parse(window.localStorage.getItem("lamsuite_user_prefs_cntr_7")!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem("lamsuite_pref_user_cntr_7")!)).toEqual({
       "bills.period": "this_month",
     });
+  });
+
+  it("adopts what 2.5.x left under the old prefix", async () => {
+    window.localStorage.setItem("lamsuite_user_prefs_cntr_4", JSON.stringify({ "bills.period": "today" }));
+    service.clearCache();
+
+    expect(service.get("cntr_4")["bills.period"]).toBe("today");
+    expect(window.localStorage.getItem("lamsuite_user_prefs_cntr_4")).toBeNull();
   });
 
   it("keeps preferences isolated per caller", async () => {
