@@ -210,6 +210,8 @@ final class CounterActionRegistry
         'GET stock/products/low-stock' => ['action' => 'stock.view'],
 
         // --- reports --------------------------------------------------------
+        // T1.8: one door for the counter's reports; the report is the {key}.
+        'GET till-reports/{key}' => ['action' => 'report.view', 'report_param' => 'key'],
         'GET reports/daily-collection' => ['action' => 'report.view', 'report' => 'daily-collection'],
         'GET reports/top-selling' => ['action' => 'report.view', 'report' => 'top-selling'],
         'GET reports/cash-book' => ['action' => 'report.view', 'report' => 'cash-book'],
@@ -359,7 +361,7 @@ final class CounterActionRegistry
      * The declaration for a route, or null when the route has never been
      * decided. `ANY` entries cover routes that answer either verb.
      *
-     * @return array{action:string, report?:string, bill?:bool, value?:bool, modes?:bool}|null
+     * @return array{action:string, report?:string, report_param?:string, bill?:bool, value?:bool, modes?:bool}|null
      */
     public static function declaration(string $method, string $uri): ?array
     {
@@ -386,10 +388,12 @@ final class CounterActionRegistry
         $reports = [];
 
         foreach (self::ROUTES as $declaration) {
-            if (($declaration['action'] ?? null) === 'report.view') {
+            if (($declaration['action'] ?? null) === 'report.view' && isset($declaration['report'])) {
                 $reports[] = $declaration['report'];
             }
         }
+
+        $reports = array_merge($reports, \App\Services\TillReports\TillReportRegistry::keys());
 
         return array_values(array_unique($reports));
     }

@@ -180,6 +180,9 @@ class AuthenticateCounterProfile
 
         if (isset($declaration['report'])) {
             $context['report'] = $declaration['report'];
+        } elseif (isset($declaration['report_param'])) {
+            // T1.8: the shared report door names its report in the path.
+            $context['report'] = (string) $request->route($declaration['report_param']);
         }
 
         if (!empty($declaration['bill'])) {

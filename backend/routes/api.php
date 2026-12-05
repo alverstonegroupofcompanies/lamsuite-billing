@@ -364,6 +364,8 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
 
 
 
+    // T1.8: the counter's reports, from the server's book.
+    Route::get('/till-reports/{key}', [\App\Http\Controllers\Api\TillReportController::class, 'show'])->where('key', '[a-z0-9-]+');
     Route::get('/reports/daily-collection', [ReportController::class, 'dailyCollection']);
     Route::get('/reports/top-selling', [ReportController::class, 'topSelling']);
     Route::get('/reports/cash-book', [ReportController::class, 'cashBook']);
