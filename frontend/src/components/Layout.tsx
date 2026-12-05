@@ -29,6 +29,7 @@ import { useI18n } from "../lib/i18n/I18nContext";
 import { SyncStatusBadge } from "./sync/SyncStatusBadge";
 import { currentSyncRuntime } from "../lib/sync/counterSyncRuntime";
 import { ConnectionBanner } from "./ConnectionBanner";
+import { ConnectionIndicator } from "./ConnectionIndicator";
 import { ConnectionMonitor } from "../lib/data/connectionBackoff";
 import { probeServer } from "../lib/data/serverHealth";
 
@@ -415,6 +416,8 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           >
             <Lock className="h-4 w-4 text-[var(--color-text-muted)]" />
           </button>
+
+          <ConnectionIndicator />
 
           <SyncStatusBadge
             onSync={() => {

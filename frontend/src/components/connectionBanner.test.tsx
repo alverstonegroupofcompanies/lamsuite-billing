@@ -22,6 +22,26 @@ describe("connection banner", () => {
     expect(banner).toHaveAttribute("data-connection-state", "offline");
   });
 
+  /**
+   * T2.4 / ONL-002 — pinned as written in the approved requirement, not as a
+   * reference to the constant the banner itself renders. Operator training
+   * quotes this sentence, so editing it has to fail a test on purpose.
+   */
+  it("keeps the approved sentence word for word", () => {
+    const store = new ConnectionStore();
+    store.report({ state: "offline", latencyMs: null, checkedAt: 1, error: "down" });
+
+    render(<ConnectionBanner store={store} />);
+
+    expect(screen.getByRole("status").textContent?.trim()).toBe(
+      "No connection. Your bill is kept on screen. Reconnecting…",
+    );
+    expect(OFFLINE_BANNER_TEXT).toBe("No connection. Your bill is kept on screen. Reconnecting…");
+    expect(SLOW_BANNER_TEXT).toBe(
+      "The store server is slow. Saving may pause; your bill stays on screen.",
+    );
+  });
+
   it("tells a slow server apart from an absent one", () => {
     const store = new ConnectionStore();
     store.report({ state: "slow", latencyMs: 2400, checkedAt: 1, error: null });
