@@ -6,7 +6,6 @@ use App\Models\Counter;
 use App\Models\CounterSequence;
 use App\Models\Device;
 use App\Models\Store;
-use App\Services\CounterSequenceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -104,7 +103,11 @@ class CounterMigrationTest extends TestCase
 
     private function currentFy(): string
     {
-        return (new CounterSequenceService)->currentFinancialYear();
+        $month = (int) date('n');
+        $year = (int) date('Y');
+        $start = $month >= 4 ? $year : $year - 1;
+
+        return $start . '-' . substr((string) ($start + 1), -2);
     }
 
     public function test_legacy_devices_become_counters_keeping_their_names(): void
@@ -190,7 +193,7 @@ class CounterMigrationTest extends TestCase
 
         $manifest = $this->manifest();
         $this->assertSame(
-            [['store_id', 'name', 'code', 'devices_scanned', 'counters_created', 'counters_linked', 'series_seeded', 'history_attributed']],
+            [['store_id', 'name', 'code', 'devices_scanned', 'counters_created', 'counters_linked', 'history_attributed']],
             [array_keys($manifest['per_store'][0])]
         );
         $this->assertSame($store->id, $manifest['per_store'][0]['store_id']);
@@ -221,11 +224,8 @@ class CounterMigrationTest extends TestCase
         $this->assertSame(0, $manifest['counters_created']);
         $this->assertSame(1, $manifest['counters_linked']);
 
-        // The linked counter gets the series a counter must have.
-        $this->assertSame(
-            ['invoice', 'receipt', 'sales_return'],
-            CounterSequence::where('counter_id', $counter->id)->orderBy('doc_type')->pluck('doc_type')->all()
-        );
+        // DOC-001: the store numbers documents; a counter is given no series.
+        $this->assertSame(0, CounterSequence::where('counter_id', $counter->id)->count());
     }
 
     public function test_revoked_and_pending_devices_are_not_promoted(): void
@@ -274,7 +274,7 @@ class CounterMigrationTest extends TestCase
         $this->assertSame(['C01', 'C02'], Counter::where('store_id', $b->id)->orderBy('id')->pluck('counter_code')->all());
     }
 
-    public function test_issued_numbers_are_never_reused(): void
+    public function test_the_migration_creates_and_moves_no_counter_series(): void
     {
         $store = $this->store('MIGJ');
         $counter = Counter::create([
@@ -296,26 +296,24 @@ class CounterMigrationTest extends TestCase
             'invoice_date' => $this->midDateOf($previousFy),
         ]);
 
-        // A stale series that would re-issue 1002 and 1004.
+        // A series left over from the counter-owned model.
         $this->sequence($counter, 'invoice', $this->currentFy(), 1002);
 
         $this->artisan('counters:migrate-from-devices')->assertExitCode(0);
 
-        $current = CounterSequence::where('counter_id', $counter->id)
-            ->where('doc_type', 'invoice')
-            ->where('financial_year', $this->currentFy())
-            ->first();
-        $this->assertSame(1005, (int) $current->next_number, 'CNT-012: the next bill must be 1005, never a printed number');
-
-        $prior = CounterSequence::where('counter_id', $counter->id)
-            ->where('doc_type', 'invoice')
-            ->where('financial_year', $previousFy)
-            ->first();
-        $this->assertSame(9002, (int) $prior->next_number);
-        $this->assertSame('C01-INV', $prior->prefix);
+        // DOC-001 / DOC-014: the migration neither creates nor moves a counter
+        // series; `numbering:migrate` seeds the store series above every printed
+        // number instead, so no printed number can be issued again.
+        $this->assertSame(
+            [[$this->currentFy(), 1002]],
+            CounterSequence::where('counter_id', $counter->id)->get()
+                ->map(fn ($row) => [$row->financial_year, (int) $row->next_number])->all()
+        );
+        $this->assertSame(0, CounterSequence::where('counter_id', $counter->id)->where('financial_year', $previousFy)->count());
 
         $manifest = $this->manifest();
-        $this->assertSame(2, $manifest['series_adopted']);
+        $this->assertArrayNotHasKey('series_adopted', $manifest);
+        $this->assertArrayNotHasKey('series_seeded', $manifest);
     }
 
     public function test_old_bills_stay_attributable_to_a_counter(): void
@@ -355,10 +353,7 @@ class CounterMigrationTest extends TestCase
         $this->artisan('counters:migrate-from-devices')->assertExitCode(0);
 
         $this->assertSame((string) $counter->id, (string) DB::table('invoices')->where('id', $bill)->value('counter_id'));
-        $this->assertSame(1001, (int) CounterSequence::where('counter_id', $counter->id)
-            ->where('doc_type', 'invoice')
-            ->where('financial_year', $this->currentFy())
-            ->value('next_number'), 'CNT-012: a store-level number is not part of the counter series, so the series is not pushed past it');
+        $this->assertSame(0, CounterSequence::where('counter_id', $counter->id)->count(), 'DOC-001: no counter series is created');
     }
 
     public function test_rollback_restores_the_state_before_the_migration(): void
@@ -402,7 +397,7 @@ class CounterMigrationTest extends TestCase
         $this->assertSame(
             ['invoice'],
             CounterSequence::where('counter_id', $counter->id)->pluck('doc_type')->all(),
-            'series rows the migration seeded are removed, the row it found is kept'
+            'the row it found is kept and nothing was added'
         );
         $this->assertSame(1002, (int) CounterSequence::where('counter_id', $counter->id)
             ->where('doc_type', 'invoice')
@@ -425,14 +420,10 @@ class CounterMigrationTest extends TestCase
         $second = $this->manifest();
 
         $this->assertSame(1, Counter::where('store_id', $store->id)->count());
-        $this->assertSame(1, CounterSequence::where('store_id', $store->id)->where('doc_type', 'invoice')->count());
+        $this->assertSame(0, CounterSequence::where('store_id', $store->id)->count());
         $this->assertSame(0, $second['counters_created']);
         $this->assertSame(0, $second['counters_linked']);
-        $this->assertSame(0, $second['series_seeded']);
         $this->assertSame(0, $second['history_attributed']);
-        $this->assertSame(1002, (int) CounterSequence::where('store_id', $store->id)
-            ->where('doc_type', 'invoice')
-            ->value('next_number'), 'a second run must not advance a series that already covers its numbers');
         $this->assertSame([], $second['changes'], 'idempotence means an empty journal on the second run');
         $this->assertSame(1, $first['counters_created']);
         $this->assertSame((int) $front->id, (int) Counter::where('store_id', $store->id)->value('current_device_id'));

@@ -60,7 +60,6 @@ use App\Http\Controllers\Api\AdminCounterSyncController;
 use App\Http\Controllers\Api\AdminPermissionProfileTemplateController;
 use App\Http\Controllers\Api\CounterClaimController;
 use App\Http\Controllers\Api\CounterContextController;
-use App\Http\Controllers\Api\CounterSequenceController;
 use App\Http\Controllers\Api\CounterShiftController;
 use App\Http\Controllers\Api\CounterUnlockController;
 use App\Http\Controllers\Api\TillExpenseController;
@@ -118,9 +117,9 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy']);
     // PRF-004: the watermark alone, cheap enough for a till to ask often.
     Route::get('/counter/profile-version', [CounterContextController::class, 'version']);
-    // CNT-014 (frozen) — the counter's historic series, read by device token. A till
-    // may no longer lease a block: the store's series numbers every document (ONL-001).
-    Route::get('/counter/sequences', [CounterSequenceController::class, 'index']);
+    // DOC-001 / DOC-012: the store's series, display only. Every counter sees the
+    // same series; the number is assigned when the server commits the document.
+    Route::get('/numbering/series', [\App\Http\Controllers\Api\NumberingSeriesController::class, 'index']);
     // PRF-007: this counter's own drawer. The device token says which counter,
     // the PIN says a person stood at it, and no parameter names either.
     Route::get('/counter/shift', [CounterShiftController::class, 'show']);
@@ -459,7 +458,6 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::put('/counters/{id}', [AdminCounterController::class, 'update'])->middleware('rbac:devices,edit');
     // ONL-001: the per-counter series rule is retired — the door answers, and the
     // frozen table keeps the historic rule for the migration survey.
-    Route::put('/counters/{id}/sequence', [AdminCounterController::class, 'updateSequence'])->middleware('rbac:devices,edit');
     Route::delete('/counters/{id}', [AdminCounterController::class, 'destroy'])->middleware('rbac:devices,delete');
     Route::post('/counters/{id}/lock', [AdminCounterController::class, 'lock'])->middleware('rbac:devices,edit');
     Route::post('/counters/{id}/unlock', [AdminCounterController::class, 'unlock'])->middleware('rbac:devices,edit');

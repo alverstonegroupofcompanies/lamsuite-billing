@@ -191,7 +191,6 @@ class CounterClaimService
         });
 
         $counter = $counter->fresh();
-        $sequences = app(CounterSequenceService::class);
 
         // PRF-001: the document the till works inside arrives with the counter,
         // so the first screen it draws is already the owner's.
@@ -206,7 +205,7 @@ class CounterClaimService
                 'success' => true,
                 'device_token' => $rawToken,
                 'token_stored_as' => 'hash_only',
-                'sequences' => $sequences->manifest($counter),
+                'numbering' => app(\App\Services\DocumentNumbering\SeriesView::class)->forStore((int) $counter->store_id),
                 'counter' => [
                     'id' => $counter->id,
                     'counter_code' => $counter->counter_code,

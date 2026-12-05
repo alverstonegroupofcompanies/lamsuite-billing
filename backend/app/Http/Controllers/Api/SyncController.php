@@ -38,7 +38,6 @@ use App\Services\Purchase\PurchaseChargeService;
 use App\Services\Purchase\PurchasePostingService;
 use App\Services\Sales\SalesReturnPricingService;
 use App\Services\Sales\InvoiceChargeService;
-use App\Services\CounterSequenceService;
 use App\Services\StockAdjustmentService;
 use App\Services\Tax\MrpCeiling;
 use App\Services\Tax\TaxEngine;
@@ -143,18 +142,18 @@ class SyncController
         ?string $externalId = null,
         ?string $documentDate = null,
     ): ?string {
-        $docType = $counter ? CounterSequenceService::forModuleKey($moduleKey) : null;
+        $docType = $counter ? \App\Services\DocumentNumbering\DocumentTypes::normalize($moduleKey) : null;
 
         if (!$counter || !$docType) {
             return $incoming;
         }
 
-        $candidate = $stored !== null && $stored !== '' && !CounterSequenceService::isTemporary($stored)
+        $candidate = $stored !== null && $stored !== '' && !\App\Services\DocumentNumbering\DocumentTypes::isProvisional($stored)
             ? $stored
             : (is_string($incoming) ? trim($incoming) : null);
 
         if ($candidate !== null && $candidate !== ''
-            && !CounterSequenceService::isTemporary($candidate)
+            && !\App\Services\DocumentNumbering\DocumentTypes::isProvisional($candidate)
             && !$this->numberAlreadyFiled($storeId, $docType, $candidate, $externalId)) {
             return $candidate;
         }
@@ -477,18 +476,26 @@ class SyncController
         $storeId = $this->resolveStoreId($request, $inv);
         $store = Store::find($storeId);
 
-        // Find existing invoice either by external_id OR (store_id + invoice_number) to prevent duplicates.
-        // R5: never reach into another store's documents.
+        // Find the existing invoice by its identity. R5: never reach into another
+        // store's documents. ONL-004: the number alone may only find a stored
+        // bill that has no identity of its own (an old row, or the
+        // `inv_<number>` fallback). A stored bill with a different identity is a
+        // different document: matching it on the number let a second bill
+        // wearing the same number overwrite the first, so a document was lost.
         $invoice = null;
         if ($externalId) {
-            $invoice = Invoice::where('store_id', $storeId)
-                ->where(function ($q) use ($externalId, $inv) {
-                    $q->where('external_id', $externalId);
-                    if (!empty($inv['invoice_number'])) {
-                        $q->orWhere('invoice_number', $inv['invoice_number']);
-                    }
-                })
-                ->first();
+            $invoice = Invoice::where('store_id', $storeId)->where('external_id', $externalId)->first();
+
+            if (!$invoice && !empty($inv['invoice_number'])) {
+                $invoice = Invoice::where('store_id', $storeId)
+                    ->where('invoice_number', $inv['invoice_number'])
+                    ->where(function ($q) use ($inv) {
+                        $q->whereNull('external_id')
+                            ->orWhere('external_id', '')
+                            ->orWhere('external_id', 'inv_' . $inv['invoice_number']);
+                    })
+                    ->first();
+            }
         } elseif (!empty($inv['invoice_number'])) {
             $invoice = Invoice::where('store_id', $storeId)
                 ->where('invoice_number', $inv['invoice_number'])
@@ -2201,7 +2208,7 @@ class SyncController
         // store's own series before a single line of it is written. A row the store already holds
         // keeps the number it was first filed under, so a re-push cannot rename an inward bill that
         // returns, payments and the GST reports already point at.
-        if (!$purchase->exists && CounterSequenceService::isTemporary($invoiceNumber)) {
+        if (!$purchase->exists && \App\Services\DocumentNumbering\DocumentTypes::isProvisional($invoiceNumber)) {
             $issued = $this->numberDocument(
                 $storeId,
                 $moduleKey,
@@ -3105,7 +3112,7 @@ class SyncController
 
         // DOC-001: the store's series numbers a transfer made in the dark; a transfer the
         // server already holds keeps the number it was received under.
-        if ($existing === null && CounterSequenceService::isTemporary($transferNumber)) {
+        if ($existing === null && \App\Services\DocumentNumbering\DocumentTypes::isProvisional($transferNumber)) {
             $issued = $this->numberDocument(
                 $storeId,
                 'stock_transfer',

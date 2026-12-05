@@ -29,8 +29,12 @@ class MigrateCountersFromDevices extends Command
 
     private const MANIFEST = 'counters-migrate-from-devices.json';
 
-    /** The series every counter must hold, matching CounterSequenceService. */
-    private const DOC_TAILS = ['invoice' => 'INV', 'sales_return' => 'SR', 'receipt' => 'REC'];
+    /**
+     * Tails of the numbers older counters printed (`C01-INV-1042`). Read only to
+     * attribute an old bill to its counter; the counter owns no series any more
+     * (DOC-001), so this command never creates one.
+     */
+    private const LEGACY_NUMBER_TAILS = ['INV', 'SR', 'REC'];
 
     private bool $dryRun = false;
 
@@ -55,8 +59,6 @@ class MigrateCountersFromDevices extends Command
             'counters_created' => 0,
             'counters_linked' => 0,
             'devices_skipped' => 0,
-            'series_seeded' => 0,
-            'series_adopted' => 0,
             'history_attributed' => 0,
         ];
         $perStore = [];
@@ -78,7 +80,6 @@ class MigrateCountersFromDevices extends Command
                 'devices_scanned' => $report['devices_scanned'],
                 'counters_created' => $report['counters_created'],
                 'counters_linked' => $report['counters_linked'],
-                'series_seeded' => $report['series_seeded'],
                 'history_attributed' => $report['history_attributed'],
             ];
         }
@@ -116,8 +117,6 @@ class MigrateCountersFromDevices extends Command
             'devices_skipped' => 0,
             'counters_created' => 0,
             'counters_linked' => 0,
-            'series_seeded' => 0,
-            'series_adopted' => 0,
             'history_attributed' => 0,
         ];
 
@@ -224,7 +223,6 @@ class MigrateCountersFromDevices extends Command
         }
 
         $report['history_attributed'] = $this->attributeHistory($store, $counters);
-        [$report['series_seeded'], $report['series_adopted']] = $this->ensureSeries($store, $counters);
 
         return $report;
     }
@@ -279,7 +277,7 @@ class MigrateCountersFromDevices extends Command
         foreach ($orphans as $invoice) {
             $target = null;
 
-            if (preg_match('/^([a-z0-9]+)-(?:' . implode('|', self::DOC_TAILS) . ')-\d+$/i', (string) $invoice->invoice_number, $m)) {
+            if (preg_match('/^([a-z0-9]+)-(?:' . implode('|', self::LEGACY_NUMBER_TAILS) . ')-\d+$/i', (string) $invoice->invoice_number, $m)) {
                 $target = $byCode[strtoupper($m[1])] ?? null;
             }
 
@@ -302,124 +300,6 @@ class MigrateCountersFromDevices extends Command
         }
 
         return $attributed;
-    }
-
-    /**
-     * Every counter gets the series it must have, and a series never points back at
-     * a number a customer already holds: the highest number already issued on that
-     * counter in a financial year wins over a stale counter.
-     *
-     * @return array{0:int, 1:int} seeded and adopted counts
-     */
-    private function ensureSeries(Store $store, array $counters): array
-    {
-        $fy = $this->financialYear();
-        $seeded = 0;
-        $adopted = 0;
-
-        foreach ($counters as $counter) {
-            $issued = $this->issuedByFinancialYear($counter);
-
-            foreach (self::DOC_TAILS as $docType => $tail) {
-                $prefix = "{$counter->counter_code}-{$tail}";
-                $years = $issued[$docType] ?? [];
-                $counterId = (int) $counter->id;
-
-                if (!$this->sequenceExists($counterId, $docType, $fy)) {
-                    $next = isset($years[$fy]) ? $years[$fy] + 1 : 1001;
-                    $this->insert('counter_sequences', [
-                        'store_id' => $store->id,
-                        'counter_id' => $counterId,
-                        'doc_type' => $docType,
-                        'financial_year' => $fy,
-                        'prefix' => $prefix,
-                        'next_number' => $next,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                    $seeded++;
-                    $adopted += $next !== 1001 ? 1 : 0;
-                } elseif (isset($years[$fy])) {
-                    $adopted += $this->raiseSequence($counterId, $docType, $fy, $years[$fy]);
-                }
-
-                foreach ($years as $year => $max) {
-                    if ($year === $fy) {
-                        continue;
-                    }
-
-                    if (!$this->sequenceExists($counterId, $docType, $year)) {
-                        $this->insert('counter_sequences', [
-                            'store_id' => $store->id,
-                            'counter_id' => $counterId,
-                            'doc_type' => $docType,
-                            'financial_year' => $year,
-                            'prefix' => $prefix,
-                            'next_number' => $max + 1,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                        $adopted++;
-                        continue;
-                    }
-
-                    $adopted += $this->raiseSequence($counterId, $docType, $year, $max);
-                }
-            }
-        }
-
-        return [$seeded, $adopted];
-    }
-
-    /** Highest number already printed, per doc type and financial year, on this counter. */
-    private function issuedByFinancialYear(Counter $counter): array
-    {
-        $issued = [];
-
-        $rows = DB::table('invoices')
-            ->where('store_id', $counter->store_id)
-            ->where('counter_id', (string) $counter->id)
-            ->orderBy('id')
-            ->get(['invoice_number', 'invoice_date']);
-
-        foreach ($rows as $row) {
-            foreach (self::DOC_TAILS as $docType => $tail) {
-                $pattern = '/^' . preg_quote(strtoupper((string) $counter->counter_code), '/') . '-' . $tail . '-(\d+)$/i';
-                if (preg_match($pattern, strtoupper((string) $row->invoice_number), $m)) {
-                    $year = $this->financialYear($row->invoice_date);
-                    $issued[$docType][$year] = max($issued[$docType][$year] ?? 0, (int) $m[1]);
-                }
-            }
-        }
-
-        return $issued;
-    }
-
-    private function sequenceExists(int $counterId, string $docType, string $fy): bool
-    {
-        return DB::table('counter_sequences')
-            ->where('counter_id', $counterId)
-            ->where('doc_type', $docType)
-            ->where('financial_year', $fy)
-            ->exists();
-    }
-
-    /** @return int 1 when a printed number had to be passed, 0 when the counter already was ahead */
-    private function raiseSequence(int $counterId, string $docType, string $fy, int $highestIssued): int
-    {
-        $row = DB::table('counter_sequences')
-            ->where('counter_id', $counterId)
-            ->where('doc_type', $docType)
-            ->where('financial_year', $fy)
-            ->first(['id', 'next_number']);
-
-        if (!$row || (int) $row->next_number > $highestIssued) {
-            return 0;
-        }
-
-        $this->set('counter_sequences', (int) $row->id, ['next_number' => [(int) $row->next_number, $highestIssued + 1]]);
-
-        return 1;
     }
 
     private function liveNames(int $storeId): array
@@ -457,17 +337,6 @@ class MigrateCountersFromDevices extends Command
         $taken[] = mb_strtolower($name);
 
         return $name;
-    }
-
-    private function financialYear(?string $date = null): string
-    {
-        $stamp = $date ? strtotime((string) $date) : time();
-        $month = (int) date('n', $stamp);
-        $year = (int) date('Y', $stamp);
-
-        return $month >= 4
-            ? $year . '-' . substr((string) ($year + 1), -2)
-            : ($year - 1) . '-' . substr((string) $year, -2);
     }
 
     private function set(string $table, int $id, array $changes): void
@@ -526,7 +395,7 @@ class MigrateCountersFromDevices extends Command
             DB::table($change['table'])->where('id', $change['id'])->update([$change['column'] => $change['old']]);
         }
 
-        // Newest first, so the series under a created counter go before the counter.
+        // Newest first, so rows under a created counter go before the counter.
         foreach ($created as $row) {
             DB::table($row['table'])->where('id', $row['id'])->delete();
         }
@@ -537,8 +406,6 @@ class MigrateCountersFromDevices extends Command
             'counters_created' => 0,
             'counters_linked' => 0,
             'devices_skipped' => 0,
-            'series_seeded' => 0,
-            'series_adopted' => 0,
             'history_attributed' => 0,
             'per_store' => [],
             'notes' => ['Rolled back ' . count($changes) . ' column changes and removed ' . count($created) . ' rows created by counters:migrate-from-devices.'],

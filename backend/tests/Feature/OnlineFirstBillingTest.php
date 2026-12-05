@@ -270,32 +270,6 @@ class OnlineFirstBillingTest extends TestCase
         $this->assertStringContainsString('credit limit', strtolower($response->json('error')));
     }
 
-    public function test_counter_sequence_block_leasing(): void
-    {
-        $response = $this->postJson("/api/counters/{$this->counter->id}/lease-sequence", [
-            'doc_type' => 'invoice',
-            'allocate_block' => true,
-            'block_size' => 50,
-        ]);
-
-        $response->assertStatus(200)
-            ->assertJson([
-                'success' => true,
-                'leased_block' => [
-                    'range_start' => 1001,
-                    'range_end' => 1050,
-                    'block_size' => 50,
-                    'next_number' => 1001,
-                ],
-            ]);
-
-        // A lease reserves the numbers; it does not spend them. The series stays
-        // on 1001 until a bill actually takes it.
-        $this->assertEquals(1001, $this->counter->sequences()
-            ->where('doc_type', 'invoice')
-            ->value('next_number'));
-    }
-
     public function test_held_bills_lifecycle_and_cross_counter_sync(): void
     {
         // Counter 1 holds bill

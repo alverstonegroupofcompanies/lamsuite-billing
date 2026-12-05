@@ -78,7 +78,8 @@ class RemoteCounterSyncTest extends TestCase
         $counter->refresh();
         $this->assertSame(Counter::STATUS_ACTIVE, $counter->status);
         $this->assertSame('dev_remote_home_9988', $counter->device_uuid);
-        $this->assertCount(7, $counter->sequences); // every series CNT-014 gives a counter
+        // DOC-001: the store numbers documents; claiming a counter seeds no series.
+        $this->assertSame(0, CounterSequence::where('counter_id', $counter->id)->count());
     }
 
     public function test_offline_concurrent_billing_merges_stock_deltas_and_flags_negative(): void

@@ -86,6 +86,18 @@ final class DocumentTypes
         return self::ALIASES[$key] ?? null;
     }
 
+    /**
+     * A provisional mark an older till wrote while it was dark (`TEMP-…`,
+     * `TMP_…`, `OFFLINE-…`). It is never a book number; the store series gives
+     * the document its number when it is filed.
+     */
+    public static function isProvisional(?string $number): bool
+    {
+        $number = trim((string) $number);
+
+        return $number !== '' && (bool) preg_match('/^(TEMP|TMP|OFFLINE)[-_]/i', $number);
+    }
+
     public static function isCanonical(?string $docType): bool
     {
         return in_array($docType, self::ALL, true);

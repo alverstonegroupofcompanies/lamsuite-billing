@@ -5,24 +5,25 @@ namespace Tests\Feature\Numbering;
 use App\Models\ActivationKey;
 use App\Models\Counter;
 use App\Models\Store;
-use App\Services\CounterSequenceService;
+use App\Services\DocumentNumbering\FinancialYearResolver;
+use App\Services\DocumentNumbering\NumberAllocator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
-use ReflectionClass;
-use ReflectionMethod;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use Tests\TestCase;
 
 /**
- * T5.2 (ONL-001, DOC-002, plan §8 step 5) — `counter_sequences` is frozen.
+ * T1.2 / T1.9 (DOC-001, DOC-013, CR 2026-12-05) — the counter no longer owns a
+ * number series.
  *
- * The store server numbers every document now, so the table that let one
- * workstation run ahead of the rest keeps its history for the migration survey
- * (T7.1–T7.3) and takes no further movement. Three things prove the freeze: no
- * door leases a block or reshapes a series, the reads the till boots from write
- * nothing, and no request-handling code can save a cursor. The table itself
- * stays until the migration report is clean on every store, which is why the
- * reads below have to keep answering.
+ * One sequence per store, document type and financial year numbers every
+ * document; the counter is recorded on the document and never moves its number.
+ * So nothing in phase 1 may read, show, lease or edit a per-counter series: the
+ * till learns the store's series from its context (and `GET /api/numbering/series`)
+ * for display only. The legacy `counter_sequences` table is kept only for the
+ * migration survey until it is dropped at cutover, and nothing may write it.
  */
 class NoCounterSeriesScanTest extends TestCase
 {
@@ -35,8 +36,8 @@ class NoCounterSeriesScanTest extends TestCase
         parent::setUp();
 
         $this->store = Store::create([
-            'name' => 'Frozen Series Store',
-            'code' => 'FRZ-01',
+            'name' => 'Store Series Store',
+            'code' => 'SSS-01',
             'state_code' => '32',
             'is_active' => true,
             'version' => 1,
@@ -53,15 +54,22 @@ class NoCounterSeriesScanTest extends TestCase
         ]);
     }
 
-    /** @return string the device token of a till that claimed this counter */
-    private function tokenFor(Counter $counter): string
+    /** @return array{0:string,1:array} the device token and the whole claim reply */
+    private function claim(Counter $counter): array
     {
         $issued = ActivationKey::generateForCounter($counter);
 
-        return $this->postJson('/api/counters/claim', [
+        $reply = $this->postJson('/api/counters/claim', [
             'code' => $issued['raw_key'],
             'device_uuid' => 'dev-' . uniqid(),
-        ])->assertOk()->json('device_token');
+        ])->assertOk()->json();
+
+        return [$reply['device_token'], $reply];
+    }
+
+    private function fy(): string
+    {
+        return app(FinancialYearResolver::class)->resolve($this->store->id, now());
     }
 
     /** @return list<string> every "METHOD /uri" the router answers */
@@ -71,169 +79,111 @@ class NoCounterSeriesScanTest extends TestCase
 
         foreach (Route::getRoutes()->getRoutes() as $route) {
             foreach ($route->methods() as $method) {
-                if ($method === 'HEAD') {
-                    continue;
+                if ($method !== 'HEAD') {
+                    $uris[] = $method . ' /' . $route->uri();
                 }
-                $uris[] = $method . ' /api/' . preg_replace('#^api/#', '', $route->uri());
             }
         }
 
-        $uris = array_values(array_unique($uris));
-        sort($uris);
-
-        return $uris;
+        return array_values(array_unique($uris));
     }
 
-    /** @return array<string, string> phase-1 source file => its contents */
-    private function phaseOneSources(): array
+    private function invoiceSeries(array $items): array
     {
-        $files = array_merge(
-            glob(app_path('Http') . '/*.php') ?: [],
-            glob(app_path('Http/Controllers/*/*.php') ?: []),
-            glob(app_path('Services') . '/*.php') ?: [],
-            glob(app_path('Services/*/*.php') ?: []),
-        );
+        $row = collect($items)->firstWhere('doc_type', 'sales_invoice');
+        $this->assertNotNull($row, 'the store series lists the sales invoice');
 
-        $sources = [];
+        return $row;
+    }
+
+    public function test_the_counter_series_doors_are_gone(): void
+    {
+        $routes = $this->routeUris();
+
+        $this->assertNotContains('GET /api/counter/sequences', $routes);
+        $this->assertNotContains('PUT /api/admin/counters/{id}/sequence', $routes);
+        $this->assertContains('GET /api/numbering/series', $routes);
+
+        foreach ($routes as $route) {
+            $this->assertStringNotContainsString('lease', strtolower($route), $route);
+        }
+    }
+
+    public function test_no_application_code_names_the_counter_series_service(): void
+    {
+        $this->assertFalse(class_exists('App\\Services\\CounterSequenceService'));
+        $this->assertFalse(class_exists('App\\Http\\Controllers\\Api\\CounterSequenceController'));
+
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path()));
 
         foreach ($files as $file) {
-            $sources[$file] = (string) file_get_contents($file);
-        }
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
 
-        return $sources;
-    }
-
-    public function test_no_door_leases_or_reshapes_a_counter_series(): void
-    {
-        $known = [
-            'POST /api/counter/sequences/lease',
-            'POST /api/counters/{id}/lease-sequence',
-            'POST /api/admin/counters/{id}/lease-sequence',
-        ];
-
-        foreach ($this->routeUris() as $route) {
-            $this->assertStringNotContainsString('lease', strtolower($route), $route);
-            $this->assertNotContains($route, $known);
+            $this->assertStringNotContainsString(
+                'CounterSequenceService',
+                (string) file_get_contents($file->getPathname()),
+                $file->getPathname() . ' still reaches for the counter series'
+            );
         }
     }
 
-    public function test_a_till_on_a_valid_token_still_cannot_lease(): void
+    public function test_claim_context_and_series_door_answer_the_store_series(): void
     {
-        $counter = $this->counter();
-        $token = $this->tokenFor($counter);
+        [$token, $claim] = $this->claim($this->counter());
+        $fy = $this->fy();
 
-        $doors = [
-            '/api/counter/sequences/lease' => ['doc_type' => 'invoice', 'block_size' => 50],
-            '/api/counters/' . $counter->id . '/lease-sequence' => ['doc_type' => 'invoice', 'allocate_block' => true],
-            '/api/counters/' . $counter->counter_code . '/lease-sequence' => ['doc_type' => 'invoice', 'next_number' => 5000],
-        ];
+        $this->assertArrayNotHasKey('sequences', $claim);
+        $fromClaim = $this->invoiceSeries($claim['numbering']['items']);
+        $this->assertSame("INV/{$fy}/", $fromClaim['prefix']);
+        $this->assertSame("INV/{$fy}/0001", $fromClaim['next_number']);
+        $this->assertSame($fy, $fromClaim['financial_year']);
+        $this->assertFalse($fromClaim['locked']);
 
-        foreach ($doors as $uri => $body) {
-            $res = $this->postJson($uri, $body, ['X-Device-Token' => $token]);
+        $context = $this->getJson('/api/counter/context', ['X-Device-Token' => $token])->assertOk()->json();
+        $this->assertArrayNotHasKey('sequences', $context);
+        $this->assertSame($fromClaim, $this->invoiceSeries($context['numbering']['items']));
 
-            // 404 for a path that no longer exists, 405 where the URI answers
-            // another verb; a closed door is either, never an answer.
-            $this->assertContains($res->getStatusCode(), [404, 405], $uri . ' answered ' . $res->getStatusCode());
-        }
-
-        $this->assertSame(0, DB::table('counter_sequences')->where('counter_id', $counter->id)->count());
-    }
-
-    public function test_the_manifest_reads_a_series_the_till_never_had(): void
-    {
-        $counter = $this->counter('C07');
-
-        $manifest = app(CounterSequenceService::class)->manifest($counter);
-
-        $this->assertCount(count(CounterSequenceService::DOC_TAILS), $manifest['items']);
-        $this->assertSame('C07-INV', $manifest['items'][0]['prefix']);
-        $this->assertSame(CounterSequenceService::DEFAULT_START, $manifest['items'][0]['next_number']);
-        $this->assertSame(
-            0,
-            DB::table('counter_sequences')->where('counter_id', $counter->id)->count(),
-            'the read side of a frozen table must not seed rows'
-        );
-    }
-
-    public function test_reading_a_frozen_series_leaves_its_cursor_and_block_alone(): void
-    {
-        $counter = $this->counter();
-        $fy = app(CounterSequenceService::class)->currentFinancialYear();
-
-        DB::table('counter_sequences')->insert([
-            'store_id' => $this->store->id,
-            'counter_id' => $counter->id,
-            'doc_type' => 'invoice',
-            'financial_year' => $fy,
-            'prefix' => 'C01-INV',
-            'next_number' => 1050,
-            'range_start' => 1001,
-            'range_end' => 1099,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        $frozen = DB::table('counter_sequences')->where('counter_id', $counter->id)->get()->all();
-
-        $service = app(CounterSequenceService::class);
-        $service->manifest($counter);
-        $service->nextNumber($counter, 'invoice');
-        $service->sequenceFor($counter, 'sales_return', $fy);
-
-        $this->assertEquals($frozen, DB::table('counter_sequences')->where('counter_id', $counter->id)->get()->all());
-    }
-
-    public function test_a_till_booting_onto_a_counter_writes_no_series(): void
-    {
-        $counter = $this->counter();
-        $token = $this->tokenFor($counter);
-
-        $this->assertSame(0, DB::table('counter_sequences')->count());
-
-        $this->getJson('/api/counter/sequences', ['X-Device-Token' => $token])
+        $door = $this->getJson('/api/numbering/series', ['X-Device-Token' => $token])
             ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('counter_code', 'C01');
+            ->json();
+        $this->assertSame($fromClaim, $this->invoiceSeries($door['items']));
 
-        $this->getJson('/api/counter/context', ['X-Device-Token' => $token])->assertOk();
-
-        $this->assertSame(0, DB::table('counter_sequences')->count());
+        $this->assertSame(0, DB::table('counter_sequences')->count(), 'no counter series is seeded');
+        $this->assertSame(0, DB::table('document_sequences')->count(), 'reading the series writes nothing');
     }
 
-    public function test_the_adapter_no_longer_offers_a_way_to_take_a_number(): void
+    public function test_two_counters_of_one_store_see_one_series_that_follows_issued_numbers(): void
     {
-        $file = (new ReflectionClass(CounterSequenceService::class))->getFileName();
+        [$tokenA] = $this->claim($this->counter('C01'));
+        [$tokenB] = $this->claim($this->counter('C02'));
+        $fy = $this->fy();
 
-        foreach (['lease', 'issue', 'resolve', 'resolveForDocument', 'numberLiveDocument', 'ensureFor'] as $method) {
-            $this->assertFalse(
-                method_exists(CounterSequenceService::class, $method),
-                "CounterSequenceService::{$method}() still lets a caller move the frozen series"
+        DB::transaction(fn () => app(NumberAllocator::class)
+            ->reserve($this->store->id, 'sales_invoice', now()->toDateString()));
+
+        foreach ([$tokenA, $tokenB] as $token) {
+            $row = $this->invoiceSeries(
+                $this->getJson('/api/numbering/series', ['X-Device-Token' => $token])->assertOk()->json('items')
             );
+
+            $this->assertSame("INV/{$fy}/0002", $row['next_number']);
+            $this->assertTrue($row['locked'], 'a series that issued a number is locked');
         }
-
-        foreach ((new ReflectionClass(CounterSequenceService::class))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-            $this->assertDoesNotMatchRegularExpression(
-                '/^(lease|issue|consume|resolve|number|adopt|step|ensure|advance|save)/i',
-                $method->getName(),
-                "CounterSequenceService::{$method->getName()}() is still a write"
-            );
-        }
-
-        $this->assertFalse(method_exists(\App\Http\Controllers\Api\CounterSequenceController::class, 'lease'));
-        $this->assertFalse(method_exists(\App\Http\Controllers\Api\CounterController::class, 'leaseSequence'));
-
-        $this->assertStringNotContainsString(
-            'DEFAULT_BLOCK_SIZE',
-            (string) file_get_contents($file),
-            'a block size only means something to a lease'
-        );
     }
 
-    public function test_a_straggler_bill_is_filed_under_the_store_series_not_the_frozen_one(): void
+    public function test_the_series_door_needs_a_claimed_counter(): void
+    {
+        $this->getJson('/api/numbering/series')->assertStatus(401);
+    }
+
+    public function test_a_straggler_bill_is_filed_under_the_store_series(): void
     {
         $counter = $this->counter();
-        $token = $this->tokenFor($counter);
-        $fy = app(CounterSequenceService::class)->currentFinancialYear();
+        [$token] = $this->claim($counter);
+        $fy = $this->fy();
 
         $this->postJson('/api/sync/push/invoices', [
             'store_id' => $this->store->id,
@@ -251,45 +201,38 @@ class NoCounterSeriesScanTest extends TestCase
             ]],
         ], ['X-Device-Token' => $token])->assertOk();
 
-        $number = DB::table('invoices')->where('external_id', 'straggler_inv_1')->value('invoice_number');
-        $this->assertNotNull($number);
-
-        // DOC-001: one continuous series per store, whatever spelling the till
-        // carried in its queue.
-        $this->assertSame("INV/{$fy}/0001", $number);
         $this->assertSame(
-            0,
-            DB::table('counter_sequences')->count(),
-            'the legacy intake may not move the frozen counter series'
+            "INV/{$fy}/0001",
+            DB::table('invoices')->where('external_id', 'straggler_inv_1')->value('invoice_number')
         );
+        $this->assertSame(0, DB::table('counter_sequences')->count());
     }
 
-    public function test_no_request_handling_code_writes_the_frozen_table(): void
+    public function test_no_application_code_writes_the_legacy_table(): void
     {
         $patterns = [
             'seeding a series row' => '/CounterSequence::(firstOrCreate|updateOrCreate|create|insert)\s*\(/',
             'writing the table directly' => "/counter_sequences['\"]\s*\)\s*->\s*(insert|upsert|update|delete|increment|decrement)/",
+            'inserting through a helper' => "/insert\(\s*['\"]counter_sequences['\"]/",
             'saving a series model' => '/\$sequence->(save|update|forceFill|delete)\s*\(/',
-            'moving a cursor by hand' => "/(next_number|range_end)['\"]\s*=>\s*[^,\n]*\+\s*1/",
         ];
 
-        foreach ($this->phaseOneSources() as $file => $source) {
-            if (!preg_match('/CounterSequence|counter_sequences/', $source)) {
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path()));
+
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php') {
                 continue;
             }
+
+            $source = (string) file_get_contents($file->getPathname());
 
             foreach ($patterns as $reason => $pattern) {
                 $this->assertDoesNotMatchRegularExpression(
                     $pattern,
                     $source,
-                    basename($file) . " still moves a counter series ({$reason})"
+                    basename($file->getPathname()) . " still writes a counter series ({$reason})"
                 );
             }
         }
-    }
-
-    private function looksLikeAWrite(string $name): bool
-    {
-        return preg_match('/^(lease|issue|consume|resolve|number|adopt|stepPast|ensure|advance)/i', $name) === 1;
     }
 }

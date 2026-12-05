@@ -268,9 +268,8 @@ final class CounterActionRegistry
         // Reading your own watermark grants nothing; it only asks whether the
         // document the till already holds is still the one in force (PRF-004).
         'GET counter/profile-version',
-        'GET counter/sequences',
-        'POST counter/sequences/lease',
-        'POST counters/{id}/lease-sequence',
+        // DOC-012: the store's series, display only.
+        'GET numbering/series',
         'POST counter/unlock',
         'POST staff/admin-unlock',
         'POST staff/login',

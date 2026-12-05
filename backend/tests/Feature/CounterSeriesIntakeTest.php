@@ -11,7 +11,6 @@ use App\Models\ProductBatch;
 use App\Models\Purchase;
 use App\Models\StockTransfer;
 use App\Models\Store;
-use App\Services\CounterSequenceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -176,67 +175,6 @@ class CounterSeriesIntakeTest extends TestCase
     private function seriesReport(int $storeId): array
     {
         return app(\App\Services\DocumentNumbering\GapReporter::class)->report($storeId);
-    }
-
-    public function test_a_claimed_counter_reads_a_complete_document_type_set(): void
-    {
-        $claimed = $this->claim($this->store('SEQ01'), 'C01');
-        $counter = $claimed['counter'];
-
-        $this->assertSame(
-            0,
-            CounterSequence::where('counter_id', $counter->id)->count(),
-            'a claim seeds no series: the frozen table takes no rows from a boot'
-        );
-
-        $context = $this->getJson('/api/counter/context', ['X-Device-Token' => $claimed['token']])
-            ->assertOk()
-            ->json('sequences');
-
-        $this->assertSame(self::DOC_TYPES, array_column($context['items'], 'doc_type'));
-
-        foreach ($context['items'] as $row) {
-            $this->assertSame("C01-" . self::TAILS[$row['doc_type']], $row['prefix']);
-            $this->assertSame(CounterSequenceService::DEFAULT_START, $row['next_number']);
-            $this->assertSame($counter->id, $row['counter_id']);
-            // TALLY-01: the historic rule is reported even when nothing was ever set.
-            $this->assertArrayHasKey('suffix', $row);
-            $this->assertNull($row['suffix']);
-            $this->assertNull($row['serial_width']);
-            $this->assertFalse($row['pad_zeros']);
-        }
-    }
-
-    public function test_the_claim_and_the_context_answer_with_the_same_series_manifest(): void
-    {
-        $claimed = $this->claim($this->store('SEQ03'), 'C01');
-
-        $fromClaim = collect($claimed['claim']['sequences']['items'])
-            ->map(fn ($r) => [$r['doc_type'], $r['prefix'], $r['next_number']])
-            ->all();
-
-        $fromContext = collect($this->getJson('/api/counter/context', ['X-Device-Token' => $claimed['token']])
-            ->assertOk()
-            ->json('sequences.items'))
-            ->map(fn ($r) => [$r['doc_type'], $r['prefix'], $r['next_number']])
-            ->all();
-
-        // A8 promised the boot path could be fed either answer; the numbers must agree.
-        $this->assertSame($fromClaim, $fromContext);
-    }
-
-    public function test_a_legacy_doc_type_name_reads_the_same_series(): void
-    {
-        $claimed = $this->claim($this->store('SEQ05'), 'C01');
-
-        // The till used to say "return"; the server says "sales_return". One row.
-        $this->assertSame('sales_return', CounterSequenceService::normalizeDocType('return'));
-        $this->assertSame('sales_return', CounterSequenceService::forModuleKey('credit_note'));
-
-        $items = $claimed['claim']['sequences']['items'];
-        $returns = array_values(array_filter($items, fn (array $row) => $row['doc_type'] === 'sales_return'));
-
-        $this->assertCount(1, $returns, 'an alias must not fork a second series');
     }
 
     public function test_two_counters_in_one_store_share_one_continuous_series(): void

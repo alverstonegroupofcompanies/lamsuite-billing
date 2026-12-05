@@ -147,24 +147,6 @@ class AdminCounterController
     }
 
     /**
-     * ONL-001 / plan §8 step 5: a counter no longer owns a number series, so the
-     * frozen table takes no edits. The panel keeps its answer honest rather than
-     * reporting a save that changes nothing — the store's own series is edited
-     * under Settings → Document sequences (SET-001).
-     */
-    public function updateSequence(Request $request, string $id): JsonResponse
-    {
-        $counter = $this->findCounter($request, $id);
-
-        return response()->json([
-            'success' => false,
-            'error' => 'counter_series_frozen',
-            'counter_id' => (int) $counter->id,
-            'message' => "A counter's number series is frozen. The store's own series numbers every document from this counter — edit it under Settings → Document sequences.",
-        ], 410);
-    }
-
-    /**
      * PRF-001: the permission document this counter works inside, answered as a
      * complete one even when the owner has only ever set part of it.
      */

@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Counter;
 use App\Models\Device;
-use App\Services\CounterSequenceService;
+use App\Services\DocumentNumbering\SeriesView;
 use App\Support\Counter\CounterProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -99,7 +99,8 @@ class CounterContextController
                 'license_plan' => $store?->license_plan,
                 'license_expires_at' => $store?->license_expires_at,
             ],
-            'sequences' => app(CounterSequenceService::class)->manifest($counter),
+            // DOC-001 / DOC-012: the store's series, for display. The counter owns none.
+            'numbering' => app(SeriesView::class)->forStore((int) $counter->store_id),
             // SYN-005 / T8.4: the till reads which sync protocol this store is
             // on from its own context; off is the rollback to the v1 pull.
             'capabilities' => [

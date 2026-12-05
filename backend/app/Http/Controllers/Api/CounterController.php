@@ -32,7 +32,6 @@ class CounterController
         $storeId = RequestTenant::requireStoreId($request);
 
         $counters = Counter::where('store_id', $storeId)
-            ->with(['sequences'])
             ->orderBy('counter_code', 'asc')
             ->get();
 
@@ -251,7 +250,7 @@ class CounterController
 
         return response()->json([
             'success' => true,
-            'counter' => $counter->fresh(['sequences']),
+            'counter' => $counter->fresh(),
             'message' => "Counter '{$counter->counter_name}' ({$counter->counter_code}) status set to {$counter->status}.",
         ]);
     }

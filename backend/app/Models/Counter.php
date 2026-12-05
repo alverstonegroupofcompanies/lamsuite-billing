@@ -115,11 +115,6 @@ class Counter extends Model
         return $this->belongsTo(Store::class);
     }
 
-    public function sequences(): HasMany
-    {
-        return $this->hasMany(CounterSequence::class);
-    }
-
     public function shifts(): HasMany
     {
         return $this->hasMany(CounterShift::class);
