@@ -46,19 +46,6 @@ class Expense extends Model
         return $this->belongsTo(Store::class);
     }
 
-    /** One numbering rule, whether the panel or a till books the expense. */
-    public static function nextNumberForStore(int $storeId): string
-    {
-        $sequence = self::where('store_id', $storeId)->count();
-
-        do {
-            $sequence++;
-            $number = 'EXP-' . str_pad((string) $sequence, 5, '0', STR_PAD_LEFT);
-        } while (self::where('store_id', $storeId)->where('expense_number', $number)->exists());
-
-        return $number;
-    }
-
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

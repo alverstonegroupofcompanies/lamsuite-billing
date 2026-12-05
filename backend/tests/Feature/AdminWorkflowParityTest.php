@@ -148,11 +148,19 @@ class AdminWorkflowParityTest extends TestCase
             ],
         ];
 
-        $res = $this->admin()->postJson('/api/admin/purchase-orders', $payload);
+        // DOC-001: a number the panel sends is never the book number.
+        $res = $this->admin()->postJson('/api/admin/purchase-orders', $payload + ['po_number' => 'PO-HAND-77']);
         $res->assertCreated();
         $order = $res->json('purchase_order');
 
-        $this->assertStringStartsWith('PO-', $order['invoice_number']);
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve((int) $order['store_id'], now());
+        $this->assertSame($this->docNo('PO', $fy, 1), $order['invoice_number']);
+        $this->assertDatabaseHas('document_numbers', [
+            'doc_type' => 'purchase_order',
+            'number' => $order['invoice_number'],
+            'document_table' => 'purchases',
+            'document_id' => $order['id'],
+        ]);
         $this->assertEquals('purchase_order', $order['module_key']);
         $this->assertEquals('pending', $order['status']);
         $this->assertEquals(2545, (float) $order['grand_total']);

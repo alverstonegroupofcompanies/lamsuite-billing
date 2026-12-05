@@ -130,6 +130,8 @@ class TillPurchaseOrderController
 
         DB::beginTransaction();
         try {
+            $allocation = $this->nextOrderNumber($storeId, $moduleKey);
+
             $order = Purchase::create([
                 'store_id' => $storeId,
                 'counter_id' => (string) $counter->id,
@@ -139,7 +141,7 @@ class TillPurchaseOrderController
                 'supplier_gstin' => $validated['supplier_gstin'] ?? null,
                 // An order is not a supplier bill: its number is the store's order book,
                 // and the supplier's own number only arrives with the goods on receipt.
-                'invoice_number' => $this->nextOrderNumber($storeId, $moduleKey),
+                'invoice_number' => $allocation->number,
                 'invoice_date' => $validated['po_date'],
                 'expected_delivery_date' => $validated['expected_delivery_date'] ?? null,
                 'module_key' => $moduleKey,
@@ -153,6 +155,8 @@ class TillPurchaseOrderController
             foreach ($lines as $line) {
                 PurchaseItem::create(array_merge($line, ['purchase_id' => $order->id]));
             }
+
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)->attach($allocation, 'purchases', (int) $order->id);
 
             AuditLog::log('create_purchase_order', 'Purchase', (string) $order->id, null, [
                 'po_number' => $order->invoice_number,
@@ -212,22 +216,23 @@ class TillPurchaseOrderController
         ]);
     }
 
-    /** The same `PO-<FY>-NNNN` / `PR-<FY>-NNNN` book the admin panel draws from. */
-    private function nextOrderNumber(int $storeId, string $moduleKey): string
+    /**
+     * DOC-001 / DOC-002: the store's order (PO) or requisition (PRQ) series,
+     * drawn inside the transaction that files the order, so a failed save
+     * consumes no number and two counters never share one.
+     */
+    private function nextOrderNumber(int $storeId, string $moduleKey): \App\Services\DocumentNumbering\Allocation
     {
-        $now = now();
-        $startYear = $now->month >= 4 ? $now->year : $now->year - 1;
-        $prefix = ($moduleKey === 'order' ? 'PR' : 'PO')
-            . '-' . substr((string) $startYear, -2) . '-' . substr((string) ($startYear + 1), -2) . '-';
-
-        $last = Purchase::where('store_id', $storeId)
-            ->where('invoice_number', 'like', $prefix . '%')
-            ->orderByRaw('CAST(SUBSTR(invoice_number, ?) AS INTEGER) DESC', [strlen($prefix) + 1])
-            ->value('invoice_number');
-
-        $next = $last ? ((int) substr($last, strlen($prefix))) + 1 : 1;
-
-        return $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        return app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+            $storeId,
+            $moduleKey === 'order'
+                ? \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_REQUISITION
+                : \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_ORDER,
+            // An order is numbered on the day it is raised; its own date is a
+            // business field, so a back-dated order never reorders the book.
+            now()->toDateString(),
+            ['document_table' => 'purchases']
+        );
     }
 
     /**

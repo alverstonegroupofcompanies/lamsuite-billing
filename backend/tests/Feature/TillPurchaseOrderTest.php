@@ -84,6 +84,11 @@ class TillPurchaseOrderTest extends TestCase
         return ['X-Store-Id' => (string) $this->store->id, 'X-Device-UUID' => 'uuid_po_c01'];
     }
 
+    private function fy(): string
+    {
+        return app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store->id, now());
+    }
+
     private function financialYear(): string
     {
         $now = now();
@@ -127,7 +132,7 @@ class TillPurchaseOrderTest extends TestCase
             ->assertJsonPath('purchase_order.module_key', 'purchase_order')
             ->assertJsonPath('purchase_order.status', 'pending');
 
-        $this->assertSame('PO-' . $this->financialYear() . '-0001', $res->json('purchase_order.invoice_number'));
+        $this->assertSame($this->docNo('PO', $this->fy(), 1), $res->json('purchase_order.invoice_number'));
         $this->assertSame((int) $this->store->id, (int) $res->json('purchase_order.store_id'));
         $this->assertEqualsWithDelta(1071.00, (float) $res->json('purchase_order.grand_total'), 0.01);
 
@@ -146,7 +151,7 @@ class TillPurchaseOrderTest extends TestCase
         $res = $this->bookOrder($this->orderPayload(['po_number' => 'PO-FAKE-9999']));
 
         $res->assertStatus(201);
-        $this->assertSame('PO-' . $this->financialYear() . '-0001', $res->json('purchase_order.invoice_number'));
+        $this->assertSame($this->docNo('PO', $this->fy(), 1), $res->json('purchase_order.invoice_number'));
         $this->assertDatabaseMissing('purchases', ['invoice_number' => 'PO-FAKE-9999']);
     }
 
@@ -157,7 +162,7 @@ class TillPurchaseOrderTest extends TestCase
         $second = $this->bookOrder($this->orderPayload(['external_id' => 'po_till_2']));
         $second->assertStatus(201);
 
-        $this->assertSame('PO-' . $this->financialYear() . '-0002', $second->json('purchase_order.invoice_number'));
+        $this->assertSame($this->docNo('PO', $this->fy(), 2), $second->json('purchase_order.invoice_number'));
     }
 
     public function test_a_requisition_draws_its_own_pr_series(): void
@@ -168,7 +173,7 @@ class TillPurchaseOrderTest extends TestCase
             ->assertJsonPath('purchase_order.module_key', 'order')
             ->assertJsonPath('purchase_order.status', 'draft');
 
-        $this->assertSame('PR-' . $this->financialYear() . '-0001', $res->json('purchase_order.invoice_number'));
+        $this->assertSame($this->docNo('PRQ', $this->fy(), 1), $res->json('purchase_order.invoice_number'));
     }
 
     public function test_a_replay_of_the_same_order_is_one_row(): void
@@ -234,7 +239,7 @@ class TillPurchaseOrderTest extends TestCase
 
         $list->assertStatus(200);
         $numbers = array_column($list->json('data'), 'invoice_number');
-        $this->assertContains('PO-' . $this->financialYear() . '-0001', $numbers);
+        $this->assertContains($this->docNo('PO', $this->fy(), 1), $numbers);
         $this->assertNotContains('PO-' . $this->financialYear() . '-7001', $numbers);
         $this->assertEqualsWithDelta(12.0, (float) $list->json('data.0.items.0.ordered_qty'), 0.01);
     }
@@ -247,7 +252,7 @@ class TillPurchaseOrderTest extends TestCase
 
         $purchases->assertStatus(200);
         foreach ($purchases->json('data') as $row) {
-            $this->assertNotSame('PO-' . $this->financialYear() . '-0001', $row['invoice_number']);
+            $this->assertNotSame($this->docNo('PO', $this->fy(), 1), $row['invoice_number']);
         }
     }
 }

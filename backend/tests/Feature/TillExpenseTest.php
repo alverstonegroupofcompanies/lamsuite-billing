@@ -153,6 +153,35 @@ class TillExpenseTest extends TestCase
         ]);
     }
 
+    /** DOC-001 / Q12: the store's expense series numbers every expense; a till's number is never kept. */
+    public function test_the_server_numbers_every_expense_from_the_store_series(): void
+    {
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store->id, now());
+
+        $first = $this->bookExpense([
+            'expense_number' => 'EXP-00009',
+            'expense_head' => 'Housekeeping',
+            'amount' => 120.00,
+            'payment_mode' => 'Cash',
+        ])->assertStatus(201);
+
+        $second = $this->bookExpense([
+            'expense_head' => 'Courier',
+            'amount' => 45.00,
+            'payment_mode' => 'Cash',
+        ])->assertStatus(201);
+
+        $this->assertSame($this->docNo('EXP', $fy, 1), $first->json('expense.expense_number'));
+        $this->assertSame($this->docNo('EXP', $fy, 2), $second->json('expense.expense_number'));
+        $this->assertDatabaseHas('document_numbers', [
+            'store_id' => $this->store->id,
+            'doc_type' => 'expense',
+            'number' => $this->docNo('EXP', $fy, 1),
+            'document_table' => 'expenses',
+            'document_id' => $first->json('expense.id'),
+        ]);
+    }
+
     public function test_till_expense_replay_by_expense_number_is_one_row(): void
     {
         $payload = [

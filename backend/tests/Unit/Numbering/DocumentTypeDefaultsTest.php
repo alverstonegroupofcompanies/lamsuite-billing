@@ -17,11 +17,11 @@ class DocumentTypeDefaultsTest extends TestCase
         $this->assertSame([
             DocumentTypes::SALES_INVOICE => 'INV',
             DocumentTypes::SALES_RETURN => 'SRN',
-            DocumentTypes::CUSTOMER_DEBIT_NOTE => 'CDN',
             DocumentTypes::PURCHASE_BILL => 'PUR',
             DocumentTypes::PURCHASE_RETURN => 'PRN',
             DocumentTypes::QUOTATION => 'QUO',
             DocumentTypes::PURCHASE_ORDER => 'PO',
+            DocumentTypes::PURCHASE_REQUISITION => 'PRQ',
             DocumentTypes::CUSTOMER_RECEIPT => 'RCT',
             DocumentTypes::SUPPLIER_PAYMENT => 'PAY',
             DocumentTypes::STOCK_ADJUSTMENT => 'ADJ',
@@ -45,7 +45,11 @@ class DocumentTypeDefaultsTest extends TestCase
 
     public function test_new_aliases_resolve(): void
     {
-        $this->assertSame(DocumentTypes::CUSTOMER_DEBIT_NOTE, DocumentTypes::normalize('customer_debit_note'));
+        // A customer's debit note is their document with their number, like a
+        // supplier's bill: it is registered, never numbered by the store.
+        $this->assertNull(DocumentTypes::normalize('customer_debit_note'));
+        $this->assertSame(DocumentTypes::PURCHASE_REQUISITION, DocumentTypes::normalize('order'));
+        $this->assertSame(DocumentTypes::PURCHASE_REQUISITION, DocumentTypes::normalize('pr'));
         $this->assertSame(DocumentTypes::PURCHASE_ORDER, DocumentTypes::normalize('purchase_order'));
         $this->assertSame(DocumentTypes::PURCHASE_ORDER, DocumentTypes::normalize('po'));
         $this->assertSame(DocumentTypes::EXPENSE, DocumentTypes::normalize('expense'));

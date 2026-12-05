@@ -11,11 +11,11 @@ final class DocumentTypes
 {
     public const SALES_INVOICE = 'sales_invoice';
     public const SALES_RETURN = 'sales_return';
-    public const CUSTOMER_DEBIT_NOTE = 'customer_debit_note';
     public const PURCHASE_BILL = 'purchase_bill';
     public const PURCHASE_RETURN = 'purchase_return';
     public const QUOTATION = 'quotation';
     public const PURCHASE_ORDER = 'purchase_order';
+    public const PURCHASE_REQUISITION = 'purchase_requisition';
     public const CUSTOMER_RECEIPT = 'customer_receipt';
     public const SUPPLIER_PAYMENT = 'supplier_payment';
     public const STOCK_ADJUSTMENT = 'stock_adjustment';
@@ -25,11 +25,11 @@ final class DocumentTypes
     public const ALL = [
         self::SALES_INVOICE,
         self::SALES_RETURN,
-        self::CUSTOMER_DEBIT_NOTE,
         self::PURCHASE_BILL,
         self::PURCHASE_RETURN,
         self::QUOTATION,
         self::PURCHASE_ORDER,
+        self::PURCHASE_REQUISITION,
         self::CUSTOMER_RECEIPT,
         self::SUPPLIER_PAYMENT,
         self::STOCK_ADJUSTMENT,
@@ -37,15 +37,19 @@ final class DocumentTypes
         self::EXPENSE,
     ];
 
-    /** Q12 (CR 2026-12-05): default prefix tails, e.g. INV/2627/000123. */
+    /**
+     * Q12 (CR 2026-12-05): default prefix tails, e.g. INV/2627/000123.
+     * A customer's debit note is not here: it is the customer's document with
+     * the customer's number, registered like a supplier's bill.
+     */
     public const TAILS = [
         self::SALES_INVOICE => 'INV',
         self::SALES_RETURN => 'SRN',
-        self::CUSTOMER_DEBIT_NOTE => 'CDN',
         self::PURCHASE_BILL => 'PUR',
         self::PURCHASE_RETURN => 'PRN',
         self::QUOTATION => 'QUO',
         self::PURCHASE_ORDER => 'PO',
+        self::PURCHASE_REQUISITION => 'PRQ',
         self::CUSTOMER_RECEIPT => 'RCT',
         self::SUPPLIER_PAYMENT => 'PAY',
         self::STOCK_ADJUSTMENT => 'ADJ',
@@ -78,10 +82,11 @@ final class DocumentTypes
         'adjustment' => self::STOCK_ADJUSTMENT,
         'stock-adjustment' => self::STOCK_ADJUSTMENT,
         'transfer' => self::STOCK_TRANSFER,
-        'customer-debit-note' => self::CUSTOMER_DEBIT_NOTE,
-        'sales_debit_note' => self::CUSTOMER_DEBIT_NOTE,
         'purchase-order' => self::PURCHASE_ORDER,
         'po' => self::PURCHASE_ORDER,
+        'order' => self::PURCHASE_REQUISITION,
+        'pr' => self::PURCHASE_REQUISITION,
+        'requisition' => self::PURCHASE_REQUISITION,
         'expense_voucher' => self::EXPENSE,
         'stock-transfer' => self::STOCK_TRANSFER,
     ];

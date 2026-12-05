@@ -68,13 +68,15 @@ class ExpenseManagementTest extends TestCase
                 'expense_date' => '2026-11-17',
             ]);
 
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store1->id, now());
+
         $response->assertStatus(201)
             ->assertJsonPath('expense.expense_head', 'Shop Rent')
-            ->assertJsonPath('expense.expense_number', 'EXP-00001');
+            ->assertJsonPath('expense.expense_number', $this->docNo('EXP', $fy, 1));
 
         $this->assertDatabaseHas('expenses', [
             'store_id' => $this->store1->id,
-            'expense_number' => 'EXP-00001',
+            'expense_number' => $this->docNo('EXP', $fy, 1),
             'created_by' => $this->manager->id,
         ]);
     }
@@ -99,10 +101,13 @@ class ExpenseManagementTest extends TestCase
                 'expense_date' => '2026-11-17',
             ]);
 
-        $otherStore->assertStatus(201)->assertJsonPath('expense.expense_number', 'EXP-00001');
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store1->id, now());
+        $otherFy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store2->id, now());
+
+        $otherStore->assertStatus(201)->assertJsonPath('expense.expense_number', $this->docNo('EXP', $otherFy, 1));
 
         $numbers = Expense::where('store_id', $this->store1->id)->orderBy('id')->pluck('expense_number')->all();
-        $this->assertSame(['EXP-00001', 'EXP-00002'], $numbers);
+        $this->assertSame([$this->docNo('EXP', $fy, 1), $this->docNo('EXP', $fy, 2)], $numbers);
     }
 
     public function test_manager_cannot_record_expense_for_another_store(): void
@@ -282,18 +287,21 @@ class ExpenseManagementTest extends TestCase
         $payload['items'][0]['payload']['amount'] = 300;
         $this->postJson('/api/sync/push/batch', $payload)->assertStatus(200);
 
-        $this->assertSame(1, Expense::where('expense_number', 'EXP-00090')->count());
+        // DOC-001: the till's EXP-00090 is never the book number; the store's
+        // expense series numbers the one row the replays all land on.
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store1->id, now());
+        $this->assertSame(0, Expense::where('expense_number', 'EXP-00090')->count());
+        $this->assertSame(1, Expense::where('store_id', $this->store1->id)->count());
         $this->assertDatabaseHas('expenses', [
-            'expense_number' => 'EXP-00090',
+            'expense_number' => $this->docNo('EXP', $fy, 1),
             'amount' => 300,
         ]);
     }
 
     /**
-     * EXP-01: a till numbers its expenses from its own local count, so a second
-     * till (or one whose local book was reset) sends an EXP-00001 the server
-     * already holds for a different expense. The till's own document id is the
-     * replay key; the number is display-only and re-minted on a collision.
+     * EXP-01 / DOC-001: two old tills that both printed EXP-00001 keep both
+     * expenses. The till's own document id is the replay key, and the store's
+     * expense series numbers each one.
      */
     public function test_two_tills_reusing_a_local_number_keep_both_expenses(): void
     {
@@ -323,8 +331,9 @@ class ExpenseManagementTest extends TestCase
         $rows = Expense::where('store_id', $this->store1->id)->orderBy('id')->get();
         $this->assertCount(2, $rows);
         $this->assertSame('Refreshments & Tea', $rows[0]->expense_head);
-        $this->assertSame('EXP-00001', $rows[0]->expense_number);
+        $fy = app(\App\Services\DocumentNumbering\FinancialYearResolver::class)->resolve($this->store1->id, now());
+        $this->assertSame($this->docNo('EXP', $fy, 1), $rows[0]->expense_number);
         $this->assertSame('Printing & Stationery', $rows[1]->expense_head);
-        $this->assertNotSame('EXP-00001', $rows[1]->expense_number);
+        $this->assertSame($this->docNo('EXP', $fy, 2), $rows[1]->expense_number);
     }
 }

@@ -1776,8 +1776,20 @@ class AdminTransactionController
                 $target = $order;
                 $action = 'update_purchase_order';
             } else {
-                $data['invoice_number'] = $validated['po_number'] ?? $this->nextPurchaseOrderNumber($storeId, $moduleKey);
+                // DOC-001 / DOC-002: the store's PO (or requisition) series,
+                // drawn inside this transaction; a typed number is never kept.
+                $allocator = app(\App\Services\DocumentNumbering\NumberAllocator::class);
+                $allocation = $allocator->reserve(
+                    $storeId,
+                    $moduleKey === 'order'
+                        ? \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_REQUISITION
+                        : \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_ORDER,
+                    now()->toDateString(),
+                    ['document_table' => 'purchases', 'actor_id' => $request->user()?->id]
+                );
+                $data['invoice_number'] = $allocation->number;
                 $target = Purchase::create($data);
+                $allocator->attach($allocation, 'purchases', (int) $target->id);
                 $action = 'create_purchase_order';
             }
 
@@ -1935,17 +1947,33 @@ class AdminTransactionController
             abort(403, 'You do not have access to the selected store.');
         }
 
-        $expense = Expense::create([
-            'store_id' => $storeId,
-            'expense_number' => $this->nextExpenseNumber($storeId),
-            'expense_head' => $validated['expense_head'],
-            'amount' => $validated['amount'],
-            'payment_mode' => $validated['payment_mode'] ?? 'Cash',
-            'reference_no' => $validated['reference_no'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-            'expense_date' => $validated['expense_date'],
-            'created_by' => $user->id,
-        ]);
+        // DOC-001 / DOC-002: the panel and the till draw from one expense series,
+        // inside the transaction that files the expense.
+        $expense = DB::transaction(function () use ($storeId, $validated, $user) {
+            $allocator = app(\App\Services\DocumentNumbering\NumberAllocator::class);
+            $allocation = $allocator->reserve(
+                $storeId,
+                \App\Services\DocumentNumbering\DocumentTypes::EXPENSE,
+                now()->toDateString(),
+                ['document_table' => 'expenses', 'actor_id' => $user->id]
+            );
+
+            $expense = Expense::create([
+                'store_id' => $storeId,
+                'expense_number' => $allocation->number,
+                'expense_head' => $validated['expense_head'],
+                'amount' => $validated['amount'],
+                'payment_mode' => $validated['payment_mode'] ?? 'Cash',
+                'reference_no' => $validated['reference_no'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+                'expense_date' => $validated['expense_date'],
+                'created_by' => $user->id,
+            ]);
+
+            $allocator->attach($allocation, 'expenses', (int) $expense->id);
+
+            return $expense;
+        });
 
         AuditLog::log(
             'record_expense',
@@ -2039,11 +2067,6 @@ class AdminTransactionController
             'expense_date' => 'required|date',
             'store_id' => 'sometimes|nullable|integer|exists:stores,id',
         ]);
-    }
-
-    private function nextExpenseNumber(int $storeId): string
-    {
-        return Expense::nextNumberForStore($storeId);
     }
 
     public function customerPayments(Request $request): JsonResponse
@@ -2469,31 +2492,5 @@ class AdminTransactionController
         if (!$user || !$user->canAccessStore($storeId)) {
             abort(403, 'You do not have access to the selected store.');
         }
-    }
-
-    private function nextPurchaseOrderNumber(int $storeId, string $moduleKey): string
-    {
-        $prefix = ($moduleKey === 'order' ? 'PR' : 'PO') . '-' . $this->indianFinancialYear() . '-';
-        $last = Purchase::where('store_id', $storeId)
-            ->where('invoice_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->value('invoice_number');
-
-        return $prefix . $this->nextSequence($last, $prefix);
-    }
-
-    private function nextSequence(?string $last, string $prefix): string
-    {
-        $next = $last ? ((int) substr($last, strlen($prefix))) + 1 : 1;
-
-        return str_pad((string) $next, 4, '0', STR_PAD_LEFT);
-    }
-
-    private function indianFinancialYear(): string
-    {
-        $now = now();
-        $startYear = $now->month >= 4 ? $now->year : $now->year - 1;
-
-        return substr((string) $startYear, -2) . '-' . substr((string) ($startYear + 1), -2);
     }
 }

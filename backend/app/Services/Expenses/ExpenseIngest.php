@@ -3,19 +3,20 @@
 namespace App\Services\Expenses;
 
 use App\Models\Expense;
+use App\Services\DocumentNumbering\DocumentTypes;
+use App\Services\DocumentNumbering\NumberAllocator;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * EXP-01 — one way an expense from a till lands on the server, whether it came
  * through the counter route or the offline sync queue.
  *
- * The replay key is the till's own document id (`external_id`). The EXP-0000N a
- * till prints is numbered from its local row count, so it is display-only: it
- * is kept when the store does not hold it yet and re-minted when it does,
- * instead of rewriting the expense that already carries it.
- *
- * A till too old to send its id is still replay-safe: the same number with the
- * same head, amount and date is the same expense; anything else is a new one.
+ * The replay key is the till's own document id (`external_id`). The number is
+ * always the store's expense series (DOC-001); a number a till printed is never
+ * kept. A till too old to send its id is still replay-safe: the number it
+ * printed with the same head, amount and date is the same expense; anything
+ * else is a new one.
  */
 class ExpenseIngest
 {
@@ -34,35 +35,56 @@ class ExpenseIngest
                 return $existing;
             }
 
-            return $this->create($storeId, $attributes, $externalId, $tillNumber);
+            return $this->create($storeId, $attributes, $externalId);
         }
 
+        // An old till that sends only the number it printed: that number is its
+        // identity for a replay, never the expense's book number.
         if ($tillNumber !== null) {
-            $existing = Expense::where('store_id', $storeId)->where('expense_number', $tillNumber)->first();
-            if ($existing && $this->sameDocument($existing, $attributes)) {
+            $legacyId = 'exp_num_' . $tillNumber;
+            $existing = Expense::where('store_id', $storeId)->where('external_id', $legacyId)->first();
+
+            if (!$existing) {
+                return $this->create($storeId, $attributes, $legacyId);
+            }
+            if ($this->sameDocument($existing, $attributes)) {
                 return $existing;
             }
         }
 
-        return $this->create($storeId, $attributes, null, $tillNumber);
+        return $this->create($storeId, $attributes, null);
     }
 
-    /** @param array<string,mixed> $attributes */
-    private function create(int $storeId, array $attributes, ?string $externalId, ?string $tillNumber): Expense
+    /**
+     * DOC-001 / DOC-002: every expense takes the next number of the store's
+     * expense series inside the transaction that files it, so a failed save
+     * consumes nothing. The voucher is numbered on the day it is recorded; the
+     * expense date is a business field and never reorders the book.
+     *
+     * @param array<string,mixed> $attributes
+     */
+    private function create(int $storeId, array $attributes, ?string $externalId): Expense
     {
-        $number = $tillNumber !== null
-            && !Expense::where('store_id', $storeId)->where('expense_number', $tillNumber)->exists()
-                ? $tillNumber
-                : Expense::nextNumberForStore($storeId);
-
         try {
-            return Expense::create($attributes + [
-                'store_id' => $storeId,
-                'expense_number' => $number,
-                'external_id' => $externalId,
-            ]);
+            return DB::transaction(function () use ($storeId, $attributes, $externalId) {
+                $allocator = app(NumberAllocator::class);
+                $allocation = $allocator->reserve($storeId, DocumentTypes::EXPENSE, now()->toDateString(), [
+                    'document_table' => 'expenses',
+                ]);
+
+                $expense = Expense::create($attributes + [
+                    'store_id' => $storeId,
+                    'expense_number' => $allocation->number,
+                    'external_id' => $externalId,
+                ]);
+
+                $allocator->attach($allocation, 'expenses', (int) $expense->id);
+
+                return $expense;
+            });
         } catch (QueryException $e) {
-            // Two deliveries of the same queued document raced; the other one won.
+            // Two deliveries of the same document raced; the other one won and
+            // this transaction, number included, rolled back.
             if ($externalId !== null) {
                 $winner = Expense::where('store_id', $storeId)->where('external_id', $externalId)->first();
                 if ($winner) {
