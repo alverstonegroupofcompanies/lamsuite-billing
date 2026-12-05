@@ -15,6 +15,8 @@ export * from "./serverHealth";
 export * from "./writeResolver";
 export * from "./connectionStore";
 export * from "./connectionBackoff";
+export * from "./memoryCache";
+export * from "./liveNotices";
 export * from "./useConnection";
 export * from "./draftAutosave";
 export * from "./draftRecovery";
