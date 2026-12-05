@@ -29,12 +29,12 @@ const ON_DEVICE: Record<string, Entry> = {
   lamsuite_stores_registry: { what: "the stores this device has been set up for", task: "T3.10" },
   lamsuite_last_applied_reset_: { what: "the last catalog reset applied, per store", task: "T3.10" },
   lamsuite_last_applied_reset_event_: { what: "the reset event id behind that apply", task: "T3.10" },
-  lamsuite_client_device_uuid: { what: "this device's identity — the server issues it, and the wipe must keep it", task: "T2.7" },
 
-  // Who is signed in at the counter — T2.7 makes the server the only answer.
-  active_staff_session: { what: "the staff member signed in at this counter", task: "T2.7" },
-  staff_token: { what: "that staff member's bearer token", task: "T2.7" },
-  lamsuite_vault_: { what: "the mock shell's copy of the OS vault for non-credential values", task: "T2.7" },
+  // Who is signed in at the counter — T2.7 makes the server the only answer, and these
+  // two only survive as the wipe that clears what 2.5.x left.
+  active_staff_session: { what: "the staff member signed in at this counter, until the wipe clears it", task: "T2.7" },
+  staff_token: { what: "that staff member's bearer token, until the wipe clears it", task: "T2.7" },
+  lamsuite_vault_: { what: "the mock shell's stand-in for the OS vault, holding the store's device profile", task: "T3.10" },
 
   // The local database, which has no replacement: the server is the read model.
   lamsuite_tbl_: { what: "a table's rows, per store — the local database", task: "T4.2" },

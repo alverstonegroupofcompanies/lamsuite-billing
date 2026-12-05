@@ -44,7 +44,7 @@ the task is re-reviewing and finishing them, not rewriting.
 | T2.4 | Connection indicator (`ConnectionIndicator`, header) + banner copy pinned to the approved sentence **(done)** | `connectionBanner.test.tsx`, `offlineBlocksOnlyServerActions.test.tsx`, `connectionIndicator.test.tsx` |
 | T2.5 | Write resolver + uncertain saves panel **(verified, kill-mid-save open — see the log row)**; kill-mid-save | `writeResolver.test.ts`, `uncertainSaves.test.tsx`, `killMidSave` (browser e2e, **missing**) |
 | T2.6 | Drafts autosave/recovery; held bills server-only with scope **(verified — modules green, wiring owned by T3.2)** | `draftAutosave/Reload`, `heldBillCrossCounter` |
-| T2.7 | Server-only staff sign-in & unlock; remove local branches from `staffAuthService`, `counterLockingService` | `signinServerOnly.test.ts`, `unlockServerOnly.test.ts` |
+| T2.7 | Server-only staff sign-in & unlock; remove local branches from `staffAuthService`, `counterLockingService` **(verified — see the log row for what is named differently and what is left)** | `signinServerOnly.test.ts`, `unlockServerOnly.test.ts` |
 
 ## W3 — Desktop: read-model rewrite (screen by screen)
 

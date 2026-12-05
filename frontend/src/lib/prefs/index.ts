@@ -21,6 +21,7 @@ const LEGACY_KEYS: Record<string, string[]> = {
   custom_api_url: ["lamsuite_custom_api_url"],
   hub_ip: ["lamsuite_hub_ip"],
   hub_port: ["lamsuite_hub_port"],
+  client_device_uuid: ["lamsuite_client_device_uuid"],
 };
 
 /** Scoped preferences carry a caller-supplied tail, so their legacy form is a prefix. */

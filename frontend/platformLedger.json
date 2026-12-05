@@ -35,7 +35,6 @@
   },
   "storage": {
     "components/PrintPreviewModal.tsx": "T3.8 — keeps the last printer in lib/prefs",
-    "lib/auth/clientDeviceIdentifier.ts": "T2.7 — the device id is issued by the server",
     "lib/auth/staffAuthService.ts": "T2.7 — the session lives in memory",
     "lib/auth/storeDeviceService.ts": "T2.7 — token in the OS vault, no mirror",
     "lib/auth/storeRegistryService.ts": "T2.7 — same",

@@ -1,24 +1,26 @@
+import { prefs } from "../prefs";
+
 /**
  * Client Device Identifier Service.
  * Guarantees every browser tab, mobile browser, or workstation client
  * possesses a stable, unique device UUID so sessions never clobber each other.
  */
 
-const STORAGE_KEY = "lamsuite_client_device_uuid";
+const PREF_NAME = "client_device_uuid";
 
 export function getOrCreateClientDeviceUuid(): string {
-  try {
-    if (typeof localStorage !== "undefined") {
-      let existing = localStorage.getItem(STORAGE_KEY);
-      if (existing && existing.trim().length > 6) {
-        return existing.trim();
-      }
-      const generated = `dev_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
-      localStorage.setItem(STORAGE_KEY, generated);
-      return generated;
-    }
-  } catch (_) {}
+  const existing = prefs.get(PREF_NAME);
+  if (existing && existing.trim().length > 6) {
+    return existing.trim();
+  }
 
+  const generated = newDeviceUuid();
+  prefs.set(PREF_NAME, generated);
+  return generated;
+}
+
+/** With no preference store to fall back on, each call names a new device. */
+function newDeviceUuid(): string {
   return `dev_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
 }
 

@@ -325,7 +325,7 @@ export class CounterLockingService {
         remainingAttempts: typeof body?.remaining_attempts === "number" ? body.remaining_attempts : undefined,
       };
     } catch {
-      // Unreachable store server: the cached hash answers instead.
+      // No answer at all, which says nothing about the PIN.
       return null;
     }
   }
