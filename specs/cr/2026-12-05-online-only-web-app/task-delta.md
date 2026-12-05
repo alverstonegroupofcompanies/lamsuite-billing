@@ -136,6 +136,12 @@ Approved with defaults on 2026-12-05. Branch `cr/online-only-web`; baseline tag 
 | 2026-12-05 | T1.2 / T1.9 counter series removed; `GET /api/numbering/series` | `9ec4500` | done |
 | 2026-12-05 | T1.1 (Q12) compact format `INV/2627/000001`, padding 6, full type set | `9886c88` | done |
 | 2026-12-05 | T1.2 POs, requisitions, expenses on the store series | `420892c` | done |
+| 2026-12-05 | T1.5 billing gate on every counter write (router scan); version floor refuses reads too; cutover switch | `11b1936` | done |
+| 2026-12-05 | T1.4 live notices (StoreNotice on `private-store.{id}`, after commit; device channel auth; context `realtime`) | `ea2aa93` | done |
+| 2026-12-05 | T1.7 search: in-stock batch count, limit 20, server budget 50 ms (SQLite p95 45.3 ms) | `f3dcd56` | done — re-measure on MySQL |
+| 2026-12-05 | T1.8 report door + sales register (1 of 32) | see git log | in progress |
+| 2026-12-05 | T0.3 MySQL concurrency gate | — | **blocked**: local Homebrew `mysqld` fails to load `libprotobuf-lite.28.2.0` (needs `brew reinstall mysql` or a CI/staging MySQL) |
+| — | T1.6 rename `sync_idempotency_keys` → `write_idempotency_keys` | — | deferred to W4 so the legacy intake keeps working through the flush window |
 
 Corrections to the approved package found while implementing:
 
@@ -144,6 +150,12 @@ Corrections to the approved package found while implementing:
   the SRN series. Added instead: purchase requisition (`PRQ`), which had its own MAX+1 numbering.
 - **Q12 tails as built:** INV, SRN, PUR, PRN, QUO, PO, PRQ, RCT, PAY, ADJ, TRF, EXP. `{FY}` prints the
   compact year (2627); `{FY_LONG}` prints 2026-27.
+- **Transitional idempotency list.** `CounterWriteDoorCoverageTest::KEY_AFTER_TILL_REWRITE` names 27 counter
+  writes that are gated but still accept a call without an idempotency key, because today's till calls them
+  with a plain fetch. Each comes off the list as its screen moves to the keyed transport (W2/W3); the list
+  must be empty before W4.
+- **Version floor now covers reads.** The 12-04 build let an old build read; CR 2026-12-05 Step 2.9 says it
+  must not operate, so reads below the floor get 426 too (heartbeat and counter context stay open).
 - **Defect fixed in legacy intake:** a pushed bill with its own identity was matched on a number another
   document already held and overwrote it. It now matches on identity, and on the number only for rows
   without one.
