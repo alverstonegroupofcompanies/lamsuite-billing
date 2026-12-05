@@ -8,6 +8,17 @@ final class TillReportRegistry
     /** @var array<string, class-string<TillReport>> */
     private const REPORTS = [
         'sales-register' => SalesRegisterReport::class,
+        'sales-return-register' => SalesReturnRegisterReport::class,
+        'cancelled-bills' => CancelledBillsReport::class,
+        'customer-wise-sales' => CustomerWiseSalesReport::class,
+        'item-wise-sales' => ItemWiseSalesReport::class,
+        'discount-report' => DiscountReport::class,
+        'purchase-register' => PurchaseRegisterReport::class,
+        'purchase-return-register' => PurchaseReturnRegisterReport::class,
+        'item-wise-purchase' => ItemWisePurchaseReport::class,
+        'expense-register' => ExpenseRegisterReport::class,
+        'supplier-ageing' => SupplierAgeingReport::class,
+        'supplier-ledger' => SupplierLedgerReport::class,
     ];
 
     /** @return list<string> */
