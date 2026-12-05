@@ -25,6 +25,12 @@ final class TillReportRegistry
         'slow-dead-stock' => SlowDeadStockReport::class,
         'fast-moving-stock' => FastMovingStockReport::class,
         'stock-movement-ledger' => StockMovementLedgerReport::class,
+        'gstr1-summary' => Gstr1SummaryReport::class,
+        'gst-slab-report' => GstSlabReport::class,
+        'gstr-3b-summary' => Gstr3bSummaryReport::class,
+        'hsn-summary' => HsnSummaryReport::class,
+        'tax-reconciliation' => TaxReconciliationReport::class,
+        'gstr-2-itc' => Gstr2ItcReport::class,
     ];
 
     /** @return list<string> */
