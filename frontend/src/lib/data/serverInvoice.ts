@@ -253,6 +253,48 @@ export async function listBills(filters: BillFilters = {}, deps: InvoiceReadDeps
   };
 }
 
+/** A bill with the goods lines it was sold on, which is what a return or a debit note is priced off. */
+export type PartyBill = InvoiceRecord & { lines: ServerBillLine[] };
+
+/**
+ * T3.3 — the bills one party took delivery of, lines included.
+ *
+ * The debit note screen allocates a complaint against these and the party ledger lists them; both
+ * used to read the till's own copies of `invoices` and `invoice_items`, where a bill sold at another
+ * counter did not exist. The store keeps the party on the bill, so one filter asks for them, and its
+ * answer already carries the lines — a screen need not read each bill again to price a return.
+ */
+export async function listPartyBills(
+  customerId: string,
+  filters: { module?: "invoices" | "credit_notes" } & InvoiceReadDeps = {}
+): Promise<PartyBill[]> {
+  if (!customerId) return [];
+  const bills: PartyBill[] = [];
+
+  for (let page = 1; ; page += 1) {
+    const response = await apiRequest<Record<string, unknown>>({
+      method: "GET",
+      path: "/api/invoices",
+      query: { customer_id: customerId, module: filters.module, per_page: 200, page },
+      timeoutMs: filters.timeoutMs ?? 15000,
+      fetchFn: filters.fetchFn,
+      identity: filters.identity,
+    });
+
+    const rows = Array.isArray(response.body?.data) ? (response.body.data as Record<string, unknown>[]) : [];
+    for (const row of rows) {
+      const bill = asBill(row, filters.timeZone);
+      const items = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [];
+      bills.push({ ...bill, lines: items.map((item) => asLine(item, bill.id)) });
+    }
+
+    const lastPage = Number(response.body?.last_page ?? 1) || 1;
+    if (rows.length === 0 || page >= lastPage) break;
+  }
+
+  return bills;
+}
+
 /**
  * T3.3 — one bill as the store filed it: its lines, its tenders, the ledgers on it
  * and the trail of every change the store made.

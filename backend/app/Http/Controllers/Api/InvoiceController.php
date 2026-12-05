@@ -86,6 +86,23 @@ class InvoiceController
             ->firstOrFail();
     }
 
+    /**
+     * What a `customer_id` query means on this store's book. The till's customer rows carry the
+     * store's external key (T3.1), so a screen asking by the party it holds must reach the row the
+     * register filed, not a comparison against an unrelated integer column. A key no party of this
+     * store carries narrows to nothing rather than matching every bill.
+     */
+    private function partyFilter(int $storeId, string $customerId): int|string
+    {
+        if (is_numeric($customerId)) {
+            return $customerId;
+        }
+
+        return Party::where('store_id', $storeId)
+            ->where('external_id', $customerId)
+            ->value('id') ?? 0;
+    }
+
     public function index(Request $request): JsonResponse
     {
         $storeId = $this->resolveStoreId($request);
@@ -143,6 +160,14 @@ class InvoiceController
 
         if ($counterCode && strtolower($counterCode) !== 'all') {
             $builder->where('counter_code', $counterCode);
+        }
+
+        // T3.3: the debit note screen allocates a complaint against the bills that party took
+        // delivery of, and the party ledger lists the same documents. The store scope is applied
+        // above this, so an id borrowed from another book's party matches nothing here.
+        $customerId = trim((string) $request->query('customer_id', ''));
+        if ($customerId !== '' && strtolower($customerId) !== 'all') {
+            $builder->where('customer_id', $this->partyFilter($storeId, $customerId));
         }
 
         if ($search) {

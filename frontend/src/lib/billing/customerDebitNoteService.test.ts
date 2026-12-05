@@ -1,9 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { productsStore } from "../masters/productsStore";
-import { partiesStore } from "../masters/partiesStore";
+import { billLine, billRow, billServer, debitNoteRow, type BillServer } from "../../test/billServer";
+import { mastersServer } from "../../test/mastersServer";
 import { memoryCache } from "../data/memoryCache";
-import { withMasters } from "../../test/mastersFixture";
 import {
   customerDebitNoteService,
   checkSec34TimeLimit,
@@ -11,383 +11,165 @@ import {
 } from "./customerDebitNoteService";
 
 /**
- * ONL-001: the customer debit note register lives on the server. The till sends the
- * buyer's note, and the server numbers it, re-verifies every allocation against its own
- * invoices, decides both sides of the money and stamps who approved it. The credit notes
- * come out of the sales-return door, so the shelf and the customer's balance move there.
+ * T3.3: the customer debit note register is the store's book, and so are the bills a complaint is
+ * allocated against. The till sends the buyer's note; the store numbers nothing of its own away
+ * from there, re-prices every line, refuses a note naming a bill it does not have, names the buyer
+ * from its own party book, and writes the audit trail. The credit notes come out of the sales-return
+ * door, so the shelf and the customer's balance move there.
  */
 
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-
-/** The party as the server's master holds her — the till's ids are only external keys. */
-const SERVER_PARTY = {
+/** The party as the store's master holds her — the till only ever names her by the store's key. */
+const PARTY = {
   id: 41,
   external_id: "cust_medicare_b2b",
+  type: "customer",
   name: "MediCare Pharma B2B",
   gstin: "32AAACM1234F1Z1",
   phone: "9876543210",
   place_of_supply: "32-Kerala",
 };
 
-/** The bills the server has: an allocation naming anything else is refused. */
-const SERVER_INVOICES = ["INV-101", "INV-118"];
-
-type FakeNote = Record<string, any>;
-
-const startFakeRegister = () => {
-  const notes: FakeNote[] = [];
-  const returns: Array<Record<string, any>> = [];
-  const calls: Array<{ url: string; method: string; body: any }> = [];
-  let nextNoteId = 700;
-  let nextReturnId = 900;
-
-  // The server's own arithmetic, never the till's.
-  const compute = (lines: any[]) => {
-    let ourTotal = 0;
-    const computed = (lines ?? []).map((line: any, index: number) => {
-      const qty = Number(line.customer_qty) || 0;
-      const price = Number(line.customer_unit_price) || 0;
-      const gst = Number(line.customer_gst_percent) || 0;
-      const taxable = round2(qty * price);
-      const customerLineTotal = round2(taxable + round2((taxable * gst) / 100));
-      const allocations = (line.allocations ?? []).map((a: any, at: number) => ({
-        ...a,
-        id: String(a.id ?? `alloc_${index}_${at}`),
-        return_qty: round2(Number(a.return_qty) || 0),
-        total_amount: round2(Number(a.total_amount) || 0),
-        status: a.status ?? "pending",
-      }));
-      const allocatedQty = allocations.reduce((s: number, a: any) => s + a.return_qty, 0);
-      const ourLineTotal = round2(allocations.reduce((s: number, a: any) => s + a.total_amount, 0));
-      ourTotal = round2(ourTotal + ourLineTotal);
-      return {
-        ...line,
-        id: String(line.id ?? `dnl_${index + 1}`),
-        line_no: index + 1,
-        customer_line_total: customerLineTotal,
-        allocations,
-        allocated_qty: round2(allocatedQty),
-        allocation_status:
-          allocations.length === 0 ? "unmatched" : round2(allocatedQty) === qty ? "full" : allocatedQty > qty ? "over" : allocatedQty > 0 ? "partial" : "unallocated",
-        our_line_total: ourLineTotal,
-        line_variance: round2(customerLineTotal - ourLineTotal),
-        line_status: line.line_status ?? "pending",
-      };
-    });
-    return { lines: computed, ourTotal };
-  };
-
-  const unknownInvoice = (lines: any[]) =>
-    lines.some((line: any) =>
-      (line.allocations ?? []).some(
-        (a: any) => a.invoice_number && !SERVER_INVOICES.includes(String(a.invoice_number))
-      )
-    );
-
-  const record = (note: FakeNote) => ({ ...note, lines: note.lines, audit_log: note.audit_log });
-
-  const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
-
-  vi.stubGlobal(
-    "fetch",
-    withMasters(
-      vi.fn(async (url: any, init: any) => {
-        const path = String(url);
-        const method = String(init?.method ?? "GET").toUpperCase();
-        const body = init?.body ? JSON.parse(init.body) : null;
-        calls.push({ url: path, method, body });
-
-        if (path.includes("/api/returns/sales") && method === "POST") {
-          const id = nextReturnId++;
-          const seq = returns.length + 1;
-          const items = (body.items ?? []).map((item: any, at: number) => ({
-            ...item,
-            id: id * 100 + at,
-            qty: Number(item.qty),
-            unit_price: Number(item.unit_price),
-            taxable_amount: round2(Number(item.qty) * Number(item.unit_price)),
-            total_amount: round2(Number(item.qty) * Number(item.unit_price) * 1.12),
-          }));
-          const subtotal = round2(items.reduce((s: number, i: any) => s + i.taxable_amount, 0));
-          const created = {
-            id,
-            // The store keeps the key the note was filed under, which is how the till reads it back.
-            external_id: body.external_id ?? null,
-            module_key: "credit_note",
-            invoice_number: `SR/2026-27/${String(seq).padStart(4, "0")}`,
-            invoice_date: "2026-12-05",
-            customer_name: SERVER_PARTY.name,
-            place_of_supply: SERVER_PARTY.place_of_supply,
-            subtotal,
-            taxable_subtotal: subtotal,
-            tax_total: round2(subtotal * 0.12),
-            cgst_total: round2((subtotal * 0.12) / 2),
-            sgst_total: round2((subtotal * 0.12) / 2),
-            igst_total: 0,
-            round_off: 0,
-            grand_total: round2(subtotal * 1.12),
-            paid_amount: round2(subtotal * 1.12),
-            payment_mode: "Credit Adjust",
-            status: "issued",
-            original_invoice_number: body.original_invoice_number,
-            items,
-          };
-          returns.push(created);
-          return json({ success: true, credit_note_number: created.invoice_number, invoice: created }, 201);
-        }
-
-        if (path.endsWith("/api/customer-debit-notes") && method === "POST") {
-          const replay = notes.find((n) => n.external_id === body.external_id);
-          if (replay) return json({ success: true, is_idempotent_replay: true, debit_note: record(replay) });
-
-          if (String(body.debit_note_number).startsWith("DN-DUP")) {
-            return json(
-              {
-                success: false,
-                error: "DUPLICATE_DEBIT_NOTE",
-                message: `Debit Note #${body.debit_note_number} is already registered for this customer.`,
-              },
-              422
-            );
-          }
-          if (unknownInvoice(body.lines ?? [])) {
-            return json(
-              {
-                success: false,
-                code: "UNKNOWN_INVOICE",
-                message: "The note names an invoice this store does not have.",
-                field: "lines",
-              },
-              422
-            );
-          }
-
-          const { lines, ourTotal } = compute(body.lines ?? []);
-          const customerAmount = round2(Number(body.customer_dn_amount) || 0);
-          notes.push({
-            id: String(nextNoteId++),
-            external_id: body.external_id,
-            debit_note_number: body.debit_note_number,
-            debit_note_date: body.debit_note_date,
-            received_date: body.received_date ?? "2026-12-05",
-            // The server's masters name the buyer and her state, whatever the till sent.
-            customer_id: String(SERVER_PARTY.id),
-            customer_name: SERVER_PARTY.name,
-            customer_gstin: SERVER_PARTY.gstin,
-            customer_phone: SERVER_PARTY.phone,
-            place_of_supply: SERVER_PARTY.place_of_supply,
-            customer_dn_amount: customerAmount,
-            our_calculated_amount: ourTotal,
-            variance: round2(customerAmount - ourTotal),
-            credit_note_option: body.credit_note_option ?? "B",
-            status: "received",
-            lines,
-            credit_notes_issued: [],
-            notes: body.notes ?? null,
-            audit_log: [{ timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: "Counter", details: "registered" }],
-            created_at: Date.now(),
-            updated_at: Date.now(),
-          });
-          return json({ success: true, debit_note: record(notes[notes.length - 1]) }, 201);
-        }
-
-        // The store's single-bill read answers by id, by number, or by the key the till filed it
-        // under — the same three ways `findStoreInvoice` resolves a credit note.
-        const singleMatch = path.match(/\/api\/invoices\/([^/?]+)$/);
-        if (singleMatch && method === "GET") {
-          const ref = decodeURIComponent(singleMatch[1]);
-          const target = returns.find(
-            (r) => String(r.id) === ref || r.invoice_number === ref || r.external_id === ref
-          );
-
-          return target ? json({ success: true, invoice: target }) : json({ success: false, message: "Not found." }, 404);
-        }
-
-        const cancelMatch = path.match(/\/api\/invoices\/(\d+)\/cancel$/);
-        if (cancelMatch && method === "POST") {
-          const target = returns.find((r) => String(r.id) === cancelMatch[1]);
-          if (!target) return json({ success: false, message: "Credit note not found." }, 404);
-          target.status = "cancelled";
-          return json({ success: true, status: "cancelled", invoice: target });
-        }
-
-        const putMatch = path.match(/\/api\/customer-debit-notes\/([^/?]+)$/);
-        if (putMatch && (method === "PUT" || method === "PATCH")) {
-          const note = notes.find((n) => n.id === putMatch[1] || n.external_id === putMatch[1]);
-          if (!note) return json({ success: false, message: "Debit note not found in this store." }, 404);
-          // An issued note is closed to re-editing, but it still has to be settled or cancelled.
-          const closing = ["settled", "cancelled"].includes(String(body.status)) && body.status !== note.status;
-          if (["credit_note_issued", "settled", "cancelled"].includes(note.status) && !closing) {
-            return json(
-              {
-                success: false,
-                error: "DEBIT_NOTE_LOCKED",
-                message: `Cannot modify debit note with status "${note.status}".`,
-              },
-              422
-            );
-          }
-          const { lines, ourTotal } = compute(body.lines ?? note.lines);
-          const customerAmount = round2(Number(body.customer_dn_amount ?? note.customer_dn_amount) || 0);
-          Object.assign(note, {
-            lines,
-            notes: body.notes ?? note.notes,
-            status: body.status ?? note.status,
-            customer_dn_amount: customerAmount,
-            our_calculated_amount: ourTotal,
-            variance: round2(customerAmount - ourTotal),
-            credit_notes_issued: body.credit_notes_issued ?? note.credit_notes_issued,
-            approval_notes: Object.prototype.hasOwnProperty.call(body, "approval_notes")
-              ? body.approval_notes
-              : note.approval_notes,
-            approved_by: Object.prototype.hasOwnProperty.call(body, "approval_notes") ? "Counter" : note.approved_by,
-            updated_at: Date.now(),
-          });
-          if (Array.isArray(body.credit_notes_issued)) note.credit_notes_issued = body.credit_notes_issued;
-          note.audit_log = [
-            ...note.audit_log,
-            { timestamp: 2, action: body.status ? `STATUS_${body.status}` : "DEBIT_NOTE_UPDATED", user: "Counter", details: "updated" },
-          ];
-          return json({ success: true, debit_note: record(note) });
-        }
-
-        if (path.includes("/api/customer-debit-notes") && method === "GET") {
-          return json({ success: true, debit_notes: notes.map(record) });
-        }
-
-        return json({ success: false, message: `Unhandled door ${method} ${path}` }, 404);
-      }),
-    ),
-  );
-
-  return { calls, notes, returns };
-}
-
-const seed = async () => {
-  getMockDatabase().reset();
-  memoryCache.clear();
-  await sqliteStorage.initDatabase();
-
-  await sqliteStorage.insertRecord("products", "prod_dolo_cdn", {
-    id: "prod_dolo_cdn",
-    name: "Dolo 650 Tablet",
-    barcode: "8901234000555",
-    mrp: 32.0,
-    sel_rate: 30.0,
-    gst_percent: 12,
-    units_per_pack: 1,
-    is_active: true,
-  });
-  await sqliteStorage.insertRecord("product_batches", "batch_dolo_cdn1", {
-    id: "batch_dolo_cdn1",
-    product_id: "prod_dolo_cdn",
-    batch_no: "DL2601",
-    expiry_date: "2027-10",
-    stock_qty: 50,
-    selling_rate: 30.0,
-  });
-  await sqliteStorage.insertRecord("product_batches", "batch_dolo_cdn2", {
-    id: "batch_dolo_cdn2",
-    product_id: "prod_dolo_cdn",
-    batch_no: "DL2602",
-    expiry_date: "2027-12",
-    stock_qty: 40,
-    selling_rate: 28.0,
-  });
-
-  await sqliteStorage.insertRecord("customers", "cust_medicare_b2b", {
-    id: "cust_medicare_b2b",
-    name: "MediCare Pharma B2B",
-    gstin: "32AAACM1234F1Z1",
-    phone: "9876543210",
-    outstanding_balance: 15000,
-    credit_limit: 50000,
-    is_active: true,
-  });
-
-  // INV-101: 6 strips of DL2601 @ 30. INV-118: 10 strips of DL2602 @ 28.
-  await sqliteStorage.insertRecord("invoices", "inv_101", {
-    id: "inv_101",
-    module_key: "invoice",
+/** INV-101: 6 strips of DL2601 @ 30. INV-118: 10 strips of DL2602 @ 28. */
+const partyBills = () => [
+  billRow({
+    id: 101,
+    external_id: "inv_101",
     invoice_number: "INV-101",
     invoice_date: "2026-05-10",
-    customer_id: "cust_medicare_b2b",
-    customer_name: "MediCare Pharma B2B",
-    customer_gstin: "32AAACM1234F1Z1",
+    customer_id: PARTY.id,
+    customer_name: PARTY.name,
+    customer_gstin: PARTY.gstin,
     place_of_supply: "32-Kerala",
+    tax_type: "intra_state",
     subtotal: 180,
+    taxable_subtotal: 180,
+    discount_total: 0,
     tax_total: 21.6,
+    cgst_total: 10.8,
+    sgst_total: 10.8,
+    igst_total: 0,
     grand_total: 202,
     paid_amount: 202,
     payment_mode: "Bank Transfer",
-    status: "issued",
-  });
-  await sqliteStorage.insertRecord("invoice_items", "inv_item_101_1", {
-    id: "inv_item_101_1",
-    invoice_id: "inv_101",
-    product_id: "prod_dolo_cdn",
-    product_name: "Dolo 650 Tablet",
-    batch_id: "batch_dolo_cdn1",
-    batch_no: "DL2601",
-    expiry_date: "2027-10",
-    qty: 6,
-    unit_price: 30.0,
-    discount_percent: 0,
-    gst_percent: 12,
-    total_amount: 201.6,
-  });
-  await sqliteStorage.insertRecord("invoices", "inv_118", {
-    id: "inv_118",
-    module_key: "invoice",
+    items: [
+      billLine({
+        id: 901,
+        product_id: "prod_dolo_cdn",
+        batch_no: "DL2601",
+        expiry_date: "2027-10",
+        qty: 6,
+        units_per_pack: 1,
+        unit_price: 30,
+        gst_percent: 12,
+        taxable_amount: 180,
+        cgst_amount: 10.8,
+        sgst_amount: 10.8,
+        total_amount: 201.6,
+      }),
+    ],
+  }),
+  billRow({
+    id: 118,
+    external_id: "inv_118",
     invoice_number: "INV-118",
     invoice_date: "2026-06-15",
-    customer_id: "cust_medicare_b2b",
-    customer_name: "MediCare Pharma B2B",
-    customer_gstin: "32AAACM1234F1Z1",
+    customer_id: PARTY.id,
+    customer_name: PARTY.name,
+    customer_gstin: PARTY.gstin,
     place_of_supply: "32-Kerala",
+    tax_type: "intra_state",
     subtotal: 280,
+    taxable_subtotal: 280,
+    discount_total: 0,
     tax_total: 33.6,
+    cgst_total: 16.8,
+    sgst_total: 16.8,
+    igst_total: 0,
     grand_total: 314,
     paid_amount: 314,
     payment_mode: "Bank Transfer",
-    status: "issued",
+    items: [
+      billLine({
+        id: 918,
+        product_id: "prod_dolo_cdn",
+        batch_no: "DL2602",
+        expiry_date: "2027-12",
+        qty: 10,
+        units_per_pack: 1,
+        unit_price: 28,
+        gst_percent: 12,
+        taxable_amount: 280,
+        cgst_amount: 16.8,
+        sgst_amount: 16.8,
+        total_amount: 313.6,
+      }),
+    ],
+  }),
+];
+
+/** The store, answering every door this screen uses: its bills, its register, its party book. */
+const openStore = (overrides: { debitNotes?: Record<string, any>[] } = {}): BillServer => {
+  const masters = mastersServer({ parties: [PARTY] });
+  const server = billServer({
+    bills: partyBills(),
+    debitNotes: overrides.debitNotes,
+    party: (customerId) =>
+      (masters.rows.parties ?? []).find(
+        (party) => String(party.id) === customerId || String(party.external_id ?? "") === customerId,
+      ) ?? null,
+    otherwise: masters.fetch as unknown as typeof fetch,
   });
-  await sqliteStorage.insertRecord("invoice_items", "inv_item_118_1", {
-    id: "inv_item_118_1",
-    invoice_id: "inv_118",
-    product_id: "prod_dolo_cdn",
-    product_name: "Dolo 650 Tablet",
-    batch_id: "batch_dolo_cdn2",
-    batch_no: "DL2602",
-    expiry_date: "2027-12",
-    qty: 10,
-    unit_price: 28.0,
-    discount_percent: 0,
-    gst_percent: 12,
-    total_amount: 313.6,
-  });
+  server.install();
+
+  return server;
 };
 
-describe("customerDebitNoteService - the server holds the register", () => {
-  const input = (overrides: Partial<CustomerDebitNoteInput> = {}): CustomerDebitNoteInput => ({
-    debit_note_number: "DN-MED-001",
-    debit_note_date: "2026-07-01",
-    customer_id: "cust_medicare_b2b",
-    customer_dn_amount: 500,
+const input = (overrides: Partial<CustomerDebitNoteInput> = {}): CustomerDebitNoteInput => ({
+  debit_note_number: "DN-MED-001",
+  debit_note_date: "2026-07-01",
+  customer_id: "cust_medicare_b2b",
+  customer_dn_amount: 500,
+  lines: [
+    {
+      product_id: "prod_dolo_cdn",
+      product_name: "Dolo 650 Tablet",
+      customer_qty: 5,
+      customer_unit_price: 30,
+      customer_gst_percent: 12,
+    },
+  ],
+  ...overrides,
+});
+
+/** The note typed against the store's own bills: 10 strips, allocated across INV-101 and INV-118. */
+const allocatedInput = async (overrides: Partial<CustomerDebitNoteInput> = {}): Promise<CustomerDebitNoteInput> => ({
+  ...input({
+    customer_dn_amount: 327.04,
     lines: [
       {
         product_id: "prod_dolo_cdn",
         product_name: "Dolo 650 Tablet",
-        customer_qty: 5,
+        customer_qty: 10,
         customer_unit_price: 30,
         customer_gst_percent: 12,
+        allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
+          "cust_medicare_b2b",
+          "prod_dolo_cdn",
+          undefined,
+          10
+        ),
       },
     ],
-    ...overrides,
-  });
+  }),
+  ...overrides,
+});
 
-  beforeEach(async () => {
-    await seed();
+describe("customerDebitNoteService - the store holds the register", () => {
+  let server: BillServer;
+
+  beforeEach(() => {
+    memoryCache.clear();
+    server = openStore();
   });
 
   afterEach(() => {
@@ -395,11 +177,9 @@ describe("customerDebitNoteService - the server holds the register", () => {
     vi.restoreAllMocks();
   });
 
-  it("registers the note in one write and mirrors the server's answer", async () => {
-    const server = startFakeRegister();
-
+  it("registers the note in one write and keeps the server's answer", async () => {
     const res = await customerDebitNoteService.createDebitNote(
-      input({
+      await allocatedInput({
         customer_dn_amount: 350,
         lines: [
           {
@@ -408,6 +188,8 @@ describe("customerDebitNoteService - the server holds the register", () => {
             customer_qty: 10,
             customer_unit_price: 30,
             customer_gst_percent: 12,
+            // A tampered line total: the store recomputes the buyer's side from the bill.
+            customer_line_total: 9_999,
             allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
               "cust_medicare_b2b",
               "prod_dolo_cdn",
@@ -419,27 +201,29 @@ describe("customerDebitNoteService - the server holds the register", () => {
       })
     );
 
-    const posts = server.calls.filter((c) => c.url.includes("/api/customer-debit-notes") && c.method === "POST");
+    const posts = server.sent("POST", "/api/customer-debit-notes");
     expect(posts).toHaveLength(1);
-    expect(posts[0].url).toContain("/api/customer-debit-notes");
-    const sent = posts[0].body;
-    expect(sent.external_id).toMatch(/^cdn_/);
+    const sent = posts[0].body!;
+    expect(posts[0].idempotencyKey).toBe(sent.external_id);
+    expect(String(sent.external_id)).toMatch(/^cdn_/);
     expect(sent.debit_note_number).toBe("DN-MED-001");
     expect(sent.customer_id).toBe("cust_medicare_b2b");
     expect(sent.lines[0].allocations).toHaveLength(2);
 
-    // The till sends no money verdicts and no numbering of its own; the server answers them.
+    // The till sends no money verdicts and no numbering of its own; the store answers them.
     expect(sent).not.toHaveProperty("variance");
     expect(sent).not.toHaveProperty("our_calculated_amount");
     expect(sent).not.toHaveProperty("id");
 
-    // The mirrored row is the server's: its id, its buyer, its arithmetic.
+    // The note the screen reopens is the store's row: its id, its buyer, its arithmetic.
     const book = await customerDebitNoteService.getDebitNoteById(res.debitNoteId);
     expect(res.debitNoteId).toBe("700");
     expect(book).toMatchObject({
       id: "700",
+      // The store names the buyer from its own party book, whatever text the till sent.
       customer_id: "41",
       customer_name: "MediCare Pharma B2B",
+      customer_gstin: "32AAACM1234F1Z1",
       place_of_supply: "32-Kerala",
       status: "received",
       // (6 * 30 * 1.12 = 201.6) + (4 * 28 * 1.12 = 125.44)
@@ -447,56 +231,48 @@ describe("customerDebitNoteService - the server holds the register", () => {
       variance: 22.96,
     });
     expect(book?.lines[0].allocation_status).toBe("full");
+    expect(book?.lines[0].customer_line_total).toBe(336);
     expect(book?.audit_log[0].action).toBe("DEBIT_NOTE_RECEIVED");
 
-    // Nothing is held back for a later push, and the till's own stock is untouched.
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-    const batches = await productsStore.getBatchesForProduct("prod_dolo_cdn", false);
-    expect(batches.find((b) => b.batch_no === "DL2601")?.stock_qty).toBe(50);
+    // Registering a complaint files no credit note: only the register was written to.
+    expect(server.sent("POST", "/api/returns/sales")).toHaveLength(0);
   });
 
-  it("refuses an allocation that names a bill the server does not have", async () => {
-    const server = startFakeRegister();
-
+  it("refuses an allocation that names a bill the store does not have", async () => {
     const allocations = await customerDebitNoteService.autoSuggestAllocationsForLine(
       "cust_medicare_b2b",
       "prod_dolo_cdn",
       "DL2601",
       6
     );
-    server.notes.length = 0;
-    // The door only knows INV-101/INV-118; a forged invoice number must not register.
+    // The register knows INV-101/INV-118; a forged bill number must not register.
     allocations[0].invoice_number = "INV-FORGED";
 
     await expect(
       customerDebitNoteService.createDebitNote(
         input({ lines: [{ ...input().lines[0], customer_qty: 6, allocations }] })
       )
-    ).rejects.toThrow(/names an invoice this store does not have/i);
+    ).rejects.toThrow(/names an invoice this store does not have: INV-FORGED/i);
 
-    expect(await sqliteStorage.findAll("customer_debit_notes")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(server.debitNotes).toHaveLength(0);
   });
 
-  it("shows the server's duplicate refusal instead of keeping a second copy", async () => {
-    startFakeRegister();
-
+  it("shows the store's duplicate refusal instead of keeping a second copy", async () => {
     await customerDebitNoteService.createDebitNote(input());
 
-    await expect(
-      customerDebitNoteService.createDebitNote(input({ debit_note_number: "DN-DUP-001" }))
-    ).rejects.toThrow(/already registered for this customer/i);
-
-    const second = await customerDebitNoteService.createDebitNote(
-      input({ debit_note_number: "DN-MED-002" })
+    await expect(customerDebitNoteService.createDebitNote(input())).rejects.toThrow(
+      /already registered for this customer/i
     );
+
+    const second = await customerDebitNoteService.createDebitNote(input({ debit_note_number: "DN-MED-002" }));
     expect(second.success).toBe(true);
-    expect(await sqliteStorage.findAll("customer_debit_notes")).toHaveLength(2);
+    expect((await customerDebitNoteService.getDebitNotes()).map((n) => n.debit_note_number).sort()).toEqual([
+      "DN-MED-001",
+      "DN-MED-002",
+    ]);
   });
 
-  it("sends an edit to the server and keeps the audit trail it appends", async () => {
-    const server = startFakeRegister();
+  it("sends an edit to the store and keeps the audit trail it appends", async () => {
     const created = await customerDebitNoteService.createDebitNote(input({ customer_dn_amount: 327 }));
 
     const updated = await customerDebitNoteService.updateDebitNote(created.debitNoteId, {
@@ -504,11 +280,11 @@ describe("customerDebitNoteService - the server holds the register", () => {
       notes: "Customer agreed to our batch rate",
     });
 
-    const puts = server.calls.filter((c) => c.method === "PUT");
+    const puts = server.sent("PUT", "/api/customer-debit-notes");
     expect(puts).toHaveLength(1);
-    expect(puts[0].url).toContain(`/api/customer-debit-notes/${created.debitNoteId}`);
-    expect(puts[0].body.id).toBe("700");
-    expect(puts[0].body.customer_dn_amount).toBe(300);
+    expect(puts[0].path).toBe(`/api/customer-debit-notes/${created.debitNoteId}`);
+    expect(puts[0].body!.id).toBe("700");
+    expect(puts[0].body!.customer_dn_amount).toBe(300);
 
     // The note has no allocations, so our side stays nil and the whole amount is variance.
     expect(updated.our_calculated_amount).toBe(0);
@@ -518,31 +294,11 @@ describe("customerDebitNoteService - the server holds the register", () => {
     const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);
     expect(book?.customer_dn_amount).toBe(300);
     expect(book?.notes).toBe("Customer agreed to our batch rate");
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
-  it("sends the verdicts for approval and lets the server stamp the approval", async () => {
-    const server = startFakeRegister();
+  it("sends the verdicts for approval and lets the store stamp the approval", async () => {
     const created = await customerDebitNoteService.createDebitNote(
-      input({
-        debit_note_number: "DN-MED-APPROVE",
-        customer_dn_amount: 327,
-        lines: [
-          {
-            product_id: "prod_dolo_cdn",
-            product_name: "Dolo 650 Tablet",
-            customer_qty: 10,
-            customer_unit_price: 30,
-            customer_gst_percent: 12,
-            allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
-              "cust_medicare_b2b",
-              "prod_dolo_cdn",
-              undefined,
-              10
-            ),
-          },
-        ],
-      })
+      await allocatedInput({ debit_note_number: "DN-MED-APPROVE" })
     );
 
     const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);
@@ -551,68 +307,52 @@ describe("customerDebitNoteService - the server holds the register", () => {
       notes: "Verified against INV-101 and INV-118",
     });
 
-    const put = server.calls.find((c) => c.method === "PUT")!;
-    expect(put.body.status).toBe("approved");
-    expect(put.body.approval_notes).toBe("Verified against INV-101 and INV-118");
-    expect(put.body.lines[0].line_status).toBe("approved");
-    expect(put.body.lines[0].allocations.every((a: any) => a.status === "approved")).toBe(true);
+    const put = server.sent("PUT", "/api/customer-debit-notes").at(-1)!;
+    expect(put.body!.status).toBe("approved");
+    expect(put.body!.approval_notes).toBe("Verified against INV-101 and INV-118");
+    expect(put.body!.lines[0].line_status).toBe("approved");
+    expect(put.body!.lines[0].allocations.every((a: any) => a.status === "approved")).toBe(true);
 
+    // The person and the moment are the store's stamp, not the till's guess.
     expect(approved.status).toBe("approved");
     expect(approved.approved_by).toBe("Counter");
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(server.findNote(created.debitNoteId)?.audit_log.at(-1).action).toBe("STATUS_APPROVED");
   });
 
-  it("leaves the mirror alone when the server has locked the note", async () => {
-    const server = startFakeRegister();
-    const created = await customerDebitNoteService.createDebitNote(input({ debit_note_number: "DN-MED-LOCK" }));
+  it("refuses to edit a note the store has already issued", async () => {
+    const created = await customerDebitNoteService.createDebitNote(
+      input({ debit_note_number: "DN-MED-LOCK" })
+    );
 
     // Another till issued the credit notes while this screen still had the note open.
-    server.notes[0].status = "credit_note_issued";
+    server.debitNotes[0].status = "credit_note_issued";
 
     await expect(
       customerDebitNoteService.updateDebitNote(created.debitNoteId, { customer_dn_amount: 999 })
     ).rejects.toThrow(/Cannot modify debit note with status "credit_note_issued"/);
 
+    // The screen re-reads the register before it edits, so the store's lock stops it before any write.
+    expect(server.sent("PUT", "/api/customer-debit-notes")).toHaveLength(0);
     const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);
     expect(book?.customer_dn_amount).toBe(500);
-    expect(book?.status).toBe("received");
+    expect(book?.status).toBe("credit_note_issued");
   });
 
-  it("files one server credit note per original invoice and stores its numbers", async () => {
-    const server = startFakeRegister();
+  it("files one credit note per original invoice and records them on the register", async () => {
     const created = await customerDebitNoteService.createDebitNote(
-      input({
-        debit_note_number: "DN-MED-ISSUE",
-        customer_dn_amount: 327,
-        credit_note_option: "B",
-        lines: [
-          {
-            product_id: "prod_dolo_cdn",
-            product_name: "Dolo 650 Tablet",
-            customer_qty: 10,
-            customer_unit_price: 30,
-            customer_gst_percent: 12,
-            allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
-              "cust_medicare_b2b",
-              "prod_dolo_cdn",
-              undefined,
-              10
-            ),
-          },
-        ],
-      })
+      await allocatedInput({ debit_note_number: "DN-MED-ISSUE", credit_note_option: "B" })
     );
     await customerDebitNoteService.approveDebitNote(created.debitNoteId, {});
 
     const res = await customerDebitNoteService.issueCreditNotes(created.debitNoteId, { creditNoteOption: "B" });
 
-    // A credit note on the server reverses one bill, so two invoices mean two filings.
-    const returnCalls = server.calls.filter((c) => c.url.includes("/api/returns/sales"));
-    expect(returnCalls).toHaveLength(2);
-    expect(returnCalls.map((c) => c.body.original_invoice_number)).toEqual(["INV-101", "INV-118"]);
-    expect(returnCalls[0].body.external_id).toMatch(/^sr_/);
-    expect(returnCalls[0].body.refund_mode).toBe("Credit Adjust");
-    expect(returnCalls[0].body.items[0]).toMatchObject({
+    // A credit note on the store reverses one bill, so two invoices mean two filings.
+    const filings = server.sent("POST", "/api/returns/sales");
+    expect(filings).toHaveLength(2);
+    expect(filings.map((call) => call.body!.original_invoice_number)).toEqual(["INV-101", "INV-118"]);
+    expect(String(filings[0].body!.external_id)).toMatch(/^sr_/);
+    expect(filings[0].body!.refund_mode).toBe("Credit Adjust");
+    expect(filings[0].body!.items[0]).toMatchObject({
       product_id: "prod_dolo_cdn",
       batch_no: "DL2601",
       qty: 6,
@@ -622,67 +362,42 @@ describe("customerDebitNoteService - the server holds the register", () => {
     });
 
     expect(res.creditNotes).toHaveLength(2);
-    expect(res.creditNotes.map((c) => c.credit_note_number)).toEqual(["SR/2026-27/0001", "SR/2026-27/0002"]);
+    expect(res.creditNotes.every((cn) => /^SR\/2627\/\d{4}$/.test(cn.credit_note_number))).toBe(true);
     expect(res.creditNotes[0].original_invoice_numbers).toEqual(["INV-101"]);
+    // The money is the store's re-pricing of the bill, not what the note asked for.
     expect(res.creditNotes[0].grand_total).toBe(201.6);
+    expect(res.creditNotes[1].grand_total).toBe(125.44);
     expect(res.creditNotes[0].lines[0].batch_no).toBe("DL2601");
     expect(res.totalCreditAmount).toBe(327.04);
 
-    const mirrored = await sqliteStorage.findAll<any>("credit_notes");
-    expect(mirrored).toHaveLength(2);
-    expect(mirrored.map((c) => c.credit_note_number).sort()).toEqual(["SR/2026-27/0001", "SR/2026-27/0002"]);
+    // The register records the notes it issued, under the store's own status write.
+    const finalPut = server.sent("PUT", "/api/customer-debit-notes").at(-1)!;
+    expect(finalPut.body!.status).toBe("credit_note_issued");
+    expect(finalPut.body!.credit_notes_issued).toHaveLength(2);
+    expect(server.findNote(created.debitNoteId)?.audit_log.at(-1).action).toBe("CREDIT_NOTES_ISSUED");
 
-    // The register records the notes it issued, under the server's status write.
-    const finalPut = server.calls.filter((c) => c.method === "PUT").at(-1)!;
-    expect(finalPut.body.status).toBe("credit_note_issued");
-    expect(finalPut.body.credit_notes_issued).toHaveLength(2);
-    const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);
-    expect(book?.status).toBe("credit_note_issued");
-
-    // The shelf, the ledger and the queue belong to the server.
-    const batches = await productsStore.getBatchesForProduct("prod_dolo_cdn", false);
-    expect(batches.find((b) => b.batch_no === "DL2601")?.stock_qty).toBe(50);
-    expect(batches.find((b) => b.batch_no === "DL2602")?.stock_qty).toBe(40);
-    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    // The notes are the store's rows, read back through the returns door.
+    const listed = await customerDebitNoteService.getCreditNotes({ customerId: "41" });
+    expect(listed.map((cn) => cn.credit_note_number).sort()).toEqual(
+      server.bills.filter((bill) => bill.module_key === "credit_note").map((bill) => bill.invoice_number).sort()
+    );
   });
 
   it("files per invoice even when the option asks for one consolidated note", async () => {
-    const server = startFakeRegister();
     const created = await customerDebitNoteService.createDebitNote(
-      input({
-        debit_note_number: "DN-MED-CONSO",
-        customer_dn_amount: 327,
-        credit_note_option: "A",
-        lines: [
-          {
-            product_id: "prod_dolo_cdn",
-            product_name: "Dolo 650 Tablet",
-            customer_qty: 10,
-            customer_unit_price: 30,
-            customer_gst_percent: 12,
-            allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
-              "cust_medicare_b2b",
-              "prod_dolo_cdn",
-              undefined,
-              10
-            ),
-          },
-        ],
-      })
+      await allocatedInput({ debit_note_number: "DN-MED-CONSO", credit_note_option: "A" })
     );
     await customerDebitNoteService.approveDebitNote(created.debitNoteId, {});
 
     const res = await customerDebitNoteService.issueCreditNotes(created.debitNoteId, { creditNoteOption: "A" });
 
-    expect(server.calls.filter((c) => c.url.includes("/api/returns/sales"))).toHaveLength(2);
+    expect(server.sent("POST", "/api/returns/sales")).toHaveLength(2);
     expect(res.creditNotes).toHaveLength(2);
     // The set still hangs off one debit note, which is what option A was for.
-    expect(res.creditNotes.every((c) => c.source_debit_note_number === "DN-MED-CONSO")).toBe(true);
+    expect(res.creditNotes.every((cn) => cn.source_debit_note_number === "DN-MED-CONSO")).toBe(true);
   });
 
-  it("sends a discarded line to the server as a stock action, never a local write-back", async () => {
-    const server = startFakeRegister();
+  it("sends a discarded line to the store as a stock action", async () => {
     const allocations = await customerDebitNoteService.autoSuggestAllocationsForLine(
       "cust_medicare_b2b",
       "prod_dolo_cdn",
@@ -701,24 +416,19 @@ describe("customerDebitNoteService - the server holds the register", () => {
     await customerDebitNoteService.approveDebitNote(created.debitNoteId, {});
     await customerDebitNoteService.issueCreditNotes(created.debitNoteId);
 
-    const returnCall = server.calls.find((c) => c.url.includes("/api/returns/sales"))!;
-    expect(returnCall.body.items[0].stock_action).toBe("damaged_discard");
+    const filing = server.sent("POST", "/api/returns/sales")[0];
+    expect(filing.body!.items[0].stock_action).toBe("damaged_discard");
 
-    // The credit note mirror keeps the register's shelf word. The note itself is now only the
-    // store's row — the returns module stopped keeping a copy — so the shelf decision is read
-    // back from the store's line, in the door's own word.
-    const cn = (await sqliteStorage.findAll<any>("credit_notes"))[0];
-    expect(cn.lines[0].condition).toBe("damaged");
-    expect(server.returns[0].items[0].stock_action).toBe("damaged_discard");
-    expect(await sqliteStorage.findAll("sales_returns")).toHaveLength(0);
-    const batches = await productsStore.getBatchesForProduct("prod_dolo_cdn", false);
-    expect(batches.find((b) => b.batch_no === "DL2601")?.stock_qty).toBe(50);
+    // The shelf decision lives on the store's line, which is what the screen reads back.
+    const note = server.bills.find((bill) => bill.module_key === "credit_note")!;
+    expect(note.items[0].stock_action).toBe("damaged_discard");
+    const cn = await customerDebitNoteService.getCreditNoteById(String(note.external_id));
+    expect(cn?.lines[0].condition).toBe("damaged");
   });
 
-  it("voids an issued note through the server and mirrors the answer", async () => {
-    const server = startFakeRegister();
+  it("voids an issued note through the store", async () => {
     const created = await customerDebitNoteService.createDebitNote(
-      input({
+      await allocatedInput({
         debit_note_number: "DN-MED-VOID",
         customer_dn_amount: 201.6,
         lines: [
@@ -740,101 +450,89 @@ describe("customerDebitNoteService - the server holds the register", () => {
     );
     await customerDebitNoteService.approveDebitNote(created.debitNoteId, {});
     const issued = await customerDebitNoteService.issueCreditNotes(created.debitNoteId);
-    const creditNoteId = issued.creditNotes[0].id;
+    const creditNote = issued.creditNotes[0];
 
     const before = server.calls.length;
-    await customerDebitNoteService.cancelCreditNote(creditNoteId, "Wrong batch returned");
+    await customerDebitNoteService.cancelCreditNote(creditNote.id, "Wrong batch returned");
 
-    // The void asks the store which note this key is, then cancels it by the store's own id.
+    // The void asks the store which note this key is, then cancels it by the store's own row.
     const voidCalls = server.calls.slice(before);
-    expect(voidCalls[0].url).toContain(`/api/invoices/${creditNoteId}`);
-    const cancelCall = voidCalls.find((call) => call.url.endsWith("/cancel"))!;
-    expect(cancelCall.url).toContain("/api/invoices/900/cancel");
-    expect(cancelCall.body).toMatchObject({ id: "900", reason: "Wrong batch returned" });
+    const noteRow = server.bills.find((bill) => String(bill.external_id) === creditNote.id)!;
+    expect(voidCalls.some((call) => call.path === `/api/invoices/${creditNote.id}` && call.method === "GET")).toBe(true);
+    const cancelCall = voidCalls.find((call) => call.path === `/api/invoices/${noteRow.id}/cancel`)!;
+    expect(cancelCall.method).toBe("POST");
+    expect(cancelCall.body).toMatchObject({ reason: "Wrong batch returned" });
 
-    const cn = (await sqliteStorage.findAll<any>("credit_notes")).find((c) => c.id === creditNoteId);
-    expect(cn).toMatchObject({ status: "cancelled", cancellation_reason: "Wrong batch returned" });
-    // The void lives on the store's row; there is no device copy of the note left to mark.
-    expect(server.returns.find((r) => String(r.id) === "900")?.status).toBe("cancelled");
-    expect(await sqliteStorage.findAll("sales_returns")).toHaveLength(0);
+    expect(server.find(noteRow.id)?.status).toBe("cancelled");
+    const readBack = await customerDebitNoteService.getCreditNoteById(creditNote.id);
+    expect(readBack).toMatchObject({ status: "cancelled", cancellation_reason: "Wrong batch returned" });
 
-    // The register stays as the server left it, and no stock or ledger moved locally.
-    const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);
-    expect(book?.status).toBe("credit_note_issued");
-    const batches = await productsStore.getBatchesForProduct("prod_dolo_cdn", false);
-    expect(batches.find((b) => b.batch_no === "DL2601")?.stock_qty).toBe(50);
-    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    // The register stays as the store left it: voiding a note does not re-open the complaint.
+    expect((await customerDebitNoteService.getDebitNoteById(created.debitNoteId))?.status).toBe(
+      "credit_note_issued"
+    );
   });
 
-  it("settles the note on the server and mirrors the settled status", async () => {
-    const server = startFakeRegister();
+  it("settles the note on the store", async () => {
     const created = await customerDebitNoteService.createDebitNote(
-      input({
-        debit_note_number: "DN-MED-SETTLE",
-        customer_dn_amount: 201.6,
-        lines: [
-          {
-            product_id: "prod_dolo_cdn",
-            product_name: "Dolo 650 Tablet",
-            customer_qty: 6,
-            customer_unit_price: 30,
-            customer_gst_percent: 12,
-            allocations: await customerDebitNoteService.autoSuggestAllocationsForLine(
-              "cust_medicare_b2b",
-              "prod_dolo_cdn",
-              "DL2601",
-              6
-            ),
-          },
-        ],
-      })
+      await allocatedInput({ debit_note_number: "DN-MED-SETTLE" })
     );
     await customerDebitNoteService.approveDebitNote(created.debitNoteId, {});
     await customerDebitNoteService.issueCreditNotes(created.debitNoteId);
 
     const settled = await customerDebitNoteService.settleDebitNote(created.debitNoteId, {
-      type: "adjust",
-      adjustments: [{ credit_note_id: "sr_x", amount: 202, method: "Against next bill", notes: "Settled" }],
-      refunded_amount: 0,
-      settled_date: "2026-12-05",
-    } as any);
-
-    const lastPut = server.calls.filter((c) => c.method === "PUT").at(-1)!;
-    expect(lastPut.body.status).toBe("settled");
-    expect(lastPut.body.settlement.type).toBe("adjust");
-    expect(settled.status).toBe("settled");
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
-  });
-
-  it("lists the register from the server and caches it for the screen", async () => {
-    const server = startFakeRegister();
-    await customerDebitNoteService.createDebitNote(input({ debit_note_number: "DN-MED-LIST" }));
-
-    // A stale row the till once kept must not outrank the register.
-    await sqliteStorage.insertRecord("customer_debit_notes", "999", {
-      id: "999",
-      debit_note_number: "DN-STALE",
-      customer_id: "41",
-      customer_name: "MediCare Pharma B2B",
-      status: "received",
-      customer_dn_amount: 1,
-      variance: 0,
-      lines: [],
-      credit_notes_issued: [],
-      audit_log: [],
-      created_at: Date.now() + 5_000_000,
+      settlement_type: "credit_adjust",
+      adjustments: [{ invoice_id: "101", invoice_number: "INV-101", adjusted_amount: 202 }],
+      total_settled: 202,
+      settled_at: Date.now(),
     });
 
-    const rows = await customerDebitNoteService.getDebitNotes();
-    const fromServer = server.calls.filter((c) => c.method === "GET");
-    expect(fromServer).toHaveLength(1);
-    expect(fromServer[0].url).toContain("/api/customer-debit-notes");
-    expect(rows.map((r) => r.debit_note_number)).toEqual(["DN-MED-LIST"]);
+    const lastPut = server.sent("PUT", "/api/customer-debit-notes").at(-1)!;
+    expect(lastPut.body!.status).toBe("settled");
+    expect(lastPut.body!.settlement.settlement_type).toBe("credit_adjust");
+    expect(settled.status).toBe("settled");
+    expect(server.findNote(created.debitNoteId)?.audit_log.at(-1).action).toBe("DEBIT_NOTE_SETTLED");
   });
 
-  it("builds the variance report from the register the server holds", async () => {
-    startFakeRegister();
+  it("lists the register from the store, including a note another counter registered", async () => {
+    server = openStore({
+      debitNotes: [
+        debitNoteRow({
+          id: "690",
+          debit_note_number: "DN-OTHER-1",
+          customer_id: "41",
+          customer_name: PARTY.name,
+          customer_dn_amount: 400,
+          our_calculated_amount: 400,
+          variance: 0,
+          created_at: Date.now() - 86_400_000,
+        }),
+      ],
+    });
+    await customerDebitNoteService.createDebitNote(input({ debit_note_number: "DN-MED-LIST" }));
+
+    const rows = await customerDebitNoteService.getDebitNotes();
+    expect(server.sent("GET", "/api/customer-debit-notes")).toHaveLength(1);
+    // A note registered at another counter is visible here now; the till kept no book of its own.
+    expect(rows.map((r) => r.debit_note_number)).toEqual(["DN-MED-LIST", "DN-OTHER-1"]);
+  });
+
+  it("narrows the register with the store's own filters", async () => {
+    server = openStore({
+      debitNotes: [
+        debitNoteRow({ id: "690", debit_note_number: "DN-OTHER-1", customer_name: "Coastal Traders", created_at: Date.now() - 86_400_000 }),
+      ],
+    });
+
+    const mine = await customerDebitNoteService.getDebitNotes({ customerId: "41" });
+    expect(mine).toHaveLength(0);
+    expect(String(server.sent("GET", "/api/customer-debit-notes").at(-1)!.query.customer_id)).toBe("41");
+
+    const byNumber = await customerDebitNoteService.getDebitNotes({ searchQuery: "COASTAL" });
+    expect(byNumber.map((n) => n.debit_note_number)).toEqual(["DN-OTHER-1"]);
+  });
+
+  it("builds the variance report from the register the store holds", async () => {
     await customerDebitNoteService.createDebitNote(
       input({ debit_note_number: "DN-MED-REP", customer_dn_amount: 1000 })
     );
@@ -846,9 +544,7 @@ describe("customerDebitNoteService - the server holds the register", () => {
     expect(report.totals.pending_count).toBe(1);
   });
 
-  it("refuses an incomplete note before it reaches the server", async () => {
-    const server = startFakeRegister();
-
+  it("refuses an incomplete note before it reaches the store", async () => {
     await expect(customerDebitNoteService.createDebitNote(input({ debit_note_number: "  " }))).rejects.toThrow(
       /Number is required/
     );
@@ -857,16 +553,44 @@ describe("customerDebitNoteService - the server holds the register", () => {
 
     expect(server.calls).toHaveLength(0);
   });
+
+  it("holds no debit note book on the device", () => {
+    const source = readFileSync(join(process.cwd(), "src/lib/billing/customerDebitNoteService.ts"), "utf8");
+    expect(source).not.toContain("sqliteStorage");
+    expect(source).not.toContain("sync_queue");
+    expect(source).not.toContain("onlineTransactionService");
+  });
 });
 
-describe("allocation suggestions against the till's own bills", () => {
-  beforeEach(async () => {
-    await seed();
+describe("the party's bills come off the store's book", () => {
+  let server: BillServer;
+
+  beforeEach(() => {
+    memoryCache.clear();
+    server = openStore();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("asks the store for the party's bills with their lines", async () => {
+    const candidates = await customerDebitNoteService.findReturnableCandidates(
+      "cust_medicare_b2b",
+      "prod_dolo_cdn"
+    );
+
+    // One ask for the party's bills, and the lines ride with them: the till reads no invoice table.
+    const billsAsk = server.sent("GET", "/api/invoices").filter((call) => call.query.module === "invoices");
+    expect(billsAsk).toHaveLength(1);
+    expect(billsAsk[0].query.customer_id).toBe("cust_medicare_b2b");
+    // The register answers its newest bills first; the FIFO pass is what orders an allocation.
+    expect(candidates.map((c) => [c.invoice_number, c.batch_no, c.sold_qty, c.unit_price])).toEqual([
+      ["INV-118", "DL2602", 10, 28],
+      ["INV-101", "DL2601", 6, 30],
+    ]);
+    expect(candidates[0].place_of_supply).toBe("32-Kerala");
   });
 
   it("matches the exact batch first, then runs FIFO across invoices", async () => {
@@ -891,6 +615,62 @@ describe("allocation suggestions against the till's own bills", () => {
       ["INV-101", 6, 30],
       ["INV-118", 4, 28],
     ]);
+  });
+
+  it("counts what the store already gave back, whoever raised it", async () => {
+    // A note filed at another counter is invisible to this till and plain visible to the store.
+    server.add(
+      billRow({
+        id: 300,
+        external_id: "sr_other_counter",
+        module_key: "credit_note",
+        invoice_number: "SR/2627/0007",
+        invoice_date: "2026-07-02",
+        customer_id: PARTY.id,
+        customer_name: PARTY.name,
+        grand_total: -67.2,
+        original_invoice_number: "INV-101",
+        items: [
+          billLine({
+            id: 930,
+            product_id: "prod_dolo_cdn",
+            batch_no: "DL2601",
+            qty: 2,
+            units_per_pack: 1,
+            unit_price: 30,
+            gst_percent: 12,
+            taxable_amount: 60,
+            cgst_amount: 3.6,
+            sgst_amount: 3.6,
+            total_amount: 67.2,
+          }),
+        ],
+      })
+    );
+
+    const candidates = await customerDebitNoteService.findReturnableCandidates(
+      "cust_medicare_b2b",
+      "prod_dolo_cdn",
+      "DL2601"
+    );
+    // The candidates are the product's lines across the party's bills; the batch narrows the pick.
+    const givenBack = candidates.find((c) => c.batch_no === "DL2601");
+    expect(givenBack).toMatchObject({ sold_qty: 6, already_returned_qty: 2, remaining_returnable_qty: 4 });
+
+    const across = await customerDebitNoteService.autoSuggestAllocationsForLine(
+      "cust_medicare_b2b",
+      "prod_dolo_cdn",
+      undefined,
+      6
+    );
+    expect(across.map((a) => [a.invoice_number, a.return_qty])).toEqual([
+      ["INV-101", 4],
+      ["INV-118", 2],
+    ]);
+
+    // The count is the store's own list of notes against the bill, not a till-side tally.
+    expect(await customerDebitNoteService.getAlreadyReturnedQtyForInvoiceLine("INV-101", "prod_dolo_cdn", "DL2601")).toBe(2);
+    expect(server.sent("GET", "/api/invoices").some((call) => call.query.module === "credit_notes")).toBe(true);
   });
 
   it("correctly evaluates the Section 34 GST deadline", () => {

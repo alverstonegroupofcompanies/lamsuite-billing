@@ -1,21 +1,17 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { productsStore } from "../masters/productsStore";
-import { partiesStore, type Customer } from "../masters/partiesStore";
+import { partiesStore } from "../masters/partiesStore";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { masterWriteKey } from "../data/serverMasters";
+import { listDebitNotes, readDebitNote } from "../data/serverDebitNotes";
+import { listPartyBills } from "../data/serverInvoice";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
-import { connectionStore } from "../data/connectionStore";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
-import { storeDeviceService } from "../auth/storeDeviceService";
 import { companySettingsService } from "../settings/companySettingsService";
 import { storeToday } from "../dateTimeUtils";
 import { round2 } from "./billingCalculations";
 import { calculateDocumentTaxes } from "../tax-engine/taxEngine";
 import { documentPlaceOfSupply } from "../gst/stateCodes";
-import { salesReturnService } from "./salesReturnService";
-import type { InvoiceRecord, InvoiceItemRecord } from "../reports/reportEngine";
+import { salesReturnService, type SalesReturnRecord } from "./salesReturnService";
 
 export type DebitNoteStatus =
   | "received"
@@ -287,6 +283,23 @@ export interface AutoSuggestCandidate {
 }
 
 /**
+ * The store's reason, when it filed one under a field rather than as a business rule. A refused
+ * allocation comes back as a Laravel field validation, whose top-level message says nothing the
+ * cashier can act on while the bill it named rides in `errors`.
+ */
+function refusalDetail(body?: Record<string, unknown> | null): string | null {
+  const errors = body?.errors;
+  if (typeof errors !== "object" || errors === null) return null;
+
+  for (const lines of Object.values(errors as Record<string, unknown>)) {
+    const first = Array.isArray(lines) ? lines[0] : lines;
+    if (typeof first === "string" && first.trim() !== "") return first;
+  }
+
+  return null;
+}
+
+/**
  * Computes the Indian Financial Year for a given date
  * E.g. 2026-06-15 -> 26-27
  */
@@ -330,9 +343,10 @@ export function checkSec34TimeLimit(invoiceDateStr: string, creditNoteDateStr: s
 
 export class CustomerDebitNoteService {
   /**
-   * ONL-001: the customer debit note register lives on the server. A note is
-   * registered there, verified there, and read back from there — the till's own
-   * table is only the mirror the screen renders.
+   * ONL-001: the customer debit note register lives on the server. A note is registered there,
+   * verified there, and read back from there. T3.3 removed the last of it: the till kept its own
+   * book of the notes, so one registered at another counter was invisible here while a note this
+   * device wrote could outlive the store's refusal of it.
    */
   private async runRegisterCommand(
     kind: "customer_debit_note.create" | "customer_debit_note.update",
@@ -349,12 +363,14 @@ export class CustomerDebitNoteService {
       throw error;
     }
 
-    if (outcome.status === "saved") return this.mirrorDebitNote(outcome.document);
+    if (outcome.status === "saved") return this.asDebitNote(outcome.document);
 
     if (outcome.status === "not_saved") {
       const rule = parseBusinessRuleError(outcome.body ?? null);
       throw new Error(
-        rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the debit note.")
+        rule
+          ? formatBusinessRuleError(rule)
+          : (refusalDetail(outcome.body) ?? outcome.reason ?? "The server refused the debit note.")
       );
     }
 
@@ -364,12 +380,12 @@ export class CustomerDebitNoteService {
     );
   }
 
-  /** The server answer is already shaped like the till's record; it is stored verbatim. */
-  private async mirrorDebitNote(document: ServerDocument): Promise<CustomerDebitNoteRecord> {
+  /** The server answer is already shaped like the till's record; it is held in memory, not copied. */
+  private asDebitNote(document: ServerDocument): CustomerDebitNoteRecord {
     const record = (document.raw ?? {}) as unknown as CustomerDebitNoteRecord;
     const id = String(record.id ?? document.id);
 
-    const mirrored: CustomerDebitNoteRecord = {
+    return {
       ...record,
       id,
       credit_notes_issued: Array.isArray(record.credit_notes_issued) ? record.credit_notes_issued : [],
@@ -377,9 +393,6 @@ export class CustomerDebitNoteService {
       created_at: Number(record.created_at ?? Date.now()),
       updated_at: Number(record.updated_at ?? Date.now()),
     };
-
-    await sqliteStorage.insertRecord("customer_debit_notes", id, mirrored as unknown as Record<string, unknown>);
-    return mirrored;
   }
 
   /** Header + payload columns the register door recomputes, so the till never trusts its own maths. */
@@ -408,43 +421,19 @@ export class CustomerDebitNoteService {
   }
 
   /**
-   * Gets total quantity already returned for an invoice line item across all sales returns and debit notes
+   * What the store has already given back on one line of a bill. The store's credit notes are the
+   * only record of it, so a return raised at another counter or in the panel reduces this number the
+   * same as one raised here. A store that will not answer throws — the screen must not price a note
+   * off a guess.
    */
-  async getAlreadyReturnedQtyForInvoiceLine(invoiceIdOrNumber: string, productId: string, batchNo: string): Promise<number> {
+  async getAlreadyReturnedQtyForInvoiceLine(invoiceNumber: string, productId: string, batchNo: string): Promise<number> {
+    if (!invoiceNumber) return 0;
     let totalReturned = 0;
 
-    // 1. From standard sales_returns
-    const salesReturns = await sqliteStorage.findAll<{
-      status: string;
-      original_invoice_number?: string;
-      original_invoice_id?: string;
-      lines: Array<{ product_id: string; batch_no?: string; return_qty: number }>;
-    }>("sales_returns");
-
-    for (const ret of salesReturns) {
-      if (ret.status === "cancelled") continue;
-      if (ret.original_invoice_id === invoiceIdOrNumber || ret.original_invoice_number === invoiceIdOrNumber) {
-        for (const item of ret.lines || []) {
-          if (item.product_id === productId && (!batchNo || item.batch_no === batchNo)) {
-            totalReturned += item.return_qty;
-          }
-        }
-      }
-    }
-
-    // 2. From credit_notes issued
-    const creditNotes = await sqliteStorage.findAll<CreditNoteRecord>("credit_notes");
-    for (const cn of creditNotes) {
-      if (cn.status === "cancelled") continue;
-      if (cn.original_invoice_ids?.includes(invoiceIdOrNumber) || cn.original_invoice_numbers?.includes(invoiceIdOrNumber)) {
-        for (const item of cn.lines || []) {
-          if (
-            (item.invoice_id === invoiceIdOrNumber || item.invoice_number === invoiceIdOrNumber) &&
-            item.product_id === productId &&
-            (!batchNo || item.batch_no === batchNo)
-          ) {
-            totalReturned += item.return_qty;
-          }
+    for (const note of await salesReturnService.getReturnsForInvoice(invoiceNumber)) {
+      for (const item of note.lines) {
+        if (item.product_id === productId && (!batchNo || item.batch_no === batchNo)) {
+          totalReturned += Number(item.return_qty) || 0;
         }
       }
     }
@@ -453,40 +442,41 @@ export class CustomerDebitNoteService {
   }
 
   /**
-   * Find candidate invoice items for a customer and product for allocation
+   * Find candidate invoice items for a customer and product for allocation — the party's own bills,
+   * straight off the store's book with the lines they were sold on.
    */
   async findReturnableCandidates(
     customerId: string,
     productId: string,
     batchNo?: string
   ): Promise<AutoSuggestCandidate[]> {
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-
-    // Filter customer invoices (active, non-cancelled, not returns)
-    const customerInvoices = allInvoices.filter(
-      (inv) =>
-        inv.customer_id === customerId &&
-        inv.status !== "cancelled" &&
-        inv.module_key !== "credit_note" &&
-        inv.module_key !== "sales_return"
-    );
-
+    const bills = await listPartyBills(customerId, { module: "invoices" });
     const candidates: AutoSuggestCandidate[] = [];
 
-    for (const inv of customerInvoices) {
-      const invItems = allItems.filter(
-        (it) => it.invoice_id === inv.id && it.product_id === productId
-      );
+    for (const inv of bills) {
+      if (inv.status === "cancelled") continue;
+      const invItems = inv.lines.filter((item) => String(item.product_id) === String(productId));
+      if (invItems.length === 0) continue;
+
+      // The store's notes against this bill are read once and grouped by batch, which is the unit an
+      // allocation is typed in.
+      const returnedByBatch = new Map<string, number>();
+      for (const note of await salesReturnService.getReturnsForInvoice(inv.invoice_number)) {
+        for (const line of note.lines) {
+          if (String(line.product_id) !== String(productId)) continue;
+          const key = line.batch_no || "";
+          returnedByBatch.set(key, (returnedByBatch.get(key) ?? 0) + (Number(line.return_qty) || 0));
+        }
+      }
 
       for (const item of invItems) {
         const itemBatch = item.batch_no || "";
-        const alreadyReturned = await this.getAlreadyReturnedQtyForInvoiceLine(inv.id, productId, itemBatch);
-        const remainingReturnable = Math.max(0, item.qty - alreadyReturned);
+        const returnedForBatch = returnedByBatch.get(itemBatch) ?? 0;
+        const remainingReturnable = Math.max(0, item.qty - returnedForBatch);
 
         if (remainingReturnable > 0) {
           const sec34 = checkSec34TimeLimit(inv.invoice_date);
-          const isInterState = inv.tax_type === "inter_state" || (inv.igst_total !== undefined && inv.igst_total > 0) || ((item.igst_amount !== undefined) && item.igst_amount > 0);
+          const isInterState = inv.tax_type === "inter_state" || (inv.igst_total !== undefined && inv.igst_total > 0) || (item.igst_amount > 0);
           candidates.push({
             invoice_id: inv.id,
             invoice_number: inv.invoice_number,
@@ -494,20 +484,19 @@ export class CustomerDebitNoteService {
             item_id: item.id,
             product_id: item.product_id,
             product_name: item.product_name,
-            batch_id: (item as any).batch_id || "",
+            batch_id: "",
             batch_no: itemBatch,
-            expiry_date: item.expiry_date,
+            expiry_date: item.expiry_date ?? undefined,
             sold_qty: item.qty,
-            already_returned_qty: alreadyReturned,
+            already_returned_qty: returnedForBatch,
             remaining_returnable_qty: remainingReturnable,
             unit_price: item.unit_price,
             discount_percent: item.discount_percent || 0,
             gst_percent: item.gst_percent || 0,
-            cess_percent: (item as any).cess_percent || 0,
+            cess_percent: item.cess_percent || 0,
             place_of_supply: inv.place_of_supply,
-            store_state_code: (inv as any).store_state_code,
             is_inter_state: isInterState,
-            is_tax_inclusive: (inv as any).is_tax_inclusive || false,
+            is_tax_inclusive: false,
             sec_34_warning: sec34.warning,
           });
         }
@@ -775,7 +764,7 @@ export class CustomerDebitNoteService {
     id: string,
     update: Partial<CustomerDebitNoteInput> & { status?: DebitNoteStatus; lines?: DebitNoteLineInput[] }
   ): Promise<CustomerDebitNoteRecord> {
-    const existing = await sqliteStorage.findById<CustomerDebitNoteRecord>("customer_debit_notes", id);
+    const existing = await this.getDebitNoteById(id);
     if (!existing) throw new Error("Customer Debit Note not found");
     if (existing.status === "credit_note_issued" || existing.status === "settled" || existing.status === "cancelled") {
       throw new Error(`Cannot modify debit note with status "${existing.status}"`);
@@ -819,7 +808,7 @@ export class CustomerDebitNoteService {
       approvedBy?: string;
     }
   ): Promise<CustomerDebitNoteRecord> {
-    const book = await sqliteStorage.findById<CustomerDebitNoteRecord>("customer_debit_notes", id);
+    const book = await this.getDebitNoteById(id);
     if (!book) throw new Error("Customer Debit Note not found");
     if (book.status === "credit_note_issued" || book.status === "settled" || book.status === "cancelled") {
       throw new Error(`Cannot modify debit note with status "${book.status}"`);
@@ -899,7 +888,7 @@ export class CustomerDebitNoteService {
     creditNotes: CreditNoteRecord[];
     totalCreditAmount: number;
   }> {
-    const dn = await sqliteStorage.findById<CustomerDebitNoteRecord>("customer_debit_notes", debitNoteId);
+    const dn = await this.getDebitNoteById(debitNoteId);
     if (!dn) throw new Error("Customer Debit Note not found");
 
     if (dn.status !== "approved" && dn.status !== "partially_approved") {
@@ -927,10 +916,11 @@ export class CustomerDebitNoteService {
       throw new Error("No approved allocations found to issue Credit Notes.");
     }
 
-    // Verify against over-returns
+    // Verify against over-returns. The store's notes name the bill they credit by its number, which
+    // is the durable name — the row id only means something inside the store that issued it.
     for (const alloc of approvedAllocations) {
       const alreadyReturned = await this.getAlreadyReturnedQtyForInvoiceLine(
-        alloc.invoice_id,
+        alloc.invoice_number,
         alloc.product_id,
         alloc.batch_no
       );
@@ -966,7 +956,8 @@ export class CustomerDebitNoteService {
         `Issued ${opt === "A" ? "consolidated " : ""}against Customer Debit Note #${dn.debit_note_number}`;
 
       // ONL-001: the sales-return door draws the note's number, decides which units go
-      // back on the shelf and moves the customer's balance. The till keeps a mirror.
+      // back on the shelf and moves the customer's balance. The till keeps no copy of the note —
+      // what it holds is the answer it files back against the register.
       const filed = await salesReturnService.createSalesReturn({
         original_invoice_id: filing.invoiceId,
         original_invoice_number: filing.invoiceNumber,
@@ -1063,11 +1054,6 @@ export class CustomerDebitNoteService {
         updated_at: now,
       };
 
-      await sqliteStorage.insertRecord(
-        "credit_notes",
-        creditNote.id,
-        creditNote as unknown as Record<string, unknown>
-      );
       totalCredit = round2(totalCredit + creditNote.grand_total);
       createdCreditNotes.push(creditNote);
     }
@@ -1095,7 +1081,7 @@ export class CustomerDebitNoteService {
     debitNoteId: string,
     settlement: DebitNoteSettlement
   ): Promise<CustomerDebitNoteRecord> {
-    const dn = await sqliteStorage.findById<CustomerDebitNoteRecord>("customer_debit_notes", debitNoteId);
+    const dn = await this.getDebitNoteById(debitNoteId);
     if (!dn) throw new Error("Customer Debit Note not found");
 
     const key = masterWriteKey(`cdn_${dn.id}`);
@@ -1116,71 +1102,30 @@ export class CustomerDebitNoteService {
     if (!reason || !reason.trim()) {
       throw new Error("Cancellation reason is required");
     }
-    const cn = await sqliteStorage.findById<CreditNoteRecord>("credit_notes", creditNoteId);
+    const cn = await this.getCreditNoteById(creditNoteId);
     if (!cn) throw new Error("Credit Note not found");
     if (cn.status === "cancelled") throw new Error("Credit note is already cancelled");
 
+    // The void is the store's write; there is no device copy of the note left to mark cancelled.
     await salesReturnService.cancelSalesReturn(creditNoteId, reason.trim());
-
-    const now = Date.now();
-    const cancelled: CreditNoteRecord = {
-      ...cn,
-      status: "cancelled",
-      cancellation_reason: reason.trim(),
-      cancelled_at: now,
-      updated_at: now,
-    };
-    await sqliteStorage.insertRecord("credit_notes", cancelled.id, cancelled as unknown as Record<string, unknown>);
 
     return { success: true };
   }
 
   /**
-   * The register as the server holds it, cached into the till's own table so the
-   * screen still shows the notes when the link drops.
+   * The register as the store holds it. A store that will not answer is a failed list rather than a
+   * cached one — the screen says so instead of showing notes the store may never have taken.
    */
   async getServerDebitNotes(filter?: CustomerDebitNoteFilter): Promise<CustomerDebitNoteRecord[]> {
-    if (connectionStore.serverActionsBlocked()) return [];
+    const rows = await listDebitNotes({
+      status: filter?.status,
+      customerId: filter?.customerId,
+      search: filter?.searchQuery,
+    });
 
-    const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-    const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
-    const params = new URLSearchParams();
-    if (filter?.status && filter.status !== "all") params.set("status", filter.status);
-    if (filter?.customerId) params.set("customer_id", filter.customerId);
-    if (filter?.searchQuery?.trim()) params.set("search", filter.searchQuery.trim());
-    const query = params.toString();
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-
-    try {
-      const res = await fetch(`${baseUrl}/api/customer-debit-notes${query ? `?${query}` : ""}`, {
-        headers: { Accept: "application/json", ...deviceHeaders },
-        signal: controller.signal,
-        cache: "no-store",
-      });
-      if (!res.ok) return [];
-      const json = await res.json();
-      const rows = Array.isArray(json?.debit_notes) ? json.debit_notes : [];
-      const notes = rows
-        .map((row: any) => this.mapServerDebitNote(row))
-        .filter(Boolean) as CustomerDebitNoteRecord[];
-
-      for (const note of notes) {
-        await sqliteStorage.insertRecord(
-          "customer_debit_notes",
-          note.id,
-          note as unknown as Record<string, unknown>
-        );
-      }
-
-      return notes;
-    } catch (_) {
-      // A server that will not answer must not empty the register; the mirror stays.
-      return [];
-    } finally {
-      clearTimeout(timer);
-    }
+    return rows
+      .map((row) => this.mapServerDebitNote(row))
+      .filter(Boolean) as CustomerDebitNoteRecord[];
   }
 
   private mapServerDebitNote(row: any): CustomerDebitNoteRecord | null {
@@ -1206,20 +1151,17 @@ export class CustomerDebitNoteService {
   }
 
   /**
-   * Get all Debit Notes with optional filter
+   * Get all Debit Notes with optional filter. The store answers status, party and search; the
+   * cashier's date window and the variance switch are narrowed here, on the store's own figures.
    */
   async getDebitNotes(filter?: CustomerDebitNoteFilter): Promise<CustomerDebitNoteRecord[]> {
-    const fromServer = await this.getServerDebitNotes(filter);
-    const all = fromServer.length
-      ? fromServer
-      : await sqliteStorage.findAll<CustomerDebitNoteRecord>("customer_debit_notes");
-    let results = all.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    let results = (await this.getServerDebitNotes(filter)).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
 
     if (!filter) return results;
 
-    if (filter.customerId) {
-      results = results.filter((d) => d.customer_id === filter.customerId);
-    }
+    // The party narrows at the store, which knows the buyer by its own id and by the key this till
+    // holds for her; re-comparing the record's id against that key here would drop the rows it just
+    // asked for.
     if (filter.startDate) {
       results = results.filter((d) => d.debit_note_date >= filter.startDate!);
     }
@@ -1247,28 +1189,101 @@ export class CustomerDebitNoteService {
     return results;
   }
 
+  /**
+   * One note as the store holds it. Every screen that edits, approves, issues or settles a note
+   * starts here, by the store's id, the printed number, or the key this till filed it under.
+   */
   async getDebitNoteById(id: string): Promise<CustomerDebitNoteRecord | null> {
-    return await sqliteStorage.findById<CustomerDebitNoteRecord>("customer_debit_notes", id);
+    if (!id) return null;
+    const row = await readDebitNote(id);
+
+    return row ? this.mapServerDebitNote(row) : null;
   }
 
-  async getCreditNotes(filter?: { customerId?: string; startDate?: string; endDate?: string }): Promise<CreditNoteRecord[]> {
-    const all = await sqliteStorage.findAll<CreditNoteRecord>("credit_notes");
-    let results = all.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  /**
+   * A credit note is the store's sales return. The register's screens name it in the debit note's
+   * words, so the note's own fields are renamed here; nothing is kept on the till.
+   */
+  private asCreditNote(ret: SalesReturnRecord, dn?: CustomerDebitNoteRecord): CreditNoteRecord {
+    return {
+      id: ret.id,
+      credit_note_number: ret.return_number,
+      credit_note_date: ret.return_date,
+      credit_note_time: ret.return_time,
+      source_debit_note_id: dn?.id ?? "",
+      source_debit_note_number: dn?.debit_note_number ?? "",
+      customer_id: ret.customer_id ?? dn?.customer_id ?? "",
+      customer_name: ret.customer_name,
+      customer_phone: ret.customer_phone,
+      customer_gstin: ret.customer_gstin,
+      place_of_supply: dn?.place_of_supply ?? "",
+      original_invoice_ids: ret.original_invoice_id ? [ret.original_invoice_id] : [],
+      original_invoice_numbers: ret.original_invoice_number ? [ret.original_invoice_number] : [],
+      invoice_references: ret.original_invoice_number
+        ? [{ invoice_number: ret.original_invoice_number, invoice_date: ret.original_invoice_date }]
+        : [],
+      lines: ret.lines.map((line) => ({
+        id: line.id,
+        credit_note_id: ret.id,
+        allocation_id: "",
+        invoice_id: ret.original_invoice_id ?? "",
+        invoice_number: ret.original_invoice_number ?? "",
+        invoice_date: ret.original_invoice_date ?? "",
+        product_id: line.product_id,
+        product_name: line.product_name,
+        hsn_code: line.hsn_code,
+        batch_id: line.batch_id,
+        batch_no: line.batch_no,
+        expiry_date: line.expiry_date,
+        return_qty: Number(line.return_qty) || 0,
+        unit_price: Number(line.unit_price) || 0,
+        discount_percent: Number(line.discount_percent) || 0,
+        discount_amount: Number(line.discount_amount) || 0,
+        gst_percent: Number(line.gst_percent) || 0,
+        cgst_amount: Number(line.cgst_amount) || 0,
+        sgst_amount: Number(line.sgst_amount) || 0,
+        igst_amount: Number(line.igst_amount) || 0,
+        taxable_amount: Number(line.taxable_amount) || 0,
+        total_amount: Number(line.total_amount) || 0,
+        condition: line.condition === "restock" ? "restock" : line.condition === "quarantine" ? "quarantine" : "damaged",
+        reason: line.reason === "expired" || line.reason === "damaged" || line.reason === "near_expiry" ||
+          line.reason === "wrong_item" || line.reason === "excess" || line.reason === "customer_return"
+          ? line.reason
+          : "other",
+      })),
+      subtotal: ret.subtotal,
+      discount_total: ret.discount_total,
+      cgst_total: ret.cgst_total,
+      sgst_total: ret.sgst_total,
+      igst_total: ret.igst_total,
+      tax_total: ret.tax_total,
+      round_off: ret.round_off,
+      grand_total: ret.grand_total,
+      refund_mode: ret.refund_mode,
+      refund_status: ret.refund_mode === "Credit Adjust" ? "adjusted" : ret.refund_status,
+      status: ret.status === "cancelled" ? "cancelled" : "issued",
+      cancellation_reason: ret.cancellation_reason,
+      cancelled_at: ret.cancelled_at,
+      notes: ret.notes,
+      created_at: ret.created_at,
+      updated_at: ret.updated_at,
+    };
+  }
 
-    if (filter?.customerId) {
-      results = results.filter((c) => c.customer_id === filter.customerId);
-    }
-    if (filter?.startDate) {
-      results = results.filter((c) => c.credit_note_date >= filter.startDate!);
-    }
-    if (filter?.endDate) {
-      results = results.filter((c) => c.credit_note_date <= filter.endDate!);
-    }
-    return results;
+  /** The store's credit notes for a party, newest first — the same rows the returns register lists. */
+  async getCreditNotes(filter?: { customerId?: string; startDate?: string; endDate?: string }): Promise<CreditNoteRecord[]> {
+    const notes = await salesReturnService.getSalesReturns({ startDate: filter?.startDate, endDate: filter?.endDate });
+    const customerId = filter?.customerId;
+
+    return notes
+      .filter((ret) => !customerId || String(ret.customer_id ?? "") === String(customerId))
+      .map((ret) => this.asCreditNote(ret));
   }
 
   async getCreditNoteById(id: string): Promise<CreditNoteRecord | null> {
-    return await sqliteStorage.findById<CreditNoteRecord>("credit_notes", id);
+    const ret = await salesReturnService.getSalesReturnById(id);
+
+    return ret ? this.asCreditNote(ret) : null;
   }
 
   /**

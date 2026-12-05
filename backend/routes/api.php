@@ -379,6 +379,7 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
 
     // ONL-001: the B2B customer debit note register is the server's, not the till's.
     Route::get('/customer-debit-notes', [CustomerDebitNoteController::class, 'index']);
+    Route::get('/customer-debit-notes/{id}', [CustomerDebitNoteController::class, 'show']);
     Route::post('/customer-debit-notes', [CustomerDebitNoteController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::put('/customer-debit-notes/{id}', [CustomerDebitNoteController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
 

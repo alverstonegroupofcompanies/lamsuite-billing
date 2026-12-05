@@ -38,8 +38,12 @@ class CustomerDebitNoteController
             $query->where('status', $status);
         }
 
-        if ($customerId = $request->query('customer_id')) {
-            $query->where('customer_id', $customerId);
+        // The till names a party by the key it holds, the same way it registers a note, so the list
+        // filter resolves that key before it compares — and a key this store has no party for shows
+        // an empty register rather than somebody else's notes.
+        $customerId = trim((string) $request->query('customer_id', ''));
+        if ($customerId !== '' && strtolower($customerId) !== 'all') {
+            $query->where('customer_id', $this->resolveCustomerId($storeId, $customerId) ?? 0);
         }
 
         if ($search = trim((string) $request->query('search', ''))) {
@@ -54,6 +58,18 @@ class CustomerDebitNoteController
         return response()->json([
             'success' => true,
             'debit_notes' => $notes->map(fn (CustomerDebitNote $note) => $this->toRecord($note))->values(),
+        ]);
+    }
+
+    public function show(Request $request, string $id): JsonResponse
+    {
+        // T3.3: the register is capped at the store's newest 500, so a screen that has to reopen one
+        // note — to edit, approve, issue or settle it — asks for that note by itself.
+        $storeId = RequestTenant::requireStoreId($request);
+
+        return response()->json([
+            'success' => true,
+            'debit_note' => $this->toRecord($this->findNote($storeId, $id)),
         ]);
     }
 
@@ -234,7 +250,9 @@ class CustomerDebitNoteController
     {
         $note = CustomerDebitNote::where('store_id', $storeId)
             ->where(function ($q) use ($id) {
-                $q->where('id', $id)->orWhere('external_id', $id);
+                // T3.3: the number the cashier read on the printed note is a reference as good as
+                // the row id, so one screen that only kept the number can still open its note.
+                $q->where('id', $id)->orWhere('external_id', $id)->orWhere('debit_note_number', $id);
             })
             ->first();
 

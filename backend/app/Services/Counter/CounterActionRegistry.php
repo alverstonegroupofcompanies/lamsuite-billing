@@ -216,6 +216,7 @@ final class CounterActionRegistry
 
         // --- customer debit note register (ONL-001) -------------------------
         'GET customer-debit-notes' => ['action' => 'debit_note.manage'],
+        'GET customer-debit-notes/{id}' => ['action' => 'debit_note.manage'],
         'POST customer-debit-notes' => ['action' => 'debit_note.manage'],
         'PUT customer-debit-notes/{id}' => ['action' => 'debit_note.manage'],
         'GET loyalty/balance' => ['action' => 'loyalty.use'],

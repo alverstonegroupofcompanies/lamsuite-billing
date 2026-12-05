@@ -131,6 +131,90 @@ class CustomerDebitNoteDoorTest extends TestCase
             ->assertJsonPath('document.id', (int) $note['id']);
     }
 
+    public function test_one_note_answers_by_itself_so_the_till_need_not_page_the_register(): void
+    {
+        $this->autoIdempotencyKey = false;
+
+        $id = $this->till()
+            ->withHeader('X-Idempotency-Key', 'dn-door-read-1')
+            ->postJson('/api/customer-debit-notes', $this->payload())
+            ->assertCreated()
+            ->json('debit_note.id');
+
+        // Editing, approving, issuing and settling each start from one note. Reading the whole
+        // register and picking it out capped at the store's 500 newest, so an old note could not be
+        // opened at all.
+        $note = $this->till()->getJson("/api/customer-debit-notes/{$id}")
+            ->assertOk()
+            ->json('debit_note');
+
+        $this->assertSame('DN-9001', $note['debit_note_number']);
+        $this->assertSame(118.0, (float) $note['our_calculated_amount']);
+        $this->assertSame('full', $note['lines'][0]['allocation_status']);
+
+        // The number the cashier sees is a reference too, the way a bill is found.
+        $this->assertSame($id, $this->till()->getJson('/api/customer-debit-notes/DN-9001')
+            ->assertOk()
+            ->json('debit_note.id'));
+
+        $this->till()->getJson('/api/customer-debit-notes/424242')->assertNotFound();
+
+        // A note belonging to another store is not there, whichever way it is asked for.
+        $other = Store::create(['name' => 'Other DNs', 'code' => 'DN02', 'state_code' => '29', 'is_active' => true]);
+        $foreign = CustomerDebitNote::create([
+            'store_id' => $other->id,
+            'customer_id' => $this->customer->id,
+            'customer_name' => 'City Medicals',
+            'debit_note_number' => 'DN-9002',
+            'debit_note_date' => now()->toDateString(),
+            'customer_dn_amount' => 100,
+            'our_calculated_amount' => 100,
+            'variance' => 0,
+            'status' => 'received',
+            'lines' => [],
+            'credit_notes_issued' => [],
+            'audit_log' => [],
+        ]);
+
+        $this->till()->getJson('/api/customer-debit-notes/' . $foreign->id)->assertNotFound();
+    }
+
+    public function test_the_register_narrows_to_the_party_key_the_till_holds(): void
+    {
+        $this->customer->update(['external_id' => 'cust_city_medicals']);
+        $this->till()->postJson('/api/customer-debit-notes', $this->payload())->assertCreated();
+
+        $coastal = Party::create([
+            'store_id' => $this->store->id,
+            'type' => 'customer',
+            'name' => 'Coastal Drugs',
+            'external_id' => 'cust_coastal',
+            'gstin' => '29AAACC3313Q1ZY',
+            'opening_balance' => 0,
+            'current_balance' => 0,
+            'is_active' => true,
+        ]);
+        $this->till()->postJson('/api/customer-debit-notes', $this->payload([
+            'external_id' => 'cdn_till_2',
+            'debit_note_number' => 'DN-9002',
+            'customer_id' => $coastal->external_id,
+        ]))->assertCreated();
+
+        // The till lists a party's notes with the key its own directory holds, so the filter has to
+        // reach the row registered under the store's party id.
+        $mine = $this->till()->getJson('/api/customer-debit-notes?customer_id=cust_city_medicals')
+            ->assertOk()
+            ->json('debit_notes');
+        $this->assertSame(['DN-9001'], array_column($mine, 'debit_note_number'));
+
+        // A key this store has no party for is an empty register. Comparing it against the integer
+        // column would read as a note filed with no buyer at all.
+        $none = $this->till()->getJson('/api/customer-debit-notes?customer_id=cust_nobody')
+            ->assertOk()
+            ->json('debit_notes');
+        $this->assertSame([], $none);
+    }
+
     public function test_a_made_up_invoice_reference_is_refused(): void
     {
         $payload = $this->payload();

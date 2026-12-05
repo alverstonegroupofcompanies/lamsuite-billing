@@ -1,14 +1,16 @@
 import { vi } from "vitest";
+import { stateCodeOf, stateLabel } from "../lib/gst/stateCodes";
 
 /**
  * T3.3 — the store's bill doors a billing test talks to.
  *
  * A bills/POS suite used to set the world up by writing invoice rows into the device database and
  * then read them back. Once the store owns the bill (ONL-002) the test has to answer the same way,
- * so this is a fake of `/api/invoices*`, `/api/payments/customer` and `/api/writes/*` that behaves
- * like `InvoiceController` + `AdminTransactionController`: the index's filters, the store's own
- * re-pricing of a revision, the void that keeps the number, a trail filed by the server, and
- * receipts applied to a party account.
+ * so this is a fake of `/api/invoices*`, `/api/customer-debit-notes*`, `/api/payments/customer` and
+ * `/api/writes/*` that behaves like `InvoiceController` + `CustomerDebitNoteController` +
+ * `AdminTransactionController`: the index's filters, the store's own re-pricing of a revision, the
+ * void that keeps the number, a trail filed by the server, a debit note register that re-prices the
+ * allocations it is sent, and receipts applied to a party account.
  *
  * Every call is recorded, because what a billing test usually has to prove is not that a figure
  * appeared but that the till *asked the store* for it — and that a write carried an idempotency key.
@@ -38,6 +40,18 @@ export interface BillServerOptions {
   writeStatus?: { status: string; reason?: string; document?: BillRow };
   /** A bill another counter holds the store's edit lock on: the bill's ref → that counter's code. */
   locks?: Record<string, string>;
+  /** Notes already on the customer debit note register — including one another counter registered. */
+  debitNotes?: BillRow[];
+  /**
+   * How the store's party book names a buyer. `CustomerDebitNoteController` answers a note with the
+   * party row it holds, so the till's text for the name, the GSTIN and the state never survives.
+   */
+  party?: (customerId: string) => BillRow | null;
+  /**
+   * The store's own GST state — the last resort for a buyer who names none (TAX-03). The server reads
+   * it off its `stores` row, so a test for a Karnataka store sets it there.
+   */
+  storeState?: string;
   /**
    * How doors this fake does not own answer. A DOM test needs the page's other reads — masters,
    * settings — to keep working without pretending this file knows them; a unit test leaves it out so
@@ -50,8 +64,12 @@ export interface BillServer {
   fetch: ReturnType<typeof vi.fn>;
   calls: RecordedCall[];
   bills: BillRow[];
+  /** The register as the store holds it, newest first — a test can move a note's state on it. */
+  debitNotes: BillRow[];
   /** The store's row for a bill, as it now stands — for a test that wants the filed figures. */
   find(ref: string | number): BillRow | undefined;
+  /** The store's row for a debit note, by its id, its number, or the key the till filed it under. */
+  findNote(ref: string | number): BillRow | undefined;
   /** The writes the till sent, so a test can assert one door, one key, and what it carried. */
   sent(method: string, pathLike?: string | RegExp): RecordedCall[];
   add(bill: BillRow): void;
@@ -60,6 +78,10 @@ export interface BillServer {
 }
 
 const COUNTER_CODE = "C01";
+/** `CustomerDebitNoteController::actor` for a till that signs in as its counter, not as a person. */
+const COUNTER_ACTOR = "Counter";
+/** `CustomerDebitNoteController::LOCKED_STATUSES`. */
+const NOTE_LOCKED_STATUSES = ["credit_note_issued", "settled", "cancelled"];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -160,6 +182,100 @@ export function billServer(options: BillServerOptions = {}): BillServer {
     Object.entries(options.locks ?? {}).map(([ref, holder]) => [String(find(ref)?.id ?? ref), holder])
   );
 
+  // `customer_debit_notes`: the buyer's note, priced by the store. Flat, the way `toRecord()` answers.
+  const debitNotes: BillRow[] = (options.debitNotes ?? []).map((note) => ({ ...note }));
+  const findNote = (ref: string | number): BillRow | undefined => {
+    const key = String(ref);
+    return debitNotes.find(
+      (note) => String(note.id) === key || String(note.external_id ?? "") === key || String(note.debit_note_number ?? "") === key,
+    );
+  };
+
+  /**
+   * `CustomerDebitNoteController::compute`. The customer's line is arithmetic; our side is the sum of
+   * the allocations the till matched — so a note cannot file a verdict the store did not price, and an
+   * allocation naming a bill outside this store's book is refused.
+   */
+  const priceNote = (posted: BillRow[]) => {
+    const numbers: string[] = [];
+    for (const line of posted) {
+      for (const alloc of Array.isArray(line?.allocations) ? (line.allocations as BillRow[]) : []) {
+        const number = String(alloc?.invoice_number ?? "").trim();
+        if (number !== "" && !numbers.includes(number)) numbers.push(number);
+      }
+    }
+    const missing = numbers.filter((number) => !bills.some((bill) => String(bill.invoice_number ?? "") === number));
+
+    let ourTotal = 0;
+    const lines = posted.map((line, index) => {
+      const qty = money(line.customer_qty);
+      const price = money(line.customer_unit_price);
+      const gst = money(line.customer_gst_percent);
+      const taxable = round2(qty * price);
+      const customerLineTotal = round2(taxable + round2((taxable * gst) / 100));
+      const allocations = (Array.isArray(line.allocations) ? (line.allocations as BillRow[]) : []).map((alloc, at) => ({
+        ...alloc,
+        id: String(alloc.id ?? `alloc_${index}_${at}`),
+        return_qty: round2(money(alloc.return_qty)),
+        sold_qty: round2(money(alloc.sold_qty)),
+        already_returned_qty: round2(money(alloc.already_returned_qty)),
+        remaining_returnable_qty: round2(money(alloc.remaining_returnable_qty)),
+        total_amount: round2(money(alloc.total_amount)),
+        status: alloc.status ?? "pending",
+        condition: alloc.condition ?? "restock",
+        reason: alloc.reason ?? "customer_return",
+      }));
+      const allocatedQty = round2(allocations.reduce((sum, alloc) => sum + money(alloc.return_qty), 0));
+      const ourLineTotal = round2(allocations.reduce((sum, alloc) => sum + money(alloc.total_amount), 0));
+      ourTotal = round2(ourTotal + ourLineTotal);
+
+      return {
+        ...line,
+        id: String(line.id ?? `dnl_${index + 1}`),
+        line_no: index + 1,
+        customer_qty: qty,
+        customer_unit_price: price,
+        customer_gst_percent: gst,
+        customer_line_total: customerLineTotal,
+        allocations,
+        allocated_qty: allocatedQty,
+        allocation_status:
+          allocations.length === 0
+            ? "unmatched"
+            : Math.abs(allocatedQty - qty) < 0.005
+              ? "full"
+              : allocatedQty > qty
+                ? "over"
+                : allocatedQty > 0
+                  ? "partial"
+                  : "unallocated",
+        our_line_total: ourLineTotal,
+        line_variance: round2(customerLineTotal - ourLineTotal),
+        line_status: line.line_status ?? "pending",
+      };
+    });
+
+    return { lines, ourTotal, missing };
+  };
+
+  /** A note number the store already holds for a live note, which is what the register refuses. */
+  const duplicateNote = (number: string) =>
+    debitNotes.find((note) => String(note.debit_note_number ?? "").trim() === number && String(note.status) !== "cancelled");
+
+  /** The unknown-bill refusal, in the shape Laravel answers a field validation with. */
+  const unknownBillRefusal = (missing: string[]) =>
+    json(
+      {
+        message: "The given data was invalid.",
+        errors: { lines: [`The note names an invoice this store does not have: ${missing.join(", ")}.`] },
+      },
+      422
+    );
+
+  // The register's row id is an integer column, so a note answers with a number — the till's own key
+  // is what travels as `external_id`.
+  const nextNoteId = () => Math.max(700, debitNotes.reduce((high, note) => Math.max(high, money(note.id)), 0) + 1);
+
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
     const parsed = new URL(url, "http://localhost");
@@ -198,6 +314,14 @@ export function billServer(options: BillServerOptions = {}): BillServer {
       }
       if (query.module === "credit_notes") rows = rows.filter(isNote);
       else if (query.module === "invoices") rows = rows.filter((bill) => !isNote(bill));
+      // T3.3: the party's own bills — what a debit note is allocated against and what the ledger lists.
+      // `InvoiceController::partyFilter` resolves the key the till holds into the store's party id.
+      if (query.customer_id && query.customer_id.toLowerCase() !== "all") {
+        const wanted = /^\d+$/.test(query.customer_id)
+          ? query.customer_id
+          : String(options.party?.(query.customer_id)?.id ?? "");
+        rows = rows.filter((bill) => wanted !== "" && String(bill.customer_id ?? "") === wanted);
+      }
       if (query.search) rows = rows.filter((bill) => matchesSearch(bill, query.search));
       if (query.updated_since) {
         const since = new Date(query.updated_since).getTime();
@@ -459,6 +583,157 @@ export function billServer(options: BillServerOptions = {}): BillServer {
       }, 201);
     }
 
+    // `/api/customer-debit-notes` — `CustomerDebitNoteController`. The buyer's note is registered,
+    // re-priced and stamped here; the till keeps only the answer it is given.
+    if (path === "/api/customer-debit-notes" && method === "POST") {
+      const externalId = String(body?.external_id ?? "");
+      const replay = debitNotes.find((note) => externalId !== "" && String(note.external_id ?? "") === externalId);
+      if (replay) return json({ success: true, is_idempotent_replay: true, debit_note: replay });
+
+      const number = String(body?.debit_note_number ?? "").trim();
+      if (duplicateNote(number)) {
+        return json({ success: false, error: "DUPLICATE_DEBIT_NOTE", message: `Debit Note #${number} is already registered for this customer.` }, 422);
+      }
+
+      const { lines, ourTotal, missing } = priceNote(Array.isArray(body?.lines) ? (body.lines as BillRow[]) : []);
+      if (missing.length > 0) return unknownBillRefusal(missing);
+
+      const party = options.party?.(String(body?.customer_id ?? "")) ?? null;
+      const customerAmount = round2(money(body?.customer_dn_amount));
+      // `PlaceOfSupply::forDocument` — the buyer as the store knows her decides the state, and the
+      // till's suggestion is only the fallback of last resort. A till that guesses "32-Kerala" for a
+      // Tamil Nadu party must not have that guess filed.
+      const knownGstin = party?.gstin ?? body?.customer_gstin ?? null;
+      const placeOfSupply = stateLabel(
+        stateCodeOf(knownGstin) ??
+          stateCodeOf(party?.state_code ?? party?.place_of_supply) ??
+          stateCodeOf(options.storeState) ??
+          "32",
+      );
+      const note: BillRow = {
+        id: nextNoteId(),
+        external_id: externalId || null,
+        debit_note_number: number,
+        debit_note_date: body?.debit_note_date ?? null,
+        received_date: body?.received_date ?? new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+        // TAX-03: the state and the buyer's name follow the party as the store knows her.
+        customer_id: party ? String(party.id) : (body?.customer_id ?? null),
+        customer_name: party?.name ?? body?.customer_name ?? "B2B Customer",
+        customer_gstin: knownGstin,
+        customer_phone: party?.phone ?? body?.customer_phone ?? null,
+        place_of_supply: placeOfSupply,
+        customer_dn_amount: customerAmount,
+        our_calculated_amount: ourTotal,
+        variance: round2(customerAmount - ourTotal),
+        credit_note_option: body?.credit_note_option ?? "B",
+        status: "received",
+        lines,
+        credit_notes_issued: [],
+        attachment_uri: body?.attachment_uri ?? null,
+        attachment_name: body?.attachment_name ?? null,
+        notes: body?.notes ?? null,
+        audit_log: [
+          {
+            timestamp: Date.now(),
+            action: "DEBIT_NOTE_RECEIVED",
+            user: COUNTER_ACTOR,
+            details: `Debit Note #${number} registered. Customer Amt: ${customerAmount}, Our Calc: ${ourTotal}, Variance: ${round2(customerAmount - ourTotal)}`,
+          },
+        ],
+        created_at: Date.now(),
+        updated_at: Date.now(),
+      };
+      debitNotes.push(note);
+
+      return json({ success: true, debit_note: note }, 201);
+    }
+
+    if (path === "/api/customer-debit-notes" && method === "GET") {
+      let rows = [...debitNotes];
+      if (query.status && query.status.toLowerCase() !== "all") {
+        rows = rows.filter((note) => String(note.status ?? "") === query.status);
+      }
+      // The till names the party by the key its own directory holds; the register files notes under
+      // the store's integer id, so the key resolves first (CustomerDebitNoteController::index).
+      if (query.customer_id && query.customer_id.toLowerCase() !== "all") {
+        const wanted = /^\d+$/.test(query.customer_id) ? query.customer_id : String(options.party?.(query.customer_id)?.id ?? "");
+        rows = rows.filter((note) => wanted !== "" && String(note.customer_id ?? "") === wanted);
+      }
+      if (query.search) {
+        const needle = query.search.toLowerCase();
+        rows = rows.filter(
+          (note) =>
+            String(note.debit_note_number ?? "").toLowerCase().includes(needle) ||
+            String(note.customer_name ?? "").toLowerCase().includes(needle),
+        );
+      }
+      rows.sort((a, b) => money(b.id) - money(a.id));
+
+      return json({ success: true, debit_notes: rows.slice(0, 500) });
+    }
+
+    const noteDoor = path.match(/^\/api\/customer-debit-notes\/([^/]+)$/);
+    if (noteDoor) {
+      const note = findNote(decodeURIComponent(noteDoor[1]));
+      if (!note) return json({ success: false, message: "Debit note not found in this store." }, 404);
+
+      if (method === "GET") return json({ success: true, debit_note: note });
+
+      if (method === "PUT") {
+        const oldStatus = String(note.status);
+        const nextStatus = String(body?.status ?? oldStatus);
+        // An issued note is closed to re-editing, but the money still has to be settled against it.
+        const closing = ["settled", "cancelled"].includes(nextStatus) && nextStatus !== oldStatus;
+        if (NOTE_LOCKED_STATUSES.includes(oldStatus) && !closing) {
+          return json({ success: false, error: "DEBIT_NOTE_LOCKED", message: `Cannot modify debit note with status "${oldStatus}".` }, 422);
+        }
+
+        const { lines, ourTotal, missing } = priceNote(
+          Array.isArray(body?.lines) ? (body.lines as BillRow[]) : (Array.isArray(note.lines) ? (note.lines as BillRow[]) : [])
+        );
+        if (missing.length > 0) return unknownBillRefusal(missing);
+
+        const customerAmount =
+          body && Object.prototype.hasOwnProperty.call(body, "customer_dn_amount")
+            ? round2(money(body.customer_dn_amount))
+            : round2(money(note.customer_dn_amount));
+        const action =
+          nextStatus === "settled"
+            ? "DEBIT_NOTE_SETTLED"
+            : nextStatus === "credit_note_issued"
+              ? "CREDIT_NOTES_ISSUED"
+              : nextStatus !== oldStatus
+                ? `STATUS_${nextStatus.toUpperCase()}`
+                : "DEBIT_NOTE_UPDATED";
+
+        Object.assign(note, {
+          debit_note_date: body?.debit_note_date ?? note.debit_note_date,
+          received_date: body?.received_date ?? note.received_date,
+          customer_dn_amount: customerAmount,
+          our_calculated_amount: ourTotal,
+          variance: round2(customerAmount - ourTotal),
+          credit_note_option: body?.credit_note_option ?? note.credit_note_option,
+          notes: body?.notes ?? note.notes,
+          status: nextStatus,
+          lines,
+          updated_at: Date.now(),
+        });
+        if (Array.isArray(body?.credit_notes_issued)) note.credit_notes_issued = body.credit_notes_issued;
+        if (body && Object.prototype.hasOwnProperty.call(body, "settlement")) note.settlement = body.settlement;
+        if (body && Object.prototype.hasOwnProperty.call(body, "approval_notes")) {
+          note.approval_notes = body.approval_notes;
+          note.approved_by = COUNTER_ACTOR;
+          note.approved_at = Date.now();
+        }
+        note.audit_log = [
+          ...(Array.isArray(note.audit_log) ? note.audit_log : []),
+          { timestamp: Date.now(), action, user: COUNTER_ACTOR, details: `Debit note recorded as ${nextStatus}.` },
+        ];
+
+        return json({ success: true, debit_note: note });
+      }
+    }
+
     const writeStatus = path.match(/^\/api\/writes\/(.+)$/);
     if (writeStatus && method === "GET") {
       const answer = options.writeStatus ?? { status: "not_saved", reason: "No write by that key was filed." };
@@ -586,7 +861,9 @@ export function billServer(options: BillServerOptions = {}): BillServer {
     fetch: fetchMock as unknown as BillServer["fetch"],
     calls,
     bills,
+    debitNotes,
     find,
+    findNote,
     sent(method, pathLike) {
       return calls.filter(
         (call) =>
@@ -658,6 +935,37 @@ export function billLine(overrides: BillRow = {}): BillRow {
     taxable_amount: 30,
     tax_amount: 0,
     total_amount: 30,
+    ...overrides,
+  };
+}
+
+/**
+ * A note on the register as `toRecord()` answers with one — for a test that needs a note the store
+ * already holds, such as one another counter registered while this till was closed.
+ */
+export function debitNoteRow(overrides: BillRow = {}): BillRow {
+  return {
+    id: 700,
+    external_id: null,
+    debit_note_number: "DN-700",
+    debit_note_date: "2026-12-01",
+    received_date: "2026-12-01",
+    customer_id: null,
+    customer_name: "Walk-in Customer",
+    customer_gstin: null,
+    customer_phone: null,
+    place_of_supply: null,
+    customer_dn_amount: 0,
+    our_calculated_amount: 0,
+    variance: 0,
+    credit_note_option: "B",
+    status: "received",
+    lines: [],
+    credit_notes_issued: [],
+    notes: null,
+    audit_log: [{ timestamp: 1, action: "DEBIT_NOTE_RECEIVED", user: COUNTER_ACTOR, details: "registered" }],
+    created_at: Date.now(),
+    updated_at: Date.now(),
     ...overrides,
   };
 }
