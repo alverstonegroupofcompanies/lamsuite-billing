@@ -1,4 +1,4 @@
-import { removeInvoiceCharges } from "../billing/invoiceCharges";
+import { removeInvoiceCharges } from "./invoiceChargeMirror";
 import { sqliteStorage } from "./sqliteStorage";
 
 /**

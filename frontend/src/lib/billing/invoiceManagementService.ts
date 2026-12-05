@@ -10,8 +10,8 @@ import type { SaveOutcome, ServerDocument } from "../data/types";
 import type { PosCartLine } from "./posCartService";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
+import { cacheServerInvoiceCharges } from "../db/invoiceChargeMirror";
 import {
-  cacheServerInvoiceCharges,
   chargesFromPayload,
   invoiceChargePayload,
   type ResolvedInvoiceCharge,

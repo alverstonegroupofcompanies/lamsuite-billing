@@ -1,20 +1,15 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { chargeHeadsStore, type ChargeHeadMaster } from "../masters/chargeHeadsStore";
-import type {
-  ChargeSpreadMethod,
-  TaxEngineCalculatedCharge,
-  TaxEngineChargeInput,
-  TaxEngineDocumentTotals,
-} from "../tax-engine/taxEngine";
+import type { ChargeSpreadMethod, TaxEngineChargeInput } from "../tax-engine/taxEngine";
 
 /**
  * EXP-02 on the till. An income ledger keyed below a sale is priced by the same shared engine
  * the server runs (SYNC-007): the charge's money is attributed to the goods lines, its GST is
- * billed at the ledger's own SAC rate into the payable, and the row the till stores carries the
- * exact figures that priced the printed bill.
+ * billed at the ledger's own SAC rate into the payable.
  *
  * Resolution turns a head code into this store's own head presets (rule R12); nothing here
- * decides a number.
+ * decides a number. What the engine answered with is not kept locally either — the bill is sent
+ * with its `charges`, and the priced rows come back from the server
+ * (`lib/data/serverInvoice.readInvoiceCharges`).
  */
 
 export type InvoiceChargeSource = "manual" | "return_reversal";
@@ -191,8 +186,8 @@ function findHead(heads: ChargeHeadMaster[], needle: string): ChargeHeadMaster |
 }
 
 /**
- * The bill's own payload rows, read back as resolved lines — used by the offline fallback,
- * which recomputes the same document from the payload it is about to queue.
+ * Payload rows read back as resolved lines. A held cart the screen recalls and the
+ * `charges` a filed bill answers with both rebuild their rows through here.
  */
 export function chargesFromPayload(payloadCharges: any[] | undefined): ResolvedInvoiceCharge[] {
   return (Array.isArray(payloadCharges) ? payloadCharges : []).map((c, idx) => {
@@ -237,243 +232,3 @@ export function invoiceChargePayload(charges: ResolvedInvoiceCharge[]): Record<s
   }));
 }
 
-/** Take a bill's charge rows out, with the per-line spread they generated. */
-export async function removeInvoiceCharges(invoiceId: string): Promise<void> {
-  const key = String(invoiceId || "");
-  if (!key) return;
-
-  const rows = (await sqliteStorage.findAll<Record<string, any>>("invoice_charges")).filter(
-    (row) => String(row.invoice_id) === key
-  );
-  if (rows.length === 0) return;
-
-  const chargeIds = new Set(rows.map((row) => String(row.id)));
-  const allocations = await sqliteStorage.findAll<Record<string, any>>("invoice_charge_allocations");
-  for (const allocation of allocations) {
-    if (chargeIds.has(String(allocation.invoice_charge_id))) {
-      await sqliteStorage.deleteRecord("invoice_charge_allocations", String(allocation.id));
-    }
-  }
-  for (const row of rows) {
-    await sqliteStorage.deleteRecord("invoice_charges", String(row.id));
-  }
-}
-
-/**
- * Write the engine's charge numbers onto the bill: the charge row, and the paisa-exact share of
- * it each goods line took. Rows are keyed by the till's external id, so a re-post updates the
- * same row; a charge a re-post did not send is deleted, because a removed charge leaves no trace.
- */
-export async function postInvoiceCharges(args: {
-  invoiceId: string;
-  charges: ResolvedInvoiceCharge[];
-  result: TaxEngineDocumentTotals;
-  itemIdsByLine: Record<string, string>;
-  createdBy?: string;
-}): Promise<void> {
-  const storeId = sqliteStorage.getActiveStoreId() || "";
-  const now = Date.now();
-
-  const existing = (await sqliteStorage.findAll<Record<string, any>>("invoice_charges")).filter(
-    (row) => String(row.invoice_id) === args.invoiceId
-  );
-
-  if (args.charges.length === 0) {
-    for (const row of existing) {
-      await sqliteStorage.deleteRecord("invoice_charges", String(row.id));
-    }
-    const staleAllocations = await sqliteStorage.findAll<Record<string, any>>("invoice_charge_allocations");
-    for (const allocation of staleAllocations) {
-      if (existing.some((row) => String(row.id) === String(allocation.invoice_charge_id))) {
-        await sqliteStorage.deleteRecord("invoice_charge_allocations", String(allocation.id));
-      }
-    }
-    return;
-  }
-
-  const incoming = new Set(args.charges.map((c) => c.external_id));
-  const existingByExternal = new Map<string, Record<string, any>>();
-  for (const row of existing) {
-    if (incoming.has(String(row.external_id))) {
-      existingByExternal.set(String(row.external_id), row);
-      continue;
-    }
-    await sqliteStorage.deleteRecord("invoice_charges", String(row.id));
-  }
-
-  const weights = (args.result.lines || []).map((line) => Number((line as any).gross_weight_kg) || 0);
-  const lineIndex = new Map(
-    (args.result.lines || []).map((line, idx) => [String(line.line_id), idx] as const)
-  );
-
-  for (const charge of args.charges) {
-    const calculated = args.result.charges[charge.seq - 1] as TaxEngineCalculatedCharge | undefined;
-    if (!calculated) continue;
-
-    // A charge cached from the server is rewritten under the key it already has, so a re-post
-// updates one row instead of leaving the server's copy beside the till's.
-    const chargeId = String(
-      existingByExternal.get(charge.external_id)?.id ?? `chg_${args.invoiceId}_${charge.external_id}`
-    );
-    const allocated = round2(
-      (calculated.allocations || []).reduce((sum, a) => sum + a.allocated_amount, 0)
-    );
-
-    const basis = spreadBasis(calculated.spread_basis_used, args.result.lines, weights);
-    const totalBasis = basis.reduce((sum, b) => sum + Math.abs(b), 0);
-
-    await sqliteStorage.insertRecord("invoice_charges", chargeId, {
-      id: chargeId,
-      external_id: charge.external_id,
-      store_id: storeId,
-      invoice_id: args.invoiceId,
-      seq: charge.seq,
-      head_code: charge.head_code,
-      head_name: charge.head_name,
-      note: charge.note,
-      spread_method: calculated.spread_method,
-      spread_basis_used: calculated.spread_basis_used,
-      // The ledger's assessable answer that priced this bill is what is stored (PUR-016).
-      include_in_assessable: calculated.include_in_assessable ? 1 : 0,
-      place_of_supply: charge.place_of_supply,
-      sac_code: calculated.sac_code,
-      amount: calculated.amount,
-      gst_percent: calculated.gst_rate,
-      taxable_amount: calculated.taxable_amount,
-      cgst_amount: calculated.cgst_amount,
-      sgst_amount: calculated.sgst_amount,
-      igst_amount: calculated.igst_amount,
-      cess_amount: calculated.cess_amount,
-      total_amount: calculated.total_amount,
-      allocated_amount: allocated,
-      reversed_amount: 0,
-      source: charge.source,
-      created_by: args.createdBy ?? null,
-      created_at: now,
-      updated_at: now,
-    });
-
-    const allocationRows: Record<string, unknown>[] = [];
-    (calculated.allocations || []).forEach((allocation, idx) => {
-      // The engine only fills line_id when its caller did; the cart's line builder leaves it
-      // out, so position in the allocation list is the fallback identity.
-      const lineId = allocation.line_id !== undefined ? String(allocation.line_id) : String(idx);
-      const itemId = args.itemIdsByLine[lineId] ?? args.itemIdsByLine[String(idx)];
-      if (!itemId) return;
-
-      const basisAmount = basis[lineIndex.get(lineId) ?? idx] ?? 0;
-      allocationRows.push({
-        id: `${chargeId}|${lineId}`,
-        store_id: storeId,
-        invoice_charge_id: chargeId,
-        invoice_item_id: itemId,
-        basis_amount: basisAmount,
-        basis_share: totalBasis > 0 ? basisAmount / totalBasis : 0,
-        allocated_amount: allocation.allocated_amount,
-        is_remainder_paisa: allocation.is_remainder_paisa ? 1 : 0,
-        created_at: now,
-        updated_at: now,
-      });
-    });
-
-    const existingAllocations = (
-      await sqliteStorage.findAll<Record<string, any>>("invoice_charge_allocations")
-    ).filter((a) => String(a.invoice_charge_id) === chargeId);
-    const keep = new Set(allocationRows.map((a) => String(a.id)));
-    for (const stale of existingAllocations) {
-      if (!keep.has(String(stale.id))) {
-        await sqliteStorage.deleteRecord("invoice_charge_allocations", String(stale.id));
-      }
-    }
-    for (const allocation of allocationRows) {
-      await sqliteStorage.insertRecord("invoice_charge_allocations", String(allocation.id), allocation);
-    }
-  }
-}
-
-/**
- * The server returns its own charge rows on the authoritative response. They are written under
- * the bill's canonical key, with each allocation pointing at the local line key the same
- * response produced (`item_<server item id>`).
- */
-export async function cacheServerInvoiceCharges(
-  serverCharges: any[],
-  canonicalInvoiceId: string,
-  storeId: string,
-  /** How this caller keys its local line rows; the POST path prefixes, a pulled mirror does not. */
-  itemIdFor: (serverItemId: string) => string = (id) => `item_${id}`
-): Promise<void> {
-  await removeInvoiceCharges(canonicalInvoiceId);
-
-  const now = Date.now();
-  for (const charge of Array.isArray(serverCharges) ? serverCharges : []) {
-    if (!charge) continue;
-    const chargeId = `srvchg_${String(charge.id ?? charge.external_id ?? Math.random())}`;
-    await sqliteStorage.insertRecord("invoice_charges", chargeId, {
-      id: chargeId,
-      external_id: charge.external_id ?? null,
-      store_id: storeId,
-      invoice_id: canonicalInvoiceId,
-      seq: Number(charge.seq) || 0,
-      head_code: charge.head_code,
-      head_name: charge.head_name,
-      note: charge.note ?? null,
-      spread_method: charge.spread_method,
-      spread_basis_used: charge.spread_basis_used,
-      include_in_assessable: charge.include_in_assessable ? 1 : 0,
-      place_of_supply: charge.place_of_supply ?? null,
-      sac_code: charge.sac_code ?? null,
-      amount: Number(charge.amount) || 0,
-      gst_percent: Number(charge.gst_percent) || 0,
-      taxable_amount: Number(charge.taxable_amount) || 0,
-      cgst_amount: Number(charge.cgst_amount) || 0,
-      sgst_amount: Number(charge.sgst_amount) || 0,
-      igst_amount: Number(charge.igst_amount) || 0,
-      cess_amount: Number(charge.cess_amount) || 0,
-      total_amount: Number(charge.total_amount) || 0,
-      allocated_amount: Number(charge.allocated_amount) || 0,
-      reversed_amount: Number(charge.reversed_amount) || 0,
-      source: charge.source ?? "manual",
-      created_by: charge.created_by ?? null,
-      created_at: now,
-      updated_at: now,
-    });
-
-    for (const allocation of Array.isArray(charge.allocations) ? charge.allocations : []) {
-      if (!allocation || allocation.invoice_item_id === undefined || allocation.invoice_item_id === null) {
-        continue;
-      }
-      const allocationId = `${chargeId}|${String(allocation.invoice_item_id)}`;
-      await sqliteStorage.insertRecord("invoice_charge_allocations", allocationId, {
-        id: allocationId,
-        store_id: storeId,
-        invoice_charge_id: chargeId,
-        invoice_item_id: itemIdFor(String(allocation.invoice_item_id)),
-        basis_amount: Number(allocation.basis_amount) || 0,
-        basis_share: Number(allocation.basis_share) || 0,
-        allocated_amount: Number(allocation.allocated_amount) || 0,
-        is_remainder_paisa: allocation.is_remainder_paisa ? 1 : 0,
-        created_at: now,
-        updated_at: now,
-      });
-    }
-  }
-}
-
-function spreadBasis(
-  basisUsed: string,
-  lines: TaxEngineDocumentTotals["lines"],
-  weights: number[]
-): number[] {
-  return lines.map((line, idx) =>
-    basisUsed === "quantity"
-      ? Number(line.total_units) || 0
-      : basisUsed === "weight"
-        ? weights[idx] || 0
-        : Number(line.taxable_amount) || 0
-  );
-}
-
-function round2(n: number): number {
-  return Math.round((Number(n) || 0) * 100) / 100;
-}

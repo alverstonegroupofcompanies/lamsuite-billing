@@ -5,14 +5,13 @@ import { calculateInvoiceTotals, type BillingLineInput } from "./billingCalculat
 import {
   chargesFromPayload,
   invoiceChargePayload,
-  postInvoiceCharges,
   resolveInvoiceChargesWith,
 } from "./invoiceCharges";
 
 /**
- * EXP-02 on the till: an income ledger keyed below a sale is priced by the shared engine and
- * stored exactly as priced, so the offline bill, the printed copy and the server row agree to
- * the paisa (SYNC-007).
+ * EXP-02 on the till: an income ledger keyed below a sale is priced by the shared engine, so the
+ * cart's payable and the server's row agree to the paisa (SYNC-007). The till sends the ledger
+ * with the bill and keeps no priced copy — the server's rows are what an edit reads back.
  */
 
 const goodsLine = (overrides: Partial<BillingLineInput> = {}): BillingLineInput => ({
@@ -161,7 +160,7 @@ describe("Sales invoice income charges on the till (EXP-02)", () => {
     expect(totals.lines?.[0].total_amount).toBe(1176);
   });
 
-  it("posts the charge row and its per-line allocation the engine computed", async () => {
+  it("prices the ledger and its per-line spread into the bill, and keeps no row of its own", async () => {
     const heads = await chargeHeadsStore.getAllHeads();
     const resolved = resolveInvoiceChargesWith(
       heads,
@@ -181,34 +180,23 @@ describe("Sales invoice income charges on the till (EXP-02)", () => {
       resolved
     );
 
-    await postInvoiceCharges({
-      invoiceId: "inv_test_1",
-      charges: resolved,
-      result: totals as any,
-      itemIdsByLine: { "0": "item_a", "1": "item_b" },
-    });
-
-    const rows = await sqliteStorage.findAll<any>("invoice_charges");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      invoice_id: "inv_test_1",
-      external_id: "chg_courier_9",
-      head_code: "COURIER",
-      sac_code: "996812",
-      amount: 100,
-      gst_percent: 18,
-      cgst_amount: 9,
-      sgst_amount: 9,
-      total_amount: 118,
-      allocated_amount: 100,
-      include_in_assessable: 0,
-    });
-
-    const allocations = await sqliteStorage.findAll<any>("invoice_charge_allocations");
-    expect(allocations).toHaveLength(2);
-    expect(allocations.map((a) => a.invoice_item_id).sort()).toEqual(["item_a", "item_b"]);
+    const charge = (totals as any).charges[0];
+    expect(charge).toMatchObject({ amount: 100, gst_rate: 18, cgst_amount: 9, sgst_amount: 9, total_amount: 118 });
     // Value spread: 1,000 and 3,000 of 4,000.
-    expect(allocations.map((a) => a.allocated_amount).sort((a, b) => a - b)).toEqual([25, 75]);
+    expect(charge.allocations.map((a: any) => a.allocated_amount).sort((a: number, b: number) => a - b)).toEqual([25, 75]);
+
+    // The priced result is sent with the bill; the row the server writes is the record.
+    expect(invoiceChargePayload(resolved)[0]).toMatchObject({ external_id: "chg_courier_9", amount: 100 });
+    expect(getMockDatabase().count("invoice_charges")).toBe(0);
+    expect(getMockDatabase().count("invoice_charge_allocations")).toBe(0);
+  });
+
+  it("gives the billing module no way to write the charge tables", async () => {
+    const module = await import("./invoiceCharges");
+
+    expect((module as any).postInvoiceCharges).toBeUndefined();
+    expect((module as any).cacheServerInvoiceCharges).toBeUndefined();
+    expect((module as any).removeInvoiceCharges).toBeUndefined();
   });
 
   it("keeps the payload identity through a round trip", () => {

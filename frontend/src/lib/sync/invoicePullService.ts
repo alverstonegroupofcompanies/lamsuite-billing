@@ -1,6 +1,6 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoiceCacheIdentity";
-import { cacheServerInvoiceCharges } from "../billing/invoiceCharges";
+import { cacheServerInvoiceCharges } from "../db/invoiceChargeMirror";
 import type { InvoiceRecord } from "../billing/invoiceManagementService";
 import { companySettingsService } from "../settings/companySettingsService";
 import { getStoreTimezone, toStoreDateString } from "../dateTimeUtils";

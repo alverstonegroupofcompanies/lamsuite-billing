@@ -6,7 +6,7 @@ import { storeRegistryService } from "../auth/storeRegistryService";
 import { companySettingsService } from "../settings/companySettingsService";
 import { parseBusinessRuleError, type BusinessRuleErrorPayload } from "../errors/businessRuleError";
 import type { PaymentTenderLine } from "../billing/billingTenderService";
-import { cacheServerInvoiceCharges } from "../billing/invoiceCharges";
+import { cacheServerInvoiceCharges } from "../db/invoiceChargeMirror";
 import { OFFLINE_BANNER_TEXT } from "../data/connectionStore";
 
 export type ConnectionState = "online" | "slow" | "offline";

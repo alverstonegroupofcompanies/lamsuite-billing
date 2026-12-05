@@ -124,3 +124,113 @@ describe("POS inline income ledgers (EXP-02)", () => {
     expect(screen.queryByText(/159\.00/)).not.toBeInTheDocument();
   });
 });
+/**
+ * T3.2: a bill reopened for editing carries the ledgers the server priced. The till's
+ * own copy of the rows is ignored on purpose — an edit built from it could drop or
+ * restate money the customer was already charged for.
+ */
+describe("editing a filed bill reads its ledgers from the server", () => {
+  const serverCharge = {
+    id: 12,
+    external_id: "chg_courier_9",
+    seq: 1,
+    head_code: "COURIER",
+    head_name: "Courier Charges Collected",
+    amount: "100.00",
+    gst_percent: "18.00",
+    include_in_assessable: false,
+    spread_method: "value",
+    source: "manual",
+    allocations: [{ invoice_item_id: 501, allocated_amount: "100.00" }],
+  };
+
+  beforeEach(async () => {
+    resetMockHandlers();
+    sqliteStorage.registerMockIpcHandlers();
+    getMockDatabase().reset();
+    await sqliteStorage.initDatabase();
+    memoryCache.clear();
+    localStorage.clear();
+    posCartService.clearCart();
+
+    await sqliteStorage.insertRecord("invoices", "inv_edit_1", {
+      id: "inv_edit_1",
+      invoice_number: "INV/2627/000007",
+      store_id: "1",
+      invoice_date: new Date().toISOString().slice(0, 10),
+      customer_name: "Walk-in Customer",
+      subtotal: 200,
+      discount_total: 0,
+      tax_total: 18,
+      round_off: 0,
+      grand_total: 218,
+      paid_amount: 218,
+      payment_mode: "Cash",
+      payment_status: "paid",
+      status: "issued",
+      sync_state: "synced",
+    });
+    await sqliteStorage.insertRecord("invoice_items", "item_inv_edit_1_0", {
+      id: "item_inv_edit_1_0",
+      invoice_id: "inv_edit_1",
+      product_id: "prod_1",
+      product_name: "Paracetamol 650mg",
+      batch_no: "B1",
+      qty: 1,
+      unit_price: 100,
+      mrp: 100,
+      discount_percent: 0,
+      discount_amount: 0,
+      gst_percent: 0,
+      total_amount: 100,
+    });
+
+    // The stale row the till kept of its own: a different ledger, a different amount.
+    await sqliteStorage.insertRecord("invoice_charges", "chg_stale", {
+      id: "chg_stale",
+      invoice_id: "inv_edit_1",
+      seq: 1,
+      head_code: "FREIGHT",
+      head_name: "Freight",
+      amount: 50,
+      gst_percent: 5,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    memoryCache.clear();
+    posCartService.clearCart();
+  });
+
+  it("shows the ledger the server filed and never the mirror's", async () => {
+    const invoicePaths: string[] = [];
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).replace(/^https?:\/\/[^/]+/, "");
+      if (path.startsWith("/api/invoices/")) {
+        invoicePaths.push(path);
+        return new Response(JSON.stringify({ id: 41, invoice_number: "INV/2627/000007", charges: [serverCharge] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", withMasters(fetchFn));
+
+    render(
+      <MemoryRouter initialEntries={["/pos?edit=INV/2627/000007"]}>
+        <PosBillingPage />
+      </MemoryRouter>,
+    );
+
+    const select = (await screen.findByLabelText("Charge ledger row 1")) as HTMLSelectElement;
+    expect(invoicePaths).toEqual(["/api/invoices/INV%2F2627%2F000007"]);
+    expect(select.value).toBe("COURIER");
+    expect((screen.getByLabelText("Charge amount row 1") as HTMLInputElement).value).toBe("100");
+    expect(screen.queryByText("Freight")).not.toBeInTheDocument();
+  });
+});

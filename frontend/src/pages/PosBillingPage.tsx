@@ -114,6 +114,7 @@ import {
   type InvoiceChargeDraft,
 } from "../lib/billing/invoiceCharges";
 import { saveParty, masterWriteKey } from "../lib/data/serverMasters";
+import { readInvoiceCharges } from "../lib/data/serverInvoice";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
@@ -787,10 +788,22 @@ export const PosBillingPage: React.FC = () => {
 
       await hydrateCartFromDocument(details.invoice, details.items, matchedCust);
 
-      // EXP-02: the bill's income-ledger rows are part of what is being revised; they are
-      // reloaded here so the screen shows them and the revision re-prices them.
-      const chargeRows = await invoiceManagementService.getInvoiceChargeRows(details.invoice.id);
-      const draftRows = chargeDraftsFromResolved(chargesFromPayload(chargeRows));
+      // EXP-02: the bill's income-ledger rows are part of what is being revised; they come
+      // back from the server that priced them, so the screen re-bills the money the customer
+      // was actually charged. A bill whose ledgers cannot be read is not opened for editing:
+      // revising it without them would silently unbill them.
+      let serverCharges;
+      try {
+        serverCharges = await readInvoiceCharges(details.invoice.invoice_number || details.invoice.id);
+      } catch (err) {
+        showNotification(
+          err instanceof Error ? err.message : "This bill's income ledgers could not be read.",
+          "error",
+        );
+        setSearchParams({});
+        return;
+      }
+      const draftRows = chargeDraftsFromResolved(chargesFromPayload(serverCharges));
       posCartService.setChargeDrafts(draftRows);
       setSalesChargeRows(draftRows);
       if (draftRows.length > 0) {
