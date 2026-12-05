@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { companySettingsService } from "./companySettingsService";
 import { counterSequenceService, DOC_TAILS } from "../auth/counterSequenceService";
-import { salesReturnService } from "../billing/salesReturnService";
 import { purchaseService } from "../purchases/purchaseService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { resetMockHandlers } from "../ipc/ipcBridge";
@@ -60,7 +61,7 @@ describe("store numbering defaults (TALLY-01)", () => {
     });
 
     expect(companySettingsService.previewNextDocumentNumber("quotation")).toBe("QUO-101");
-    expect(await salesReturnService.previewNextReturnNumber()).toBe("SR-1");
+    expect(companySettingsService.previewNextDocumentNumber("return")).toBe("SR-1");
     // ONL-002: an inward bill is numbered by the server inside the committing transaction, so
     // the till shows no preview that the filed bill might not carry.
     expect(await purchaseService.previewNextPurchaseNumber()).toBe("PB-NEW");
@@ -80,7 +81,12 @@ describe("store numbering defaults (TALLY-01)", () => {
       },
     });
 
-    expect(await salesReturnService.generateNextReturnNumber()).toBe("SR-0007/26");
+    // T3.3 / DOC-001: a credit note is numbered by the store inside the commit, so the till has no
+    // return series to draw, preview or spend — it only prints under the store's rule.
+    const returnsSource = readFileSync(join(process.cwd(), "src/lib/billing/salesReturnService.ts"), "utf8");
+    expect(returnsSource).not.toContain("counterSequenceService");
+    expect(returnsSource).not.toContain("nextSerialAfter");
+    expect(returnsSource).not.toContain("sqliteStorage");
     // The inward series is the store's single sequence on the server, shared by every counter;
     // no till generates or spends one of its own (ONL-002, T5.2).
     expect(await purchaseService.previewNextPurchaseNumber()).toBe("PB-NEW");

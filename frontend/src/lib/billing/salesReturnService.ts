@@ -1,23 +1,11 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { connectionStore } from "../data/connectionStore";
+import { apiRequest, ServerRefusal } from "../data/transport";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import { companySettingsService } from "../settings/companySettingsService";
-import { counterSequenceService } from "../auth/counterSequenceService";
 import { serverTimeToEpoch, storeToday } from "../dateTimeUtils";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
-import { storeRegistryService } from "../auth/storeRegistryService";
-import { storeDeviceService } from "../auth/storeDeviceService";
-import {
-  formatDocumentNumber,
-  nextSerialAfter,
-  numberingFor,
-  parseSerialNumber,
-} from "./documentNumberFormat";
 import { returnKey } from "./salesReturnPricing";
-import type { InvoiceRecord, InvoiceItemRecord } from "../reports/reportEngine";
 
 export type ReturnReason =
   | "damaged"
@@ -124,6 +112,8 @@ export interface SalesReturnRecord {
   cancellation_reason?: string;
   cancelled_at?: number;
   notes?: string;
+  /** The income ledgers the store credited back with this note, as the store filed them. */
+  charge_reversals?: ChargeReversalRow[];
   created_at: number;
   updated_at: number;
 }
@@ -134,16 +124,6 @@ export interface SalesReturnFilter {
   endDate?: string;
   status?: string;
   refundMode?: string;
-}
-
-export function getIndianFinancialYear(date: Date = new Date()): string {
-  const month = date.getMonth() + 1; // 1 to 12
-  const year = date.getFullYear();
-  const startYear = month >= 4 ? year : year - 1;
-  const endYear = startYear + 1;
-  const s = String(startYear).slice(-2);
-  const e = String(endYear).slice(-2);
-  return `${s}-${e}`;
 }
 
 function normalizeStockAction(value: unknown): ReturnCondition | null {
@@ -167,7 +147,7 @@ export function toBaseUnits(
 /**
  * Builds the per-line returnable quantity in base units: sold − already returned.
  * `items` are the original invoice lines; `returnedBaseUnits` comes from the
- * merged sales-return and credit-note history.
+ * credit notes the store holds against that bill.
  */
 export function buildReturnableQtyMap(
   items: Array<{
@@ -189,127 +169,100 @@ export function buildReturnableQtyMap(
   return map;
 }
 
+function isCreditNote(row: Record<string, any>): boolean {
+  const moduleKey = String(row.module_key ?? "").toLowerCase();
+
+  return moduleKey === "credit_note" || moduleKey === "sales_return" || Number(row.grand_total ?? 0) < 0;
+}
+
 export class SalesReturnService {
   /**
-   * Previews sequential return number following sequences in settings without advancing
+   * T3.3 (ONL-002): the credit notes are the store's rows.
+   *
+   * The till used to keep its own `sales_returns` book and paste the store's notes behind it, so a
+   * note raised at another counter was invisible here while a note this device wrote could sit in
+   * its book long after the store refused it. One door now, paged until the store runs out: a store
+   * that will not answer is a failed list, not an empty one.
    */
-  async previewNextReturnNumber(): Promise<string> {
-    // CNT-014: a till that is on a counter returns on that counter's own series.
-    const counterNumber = counterSequenceService.previewForActive("sales_return");
-    if (counterNumber) return counterNumber;
+  private async fetchNotes(
+    query: Record<string, string | number | undefined> = {},
+    deps: { fetchFn?: typeof fetch; identity?: { headers: Record<string, string> } } = {},
+  ): Promise<SalesReturnRecord[]> {
+    const notes: SalesReturnRecord[] = [];
 
-    const settings = await companySettingsService.loadSettings();
-    const { prefix, searchPrefix, next, rule } = numberingFor(settings.sequences, "sales_return");
-
-    const allReturns = await sqliteStorage.findAll<SalesReturnRecord>("sales_returns");
-    const matching = allReturns.filter((r) => r.return_number?.startsWith(searchPrefix));
-    const nextNum = nextSerialAfter(next, matching.map((r) => r.return_number), rule);
-
-    return formatDocumentNumber({ ...rule, prefix }, nextNum);
-  }
-
-  /**
-   * Generates a sequential, configurable return number following sequences in settings
-   */
-  async generateNextReturnNumber(): Promise<string> {
-    const counterNumber = await counterSequenceService.numberFromActiveCounter("sales_return", true);
-    if (counterNumber) return counterNumber;
-
-    const settings = await companySettingsService.loadSettings();
-    const { prefix, searchPrefix, next, rule } = numberingFor(settings.sequences, "sales_return");
-
-    const allReturns = await sqliteStorage.findAll<SalesReturnRecord>("sales_returns");
-    const matching = allReturns.filter((r) => r.return_number?.startsWith(searchPrefix));
-    const nextNum = nextSerialAfter(next, matching.map((r) => r.return_number), rule);
-
-    const docNumber = formatDocumentNumber({ ...rule, prefix }, nextNum);
-
-    await companySettingsService.saveLocalSettings(
-      {
-        sequences: {
-          ...settings.sequences,
-          returnPrefix: prefix,
-          nextReturnNumber: nextNum + 1,
-        },
+    for (let page = 1; ; page += 1) {
+      const response = await apiRequest<Record<string, unknown>>({
+        method: "GET",
+        path: "/api/invoices",
+        query: { module: "credit_notes", per_page: 200, page, ...query },
+        timeoutMs: 15000,
+        fetchFn: deps.fetchFn,
+        identity: deps.identity,
       });
-
-    return docNumber;
-  }
-
-  async syncNextReturnSequence(returnNumber: string): Promise<void> {
-    if (!returnNumber) return;
-    const settings = await companySettingsService.loadSettings();
-    const { rule } = numberingFor(settings.sequences, "sales_return");
-    const lastNum = parseSerialNumber(returnNumber, rule.suffix);
-    if (lastNum === null) return;
-    const currNext = settings.sequences?.nextReturnNumber || 1;
-    if (lastNum >= currNext) {
-      await companySettingsService.saveLocalSettings(
-        {
-          sequences: {
-            ...settings.sequences,
-            returnPrefix: settings.sequences?.returnPrefix || "SR",
-            nextReturnNumber: lastNum + 1,
-          },
-        });
+      const rows = Array.isArray(response.body?.data) ? (response.body.data as Record<string, any>[]) : [];
+      for (const row of rows) {
+        const mapped = this.mapServerCreditNote(row);
+        if (mapped) notes.push(mapped);
+      }
+      const lastPage = Number(response.body?.last_page ?? 1) || 1;
+      if (rows.length === 0 || page >= lastPage) break;
     }
+
+    return notes.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   }
 
   /**
-   * Retrieves previous returns against an original invoice to compute returned quantities
+   * Search and filter the store's credit notes. The cashier's filters travel as the store's own
+   * query; a note's status is a store column, so "cancelled" is asked for and "completed" is
+   * everything the store did not cancel.
+   */
+  async getSalesReturns(filter?: SalesReturnFilter): Promise<SalesReturnRecord[]> {
+    const refundMode = filter?.refundMode && filter.refundMode !== "all" ? filter.refundMode : undefined;
+    let results = await this.fetchNotes({
+      search: filter?.searchQuery?.trim() || undefined,
+      start_date: filter?.startDate,
+      end_date: filter?.endDate,
+      payment_mode: refundMode,
+      status: filter?.status === "cancelled" ? "cancelled" : undefined,
+    });
+
+    if (filter?.status === "completed") {
+      results = results.filter((r) => r.status === "completed");
+    }
+    if (refundMode) {
+      results = results.filter((r) => r.refund_mode.toLowerCase() === refundMode.toLowerCase());
+    }
+
+    return results;
+  }
+
+  /**
+   * The notes filed against one original bill. The store searches a credit note by the bill it
+   * credits, and the exact match is checked here so a bill number that is the prefix of another
+   * cannot borrow that bill's returns.
    */
   async getReturnsForInvoice(invoiceNumber: string): Promise<SalesReturnRecord[]> {
     if (!invoiceNumber) return [];
-    const all = await sqliteStorage.findAll<SalesReturnRecord>("sales_returns");
-    return all.filter((r) => r.original_invoice_number === invoiceNumber && r.status !== "cancelled");
+    const notes = await this.fetchNotes({ search: invoiceNumber });
+
+    return notes.filter(
+      (r) => r.original_invoice_number === invoiceNumber && r.status !== "cancelled"
+    );
   }
 
   /**
-   * Calculates already returned quantities per product & batch for a given
-   * invoice, in base units. Both locally recorded sales returns and credit-note
-   * invoices that point at the original invoice are counted.
+   * Already-returned base units per product and batch, straight from the store's notes: a return
+   * typed at another counter and a note issued in the panel both reduce what this counter may give
+   * back. A store that will not answer throws — the screen must not price a return off a guess.
    */
   async getReturnedQtyMapForInvoice(invoiceNumber: string): Promise<Map<string, number>> {
-    if (!invoiceNumber) return new Map();
     const map = new Map<string, number>();
-    const add = (productId: string, batchNo: string | undefined, baseUnits: number) => {
-      const key = returnKey(productId, batchNo);
-      map.set(key, (map.get(key) || 0) + baseUnits);
-    };
+    if (!invoiceNumber) return map;
 
-    const returns = await this.getReturnsForInvoice(invoiceNumber);
-    const localReturnIds = new Set(returns.map((ret) => String(ret.id)));
-    for (const ret of returns) {
+    for (const ret of await this.getReturnsForInvoice(invoiceNumber)) {
       for (const item of ret.lines) {
-        add(
-          item.product_id,
-          item.batch_no,
-          toBaseUnits(item.return_qty, item.loose_qty, item.units_per_pack)
-        );
-      }
-    }
-
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const creditNotes = allInvoices.filter(
-      (inv) =>
-        (inv.module_key === "credit_note" || inv.module_key === "sales_return") &&
-        (inv as any).original_invoice_number === invoiceNumber &&
-        inv.status !== "cancelled" &&
-        // Local returns also write a mirror credit-note row with the same id;
-        // counting both would double the returned quantity.
-        !localReturnIds.has(String(inv.id))
-    );
-    if (creditNotes.length > 0) {
-      const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-      for (const cn of creditNotes) {
-        const cnItems = allItems.filter((it) => String(it.invoice_id) === String(cn.id));
-        for (const item of cnItems) {
-          add(
-            item.product_id,
-            item.batch_no,
-            toBaseUnits(item.qty, item.loose_qty, item.units_per_pack)
-          );
-        }
+        const key = returnKey(item.product_id, item.batch_no);
+        map.set(key, (map.get(key) || 0) + toBaseUnits(item.return_qty, item.loose_qty, item.units_per_pack));
       }
     }
 
@@ -317,15 +270,18 @@ export class SalesReturnService {
   }
 
   /**
-   * Process and save a Sales Return (Credit Note)
+   * Process and save a Sales Return (Credit Note).
+   *
+   * ONL-001: the server files the note — its number (DOC-012: assigned when the write commits,
+   * never minted here), its units back on the shelf or deliberately kept off it, the income ledgers
+   * it credits and the customer's balance. The till keeps nothing of its own.
    */
   async createSalesReturn(input: SalesReturnInput): Promise<{
     success: boolean;
     returnId: string;
     returnNumber: string;
     grandTotal: number;
-    /** Whether the server has actually taken the credit note yet (ONL-001). */
-    syncState?: "synced";
+    syncState: "synced";
   }> {
     if (!input.lines || input.lines.length === 0) {
       throw new Error("Cannot create sales return without any items");
@@ -336,15 +292,11 @@ export class SalesReturnService {
       }
     }
 
-    // ONL-001: the server files the credit note — its number, its units back on the shelf
-    // (or deliberately kept off it), the income ledgers it credits and the customer's
-    // balance. The till keeps only a mirror of that answer.
     const returnId = `sr_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const against = await this.resolveOriginalInvoice(input);
     const payload = {
       external_id: returnId,
-      original_invoice_id: against.id ?? null,
-      original_invoice_number: against.number ?? null,
+      original_invoice_id: input.original_invoice_id ?? null,
+      original_invoice_number: input.original_invoice_number ?? null,
       customer_phone: input.customer_phone,
       refund_mode: input.refund_mode,
       refund_amount: input.refund_amount,
@@ -369,7 +321,7 @@ export class SalesReturnService {
     };
 
     const document = await this.runReturnCommand("return.sales", returnId, payload);
-    const record = await this.mirrorCreditNote(document, returnId, input, against);
+    const record = this.asFiledReturn(document, returnId, input);
 
     return {
       success: true,
@@ -378,25 +330,6 @@ export class SalesReturnService {
       grandTotal: record.grand_total,
       syncState: "synced",
     };
-  }
-
-  /** The bill the server will find: its numeric id or the till key it filed it under. */
-  private async resolveOriginalInvoice(
-    input: SalesReturnInput,
-  ): Promise<{ id?: string | number; number?: string }> {
-    const named = input.original_invoice_id;
-    if (!named) return { number: input.original_invoice_number };
-
-    const local = await sqliteStorage.findById<any>("invoices", String(named));
-    if (local) {
-      return {
-        // A bill this till saved is keyed on the server by its external id, which is the
-        // idempotency key it was filed under — not the row's local primary key.
-        id: local.server_id ?? local.external_id ?? named,
-        number: local.invoice_number ?? input.original_invoice_number,
-      };
-    }
-    return { id: named, number: input.original_invoice_number };
   }
 
   private async runReturnCommand(
@@ -429,283 +362,124 @@ export class SalesReturnService {
     );
   }
 
-  /** The local rows are the server's answer, kept for the list and the printed note. */
-  private async mirrorCreditNote(
+  /** The note the store filed, with the reason and shelf decision the operator gave. */
+  private asFiledReturn(
     document: ServerDocument,
     tillId: string,
     input: SalesReturnInput,
-    against: { id?: string | number; number?: string },
-  ): Promise<SalesReturnRecord> {
+  ): SalesReturnRecord {
     const server = (document.raw ?? {}) as Record<string, any>;
-    const serverItems = Array.isArray(server.items) ? server.items : [];
+    const base = this.mapServerCreditNote({ ...server, id: server.id ?? document.id });
     const now = Date.now();
+    if (!base) {
+      return {
+        id: tillId,
+        return_number: document.number ?? String(server.invoice_number ?? ""),
+        return_date: String(server.invoice_date ?? storeToday(companySettingsService.getSettings())).slice(0, 10),
+        return_time: new Date().toTimeString().slice(0, 8),
+        customer_name: input.customer_name ?? "Customer",
+        lines: [],
+        subtotal: 0,
+        discount_total: 0,
+        tax_total: 0,
+        cgst_total: 0,
+        sgst_total: 0,
+        igst_total: 0,
+        round_off: 0,
+        grand_total: Number(server.grand_total ?? 0),
+        refund_amount: 0,
+        refund_mode: input.refund_mode,
+        refund_status: "unpaid",
+        status: "completed",
+        created_at: now,
+        updated_at: now,
+      };
+    }
 
-    const lines: SalesReturnItem[] = serverItems.map((item: any, index: number) => {
-      // The till's own line carries the reason and the shelf decision the server does not
-      // keep; match it on the line it was typed for, falling back to position.
-      const source =
-        input.lines.find(
-          (line) =>
-            String(line.product_id) === String(item.product_id) &&
-            (!item.batch_no || line.batch_no === item.batch_no)
-        ) ?? input.lines[index];
+    const serverItems = Array.isArray(server.items) ? server.items : [];
+    const lines: SalesReturnItem[] = base.lines.map((item, index) => {
+      // The server does not keep the reason a customer gave or the batch row id; the line the
+      // operator typed supplies those, matched on the line it was typed for.
+      const source = input.lines.find(
+        (line) =>
+          String(line.product_id) === String(item.product_id) &&
+          (!item.batch_no || line.batch_no === item.batch_no)
+      ) ?? input.lines[index];
 
       return {
-        id: String(item.id ?? `${tillId}_line_${index}`),
+        ...item,
         return_id: tillId,
-        product_id: String(item.product_id ?? source?.product_id ?? ""),
-        product_name: item.product_name || source?.product_name || "Item",
-        hsn_code: item.hsn_code || source?.hsn_code,
         batch_id: source?.batch_id ?? "",
-        batch_no: item.batch_no || source?.batch_no || "",
-        expiry_date: item.expiry_date || source?.expiry_date,
-        sold_qty: source?.sold_qty ?? Number(item.qty ?? 0),
-        return_qty: Number(item.qty ?? 0),
-        loose_qty: Number(item.loose_qty ?? 0),
-        units_per_pack: Number(item.units_per_pack ?? 1),
-        unit_price: Number(item.unit_price ?? 0),
-        discount_percent: Number(item.discount_percent ?? 0),
-        discount_amount: Number(item.discount_amount ?? 0),
-        gst_percent: Number(item.gst_percent ?? 0),
-        taxable_amount: Number(item.taxable_amount ?? 0),
-        cgst_amount: Number(item.cgst_amount ?? 0),
-        sgst_amount: Number(item.sgst_amount ?? 0),
-        igst_amount: Number(item.igst_amount ?? 0),
-        total_amount: Number(item.total_amount ?? 0),
-        reason: source?.reason ?? "customer_return",
-        condition: normalizeStockAction(item.stock_action) ?? source?.condition ?? "restock",
+        sold_qty: source?.sold_qty ?? item.return_qty,
+        reason: source?.reason ?? item.reason,
+        condition: normalizeStockAction(serverItems[index]?.stock_action) ?? source?.condition ?? "restock",
       };
     });
 
-    const grandTotal = Number(server.grand_total ?? 0);
-    const refunded = Number(server.paid_amount ?? grandTotal);
-    const cancelled = String(server.status ?? "").toLowerCase() === "cancelled";
-
-    const record: SalesReturnRecord = {
+    return {
+      ...base,
       id: tillId,
-      server_id: String(document.id),
-      return_number: document.number ?? String(server.invoice_number ?? ""),
-      return_date: String(server.invoice_date ?? storeToday(companySettingsService.getSettings())).slice(0, 10),
-      return_time: new Date().toTimeString().slice(0, 8),
-      original_invoice_id:
-        input.original_invoice_id ?? (against.id != null ? String(against.id) : undefined),
-      original_invoice_number:
-        input.original_invoice_number || server.original_invoice_number || against.number,
-      original_invoice_date: input.original_invoice_date,
-      customer_id: input.customer_id,
-      customer_name: String(server.customer_name ?? input.customer_name ?? "Customer"),
-      customer_phone: server.customer_phone ?? input.customer_phone,
-      customer_gstin: server.customer_gstin ?? input.customer_gstin,
-      lines,
-      subtotal: Number(server.subtotal ?? 0),
-      discount_total: Number(server.discount_total ?? 0),
-      tax_total: Number(server.tax_total ?? 0),
-      cgst_total: Number(server.cgst_total ?? 0),
-      sgst_total: Number(server.sgst_total ?? 0),
-      igst_total: Number(server.igst_total ?? 0),
-      round_off: Number(server.round_off ?? 0),
-      grand_total: grandTotal,
-      refund_amount: refunded,
+      server_id: document.id != null ? String(document.id) : base.server_id,
+      original_invoice_id: input.original_invoice_id ?? base.original_invoice_id,
+      original_invoice_number: input.original_invoice_number || base.original_invoice_number,
+      original_invoice_date: input.original_invoice_date ?? base.original_invoice_date,
+      customer_id: input.customer_id ?? base.customer_id,
+      customer_name: base.customer_name || input.customer_name || "Customer",
+      customer_phone: base.customer_phone || input.customer_phone,
+      customer_gstin: base.customer_gstin || input.customer_gstin,
       refund_mode: (server.payment_mode ?? input.refund_mode) as RefundPaymentMode,
-      refund_status: refunded >= grandTotal ? "paid" : refunded > 0 ? "partial" : "unpaid",
-      status: cancelled ? "cancelled" : "completed",
       notes: server.notes ?? input.notes,
-      created_at: now,
+      lines,
+      return_time: new Date().toTimeString().slice(0, 8),
+      created_at: base.created_at || now,
       updated_at: now,
     };
-
-    await sqliteStorage.insertRecord("sales_returns", tillId, record as unknown as Record<string, unknown>);
-
-    // The mirror keeps every GST register in the till working off the credit note the
-    // server actually filed, never a locally recomputed copy.
-    const mirrorInvoice: InvoiceRecord = {
-      id: tillId,
-      module_key: "credit_note",
-      invoice_number: record.return_number,
-      invoice_date: record.return_date,
-      customer_id: input.customer_id,
-      customer_name: record.customer_name,
-      customer_gstin: record.customer_gstin,
-      place_of_supply: String(server.place_of_supply ?? ""),
-      subtotal: record.subtotal,
-      taxable_subtotal: Number(server.taxable_subtotal ?? 0),
-      discount_total: record.discount_total,
-      tax_total: record.tax_total,
-      cgst_total: record.cgst_total,
-      sgst_total: record.sgst_total,
-      igst_total: record.igst_total,
-      cess_total: Number(server.cess_total ?? 0),
-      round_off: record.round_off,
-      grand_total: record.grand_total,
-      paid_amount: record.refund_amount,
-      payment_mode: record.refund_mode,
-      status: cancelled ? "cancelled" : "issued",
-      original_invoice_number: record.original_invoice_number,
-      created_at: now,
-    };
-    await sqliteStorage.insertRecord("invoices", tillId, mirrorInvoice);
-
-    for (const item of lines) {
-      const mirrorItem: InvoiceItemRecord = {
-        id: item.id,
-        invoice_id: tillId,
-        product_id: item.product_id,
-        product_name: item.product_name,
-        hsn_code: item.hsn_code,
-        batch_no: item.batch_no,
-        expiry_date: item.expiry_date,
-        qty: item.return_qty,
-        loose_qty: item.loose_qty || 0,
-        units_per_pack: item.units_per_pack || 1,
-        unit_price: item.unit_price,
-        discount_percent: item.discount_percent,
-        discount_amount: item.discount_amount,
-        taxable_amount: item.taxable_amount,
-        gst_percent: item.gst_percent,
-        cgst_amount: item.cgst_amount,
-        sgst_amount: item.sgst_amount,
-        igst_amount: item.igst_amount,
-        total_amount: item.total_amount,
-      };
-      await sqliteStorage.insertRecord("invoice_items", item.id, mirrorItem);
-    }
-
-    // EXP-02: the income ledgers the server gave back come back negative, exactly as the
-    // server stores them, so every till report subtracts them without a special case.
-    const chargeRows = Array.isArray(server.charges) ? server.charges : [];
-    const chargeStoreId = sqliteStorage.getActiveStoreId() || "";
-    for (const [index, row] of chargeRows.entries()) {
-      const chargeId = String(row.external_id || row.id || `chg_${tillId}_rev_${index + 1}`);
-      await sqliteStorage.insertRecord("invoice_charges", chargeId, {
-        id: chargeId,
-        external_id: row.external_id ?? chargeId,
-        store_id: chargeStoreId,
-        invoice_id: tillId,
-        seq: Number(row.seq ?? index + 1),
-        head_code: String(row.head_code ?? ""),
-        head_name: String(row.head_name ?? row.head_code ?? ""),
-        note: row.note ?? null,
-        spread_method: "value",
-        spread_basis_used: "value",
-        include_in_assessable: Number(row.include_in_assessable ? 1 : 0),
-        place_of_supply: row.place_of_supply ?? null,
-        sac_code: row.sac_code ?? null,
-        amount: Number(row.amount ?? 0),
-        gst_percent: Number(row.gst_percent ?? 0),
-        taxable_amount: Number(row.taxable_amount ?? 0),
-        cgst_amount: Number(row.cgst_amount ?? 0),
-        sgst_amount: Number(row.sgst_amount ?? 0),
-        igst_amount: Number(row.igst_amount ?? 0),
-        cess_amount: Number(row.cess_amount ?? 0),
-        total_amount: Number(row.total_amount ?? 0),
-        allocated_amount: Number(row.allocated_amount ?? 0),
-        reversed_amount: 0,
-        source: String(row.source ?? "return_reversal"),
-        created_by: null,
-        created_at: now,
-        updated_at: now,
-      });
-    }
-
-    return record;
   }
 
   /**
-   * Cancel an existing sales return: the server gives the shelf units and the ledger
-   * credits back and keeps the note's number.
+   * Cancel an existing sales return: the store gives the shelf units and the ledger credits back
+   * and keeps the note's printed number. Nothing is cancelled on the device first, so a store that
+   * refuses leaves the note exactly as it was.
    */
   async cancelSalesReturn(returnId: string, reason: string): Promise<{ success: boolean }> {
     if (!reason || !reason.trim()) {
       throw new Error("A cancellation reason is required to cancel a sales return");
     }
 
-    const ret = await sqliteStorage.findById<SalesReturnRecord>("sales_returns", returnId);
-    if (!ret) throw new Error("Sales return not found");
-    if (ret.status === "cancelled") throw new Error("Sales return is already cancelled");
+    const note = await this.getSalesReturnById(returnId);
+    if (!note) throw new Error("Sales return not found");
+    if (note.status === "cancelled") throw new Error("Sales return is already cancelled");
 
-    // A note filed before this till kept the server id is matched by the number it printed.
-    let serverId: string | number = ret.server_id ?? returnId;
-    if (ret.server_id == null) {
-      const held = await this.getServerSalesReturns();
-      const match = held.find((row) => row.return_number === ret.return_number);
-      if (match?.server_id) serverId = match.server_id;
-    }
-
-    // ONL-001: the void is the server's — it takes the units back, undoes the ledger
-    // credits and keeps the note's number. The till records only that answer.
-    const key = `src_${returnId}_${Date.now()}`;
-    await this.runReturnCommand("invoice.cancel", key, {
-      id: serverId,
+    await this.runReturnCommand("invoice.cancel", `src_${returnId}_${Date.now()}`, {
+      // The door finds the note by its store id, and by the number it printed or the key the till
+      // filed it under when this device has never seen the id.
+      id: note.server_id ?? note.return_number ?? note.id,
       reason: reason.trim(),
     });
-
-    const now = Date.now();
-    await sqliteStorage.insertRecord("sales_returns", returnId, {
-      ...ret,
-      status: "cancelled",
-      cancellation_reason: reason.trim(),
-      cancelled_at: now,
-      updated_at: now,
-    });
-
-    const mirrorInvoice = await sqliteStorage.findById<InvoiceRecord>("invoices", returnId);
-    if (mirrorInvoice) {
-      await sqliteStorage.insertRecord("invoices", returnId, {
-        ...mirrorInvoice,
-        status: "cancelled",
-      });
-    }
 
     return { success: true };
   }
 
-  /**
-   * Credit notes the store holds on the server — a legacy migration, a return raised at another
-   * counter, or a note created in the admin panel. The till's own table only ever saw the returns
-   * typed on this device, so those documents existed in the backend and nowhere in the till.
-   */
-  async getServerSalesReturns(): Promise<SalesReturnRecord[]> {
-    if (connectionStore.serverActionsBlocked()) return [];
-
-    const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-    const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
-    // The token belongs to a store, so its store is the one to ask about — the registry's local id
-    // ("store_main") is not a server store and would be refused as a tenant mismatch.
-    const storeId = deviceHeaders["X-Store-Id"] || String(storeRegistryService.getActiveStore()?.id || "1");
-    const params = new URLSearchParams({
-      store_id: storeId,
-      module: "credit_notes",
-      per_page: "200",
-    });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-
+  /** One note as the store holds it, or `null` when the store has no such note. */
+  async getSalesReturnById(id: string): Promise<SalesReturnRecord | null> {
+    if (!id) return null;
     try {
-      const res = await fetch(`${baseUrl}/api/invoices?${params.toString()}`, {
-        headers: {
-          Accept: "application/json",
-          "X-Store-Id": storeId,
-          "Store-Id": storeId,
-          // `/api/invoices` is a till route: with no device token the server answers 401, and a
-          // silent 401 here looks to the operator exactly like a store with no returns.
-          ...deviceHeaders,
-        },
-        signal: controller.signal,
-        cache: "no-store",
+      const response = await apiRequest<Record<string, unknown>>({
+        method: "GET",
+        path: `/api/invoices/${encodeURIComponent(id)}`,
+        timeoutMs: 10000,
       });
-      if (!res.ok) return [];
-      const json = await res.json();
-      const rows = Array.isArray(json?.data) ? json.data : [];
-      return rows.map((row: any) => this.mapServerCreditNote(row)).filter(Boolean) as SalesReturnRecord[];
-    } catch (_) {
-      // A server that will not answer must not empty the return screen; the local book stays.
-      return [];
-    } finally {
-      clearTimeout(timer);
+      const row = (response.body?.invoice ?? response.body) as Record<string, any>;
+      if (!row || !isCreditNote(row)) return null;
+
+      return this.mapServerCreditNote(row);
+    } catch (err) {
+      if (err instanceof ServerRefusal && err.status === 404) return null;
+      throw err;
     }
   }
 
-  private mapServerCreditNote(row: any): SalesReturnRecord | null {
+  mapServerCreditNote(row: any): SalesReturnRecord | null {
     if (!row || (row.id == null && !row.invoice_number)) return null;
 
     const id = String(row.external_id || row.id);
@@ -736,7 +510,7 @@ export class SalesReturnService {
       igst_amount: Number(item.igst_amount || 0),
       total_amount: Number(item.total_amount || 0),
       // The server keeps the restock decision on the line but not the reason a customer gave.
-      reason: "customer_return",
+      reason: item.reason || "customer_return",
       condition: item.stock_action === "damaged_discard" || item.stock_action === "quarantine"
         ? item.stock_action
         : "restock",
@@ -744,6 +518,25 @@ export class SalesReturnService {
 
     const grandTotal = Number(row.grand_total || 0);
     const refunded = Number(row.paid_amount ?? row.grand_total ?? 0);
+    const chargeRows = Array.isArray(row.charges) ? row.charges : [];
+    const chargeReversals: ChargeReversalRow[] = chargeRows.map((row: any, index: number) => ({
+      id: String(row.external_id || row.id || `${id}_rev_${index + 1}`),
+      external_id: String(row.external_id || row.id || `${id}_rev_${index + 1}`),
+      seq: Number(row.seq ?? index + 1),
+      head_code: String(row.head_code ?? ""),
+      head_name: String(row.head_name ?? row.head_code ?? ""),
+      note: row.note ?? "",
+      sac_code: row.sac_code ?? null,
+      place_of_supply: row.place_of_supply ?? null,
+      gst_percent: Number(row.gst_percent ?? 0),
+      amount: Number(row.amount ?? 0),
+      taxable_amount: Number(row.taxable_amount ?? 0),
+      cgst_amount: Number(row.cgst_amount ?? 0),
+      sgst_amount: Number(row.sgst_amount ?? 0),
+      igst_amount: Number(row.igst_amount ?? 0),
+      cess_amount: Number(row.cess_amount ?? 0),
+      total_amount: Number(row.total_amount ?? 0),
+    }));
 
     return {
       id,
@@ -778,69 +571,13 @@ export class SalesReturnService {
             ? "partial"
             : "unpaid",
       status: String(row.status || "").toLowerCase() === "cancelled" ? "cancelled" : "completed",
+      cancellation_reason: row.cancel_reason || undefined,
+      cancelled_at: serverTimeToEpoch(row.cancelled_at) || undefined,
       notes: row.notes || undefined,
+      charge_reversals: chargeReversals.length ? chargeReversals : undefined,
       created_at: createdAt,
       updated_at: serverTimeToEpoch(row.updated_at) || createdAt,
     };
-  }
-
-  /**
-   * Search and filter sales returns
-   *
-   * The till's own rows lead: they carry the reason, the restock decision and any edit the server
-   * has not been given yet. Server notes are appended for documents this device never held.
-   */
-  async getSalesReturns(filter?: SalesReturnFilter): Promise<SalesReturnRecord[]> {
-    const [local, server] = await Promise.all([
-      sqliteStorage.findAll<SalesReturnRecord>("sales_returns"),
-      this.getServerSalesReturns(),
-    ]);
-
-    const known = new Set<string>();
-    for (const row of local) {
-      if (row.id) known.add(String(row.id));
-      if (row.return_number) known.add(String(row.return_number).toLowerCase());
-    }
-
-    let results = [...local];
-    for (const row of server) {
-      if (known.has(row.id) || known.has(row.return_number.toLowerCase())) continue;
-      results.push(row);
-    }
-
-    results.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-
-    if (!filter) return results;
-
-    if (filter.startDate) {
-      results = results.filter((r) => r.return_date >= filter.startDate!);
-    }
-    if (filter.endDate) {
-      results = results.filter((r) => r.return_date <= filter.endDate!);
-    }
-    if (filter.status && filter.status !== "all") {
-      results = results.filter((r) => r.status === filter.status);
-    }
-    if (filter.refundMode && filter.refundMode !== "all") {
-      results = results.filter((r) => r.refund_mode.toLowerCase() === filter.refundMode!.toLowerCase());
-    }
-    if (filter.searchQuery && filter.searchQuery.trim()) {
-      const q = filter.searchQuery.trim().toLowerCase();
-      results = results.filter((r) => {
-        const numMatch = r.return_number.toLowerCase().includes(q);
-        const origMatch = r.original_invoice_number?.toLowerCase().includes(q);
-        const custMatch = r.customer_name.toLowerCase().includes(q);
-        const phoneMatch = r.customer_phone?.includes(q);
-        const itemMatch = r.lines?.some((l) => l.product_name.toLowerCase().includes(q));
-        return numMatch || origMatch || custMatch || phoneMatch || itemMatch;
-      });
-    }
-
-    return results;
-  }
-
-  async getSalesReturnById(id: string): Promise<SalesReturnRecord | null> {
-    return await sqliteStorage.findById<SalesReturnRecord>("sales_returns", id);
   }
 }
 

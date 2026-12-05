@@ -111,6 +111,8 @@ const startFakeRegister = () => {
           const subtotal = round2(items.reduce((s: number, i: any) => s + i.taxable_amount, 0));
           const created = {
             id,
+            // The store keeps the key the note was filed under, which is how the till reads it back.
+            external_id: body.external_id ?? null,
             module_key: "credit_note",
             invoice_number: `SR/2026-27/${String(seq).padStart(4, "0")}`,
             invoice_date: "2026-12-05",
@@ -187,6 +189,18 @@ const startFakeRegister = () => {
             updated_at: Date.now(),
           });
           return json({ success: true, debit_note: record(notes[notes.length - 1]) }, 201);
+        }
+
+        // The store's single-bill read answers by id, by number, or by the key the till filed it
+        // under — the same three ways `findStoreInvoice` resolves a credit note.
+        const singleMatch = path.match(/\/api\/invoices\/([^/?]+)$/);
+        if (singleMatch && method === "GET") {
+          const ref = decodeURIComponent(singleMatch[1]);
+          const target = returns.find(
+            (r) => String(r.id) === ref || r.invoice_number === ref || r.external_id === ref
+          );
+
+          return target ? json({ success: true, invoice: target }) : json({ success: false, message: "Not found." }, 404);
         }
 
         const cancelMatch = path.match(/\/api\/invoices\/(\d+)\/cancel$/);
@@ -690,12 +704,13 @@ describe("customerDebitNoteService - the server holds the register", () => {
     const returnCall = server.calls.find((c) => c.url.includes("/api/returns/sales"))!;
     expect(returnCall.body.items[0].stock_action).toBe("damaged_discard");
 
-    // The credit note mirror keeps the register's shelf word; the filed note carries the
-    // door's, straight from the server's line.
+    // The credit note mirror keeps the register's shelf word. The note itself is now only the
+    // store's row — the returns module stopped keeping a copy — so the shelf decision is read
+    // back from the store's line, in the door's own word.
     const cn = (await sqliteStorage.findAll<any>("credit_notes"))[0];
     expect(cn.lines[0].condition).toBe("damaged");
-    const filed = (await sqliteStorage.findAll<any>("sales_returns"))[0];
-    expect(filed.lines[0].condition).toBe("damaged_discard");
+    expect(server.returns[0].items[0].stock_action).toBe("damaged_discard");
+    expect(await sqliteStorage.findAll("sales_returns")).toHaveLength(0);
     const batches = await productsStore.getBatchesForProduct("prod_dolo_cdn", false);
     expect(batches.find((b) => b.batch_no === "DL2601")?.stock_qty).toBe(50);
   });
@@ -730,13 +745,18 @@ describe("customerDebitNoteService - the server holds the register", () => {
     const before = server.calls.length;
     await customerDebitNoteService.cancelCreditNote(creditNoteId, "Wrong batch returned");
 
-    const cancelCall = server.calls[before];
+    // The void asks the store which note this key is, then cancels it by the store's own id.
+    const voidCalls = server.calls.slice(before);
+    expect(voidCalls[0].url).toContain(`/api/invoices/${creditNoteId}`);
+    const cancelCall = voidCalls.find((call) => call.url.endsWith("/cancel"))!;
     expect(cancelCall.url).toContain("/api/invoices/900/cancel");
     expect(cancelCall.body).toMatchObject({ id: "900", reason: "Wrong batch returned" });
 
     const cn = (await sqliteStorage.findAll<any>("credit_notes")).find((c) => c.id === creditNoteId);
     expect(cn).toMatchObject({ status: "cancelled", cancellation_reason: "Wrong batch returned" });
-    expect((await sqliteStorage.findById<any>("sales_returns", creditNoteId))?.status).toBe("cancelled");
+    // The void lives on the store's row; there is no device copy of the note left to mark.
+    expect(server.returns.find((r) => String(r.id) === "900")?.status).toBe("cancelled");
+    expect(await sqliteStorage.findAll("sales_returns")).toHaveLength(0);
 
     // The register stays as the server left it, and no stock or ledger moved locally.
     const book = await customerDebitNoteService.getDebitNoteById(created.debitNoteId);

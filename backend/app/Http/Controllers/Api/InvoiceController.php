@@ -149,6 +149,9 @@ class InvoiceController
             $searchTrimmed = trim($search);
             $builder->where(function ($q) use ($searchTrimmed) {
                 $q->where('invoice_number', 'like', "%{$searchTrimmed}%")
+                  // T3.3: a credit note is about the bill it credits, so the return screen can
+                  // ask the store for one bill's notes instead of paging the whole register.
+                  ->orWhere('original_invoice_number', 'like', "%{$searchTrimmed}%")
                   ->orWhere('customer_name', 'like', "%{$searchTrimmed}%")
                   ->orWhere('customer_phone', 'like', "%{$searchTrimmed}%")
                   ->orWhere('patient_name', 'like', "%{$searchTrimmed}%")

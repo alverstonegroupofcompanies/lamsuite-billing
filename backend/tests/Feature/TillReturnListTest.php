@@ -140,6 +140,38 @@ class TillReturnListTest extends TestCase
         $this->assertCount(3, $all->json('data'));
     }
 
+    public function test_a_credit_note_answers_to_the_bill_it_credits(): void
+    {
+        $this->invoice($this->storeA, 'STA-INV-1', ['customer_name' => 'Anvar Salaam']);
+        $this->invoice($this->storeA, 'STA-INV-2', ['customer_name' => 'Anvar Salaam']);
+        $this->invoice($this->storeA, 'CN-1', [
+            'module_key' => 'credit_note',
+            'grand_total' => -100,
+            'customer_name' => 'Anvar Salaam',
+            'original_invoice_number' => 'STA-INV-1',
+        ]);
+        $this->invoice($this->storeB, 'STB-INV-1');
+        $this->invoice($this->storeB, 'CN-STB', [
+            'module_key' => 'credit_note',
+            'grand_total' => -50,
+            'original_invoice_number' => 'STB-INV-1',
+        ]);
+
+        // The return screen asks the store "what came back on this bill" rather than paging the whole
+        // register: a note's own number says nothing about the bill it reverses, so the search column
+        // has to include it.
+        $narrow = $this->withHeaders($this->asCounter())
+            ->getJson('/api/invoices?module=credit_notes&search=STA-INV-1')
+            ->assertOk();
+        $this->assertSame(['CN-1'], $this->numbers($narrow->json('data')));
+
+        // And the ask stays inside the counter's own book even when it names another store's bill.
+        $foreign = $this->withHeaders($this->asCounter())
+            ->getJson('/api/invoices?module=credit_notes&search=STB-INV-1')
+            ->assertOk();
+        $this->assertSame([], $foreign->json('data'));
+    }
+
     public function test_the_purchase_filter_separates_inward_bills_from_debit_notes(): void
     {
         $this->purchase($this->storeA, 'PUR-1');

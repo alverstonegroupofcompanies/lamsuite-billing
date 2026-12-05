@@ -84,6 +84,7 @@ export const SalesReturnPage: React.FC = () => {
   // --- List state ---
   const [returns, setReturns] = useState<SalesReturnRecord[]>([]);
   const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [listSearch, setListSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -135,11 +136,18 @@ export const SalesReturnPage: React.FC = () => {
   const invoiceSearchRef = useRef<HTMLInputElement>(null);
 
   // ── Load list ────────────────────────────────────────────────────────────────
+  // The register is the store's credit-note list, so a store that will not answer is a
+  // failed load. Rendering the empty-book message instead would tell the cashier this
+  // counter has nothing to void when the store may have a hundred notes.
   const loadList = async () => {
     setListLoading(true);
     try {
       const all = await salesReturnService.getSalesReturns();
       setReturns(all.sort((a, b) => b.created_at - a.created_at));
+      setListError(null);
+    } catch (err) {
+      setReturns([]);
+      setListError(err instanceof Error ? err.message : "The store could not answer");
     } finally {
       setListLoading(false);
     }
@@ -332,8 +340,16 @@ export const SalesReturnPage: React.FC = () => {
     const items: InvoiceItemRecord[] = details?.items || [];
     setInvoiceItems(items);
 
-    // Get already returned qty (sales returns + credit notes) in base units
-    const qtyMap = await salesReturnService.getReturnedQtyMapForInvoice(inv.invoice_number);
+    // Get already returned qty (sales returns + credit notes) in base units. Without the store's
+    // answer the Max Return column would show the whole bill as returnable, so the screen stops
+    // here with the store's sentence rather than invite a quantity the store will refuse.
+    let qtyMap: Map<string, number>;
+    try {
+      qtyMap = await salesReturnService.getReturnedQtyMapForInvoice(inv.invoice_number);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "The store could not answer", "error");
+      return;
+    }
     setReturnedQtyMap(qtyMap);
 
     // Build return lines. Sold and returnable quantities are tracked in base
@@ -680,9 +696,18 @@ export const SalesReturnPage: React.FC = () => {
               ) : filteredReturns.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-[var(--color-text-muted)]">
-                    <Undo2 className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
-                    <p className="font-semibold text-xs text-[var(--color-text)]">No sales returns yet</p>
-                    <p className="text-[11px] text-[var(--color-text-muted)]">Click "New Return" to process a customer return</p>
+                    {listError ? (
+                      <>
+                        <p className="font-semibold text-xs text-[var(--color-danger-text)]">The credit note register could not be read</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">{listError}</p>
+                      </>
+                    ) : (
+                      <>
+                        <Undo2 className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
+                        <p className="font-semibold text-xs text-[var(--color-text)]">No sales returns yet</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">Click "New Return" to process a customer return</p>
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (

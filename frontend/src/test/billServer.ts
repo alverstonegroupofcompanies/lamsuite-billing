@@ -75,12 +75,13 @@ function sameDay(value: unknown, day: string): boolean {
   return String(value ?? "").slice(0, 10) === day;
 }
 
-/** `InvoiceController::index` searches the number, the party, and the goods lines — never a date. */
+/** `InvoiceController::index` searches the number, the bill a note credits, the party, and the goods lines — never a date. */
 function matchesSearch(bill: BillRow, term: string): boolean {
   const needle = term.toLowerCase();
   const text = (value: unknown) => String(value ?? "").toLowerCase().includes(needle);
   if (
     text(bill.invoice_number) ||
+    text(bill.original_invoice_number) ||
     text(bill.customer_name) ||
     text(bill.customer_phone) ||
     text(bill.patient_name) ||
@@ -109,6 +110,15 @@ function nextId(rows: BillRow[]): number {
   return rows.reduce((high, row) => Math.max(high, money(row.id)), 0) + 1;
 }
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** A goods line's quantity in base units, the way the store counts what came back. */
+function baseUnits(line: BillRow): number {
+  return money(line.qty) * Math.max(1, Math.round(money(line.units_per_pack, 1) || 1)) + money(line.loose_qty);
+}
+
 /** The trail line the store files for a change, in the shape `editTrail()` answers with. */
 function trailEntry(fields: Record<string, unknown>): BillRow {
   return {
@@ -125,6 +135,7 @@ export function billServer(options: BillServerOptions = {}): BillServer {
   const calls: RecordedCall[] = [];
   const approver = { id: "appr_1", name: "Floor Manager", mode: "manager", ...(options.approver ?? {}) };
   let receiptSeq = 900;
+  let noteSeq = 7;
 
   const find = (ref: string | number): BillRow | undefined => {
     const key = String(ref);
@@ -269,6 +280,175 @@ export function billServer(options: BillServerOptions = {}): BillServer {
         },
         201
       );
+    }
+
+    // POST /api/returns/sales — `AdminTransactionController::storeSalesReturn`. The store prices the
+    // reversal off the bill it credits (never off what the till typed), draws the note's number from
+    // its own series (DOC-001) and files the income ledgers back negative.
+    if (path === "/api/returns/sales" && method === "POST") {
+      const externalId = String(body?.external_id ?? "");
+      const replay = bills.find((bill) => externalId !== "" && String(bill.external_id ?? "") === externalId);
+      if (replay) {
+        return json({
+          success: true,
+          replayed: true,
+          credit_note_number: replay.invoice_number,
+          return_id: replay.id,
+          refund_amount: money(replay.grand_total),
+          invoice: replay,
+        });
+      }
+
+      if (!body?.original_invoice_id && !body?.original_invoice_number) {
+        return json({ success: false, error: "ORIGINAL_INVOICE_REQUIRED", message: "Select the original invoice before recording a return." }, 422);
+      }
+      const original = find(body.original_invoice_id ?? "") ?? find(body.original_invoice_number ?? "");
+      if (!original) {
+        return json({ success: false, error: "ORIGINAL_INVOICE_NOT_FOUND", message: "The original invoice could not be found in this store." }, 404);
+      }
+      if (String(original.status) === "cancelled" || original.module_key === "quotation" || isNote(original)) {
+        return json({ success: false, error: "ORIGINAL_INVOICE_NOT_RETURNABLE", message: "Returns can only be created against an issued sales invoice." }, 422);
+      }
+
+      const soldLines = Array.isArray(original.items) ? (original.items as BillRow[]) : [];
+      const givenBack = new Map<string, number>();
+      const keyOf = (productId: unknown, batchNo: unknown) => `${productId}_${batchNo ?? ""}`;
+      for (const note of bills.filter((bill) => isNote(bill) && String(bill.original_invoice_number ?? "") === String(original.invoice_number) && String(bill.status) !== "cancelled")) {
+        for (const line of Array.isArray(note.items) ? (note.items as BillRow[]) : []) {
+          const key = keyOf(line.product_id, line.batch_no);
+          givenBack.set(key, (givenBack.get(key) ?? 0) + baseUnits(line));
+        }
+      }
+
+      const lines: BillRow[] = [];
+      let taxable = 0;
+      let discount = 0;
+      let tax = 0;
+      for (const [index, item] of (Array.isArray(body.items) ? (body.items as BillRow[]) : []).entries()) {
+        const lineNumber = index + 1;
+        const sold =
+          soldLines.find((row) => String(row.product_id) === String(item.product_id) && (item.batch_no ?? row.batch_no) === row.batch_no) ??
+          soldLines.find((row) => String(row.product_id) === String(item.product_id));
+        if (!sold) {
+          return json({ success: false, error: "LINE_NOT_ON_INVOICE", message: `Line ${lineNumber}: '${item.product_name}' was not sold on this invoice.`, line: lineNumber }, 422);
+        }
+        const units = baseUnits(item);
+        if (units <= 0) {
+          return json({ success: false, error: "RETURN_QTY_REQUIRED", message: `Line ${lineNumber}: enter a return quantity greater than zero.`, line: lineNumber }, 422);
+        }
+        const soldBase = baseUnits(sold);
+        const key = keyOf(sold.product_id, item.batch_no ?? sold.batch_no);
+        const remaining = soldBase - (givenBack.get(key) ?? 0);
+        if (units > remaining) {
+          return json({
+            success: false,
+            error: "RETURN_QTY_EXCEEDS",
+            message: `Line ${lineNumber}: cannot return ${units} units of ${item.product_name}. Only ${remaining} remain returnable.`,
+            line: lineNumber,
+            remaining,
+          }, 422);
+        }
+        givenBack.set(key, (givenBack.get(key) ?? 0) + units);
+
+        // A note credits the share of the line the customer was really charged for, pro-rata.
+        const share = soldBase > 0 ? units / soldBase : 0;
+        const row = {
+          id: 9100 + lines.length,
+          product_id: sold.product_id,
+          product_name: sold.product_name ?? item.product_name,
+          hsn_code: sold.hsn_code ?? item.hsn_code ?? null,
+          batch_no: item.batch_no ?? sold.batch_no,
+          expiry_date: item.expiry_date ?? sold.expiry_date,
+          qty: money(item.qty),
+          loose_qty: money(item.loose_qty),
+          units_per_pack: Math.max(1, Math.round(money(item.units_per_pack, 1) || 1)),
+          unit_price: money(sold.unit_price),
+          gst_percent: money(sold.gst_percent),
+          discount_percent: money(sold.discount_percent),
+          discount_amount: round2(money(sold.discount_amount) * share),
+          taxable_amount: round2(money(sold.taxable_amount, money(sold.total_amount)) * share),
+          cgst_amount: round2(money(sold.cgst_amount) * share),
+          sgst_amount: round2(money(sold.sgst_amount) * share),
+          igst_amount: round2(money(sold.igst_amount) * share),
+          total_amount: round2(money(sold.total_amount) * share),
+          stock_action: item.stock_action ?? "restock",
+          reason: item.reason ?? null,
+        };
+        lines.push(row);
+        taxable += row.taxable_amount;
+        discount += row.discount_amount;
+        tax += row.cgst_amount + row.sgst_amount + row.igst_amount;
+      }
+
+      // EXP-02: the ledgers the sale charged come back with the note, and shrink its money.
+      const originalTaxable = money(original.taxable_subtotal, money(original.subtotal));
+      const chargeShare = originalTaxable > 0 ? round2(taxable) / originalTaxable : 0;
+      const reversals = (Array.isArray(original.charges) ? (original.charges as BillRow[]) : []).map((charge, index) => ({
+        ...charge,
+        id: 700 + index,
+        seq: money(charge.seq, index + 1),
+        amount: -round2(money(charge.amount) * chargeShare),
+        taxable_amount: -round2(money(charge.taxable_amount, money(charge.amount)) * chargeShare),
+        cgst_amount: -round2(money(charge.cgst_amount) * chargeShare),
+        sgst_amount: -round2(money(charge.sgst_amount) * chargeShare),
+        igst_amount: -round2(money(charge.igst_amount) * chargeShare),
+        cess_amount: -round2(money(charge.cess_amount) * chargeShare),
+        total_amount: -round2(money(charge.total_amount) * chargeShare),
+        source: "return_reversal",
+      }));
+      for (const row of reversals) {
+        taxable += row.taxable_amount;
+        tax += row.cgst_amount + row.sgst_amount + row.igst_amount + row.cess_amount;
+      }
+
+      const grand = round2(taxable + tax);
+      noteSeq += 1;
+      const note: BillRow = {
+        id: nextId(bills),
+        external_id: externalId || null,
+        store_id: original.store_id ?? "1",
+        module_key: "credit_note",
+        // DOC-012: the series is the store's, drawn when the write commits.
+        invoice_number: `SR/2627/${String(noteSeq).padStart(4, "0")}`,
+        invoice_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+        customer_id: original.customer_id ?? null,
+        customer_name: original.customer_name ?? "Walk-in Customer",
+        customer_phone: body.customer_phone ?? original.customer_phone ?? "",
+        place_of_supply: original.place_of_supply ?? null,
+        counter_code: COUNTER_CODE,
+        subtotal: round2(taxable + discount),
+        taxable_subtotal: round2(taxable),
+        discount_total: round2(discount),
+        tax_total: round2(tax),
+        cgst_total: round2(lines.reduce((sum, row) => sum + row.cgst_amount, 0)),
+        sgst_total: round2(lines.reduce((sum, row) => sum + row.sgst_amount, 0)),
+        igst_total: round2(lines.reduce((sum, row) => sum + row.igst_amount, 0)),
+        cess_total: 0,
+        round_off: 0,
+        grand_total: grand,
+        paid_amount: body.refund_amount === undefined || body.refund_amount === null ? grand : money(body.refund_amount),
+        payment_mode: body.refund_mode ?? "Cash",
+        payment_status: "paid",
+        status: "issued",
+        notes: body.notes ?? null,
+        original_invoice_number: original.invoice_number,
+        original_invoice_id: original.id,
+        items: lines,
+        charges: reversals,
+        payments: [],
+        history: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      bills.push(note);
+
+      return json({
+        success: true,
+        credit_note_number: note.invoice_number,
+        return_id: note.id,
+        refund_amount: grand,
+        invoice: note,
+      }, 201);
     }
 
     const writeStatus = path.match(/^\/api\/writes\/(.+)$/);
