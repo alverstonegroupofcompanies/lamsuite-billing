@@ -3,14 +3,9 @@ import { connectionStore, type ConnectionSnapshot, type ConnectionStore } from "
 import { useConnectionSnapshot } from "../lib/data/useConnection";
 
 /**
- * ONL-002 — the header's answer to "is the store server there?".
- *
- * Every word here comes from a measurement the shell already made (see
- * `ConnectionMonitor` in Layout): a number that was timed, or a probe that
- * failed. Before the first probe answers the chip says it is checking rather
- * than borrowing the store's optimistic default, because a till that claimed
- * "Connected" on its own say-so is how a counter ends up typing a bill into a
- * dead link.
+ * ONL-002 — the header's answer to "is the store server there?", from the
+ * shell's probe and nothing else: the store's own default is "online" before
+ * the first probe answers, so the chip reports that it is checking instead.
  */
 
 export const CHECKING_TEXT = "Checking link…";
@@ -20,6 +15,7 @@ export function indicatorTexts(snapshot: ConnectionSnapshot): { label: string; d
   if (snapshot.state === "slow") {
     return { label: "Slow link", detail: snapshot.latencyMs === null ? null : `${snapshot.latencyMs} ms` };
   }
+  // ONL-002: the indicator may only repeat a measurement, and there is none yet.
   if (snapshot.checkedAt === null) return { label: CHECKING_TEXT, detail: null };
   return {
     label: "Connected",

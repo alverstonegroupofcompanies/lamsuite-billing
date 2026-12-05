@@ -41,7 +41,7 @@ the task is re-reviewing and finishing them, not rewriting.
 | T2.1 | `platform/` interface + Tauri and browser adapters; lint rule forbidding direct `invoke`/storage outside `platform/` and `lib/prefs` | `platformBoundary.test.ts`, eslint |
 | T2.2 | `lib/prefs` (only persistent store) + rename keys to `lamsuite_pref_*` | `localStoreInventory.test.ts` |
 | T2.3 | `memoryCache` with TTL and invalidation; `liveNotices` Reverb client | `memoryCache.test.ts`, `liveNotices.test.ts` |
-| T2.4 | Connection indicator + banner copy exactly "No connection. Your bill is kept on screen. Reconnecting..." **(WIP: verify)** | `connectionBanner.test.tsx`, `offlineBlocksOnlyServerActions.test.tsx` |
+| T2.4 | Connection indicator (`ConnectionIndicator`, header) + banner copy pinned to the approved sentence **(done)** | `connectionBanner.test.tsx`, `offlineBlocksOnlyServerActions.test.tsx`, `connectionIndicator.test.tsx` |
 | T2.5 | Write resolver + uncertain saves panel **(WIP: verify)**; kill-mid-save | `writeResolver.test.ts`, `uncertainSaves.test.tsx`, `killMidSave` (browser e2e) |
 | T2.6 | Drafts autosave/recovery; held bills server-only with scope **(WIP: verify)** | `draftAutosave/Reload`, `heldBillCrossCounter` |
 | T2.7 | Server-only staff sign-in & unlock; remove local branches from `staffAuthService`, `counterLockingService` | `signinServerOnly.test.ts`, `unlockServerOnly.test.ts` |
@@ -143,6 +143,7 @@ Approved with defaults on 2026-12-05. Branch `cr/online-only-web`; baseline tag 
 | 2026-12-05 | T2.1 `lib/platform` seam (print, tokens, files, scanner, updater, window) + browser fallbacks; `platformBoundary.test.ts` and `eslint src` both read `frontend/platformLedger.json` (24 shell + 30 storage files of recorded debt, each with the task that clears it) | `dff4077` | done — adapters built, no consumer rewired yet; `npm run lint` added (eslint 9 + typescript-eslint, boundary rules only) |
 | 2026-12-05 | T2.2 `lib/prefs` is the only persistent store: every key carries `lamsuite_pref_`, a 2.5.x key is adopted on first read and deleted behind it; workspace theme, language, per-caller prefs (C7) and `config/env`'s api/hub pointer moved onto it; `localStoreInventory.test.ts` pins the 28 keys a device still holds, each with the task that takes it off the disk; ledger now 23 shell + 26 storage, and its stale W3 hints corrected | `70df175` | done — grid/print/report/import keys stay where they are until their own W3 task moves them, credentials and the store registry under T2.7, DB/feed/LAN under T4.1–T4.2; full vitest 1556 passed, `PosChangeLine.dom` timed out under parallel workers and passes 4/4 alone (known contention flake); no real 2.5.x install was upgraded |
 | 2026-12-05 | T2.3 `lib/data/memoryCache.ts` (60 s / 10 s caps the caller cannot extend, tag-based invalidation, an answer in flight when the store switches never lands) + `lib/data/liveNotices.ts` (Reverb over the Pusher protocol, channel signed by `/api/broadcasting/auth`, backoff reconnect, cache emptied across a gap); both exported from the data seam, nothing rewired yet | `adfeeb5` | done — 24 tests fake the socket, so ONL-012's 5 s target is proven at protocol level and still unmeasured against a live Reverb; screens join the cache as their W3 task moves them |
+| 2026-12-05 | T2.4 `ConnectionIndicator` mounted in the shell header: connected / slow / no connection plus the latency the probe actually timed, and "Checking link…" until a probe has answered (ONL-002 forbids a guessed state); the banner sentence is now pinned as a literal in `connectionBanner.test.tsx`, not only compared with the constant that renders it | `9b677e0` | done — `posCartService.finalizeCart` refuses with that same sentence, and purchases/returns/debit notes read `connectionStore.serverActionsBlocked()`, so the words are load-bearing; **not** yet seen live: the chip needs an activated counter to reach the shell (the probe path itself was measured against a running backend — 401 in 63 ms, i.e. "answered" not "absent"); `useServerActionsBlocked()` still has no screen consumer |
 | 2026-12-05 | T0.3 MySQL concurrency gate | — | **blocked**: local Homebrew `mysqld` fails to load `libprotobuf-lite.28.2.0` (needs `brew reinstall mysql` or a CI/staging MySQL) |
 | — | T1.6 rename `sync_idempotency_keys` → `write_idempotency_keys` | — | deferred to W4 so the legacy intake keeps working through the flush window |
 
@@ -172,6 +173,14 @@ Corrections to the approved package found while implementing:
   `dormancy_days`, `movement_type`, `itc_eligibility`, `section`, `supplier_id`, `customer_id`, `patient`).
 - **Version floor now covers reads.** The 12-04 build let an old build read; CR 2026-12-05 Step 2.9 says it
   must not operate, so reads below the floor get 426 too (heartbeat and counter context stay open).
+- **T2.4 copy: the row's ASCII ellipsis is a typo, not a change.** The row writes
+  `Reconnecting...` while ONL-002 in the 12-04 spec and the shipped
+  `OFFLINE_BANNER_TEXT` both use `Reconnecting…` (U+2026). The requirement's wording was
+  kept and pinned as a literal; say the word if the three dots are wanted instead.
+- **T2.4 left alone: ONL-002 calls a link slow above 800 ms, the probe says 1500**
+  (`DEFAULT_SLOW_AFTER_MS`, `lib/data/serverHealth.ts`, from the 12-04 build). The chip only
+  reports what the probe decided, so this is a threshold decision for the owner rather than
+  a bug in the indicator — changing it moves when operators start seeing the amber banner.
 - **Defect fixed in legacy intake:** a pushed bill with its own identity was matched on a number another
   document already held and overwrote it. It now matches on identity, and on the number only for rows
   without one.
