@@ -203,7 +203,7 @@ class AuthenticateCounterProfile
         }
 
         if (!empty($declaration['invoice_date'])) {
-            $context['invoice_date'] = $this->invoiceDate($request);
+            $context['invoice_date'] = $this->invoiceDate($request, $counter);
         }
 
         return $context;
@@ -358,15 +358,26 @@ class AuthenticateCounterProfile
         return $largest;
     }
 
-    private function invoiceDate(Request $request): ?string
+    private function invoiceDate(Request $request, Counter $counter): ?string
     {
         $id = $request->route('id');
 
-        if (!is_numeric($id)) {
+        if ($id === null || trim((string) $id) === '') {
             return null;
         }
 
-        $date = DB::table('invoices')->where('id', (int) $id)->value('invoice_date');
+        // A till speaks of a bill by the durable key it minted before the server
+        // ever saw it, so that name has to reach the edit window too. A key is only
+        // unique inside a store, so the store is part of the lookup.
+        $query = DB::table('invoices');
+
+        if (is_numeric($id)) {
+            $query = $query->where('id', (int) $id);
+        } else {
+            $query = $query->where('store_id', $counter->store_id)->where('external_id', (string) $id);
+        }
+
+        $date = $query->value('invoice_date');
 
         return $date ? (string) $date : null;
     }

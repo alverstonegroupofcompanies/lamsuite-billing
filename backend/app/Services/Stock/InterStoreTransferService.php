@@ -97,14 +97,35 @@ class InterStoreTransferService
         }
 
         return DB::transaction(function () use ($fromStoreId, $toStoreId, $resolvedLines, $user, $transferNo, $notes) {
+            // DOC-001: a live dispatch takes the store's next transfer number,
+            // issued in this transaction. A number handed in by the retired
+            // offline path is still honoured until that door is switched off.
+            $allocation = null;
+            $number = trim((string) $transferNo);
+
+            if ($number === '') {
+                $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                    (int) $fromStoreId,
+                    'stock_transfer',
+                    now()->toDateString(),
+                    ['document_table' => 'stock_transfers']
+                );
+                $number = $allocation->number;
+            }
+
             $transfer = StockTransfer::create([
                 'from_store_id' => $fromStoreId,
                 'to_store_id' => $toStoreId,
-                'transfer_number' => $transferNo ?: $this->nextTransferNumber(),
+                'transfer_number' => $number,
                 'status' => 'dispatched',
                 'notes' => $notes,
                 'created_by' => $user?->id,
             ]);
+
+            if ($allocation !== null) {
+                app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                    ->attach($allocation, 'stock_transfers', (int) $transfer->id);
+            }
 
             foreach ($resolvedLines as $i => $resolved) {
                 $product = $resolved['product'];

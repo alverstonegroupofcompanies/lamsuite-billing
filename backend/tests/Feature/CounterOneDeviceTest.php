@@ -82,9 +82,12 @@ class CounterOneDeviceTest extends TestCase
         $this->assertNotEmpty($newCode);
         $this->assertSame('uuid-device-one', $response->json('revoked_device_uuid'));
 
+        // The next call comes from the workstation, not the owner who re-issued.
+        $this->app['auth']->forgetGuards();
+
         // The old workstation is refused from its very next call.
         $this->withHeaders(['X-Device-Token' => $token])
-            ->getJson('/api/staff/offline-cache')
+            ->getJson('/api/held-bills')
             ->assertStatus(403);
 
         $counter = $this->counter->fresh();

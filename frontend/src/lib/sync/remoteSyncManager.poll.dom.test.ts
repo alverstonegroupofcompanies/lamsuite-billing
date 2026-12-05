@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { RemoteSyncManager } from "./remoteSyncManager";
 import { cloudDeltaSyncService } from "./cloudDeltaSyncService";
-import { syncQueueService } from "./syncQueueService";
 import { DeviceAuthError } from "../auth/deviceAuthFailure";
 
 /**
@@ -95,7 +94,6 @@ describe("remoteSyncManager.pollMasterDelta", () => {
   it("runs on the poll's own beat, not only on an SSE notice", async () => {
     window.localStorage.setItem("lamsuite_active_store_id", "7");
     vi.useFakeTimers();
-    vi.spyOn(syncQueueService, "processQueue").mockResolvedValue(undefined as any);
 
     try {
       manager.startPollingFallback("http://127.0.0.1:8010");

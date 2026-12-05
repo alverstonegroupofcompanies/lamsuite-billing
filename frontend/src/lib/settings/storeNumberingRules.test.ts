@@ -61,7 +61,9 @@ describe("store numbering defaults (TALLY-01)", () => {
 
     expect(companySettingsService.previewNextDocumentNumber("quotation")).toBe("QUO-101");
     expect(await salesReturnService.previewNextReturnNumber()).toBe("SR-1");
-    expect(await purchaseService.previewNextPurchaseNumber()).toBe("PUR-201");
+    // ONL-002: an inward bill is numbered by the server inside the committing transaction, so
+    // the till shows no preview that the filed bill might not carry.
+    expect(await purchaseService.previewNextPurchaseNumber()).toBe("PB-NEW");
   });
 
   it("routes the document generators through the same rule", async () => {
@@ -79,7 +81,9 @@ describe("store numbering defaults (TALLY-01)", () => {
     });
 
     expect(await salesReturnService.generateNextReturnNumber()).toBe("SR-0007/26");
-    expect(await purchaseService.generateNextPurchaseNumber()).toBe("PUR-00301");
+    // The inward series is the store's single sequence on the server, shared by every counter;
+    // no till generates or spends one of its own (ONL-002, T5.2).
+    expect(await purchaseService.previewNextPurchaseNumber()).toBe("PB-NEW");
   });
 
   it("reads a padded, suffixed number back into the cursor", async () => {

@@ -31,7 +31,7 @@ import { dotMatrixRenderer } from "../../lib/printing/dotMatrixRenderer";
 import { isTauri, getIpcBridge } from "../../lib/ipc/ipcBridge";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 import { companySettingsService } from "../../lib/settings/companySettingsService";
-import { operatorAuthService } from "../../lib/auth/operatorAuthService";
+import { counterSessionService } from "../../lib/auth/counterSessionService";
 
 export interface ReportPrintPreviewModalProps {
   isOpen: boolean;
@@ -49,8 +49,11 @@ export const ReportPrintPreviewModal: React.FC<ReportPrintPreviewModalProps> = (
   initialLayout = "a4",
 }) => {
   const settings = companySettingsService.getSettings();
-  const session = operatorAuthService.getSession();
-  const operatorName = session?.user?.name || "Authorized Staff";
+  // SEC-001: the counter's own document governs this till, so the printed
+  // sheet is attributed to the counter that generated it, not a signed-in person.
+  const counterDocument = counterSessionService.state();
+  const operatorName =
+    counterDocument.counterName || counterDocument.counterCode || "Authorized Staff";
 
   // Total columns in the report
   const nCols = documentData.headers.length;

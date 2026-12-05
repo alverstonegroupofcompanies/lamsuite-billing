@@ -1,7 +1,5 @@
 import { API_BASE_URL } from "../../config/env";
 import { sqliteStorage } from "../db/sqliteStorage";
-import { decryptStaffSecret, encryptStaffSecret } from "./offlineStaffVault";
-import { staffCryptoService } from "./staffCryptoService";
 import { storeDeviceService } from "./storeDeviceService";
 
 /**
@@ -11,10 +9,9 @@ import { storeDeviceService } from "./storeDeviceService";
  * `/api/counter/context` hands this till both, and the screen locks when the
  * counter has been untouched for that long. What opens it again is the
  * counter's own PIN — never a staff or approver PIN, because the only credential
- * compared here is the one this counter owns (IS6). The hash needed to answer
- * while the store server is out of reach comes from the counter-scoped cache
- * endpoint and is written at rest encrypted, in the till's own store, never in
- * browser storage.
+ * that opens this counter is the one the server holds for it (IS6). ONL-008:
+ * nothing is cached or compared here, so with no store server in reach the
+ * counter stays locked and the owner's PIN is what opens it.
  */
 
 export const DEFAULT_IDLE_LOCK_MINUTES = 5;
@@ -22,10 +19,9 @@ export const DEFAULT_IDLE_LOCK_MINUTES = 5;
 const LOCKING_TABLE = "counter_locking";
 const CACHE_TABLE = "counter_unlock_cache";
 
-/** The wrong-PIN wording the server uses, kept for the offline answer too. */
 const WRONG_PIN_MESSAGE = "That is not this counter's unlock PIN.";
-const NO_PIN_CACHED_MESSAGE =
-  "This till has not been able to check this counter's unlock PIN while offline. Connect it to the store server.";
+const NO_SERVER_MESSAGE =
+  "The store server cannot be reached to check this counter's unlock PIN. Reconnect and try again.";
 const OWNER_RESET_MESSAGE =
   "Too many wrong attempts on this counter. The store owner must reset its unlock PIN.";
 
@@ -33,8 +29,8 @@ const OWNER_RESET_MESSAGE =
  * The answers `/api/counter/unlock` gives to a PIN attempt — opened, wrong,
  * not set, locked out, or this workstation not on a counter. Anything else the
  * server returns (an error page, a 404 from a build that has no such route, a
- * gateway or 5xx) says nothing about the PIN, so it must not be reported as one
- * and the cached hash has to answer instead.
+ * gateway or 5xx) says nothing about the PIN, so it is not reported as one: the
+ * lock stays closed and the message says the server could not be reached.
  */
 const SERVER_VERDICT_CODES = new Set([
   "INVALID_UNLOCK_PIN",
@@ -70,7 +66,7 @@ export interface CounterUnlockResult {
   code?: string;
   error?: string;
   remainingAttempts?: number;
-  verifiedBy?: "server" | "cached_hash";
+  verifiedBy?: "server";
 }
 
 interface LockingRow {
@@ -82,14 +78,6 @@ interface LockingRow {
   pin_set: boolean;
   locked_until: string | null;
   updated_at: number;
-}
-
-interface CachedHashRow {
-  counter_id: string;
-  store_id: string | null;
-  algorithm: string;
-  hash: string;
-  cached_at: number;
 }
 
 function defaultState(): CounterLockingState {
@@ -215,10 +203,7 @@ export class CounterLockingService {
     return this.state();
   }
 
-  /**
-   * Reads the counter's locking block and the one credential hash it may cache,
-   * so the till knows the owner's minutes before it needs them.
-   */
+  /** Reads the counter's locking block so the till knows the owner's minutes. */
   async refresh(): Promise<CounterLockingState | null> {
     const headers = { Accept: "application/json", ...(await storeDeviceService.getDeviceAuthHeaders()) };
 
@@ -230,48 +215,7 @@ export class CounterLockingService {
       return null;
     }
 
-    const state = await this.applyContext(context);
-    await this.cacheUnlockHash();
-
-    return state;
-  }
-
-  /** Pulls the counter's own bcrypt hash into the till's encrypted local cache. */
-  async cacheUnlockHash(): Promise<boolean> {
-    const headers = { Accept: "application/json", ...(await storeDeviceService.getDeviceAuthHeaders()) };
-    const key = this.current.counterId;
-    if (!key) return false;
-
-    let body: any = null;
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/credentials/offline-cache`, { method: "GET", headers });
-      if (!res.ok) return false;
-      body = await res.json();
-    } catch {
-      return false;
-    }
-
-    const entry = (Array.isArray(body?.credentials) ? body.credentials : []).find(
-      (credential: any) => credential?.kind === "counter_unlock"
-    );
-
-    // An owner who has not set a PIN, or cleared one, leaves nothing to verify
-    // offline — a stale cache must not keep opening a counter that changed.
-    if (!entry?.pin_set || !entry?.hash) {
-      await sqliteStorage.deleteRecord(CACHE_TABLE, key);
-      return false;
-    }
-
-    const row: CachedHashRow = {
-      counter_id: key,
-      store_id: body?.store_id === undefined || body?.store_id === null ? this.current.storeId : String(body.store_id),
-      algorithm: String(entry.algorithm ?? "bcrypt"),
-      hash: await encryptStaffSecret(String(entry.hash)),
-      cached_at: Date.now(),
-    };
-
-    await sqliteStorage.insertRecord(CACHE_TABLE, key, row as unknown as Record<string, unknown>);
-    return true;
+    return await this.applyContext(context);
   }
 
   /** Starts counting idle time; call once when the till reaches its screens. */
@@ -315,15 +259,16 @@ export class CounterLockingService {
     const digits = String(pin ?? "");
     if (digits === "") return { success: false, error: "Enter this counter's unlock PIN." };
 
-    if (typeof navigator === "undefined" || navigator.onLine) {
-      const answered = await this.unlockOnline(digits);
-      if (answered) return answered;
-    }
+    const answered =
+      typeof navigator === "undefined" || navigator.onLine ? await this.unlockOnline(digits) : null;
+    if (answered) return answered;
 
-    return await this.unlockOffline(digits);
+    // ONL-008: an unreachable server leaves the locked action locked. The till
+    // holds no copy of the PIN and never makes the comparison itself.
+    return { success: false, code: "unlock_server_unreachable", error: NO_SERVER_MESSAGE };
   }
 
-  /** Forgets the counter's lock settings and the hash cached for it. */
+  /** Forgets the counter's lock settings and any hash an older build cached. */
   async clear(counterId?: string | number | null): Promise<void> {
     const key = counterId === undefined || counterId === null ? this.current.counterId : String(counterId);
 
@@ -361,7 +306,8 @@ export class CounterLockingService {
       const code = String(body?.code ?? body?.error ?? "");
       if (!SERVER_VERDICT_CODES.has(code)) {
         // Reached a server that judged nothing — an error page, a 404 from a
-        // build without this route, a gateway. The cached hash answers.
+        // build without this route, a gateway. Nothing was said about the PIN,
+        // so the lock stays closed rather than being opened on a maybe.
         return null;
       }
 
@@ -382,26 +328,6 @@ export class CounterLockingService {
       // Unreachable store server: the cached hash answers instead.
       return null;
     }
-  }
-
-  private async unlockOffline(pin: string): Promise<CounterUnlockResult> {
-    const key = this.current.counterId;
-    if (!key) return { success: false, code: "counter_unclaimed", error: NO_PIN_CACHED_MESSAGE };
-
-    const row = await sqliteStorage.findById<CachedHashRow>(CACHE_TABLE, key);
-    if (!row?.hash) return { success: false, code: "counter_offline_no_cached_pin", error: NO_PIN_CACHED_MESSAGE };
-
-    const hash = await decryptStaffSecret(row.hash);
-    if (!hash) return { success: false, code: "counter_offline_cache_unreadable", error: NO_PIN_CACHED_MESSAGE };
-
-    // Only this counter's own hash is compared, so a staff or approver PIN has
-    // nothing here to match against.
-    if (!(await staffCryptoService.verifyPin(pin, hash))) {
-      return { success: false, code: "INVALID_UNLOCK_PIN", error: WRONG_PIN_MESSAGE };
-    }
-
-    this.openAgain();
-    return { success: true, verifiedBy: "cached_hash" };
   }
 
   private openAgain(): void {

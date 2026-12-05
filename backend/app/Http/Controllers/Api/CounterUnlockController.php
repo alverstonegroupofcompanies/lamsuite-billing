@@ -14,9 +14,7 @@ use Illuminate\Http\Request;
  * A till verifies the counter PIN here to lift its idle lock; the counter is the
  * subject, named by its device token and by nothing in the request (IS1). Five
  * wrong attempts hand the till back to the owner, because only the admin panel
- * resets a PIN (IS7). The offline-cache response is the single place a cached
- * credential hash leaves the server, and only ever to the counter that owns it
- * (plan-delta §4.5).
+ * resets a PIN (IS7). T4.3: the hash never leaves the server in phase 1.
  */
 class CounterUnlockController
 {
@@ -53,35 +51,6 @@ class CounterUnlockController
             'success' => true,
             'counter_id' => $counter->id,
             'message' => 'Counter unlocked.',
-        ]);
-    }
-
-    /**
-     * §4.5: the caches a till may hold to verify credentials while it is offline.
-     * Hashes only, only for the counter making the call, never a PIN.
-     */
-    public function offlineCache(Request $request): JsonResponse
-    {
-        $counter = $this->counter($request);
-
-        if (!$counter) {
-            return $this->unclaimed();
-        }
-
-        return response()->json([
-            'success' => true,
-            'counter_id' => $counter->id,
-            'store_id' => $counter->store_id,
-            'profile_version' => (int) ($counter->permission_profile_version ?? 1),
-            'generated_at' => now()->toIso8601String(),
-            'credentials' => [[
-                'kind' => 'counter_unlock',
-                'pin_set' => $counter->unlock_pin_hash !== null,
-                'algorithm' => 'bcrypt',
-                'hash' => $counter->unlock_pin_hash,
-                'failed_attempts' => (int) $counter->unlock_failed_attempts,
-                'locked_until' => $counter->unlock_locked_until?->toIso8601String(),
-            ]],
         ]);
     }
 

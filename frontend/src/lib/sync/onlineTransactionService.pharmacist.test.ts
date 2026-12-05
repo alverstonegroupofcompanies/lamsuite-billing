@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService, type OnlineInvoicePayload } from "./onlineTransactionService";
-import { counterSequenceService } from "../auth/counterSequenceService";
 
 /**
  * GAP-02 / PHR-006 — what the till does with a pharmacist's PIN.
  *
  * The credential belongs to the moment of the save: it goes to the server once,
- * and nothing the till keeps on disk may hold it. An offline bill therefore
- * queues who was named and lets the server re-check the credential when the
- * document lands — the same answer a live save gives.
+ * and nothing the till keeps on disk may hold it. An online-only till never
+ * files a bill without that answer, so there is no held document to check.
  */
 
 const PIN = "582913";
@@ -121,49 +119,21 @@ describe("onlineTransactionService pharmacist credential", () => {
     expect(await queuedDocuments()).not.toContain("ext_phx_1");
   });
 
-  it("queues an offline bill with the pharmacist named and the PIN nowhere", async () => {
+  it("refuses an offline bill outright, so no pharmacist credential is written anywhere", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")));
-
-    await sqliteStorage.insertRecord("salespeople", "11", {
-      id: "11",
-      store_id: "1",
-      name: "Dr. Firoza Ali",
-      code: "SP-01",
-      reg_no: "KPK-2019-45512",
-      is_pharmacist: true,
-      is_active: true,
-    });
-
-    const fy = counterSequenceService.getCurrentFinancialYear();
-    await sqliteStorage.insertRecord("counter_sequences", `C01_invoice_${fy}`, {
-      id: `C01_invoice_${fy}`,
-      counter_id: "C01",
-      doc_type: "invoice",
-      financial_year: fy,
-      prefix: "C01-INV",
-      range_start: 1001,
-      range_end: 1100,
-      next_number: 1001,
-    });
 
     const res = await onlineTransactionService.submitAuthoritativeInvoice(payload());
 
-    expect(res.isOfflineQueued).toBe(true);
+    expect(res.success).toBe(false);
+    expect(res.invoice).toBeNull();
 
+    // PHR-006 still holds, and now trivially: the PIN only ever rides on a live save. An unbilled
+    // cart leaves no document behind for a credential — or a pharmacist name — to be stored in.
     const stored = await queuedDocuments();
     expect(stored).not.toContain(PIN);
-    expect(stored).toContain("pharmacist_id");
-
-    const wal = await sqliteStorage.findById<any>("offline_durable_queue", "ext_phx_1");
-    expect(JSON.parse(wal.payload_json).pharmacist_id).toBe("11");
-    expect(JSON.parse(wal.payload_json)).not.toHaveProperty("pharmacist_pin");
-
-    // The register the store reads while it is still offline names the person.
-    const local = (await sqliteStorage.findAll<any>("invoices")).find(
-      (row) => row.is_offline === true
-    );
-    expect(local?.pharmacist_id).toBe("11");
-    expect(local?.pharmacist_name).toBe("Dr. Firoza Ali");
-    expect(local?.pharmacist_reg_no).toBe("KPK-2019-45512");
+    expect(stored).not.toContain("ext_phx_1");
+    expect(await sqliteStorage.findAll("invoices")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("offline_durable_queue")).toHaveLength(0);
   });
 });

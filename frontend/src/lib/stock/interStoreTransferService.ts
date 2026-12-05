@@ -4,9 +4,11 @@ import { storeService, type BranchStore } from "../masters/storeService";
 import { companySettingsService } from "../settings/companySettingsService";
 import { round2 } from "../billing/billingCalculations";
 import { normalizePackLoose } from "../billing/unitConversion";
-import { identityConflictMessage, identityConflicts } from "./productIdentity";
 import type { InvoicePrintData } from "../printing/printingEngine";
-import { syncQueueService } from "../sync/syncQueueService";
+import { writeResolver, SaveInProgressError } from "../data/writeResolver";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
+import type { SaveOutcome, ServerDocument } from "../data/types";
 
 export type TransferStatus =
   | "draft"
@@ -86,10 +88,14 @@ export interface InterStoreTransferLine {
   /** Product in THIS store that received the goods (P-STORE-SCOPE receive matching). */
   dest_product_id?: string;
   dest_match?: "barcode" | "created";
+  /** The server's own line id, learned when the dispatch answer comes back. */
+  server_item_id?: string;
 }
 
 export interface InterStoreTransfer {
   id: string;
+  /** The server's transfer row, learned when the dispatch answer comes back. */
+  server_id?: string;
   transfer_no: string;
   transfer_date: string;
   expected_delivery_date?: string;
@@ -575,7 +581,9 @@ export class InterStoreTransferService {
   }
 
   /**
-   * Dispatch Transfer: Immediately deducts stock from source batches into in_transit
+   * ONL-001: the server dispatches the transfer — its number, its items and the
+   * stock it takes off the sending store. The local rows mirror that answer,
+   * and a refused dispatch changes nothing here.
    */
   async dispatchTransfer(id: string, operatorName = "Operator"): Promise<InterStoreTransfer> {
     const transfer = await this.getTransferById(id);
@@ -589,36 +597,53 @@ export class InterStoreTransferService {
       throw new Error("Cannot dispatch an empty transfer. Add at least one item.");
     }
 
-    // Step 1: Pre-validation of source stock
-    for (const line of transfer.lines) {
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
-      if (!batch) {
-        throw new Error(`Batch ${line.batch_no} for product ${line.product_name} not found`);
-      }
-      if (batch.stock_qty < line.transfer_total_qty) {
-        throw new Error(
-          `Insufficient stock for ${line.product_name} (Batch: ${line.batch_no}). Requested: ${line.transfer_total_qty}, Available: ${batch.stock_qty}`
-        );
-      }
-    }
+    const [sourceStore, destinationStore] = await Promise.all([
+      storeService.getStoreById(transfer.source_store_id).catch(() => null),
+      storeService.getStoreById(transfer.destination_store_id).catch(() => null),
+    ]);
 
+    const payload = {
+      from_store_id: serverStoreRef(sourceStore, transfer.source_store_id),
+      to_store_id: serverStoreRef(destinationStore, transfer.destination_store_id),
+      notes: transfer.notes ?? null,
+      lines: transfer.lines.map((line) => ({
+        product_id: line.product_id,
+        batch_no: line.batch_no,
+        qty: line.transfer_total_qty,
+      })),
+    };
+
+    const server = await runTransferCommand("transfer.dispatch", transfer.id, payload);
+    const raw = (server.raw ?? {}) as Record<string, any>;
+    const serverItems: Array<Record<string, any>> = Array.isArray(raw.lines) ? raw.lines : [];
+    const serverNumber = server.number ?? (raw.transfer_no ? String(raw.transfer_no) : transfer.transfer_no);
     const now = Date.now();
 
-    // Step 2: Deduct stock from source batches and log double-entry stock transactions
-    for (const line of transfer.lines) {
+    for (let index = 0; index < transfer.lines.length; index += 1) {
+      const line = transfer.lines[index];
+      const item =
+        serverItems.find(
+          (candidate) =>
+            String(candidate.product_id ?? "") === String(line.product_id) &&
+            String(candidate.batch_no ?? "") === String(line.batch_no)
+        ) ?? serverItems[index];
+      if (item?.id !== undefined && item?.id !== null) {
+        line.server_item_id = String(item.id);
+      }
+
       const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
       if (!batch) continue;
 
-      batch.stock_qty = round2(batch.stock_qty - line.transfer_total_qty);
+      batch.stock_qty = round2(Number(batch.stock_qty || 0) - line.transfer_total_qty);
       await productsStore.upsertBatch(batch);
 
       const product = await productsStore.getProductById(line.product_id);
       if (product) {
-        product.current_stock = round2((product.current_stock || 0) - line.transfer_total_qty);
+        product.current_stock = round2(Number(product.current_stock || 0) - line.transfer_total_qty);
         await productsStore.upsertProduct(product);
       }
 
-      const txId = `st_tx_out_${now}_${Math.random().toString(16).slice(2, 6)}`;
+      const txId = `st_tx_out_${now}_${index + 1}`;
       await sqliteStorage.insertRecord("stock_transactions", txId, {
         id: txId,
         product_id: line.product_id,
@@ -627,12 +652,14 @@ export class InterStoreTransferService {
         qty_delta: -line.transfer_total_qty,
         unit_cost: line.loose_rate,
         reference_type: "INTER_STORE_TRANSFER",
-        reference_id: transfer.transfer_no,
-        notes: `Dispatched to ${transfer.destination_store_name} via ${transfer.transfer_no}`,
+        reference_id: serverNumber,
+        notes: `Dispatched to ${transfer.destination_store_name} via ${serverNumber}`,
         created_at: now,
       });
     }
 
+    transfer.server_id = String(raw.id ?? raw.transfer_id ?? server.id);
+    transfer.transfer_no = serverNumber;
     transfer.status = "dispatched";
     transfer.dispatched_at = now;
     transfer.dispatched_by = operatorName;
@@ -642,73 +669,17 @@ export class InterStoreTransferService {
       timestamp: now,
       action: "DISPATCHED",
       user: operatorName,
-      notes: `Dispatched ${transfer.lines.length} items (Total Qty: ${transfer.total_transfer_qty}) to ${transfer.destination_store_name}`,
+      notes: `Dispatched ${transfer.lines.length} items (Total Qty: ${transfer.total_transfer_qty}) to ${transfer.destination_store_name} as ${serverNumber}`,
     });
 
     await sqliteStorage.insertRecord("stock_transfers", id, transfer as unknown as Record<string, unknown>);
-    try {
-      await syncQueueService.enqueue("transfer", id, "create", transfer as unknown as Record<string, unknown>);
-    } catch (_) {}
     return transfer;
   }
 
   /**
-   * P-STORE-SCOPE: a transfer line references the SENDING store's product, so
-   * receiving must resolve it to THIS store's own product — by barcode first,
-   * otherwise create an independent local copy (queued for sync).
-   */
-  async matchDestinationProduct(line: InterStoreTransferLine): Promise<{ product: ProductItem; match: "barcode" | "created" }> {
-    if (line.barcode) {
-      const byBarcode = await productsStore.findProductByBarcode(line.barcode);
-      if (byBarcode) {
-        const conflicts = identityConflicts(
-          {
-            name: line.product_name,
-            barcode: line.barcode,
-            hsn_sac_code: line.hsn_code,
-            gst_percent: line.gst_percent,
-            units_per_pack: line.units_per_pack,
-          },
-          byBarcode,
-        );
-        if (conflicts.length > 0) {
-          throw new Error(
-            identityConflictMessage(
-              {
-                name: line.product_name,
-                barcode: line.barcode,
-                hsn_sac_code: line.hsn_code,
-                gst_percent: line.gst_percent,
-                units_per_pack: line.units_per_pack,
-              },
-              byBarcode,
-              conflicts,
-            ),
-          );
-        }
-        return { product: byBarcode, match: "barcode" };
-      }
-    }
-
-    const now = Date.now();
-    const created: ProductItem = {
-      id: `prod_${now}_${Math.random().toString(16).slice(2, 8)}`,
-      name: line.product_name,
-      barcode: line.barcode,
-      hsn_sac_code: line.hsn_code,
-      gst_percent: line.gst_percent,
-      units_per_pack: Math.max(1, line.units_per_pack || 1),
-      mrp: line.mrp,
-      sel_rate: line.loose_rate || line.unit_rate || 0,
-      current_stock: 0,
-      is_active: true,
-    };
-    await productsStore.upsertProduct(created, true);
-    return { product: created, match: "created" };
-  }
-
-  /**
-   * Receive Transfer at Destination Store with Line Variance Reconciliation
+   * ONL-001: the destination store receives the transfer on the server. The
+   * server resolves each line to this store's own product, credits what actually
+   * arrived and records the shortfall; the till mirrors its answer.
    */
   async receiveTransfer(
     id: string,
@@ -722,13 +693,19 @@ export class InterStoreTransferService {
       throw new Error(`Cannot receive transfer in '${transfer.status}' status`);
     }
 
-    const now = Date.now();
+    if (!transfer.server_id) {
+      throw new Error("This transfer has not reached the server yet. Dispatch it at the sending store first.");
+    }
+
+    const instructions: Array<Record<string, unknown>> = [];
     let hasVariance = false;
-    let allLinesProcessed = true;
 
     for (const receipt of receiptLines) {
       const line = transfer.lines.find((l) => l.id === receipt.line_id);
       if (!line) continue;
+      if (!line.server_item_id) {
+        throw new Error("This transfer's lines did not come back from the server. Refresh the transfer and try again.");
+      }
 
       const upp = Math.max(1, line.units_per_pack || 1);
       const receivedNormalized = normalizePackLoose(receipt.received_packs, receipt.received_loose, upp);
@@ -737,6 +714,7 @@ export class InterStoreTransferService {
       const damagedNormalized = normalizePackLoose(receipt.damaged_packs || 0, receipt.damaged_loose || 0, upp);
       const damagedQty = damagedNormalized.packs * upp + damagedNormalized.loose;
 
+      // Damaged goods never reach this shelf, so the server only credits the accepted units.
       const acceptedQty = Math.max(0, receivedQty - damagedQty);
       const shortQty = Math.max(0, line.transfer_total_qty - receivedQty);
 
@@ -750,102 +728,87 @@ export class InterStoreTransferService {
       line.variance_action = receipt.variance_action || (shortQty > 0 || damagedQty > 0 ? "return_source" : undefined);
       line.receipt_notes = receipt.receipt_notes;
 
-      const matched = await this.matchDestinationProduct(line);
-      line.dest_product_id = matched.product.id;
-      line.dest_match = matched.match;
-      const destBatchId = `${transfer.destination_store_id}_${matched.product.id}_${line.batch_no}`;
-
       if (shortQty > 0 || damagedQty > 0) {
         hasVariance = true;
       }
 
-      // Step 1: Add accepted stock to destination inventory
-      if (acceptedQty > 0) {
-        // Upsert matching batch in destination store
-        const existingDestBatch = await sqliteStorage.findById<ProductBatch>("product_batches", destBatchId);
-        if (existingDestBatch) {
-          existingDestBatch.stock_qty = round2(existingDestBatch.stock_qty + acceptedQty);
-          await productsStore.upsertBatch(existingDestBatch);
-        } else {
-          // Create new batch record for destination store
-          const newBatch: ProductBatch = {
-            id: destBatchId,
-            product_id: matched.product.id,
-            batch_no: line.batch_no,
-            expiry_date: line.expiry_date,
-            stock_qty: acceptedQty,
-            mrp: line.mrp,
-            selling_rate: line.unit_rate,
-            purchase_rate: line.purchase_rate || line.loose_rate,
-          };
-          await productsStore.upsertBatch(newBatch);
-        }
-
-        matched.product.current_stock = round2((matched.product.current_stock || 0) + acceptedQty);
-        await productsStore.upsertProduct(matched.product, matched.match === "created");
-
-        // Log double-entry TRANSFER_IN
-        const inTxId = `st_tx_in_${now}_${Math.random().toString(16).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("stock_transactions", inTxId, {
-          id: inTxId,
-          product_id: matched.product.id,
-          batch_id: destBatchId,
-          event_type: "TRANSFER_IN",
-          qty_delta: acceptedQty,
-          unit_cost: line.loose_rate,
-          reference_type: "INTER_STORE_TRANSFER",
-          reference_id: transfer.transfer_no,
-          notes: `Received at ${transfer.destination_store_name} from ${transfer.source_store_name}`,
-          created_at: now,
-        });
-      }
-
-      // Step 2: Handle short items with return_source action (restore back to source)
-      if (shortQty > 0 && line.variance_action === "return_source") {
-        const sourceBatch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
-        if (sourceBatch) {
-          sourceBatch.stock_qty = round2(sourceBatch.stock_qty + shortQty);
-          await productsStore.upsertBatch(sourceBatch);
-        }
-
-        const sourceProduct = await productsStore.getProductById(line.product_id);
-        if (sourceProduct) {
-          sourceProduct.current_stock = round2((sourceProduct.current_stock || 0) + shortQty);
-          await productsStore.upsertProduct(sourceProduct);
-        }
-
-        const restoreTxId = `st_tx_ret_${now}_${Math.random().toString(16).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("stock_transactions", restoreTxId, {
-          id: restoreTxId,
-          product_id: line.product_id,
-          batch_id: line.batch_id,
-          event_type: "TRANSFER_RETURN_RESTORE",
-          qty_delta: shortQty,
-          reference_type: "INTER_STORE_TRANSFER_VARIANCE",
-          reference_id: transfer.transfer_no,
-          notes: `Shortage variance returned to source store (${receipt.variance_reason || "Short delivery"})`,
-          created_at: now,
-        });
-      }
-
-      // Step 3: Log damaged loss if written off
-      if (damagedQty > 0) {
-        const dmgTxId = `st_tx_dmg_${now}_${Math.random().toString(16).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("stock_transactions", dmgTxId, {
-          id: dmgTxId,
-          product_id: matched.product.id,
-          batch_id: destBatchId,
-          event_type: "TRANSFER_DAMAGE_LOSS",
-          qty_delta: -damagedQty,
-          reference_type: "INTER_STORE_TRANSFER_VARIANCE",
-          reference_id: transfer.transfer_no,
-          notes: `Transit damage write-off (${receipt.variance_reason || "Damaged goods in transit"})`,
-          created_at: now,
-        });
-      }
+      instructions.push({
+        item_id: line.server_item_id,
+        received_qty: acceptedQty,
+        shortage_reason: (receipt.variance_reason || "").trim() || null,
+      });
     }
 
-    transfer.status = hasVariance ? "received" : "received";
+    const server = await runTransferCommand("transfer.receive", `${transfer.id}:receive`, {
+      id: transfer.server_id,
+      auto_create: true,
+      lines: instructions,
+    });
+    const raw = (server.raw ?? {}) as Record<string, any>;
+    const resolutions: Array<Record<string, any>> = Array.isArray(raw.resolutions) ? raw.resolutions : [];
+    const now = Date.now();
+
+    for (let index = 0; index < resolutions.length; index += 1) {
+      const resolution = resolutions[index];
+      const line =
+        transfer.lines.find((l) => String(l.server_item_id ?? "") === String(resolution.item_id ?? "")) ??
+        transfer.lines.find((l) => String(l.batch_no) === String(resolution.batch_no ?? "")) ??
+        transfer.lines[index];
+      if (!line) continue;
+
+      if (resolution.dest_product_id !== undefined && resolution.dest_product_id !== null) {
+        line.dest_product_id = String(resolution.dest_product_id);
+        line.dest_match = "barcode";
+      }
+
+      const receivedQty = Number(resolution.received_qty ?? 0);
+      if (receivedQty <= 0 || !line.dest_product_id) continue;
+
+      const destProduct = await productsStore.getProductById(line.dest_product_id);
+      if (!destProduct) {
+        // The server created this product for the destination; the catalog pull
+        // brings its row and stock to this till.
+        continue;
+      }
+
+      const destBatchId = `${transfer.destination_store_id}_${line.dest_product_id}_${line.batch_no}`;
+      const existingDestBatch = await sqliteStorage.findById<ProductBatch>("product_batches", destBatchId);
+      if (existingDestBatch) {
+        existingDestBatch.stock_qty = round2(Number(existingDestBatch.stock_qty || 0) + receivedQty);
+        await productsStore.upsertBatch(existingDestBatch);
+      } else {
+        const newBatch: ProductBatch = {
+          id: destBatchId,
+          product_id: line.dest_product_id,
+          batch_no: line.batch_no,
+          expiry_date: line.expiry_date,
+          stock_qty: receivedQty,
+          mrp: line.mrp,
+          selling_rate: line.unit_rate,
+          purchase_rate: line.purchase_rate || line.loose_rate,
+        };
+        await productsStore.upsertBatch(newBatch);
+      }
+
+      destProduct.current_stock = round2(Number(destProduct.current_stock || 0) + receivedQty);
+      await productsStore.upsertProduct(destProduct);
+
+      const inTxId = `st_tx_in_${now}_${index + 1}`;
+      await sqliteStorage.insertRecord("stock_transactions", inTxId, {
+        id: inTxId,
+        product_id: line.dest_product_id,
+        batch_id: destBatchId,
+        event_type: "TRANSFER_IN",
+        qty_delta: receivedQty,
+        unit_cost: line.loose_rate,
+        reference_type: "INTER_STORE_TRANSFER",
+        reference_id: transfer.transfer_no,
+        notes: `Received at ${transfer.destination_store_name} from ${transfer.source_store_name}`,
+        created_at: now,
+      });
+    }
+
+    transfer.status = (typeof raw.status === "string" ? raw.status : "received") as TransferStatus;
     transfer.received_at = now;
     transfer.received_by = operatorName;
     transfer.settled_at = now;
@@ -865,7 +828,8 @@ export class InterStoreTransferService {
   }
 
   /**
-   * Cancel Transfer: Reverses dispatch and restores source batch stock
+   * ONL-001: the sending store cancels on the server, which puts the stock back;
+   * the till mirrors the restored shelf.
    */
   async cancelTransfer(id: string, reason = "Cancelled by user", operatorName = "Operator"): Promise<InterStoreTransfer> {
     const transfer = await this.getTransferById(id);
@@ -879,24 +843,34 @@ export class InterStoreTransferService {
       throw new Error("Transfer is already cancelled");
     }
 
-    const now = Date.now();
+    if (transfer.status === "draft" || !transfer.server_id) {
+      throw new Error("This transfer was never dispatched to the server, so there is nothing to cancel.");
+    }
 
-    // If transfer was dispatched / in transit, rollback source stock deductions
-    if (transfer.status === "dispatched" || transfer.status === "in_transit") {
-      for (const line of transfer.lines) {
+    await runTransferCommand("transfer.cancel", `${transfer.id}:cancel`, {
+      id: transfer.server_id,
+      reason,
+    });
+
+    const now = Date.now();
+    const wasOut = transfer.status === "dispatched" || transfer.status === "in_transit";
+
+    if (wasOut) {
+      for (let index = 0; index < transfer.lines.length; index += 1) {
+        const line = transfer.lines[index];
         const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
         if (batch) {
-          batch.stock_qty = round2(batch.stock_qty + line.transfer_total_qty);
+          batch.stock_qty = round2(Number(batch.stock_qty || 0) + line.transfer_total_qty);
           await productsStore.upsertBatch(batch);
         }
 
         const product = await productsStore.getProductById(line.product_id);
         if (product) {
-          product.current_stock = round2((product.current_stock || 0) + line.transfer_total_qty);
+          product.current_stock = round2(Number(product.current_stock || 0) + line.transfer_total_qty);
           await productsStore.upsertProduct(product);
         }
 
-        const txId = `st_tx_cnl_${now}_${Math.random().toString(16).slice(2, 6)}`;
+        const txId = `st_tx_cnl_${now}_${index + 1}`;
         await sqliteStorage.insertRecord("stock_transactions", txId, {
           id: txId,
           product_id: line.product_id,
@@ -1204,6 +1178,44 @@ export class InterStoreTransferService {
       return null;
     }
   }
+}
+
+type TransferCommandKind = "transfer.dispatch" | "transfer.receive" | "transfer.cancel";
+
+async function runTransferCommand(
+  kind: TransferCommandKind,
+  key: string,
+  payload: Record<string, unknown>
+): Promise<ServerDocument> {
+  let outcome: SaveOutcome;
+  try {
+    outcome = await writeResolver.run({ key, kind, payload });
+  } catch (error) {
+    if (error instanceof SaveInProgressError) {
+      throw new Error("A transfer is already being saved. Wait for the server's answer.");
+    }
+    throw error;
+  }
+
+  if (outcome.status === "saved") return outcome.document;
+
+  if (outcome.status === "not_saved") {
+    const rule = parseBusinessRuleError(outcome.body ?? null);
+    throw new Error(
+      rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the transfer.")
+    );
+  }
+
+  uncertainSavesStore.record({ key, kind, payload }, outcome);
+  throw new Error(
+    "The server never confirmed this transfer. Do not send it again — retry it from Failed saves."
+  );
+}
+
+/** The server knows a store by its numeric id or its code, never by a till key. */
+function serverStoreRef(store: BranchStore | null, fallback: string): string {
+  if (!store) return fallback;
+  return /^\d+$/.test(store.id) ? store.id : store.code;
 }
 
 export const interStoreTransferService = new InterStoreTransferService();

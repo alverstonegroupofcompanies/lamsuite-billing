@@ -20,7 +20,7 @@ describe("SyncOrchestrator", () => {
 
     await orch.boot();
 
-    expect(started).toEqual(["critical", "push", "masters", "documents", "derived"]);
+    expect(started).toEqual(["critical", "masters", "documents", "derived"]);
   });
 
   it("lets billing start once the critical phase is done, without waiting for masters", async () => {
@@ -45,11 +45,11 @@ describe("SyncOrchestrator", () => {
 
   it("coalesces a second trigger while the pipeline is still running", async () => {
     const gate = deferred();
-    let pushes = 0;
+    let mastersRuns = 0;
     const orch = new SyncOrchestrator({
       runPhase: async (phase) => {
         if (phase === "critical") await gate.promise;
-        if (phase === "push") pushes++;
+        if (phase === "masters") mastersRuns++;
       },
     });
 
@@ -58,7 +58,7 @@ describe("SyncOrchestrator", () => {
     gate.resolve();
     await Promise.all([first, second]);
 
-    expect(pushes).toBe(1);
+    expect(mastersRuns).toBe(1);
     expect(orch.lastTrigger()).toBe("boot");
   });
 
@@ -66,15 +66,33 @@ describe("SyncOrchestrator", () => {
     const done: SyncPhase[] = [];
     const orch = new SyncOrchestrator({
       runPhase: async (phase) => {
-        if (phase === "push") throw new Error("queue offline");
+        if (phase === "masters") throw new Error("503 Service Unavailable");
         done.push(phase);
       },
     });
 
     const result = await orch.boot();
 
-    expect(done).toEqual(["critical", "masters", "documents", "derived"]);
-    expect(result.failures).toEqual([{ phase: "push", error: "queue offline" }]);
+    expect(done).toEqual(["critical", "documents", "derived"]);
+    expect(result.failures).toEqual([{ phase: "masters", error: "503 Service Unavailable" }]);
+  });
+
+  it("announces a run at its start, once, and not to a trigger it coalesced", async () => {
+    const gate = deferred();
+    const started: string[] = [];
+    const orch = new SyncOrchestrator({
+      runPhase: async (phase) => {
+        if (phase === "critical") await gate.promise;
+      },
+      onRunStart: (trigger) => started.push(trigger),
+    });
+
+    const first = orch.boot();
+    const second = orch.run("manual");
+    gate.resolve();
+    await Promise.all([first, second]);
+
+    expect(started).toEqual(["boot"]);
   });
 
   it("reports each run's outcome so the badge can follow it", async () => {

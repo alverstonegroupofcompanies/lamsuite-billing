@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { RemoteSyncManager } from "./remoteSyncManager";
 import { cloudDeltaSyncService } from "./cloudDeltaSyncService";
-import { syncQueueService } from "./syncQueueService";
 import { invoicePullService } from "./invoicePullService";
 
 /**
@@ -112,7 +111,6 @@ describe("remoteSyncManager.pollInvoiceDelta", () => {
       resetProducts: false,
       resetCustomers: false,
     });
-    vi.spyOn(syncQueueService, "processQueue").mockResolvedValue(undefined as any);
     vi.useFakeTimers();
 
     try {

@@ -41,7 +41,7 @@ export function subscribeVersionGate(listener: (gate: AppVersionGate) => void): 
 }
 
 export class BillingReadOnlyError extends Error {
-  readonly code = "APP_VERSION_UNSUPPORTED";
+  readonly code = "APP_VERSION_TOO_OLD";
 
   constructor(message: string) {
     super(message);

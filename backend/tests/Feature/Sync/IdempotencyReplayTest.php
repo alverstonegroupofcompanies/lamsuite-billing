@@ -94,6 +94,8 @@ class IdempotencyReplayTest extends TestCase
 
     public function test_a_missing_key_is_a_400(): void
     {
+        $this->autoIdempotencyKey = false;
+
         $res = $this->postJson('/api/sync/push', [
             'entity_type' => 'product',
             'action' => 'create',

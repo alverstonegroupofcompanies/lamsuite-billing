@@ -19,20 +19,16 @@ use Illuminate\Http\Request;
 class CounterContextController
 {
     /**
-     * The caches a till is allowed to hold for offline verification. Waves
-     * C, D and E light these up; until then the manifest says so plainly
-     * instead of letting the till guess from a 404.
+     * T4.3: phase 1 is online-only, so no credential cache ships and no hash
+     * leaves the server. The manifest says so plainly instead of letting the
+     * till guess from a 404; phase 2 may light these up again.
      */
     private const CREDENTIAL_CACHES = [
+        'counter_unlock',
         'approver_pins',
         'salesperson_pins',
         'pharmacist_pins',
         'drug_schedules',
-    ];
-
-    /** B7 ships one: the counter's own unlock hash, from the cache endpoint below. */
-    private const SHIPPED_CACHES = [
-        'counter_unlock' => '/api/credentials/offline-cache',
     ];
 
     public function show(Request $request): JsonResponse
@@ -48,6 +44,20 @@ class CounterContextController
         }
 
         $store = $counter->store;
+
+        // ONL-007: the boot document is where a till learns it cannot bill. A
+        // suspended store or a retired counter is named with its own code here,
+        // and the billing doors answer the same way (EnsureBillingAllowed).
+        if ($store && !$store->is_active) {
+            return $this->blocked('STORE_DISABLED', 'This store is suspended by administration.');
+        }
+
+        if (in_array($counter->status, [Counter::STATUS_REVOKED, Counter::STATUS_LOCKED], true)) {
+            return $counter->status === Counter::STATUS_REVOKED
+                ? $this->blocked('COUNTER_REVOKED', 'This counter has been retired by the store owner.')
+                : $this->blocked('COUNTER_LOCKED', 'This counter has been locked by the store owner.');
+        }
+
         $isPharmacy = $store && (($store->store_type ?? 'pharmacy') === 'pharmacy');
         $lockedUntil = $counter->unlock_locked_until;
 
@@ -98,7 +108,7 @@ class CounterContextController
             'locking' => [
                 'idle_lock_minutes' => (int) ($counter->idle_lock_minutes ?? Counter::DEFAULT_IDLE_LOCK_MINUTES),
                 'unlock' => [
-                    // The hash itself only ever leaves through the cache endpoint.
+                    // Whether a PIN exists is boot metadata; the hash stays server-side.
                     'pin_set' => $counter->unlock_pin_hash !== null,
                     'failed_attempts' => (int) $counter->unlock_failed_attempts,
                     'locked_until' => $lockedUntil?->toIso8601String(),
@@ -110,20 +120,12 @@ class CounterContextController
             'pharmacy' => $isPharmacy ? [
                 'drug_license_numbers' => $store?->drug_license_numbers,
             ] : null,
-            'credentials' => array_merge(
-                array_map(fn (string $url, string $kind) => [
-                    'kind' => $kind,
-                    'available' => true,
-                    'url' => $url,
-                    'offline_verification' => 'bcrypt_hash',
-                ], array_values(self::SHIPPED_CACHES), array_keys(self::SHIPPED_CACHES)),
-                array_map(fn (string $kind) => [
-                    'kind' => $kind,
-                    'available' => false,
-                    'url' => null,
-                    'offline_verification' => 'not_shipped',
-                ], self::CREDENTIAL_CACHES)
-            ),
+            'credentials' => array_map(fn (string $kind) => [
+                'kind' => $kind,
+                'available' => false,
+                'url' => null,
+                'offline_verification' => 'not_shipped',
+            ], self::CREDENTIAL_CACHES),
             'server_time' => now()->toIso8601String(),
         ]);
     }
@@ -155,6 +157,15 @@ class CounterContextController
             'counter_updated_at' => $counter->updated_at?->toIso8601String(),
             'server_time' => now()->toIso8601String(),
         ]);
+    }
+
+    private function blocked(string $code, string $message): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'error' => $code,
+            'message' => $message,
+        ], 403);
     }
 
     /**

@@ -9,7 +9,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { companySettingsService } from "../lib/settings/companySettingsService";
-import { syncQueueService } from "../lib/sync/syncQueueService";
+import { uncertainSavesStore } from "../lib/data/uncertainSavesStore";
 import { onlineTransactionService, type NetworkHealth } from "../lib/sync/onlineTransactionService";
 import { CommandPalette } from "./CommandPalette";
 import { TopNav } from "./TopNav";
@@ -22,13 +22,15 @@ import { StoreSwitcherModal } from "./StoreSwitcherModal";
 import { storeRegistryService, type RegisteredStoreRecord, STORE_PRESET_COLORS } from "../lib/auth/storeRegistryService";
 import { Lock, Users, Building2 } from "lucide-react";
 import { CounterIdentityChip } from "./CounterIdentityChip";
-import type { ServerRenumbering } from "../lib/billing/documentIdentity";
 import { APP_FULL_VERSION } from "../config/version";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { requestKeyboardNavigation } from "../lib/keyboard/navigationGuard";
 import { useI18n } from "../lib/i18n/I18nContext";
 import { SyncStatusBadge } from "./sync/SyncStatusBadge";
 import { currentSyncRuntime } from "../lib/sync/counterSyncRuntime";
+import { ConnectionBanner } from "./ConnectionBanner";
+import { ConnectionMonitor } from "../lib/data/connectionBackoff";
+import { probeServer } from "../lib/data/serverHealth";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -49,16 +51,11 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isStoreDisabled, setIsStoreDisabled] = useState(false);
   const [counter, setCounter] = useState<CounterSessionState>(() => counterSessionService.state());
-  const [renumberNotice, setRenumberNotice] = useState<ServerRenumbering[]>([]);
-  const dismissedRenumberSignature = useRef("");
   const [networkHealth, setNetworkHealth] = useState<NetworkHealth>({
     state: "online",
     latencyMs: 40,
     lastOnlineTimestamp: Date.now(),
     timeSinceLastOnlineMs: 0,
-    pendingQueueCount: 0,
-    isLeaseBlockLow: false,
-    remainingLeaseCount: 50,
   });
   const [enabledMenus, setEnabledMenus] = useState<string[]>([
     "dashboard",
@@ -81,16 +78,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
 
   useEffect(() => {
     const unsubCounter = counterSessionService.subscribe(setCounter);
-    const unsubSync = syncQueueService.subscribe((s) => {
-      if (s.renumbered?.length) {
-        const signature = s.renumbered
-          .map((entry) => `${entry.external_id ?? ""}|${entry.from ?? ""}|${entry.to}`)
-          .join(",");
-        if (signature !== dismissedRenumberSignature.current) {
-          setRenumberNotice(s.renumbered);
-        }
-      }
-    });
     const unsubReg = storeRegistryService.onRegistryChange((reg) => {
       const cur = storeRegistryService.getActiveStore();
       setActiveStore(cur);
@@ -103,9 +90,10 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     const unsubHealth = onlineTransactionService.subscribe(setNetworkHealth);
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (networkHealth.pendingQueueCount > 0) {
+      if (uncertainSavesStore.list().length > 0) {
         e.preventDefault();
-        e.returnValue = "You have unsynced items in your queue. Are you sure you want to exit?";
+        e.returnValue =
+          "A save has no answer from the store server yet. Exiting leaves it in Failed saves to retry.";
         return e.returnValue;
       }
     };
@@ -113,11 +101,18 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
 
     return () => {
       unsubCounter();
-      unsubSync();
       unsubReg();
       unsubHealth();
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
+  }, []);
+
+  // ONL-002: the shell owns the connection probe (1 s → 30 s backoff); every
+  // screen reads the one store, so the banner and the save buttons agree.
+  useEffect(() => {
+    const monitor = new ConnectionMonitor({ probe: () => probeServer() });
+    monitor.start();
+    return () => monitor.stop();
   }, []);
 
   useEffect(() => {
@@ -424,11 +419,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           <SyncStatusBadge
             onSync={() => {
               const runtime = currentSyncRuntime();
-              if (runtime) {
-                runtime.triggers.syncNow().catch(() => {});
-              } else {
-                syncQueueService.processQueue().catch(() => {});
-              }
+              runtime?.triggers.syncNow().catch(() => {});
             }}
           />
 
@@ -439,50 +430,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
         </div>
       </header>
 
-      {/* A bill saved offline was filed under the store's own number when it synced. */}
-      {renumberNotice.length > 0 && (
-        <div
-          role="status"
-          className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] px-4 py-1.5 text-[11px] font-medium text-[var(--color-warning-text)]"
-        >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              {renumberNotice.length === 1 ? (
-                <>
-                  {renumberNotice[0].from ? `Offline number ${renumberNotice[0].from} was` : "A bill saved offline was"}{" "}
-                  given the store's number <strong className="font-mono">{renumberNotice[0].to}</strong> when it synced.
-                </>
-              ) : (
-                <>
-                  {renumberNotice.length} bills saved offline were given the store's own numbers when they synced.
-                </>
-              )}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => navigate("/bills")}
-              className="rounded px-1.5 py-0.5 font-semibold underline decoration-dotted cursor-pointer"
-            >
-              View bills
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                dismissedRenumberSignature.current = renumberNotice
-                  .map((entry) => `${entry.external_id ?? ""}|${entry.from ?? ""}|${entry.to}`)
-                  .join(",");
-                setRenumberNotice([]);
-              }}
-              className="rounded px-1.5 py-0.5 font-semibold hover:bg-[var(--color-warning-border)] cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
+      <ConnectionBanner />
 
       {/* Redesigned Navigation Sub-Header */}
       <TopNav

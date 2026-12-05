@@ -43,6 +43,13 @@ return Application::configure(basePath: dirname(__DIR__))
             // PRF-003: the profile is applied by the server, after whichever
             // principal opened the route, and fails closed on an undeclared one.
             'counter.profile' => \App\Http\Middleware\AuthenticateCounterProfile::class,
+            // T0.3: offline document upload doors retire once a store has switched.
+            'legacy.doors' => \App\Http\Middleware\EnsureLegacyDocumentDoorsEnabled::class,
+            // ONL-001: every live write door carries one command id.
+            'idempotency' => \App\Http\Middleware\RequireIdempotencyKey::class,
+            // ONL-007 / R7: a suspended store, a retired counter or an old build
+            // refuses the write here with its own code; reads stay open.
+            'billing.allowed' => \App\Http\Middleware\EnsureBillingAllowed::class,
             // 'session.timeout' => \App\Http\Middleware\CheckSessionTimeout::class,
         ]);
     })

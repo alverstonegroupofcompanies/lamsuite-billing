@@ -931,11 +931,6 @@ export const PurchasesPage: React.FC = () => {
           isOpen={isImportModalOpen}
           initialEntityId="purchases"
           onClose={() => setIsImportModalOpen(false)}
-          onSuccess={() => {
-            setIsImportModalOpen(false);
-            loadAllData();
-            showNotification("Purchases imported successfully!");
-          }}
         />
       )}
     </div>

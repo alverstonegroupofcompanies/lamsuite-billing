@@ -1,5 +1,4 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
 
 export interface ProductBatch {
   id: string;
@@ -131,7 +130,7 @@ export interface ProductItem {
   external_id?: string;
   /** Store this catalog row belongs to (P-STORE-SCOPE: products are per-store). */
   store_id?: string;
-  /** Offline-created products wait for the next successful sync push. */
+  /** Kept for legacy rows; every row written through the seam is "synced". */
   sync_state?: "pending" | "synced";
 }
 
@@ -142,33 +141,23 @@ export class ProductsStore {
     return String(row.store_id) === sqliteStorage.getActiveStoreId();
   }
 
-  async upsertProduct(product: ProductItem, enqueueSync = false): Promise<void> {
+  /** Cache write only: the server door (`serverMasters`) authored this row. */
+  async upsertProduct(product: ProductItem): Promise<void> {
     const storeId = product.store_id || sqliteStorage.getActiveStoreId();
     const record: ProductItem = {
       ...product,
       store_id: storeId || undefined,
-      // Offline-created / locally-edited products wait for the next sync push.
-      sync_state: enqueueSync ? "pending" : product.sync_state ?? "synced",
+      sync_state: product.sync_state ?? "synced",
     };
     await sqliteStorage.insertRecord("products", record.id, record as unknown as Record<string, unknown>);
-    if (enqueueSync) {
-      try {
-        await syncQueueService.enqueue("product", record.id, "update", record as unknown as Record<string, unknown>);
-      } catch (_) {}
-    }
   }
 
-  async deactivateProduct(id: string, enqueueSync = true): Promise<void> {
+  /** Cache write only: deactivation goes through `deleteProduct` first. */
+  async deactivateProduct(id: string): Promise<void> {
     const existing = await this.getProductById(id);
     if (!existing) return;
-    const deactivated: ProductItem = { ...existing, is_active: false };
-    if (enqueueSync) deactivated.sync_state = "pending";
+    const deactivated: ProductItem = { ...existing, is_active: false, sync_state: "synced" };
     await sqliteStorage.insertRecord("products", id, deactivated as unknown as Record<string, unknown>);
-    if (enqueueSync) {
-      try {
-        await syncQueueService.enqueue("product", id, "update", deactivated as unknown as Record<string, unknown>);
-      } catch (_) {}
-    }
   }
 
   async getProductById(id: string): Promise<ProductItem | null> {
@@ -230,20 +219,13 @@ export class ProductsStore {
     });
   }
 
-  async upsertBatch(batch: ProductBatch, enqueueSync = false): Promise<void> {
+  /** Cache write only: a new batch goes through `saveBatch` first. */
+  async upsertBatch(batch: ProductBatch): Promise<void> {
     const record: ProductBatch = {
       ...batch,
       store_id: batch.store_id || sqliteStorage.getActiveStoreId() || undefined,
     };
     await sqliteStorage.insertRecord("product_batches", record.id, record as unknown as Record<string, unknown>);
-    if (enqueueSync) {
-      try {
-        await syncQueueService.enqueue("product", record.product_id, "update", {
-          id: record.product_id,
-          batches: [record],
-        });
-      } catch (_) {}
-    }
   }
 
   async getBatchesForProduct(productId: string, onlyInStock = true): Promise<ProductBatch[]> {

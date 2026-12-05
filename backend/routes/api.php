@@ -39,9 +39,13 @@ use App\Http\Controllers\Api\AdminAuditController;
 use App\Http\Controllers\Api\AdminNotificationController;
 use App\Http\Controllers\Api\StoreController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\SearchController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\CustomerDebitNoteController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\PurchaseController;
+use App\Http\Controllers\Api\TillPurchaseOrderController;
+use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\Api\SyncPullController;
@@ -104,19 +108,26 @@ Route::post('/staff/login', [StaffAuthController::class, 'login'])->middleware('
 // the request may read credentials from or write tenant data to.
 Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     Route::get('/counter/context', [CounterContextController::class, 'show']);
+    // ONL-004: what happened to the write that timed out. Store-scoped by the
+    // device token, answered before the till is allowed to retry.
+    Route::get('/writes/{key}', [\App\Http\Controllers\Api\WriteStatusController::class, 'show']);
+    // ONL-003: the open cart as a server record. No number is drawn for a draft.
+    Route::get('/drafts', [\App\Http\Controllers\Api\DraftController::class, 'index']);
+    Route::get('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'show']);
+    Route::put('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'update']);
+    Route::delete('/drafts/{id}', [\App\Http\Controllers\Api\DraftController::class, 'destroy']);
     // PRF-004: the watermark alone, cheap enough for a till to ask often.
     Route::get('/counter/profile-version', [CounterContextController::class, 'version']);
-    // CNT-014: the counter's own number series, read and leased by device token.
+    // CNT-014 (frozen) — the counter's historic series, read by device token. A till
+    // may no longer lease a block: the store's series numbers every document (ONL-001).
     Route::get('/counter/sequences', [CounterSequenceController::class, 'index']);
-    Route::post('/counter/sequences/lease', [CounterSequenceController::class, 'lease']);
     // PRF-007: this counter's own drawer. The device token says which counter,
     // the PIN says a person stood at it, and no parameter names either.
     Route::get('/counter/shift', [CounterShiftController::class, 'show']);
-    Route::post('/counter/shift/open', [CounterShiftController::class, 'open'])->middleware('throttle:20,1,counter-shift');
-    Route::post('/counter/shift/close', [CounterShiftController::class, 'close'])->middleware('throttle:20,1,counter-shift');
+    Route::post('/counter/shift/open', [CounterShiftController::class, 'open'])->middleware(['billing.allowed', 'throttle:20,1,counter-shift']);
+    Route::post('/counter/shift/close', [CounterShiftController::class, 'close'])->middleware(['billing.allowed', 'throttle:20,1,counter-shift']);
     // EXP-01: money out of this counter's drawer, recorded by the drawer itself.
-    Route::post('/expenses', [TillExpenseController::class, 'store']);
-    Route::get('/staff/offline-cache', [StaffAuthController::class, 'offlineCache']);
+    Route::post('/expenses', [TillExpenseController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::post('/staff/admin-unlock', [StaffAuthController::class, 'adminUnlock'])->middleware('throttle:6,1,staff-admin-unlock');
 
     // A16b: the Staff panel at the till is opened by the counter that owns the
@@ -124,9 +135,9 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     // terminal rules (own branch only, no Super Admin, no multi-branch grant)
     // are enforced in one place; the audit names the counter.
     Route::get('/till/staff', [AdminUserController::class, 'index']);
-    Route::post('/till/staff', [AdminUserController::class, 'store']);
-    Route::put('/till/staff/{id}', [AdminUserController::class, 'update']);
-    Route::delete('/till/staff/{id}', [AdminUserController::class, 'destroy']);
+    Route::post('/till/staff', [AdminUserController::class, 'store'])->middleware('billing.allowed');
+    Route::put('/till/staff/{id}', [AdminUserController::class, 'update'])->middleware('billing.allowed');
+    Route::delete('/till/staff/{id}', [AdminUserController::class, 'destroy'])->middleware('billing.allowed');
     Route::post('/till/staff/{id}/unlock', [AdminUserController::class, 'unlock']);
     Route::post('/till/staff/{id}/reset-pin', [AdminUserController::class, 'resetPin']);
 
@@ -145,21 +156,21 @@ Route::middleware(['device.auth', 'counter.profile'])->group(function () {
     Route::post('/till/migrations/{uuid}/rollback', [MigrationController::class, 'rollback'])->middleware('throttle:6,1,migration-rollback');
     Route::post('/till/migrations/{uuid}/cutover', [MigrationController::class, 'cutover']);
 
-    // PRF-006: the counter's own unlock PIN, and the one cache that ships its hash.
+    // PRF-006 / T4.3: the counter's own unlock PIN, verified here and nowhere
+    // else. No credential hash leaves the server in phase 1.
     Route::post('/counter/unlock', [CounterUnlockController::class, 'unlock'])->middleware('throttle:10,1,counter-unlock');
-    Route::get('/credentials/offline-cache', [CounterUnlockController::class, 'offlineCache']);
     // v2 single-item push (D4): keyed, versioned, one verdict per request.
-    Route::post('/sync/push', [SyncPushV2Controller::class, 'push'])->middleware('throttle:300,1,sync-push');
-    Route::post('/sync/push/batch', [SyncController::class, 'pushBatch'])->middleware('throttle:60,1,sync-push-batch');
-    Route::post('/sync/push/invoices', [SyncController::class, 'pushInvoices']);
-    Route::post('/sync/push/stock-events', [SyncController::class, 'pushStockEvents']);
-    Route::post('/sync/push/purchases', [SyncController::class, 'pushPurchases']);
-    Route::post('/sync/push/parties', [SyncController::class, 'pushParties']);
-    Route::post('/sync/push/products', [SyncController::class, 'pushProducts']);
-    Route::post('/sync/push/adjustments', [SyncController::class, 'pushAdjustments']);
-    Route::post('/sync/push/transfers', [SyncController::class, 'pushTransfers']);
-    Route::post('/sync/push/staff', [SyncController::class, 'pushStaff']);
-    Route::post('/sync/push/security-audit', [SyncController::class, 'pushSecurityAudit']);
+    Route::post('/sync/push', [SyncPushV2Controller::class, 'push'])->middleware(['billing.allowed', 'throttle:300,1,sync-push']);
+    Route::post('/sync/push/batch', [SyncController::class, 'pushBatch'])->middleware(['billing.allowed', 'throttle:60,1,sync-push-batch', 'legacy.doors']);
+    Route::post('/sync/push/invoices', [SyncController::class, 'pushInvoices'])->middleware(['billing.allowed', 'legacy.doors']);
+    Route::post('/sync/push/stock-events', [SyncController::class, 'pushStockEvents'])->middleware(['billing.allowed', 'legacy.doors']);
+    Route::post('/sync/push/purchases', [SyncController::class, 'pushPurchases'])->middleware(['billing.allowed', 'legacy.doors']);
+    Route::post('/sync/push/parties', [SyncController::class, 'pushParties'])->middleware('billing.allowed');
+    Route::post('/sync/push/products', [SyncController::class, 'pushProducts'])->middleware('billing.allowed');
+    Route::post('/sync/push/adjustments', [SyncController::class, 'pushAdjustments'])->middleware(['billing.allowed', 'legacy.doors']);
+    Route::post('/sync/push/transfers', [SyncController::class, 'pushTransfers'])->middleware(['billing.allowed', 'legacy.doors']);
+    Route::post('/sync/push/staff', [SyncController::class, 'pushStaff'])->middleware('billing.allowed');
+    Route::post('/sync/push/security-audit', [SyncController::class, 'pushSecurityAudit'])->middleware('billing.allowed');
 });
 
 // Customer B2B Portal (bearer portal link issued by an admin)
@@ -189,8 +200,8 @@ Route::get('/network/public-ip', [DeviceSessionController::class, 'publicIp']);
 Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     // Central store configuration for the till (the panel uses /admin/settings).
     Route::get('/settings', [AdminSettingController::class, 'index']);
-    Route::post('/settings', [AdminSettingController::class, 'update']);
-    Route::put('/settings', [AdminSettingController::class, 'update']);
+    Route::post('/settings', [AdminSettingController::class, 'update'])->middleware('billing.allowed');
+    Route::put('/settings', [AdminSettingController::class, 'update'])->middleware('billing.allowed');
 
     // Workstation presence and the till's logged-in devices table.
     Route::get('/device-sessions', [DeviceSessionController::class, 'index']);
@@ -222,14 +233,17 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     Route::post('/invoices/{id}/lock', [SyncController::class, 'lockInvoice']);
     Route::post('/invoices/{id}/unlock', [SyncController::class, 'unlockInvoice']);
     Route::get('/invoices', [InvoiceController::class, 'index']);
-    Route::post('/invoices', [InvoiceController::class, 'store']);
+    Route::post('/invoices', [InvoiceController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
-    Route::post('/invoices/{id}/cancel', [InvoiceController::class, 'cancel']);
+    // ONL-001: a revision is applied by the server, which re-prices the lines it is
+    // given, moves the stock that differs and keeps the number it issued.
+    Route::put('/invoices/{id}', [InvoiceController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/invoices/{id}/cancel', [InvoiceController::class, 'cancel'])->middleware(['billing.allowed', 'idempotency']);
     Route::post('/invoices/{id}/approvals/verify', [InvoiceApprovalController::class, 'verify']);
 
     // APR-003..010: an approver PIN is exchanged here for a single-use grant
     // bound to the bill the counter is about to save.
-    Route::post('/approvals/grant', [ApprovalGrantController::class, 'grant']);
+    Route::post('/approvals/grant', [ApprovalGrantController::class, 'grant'])->middleware('billing.allowed');
 
     // GAP-01 / SPR-002: the salespeople this counter may name on a bill.
     Route::get('/salespeople/eligible', [SalespersonController::class, 'eligible']);
@@ -245,16 +259,16 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
 
     // Distributed Live Held Bills across all counters
     Route::get('/held-bills', [HeldBillController::class, 'index']);
-    Route::post('/held-bills', [HeldBillController::class, 'store']);
-    Route::post('/held-bills/{id}/claim', [HeldBillController::class, 'claim']);
-    Route::delete('/held-bills/{id}', [HeldBillController::class, 'destroy']);
+    Route::post('/held-bills', [HeldBillController::class, 'store'])->middleware('billing.allowed');
+    Route::post('/held-bills/{id}/claim', [HeldBillController::class, 'claim'])->middleware('billing.allowed');
+    Route::delete('/held-bills/{id}', [HeldBillController::class, 'destroy'])->middleware('billing.allowed');
 
     // Sibling branches for the till's store switcher and transfers (was public: listed every store's GSTIN, phone, licences).
     Route::get('/branches', [AuthController::class, 'branches']);
 
-    // Counters of this store and the legacy series lease (new tills use /counter/sequences/lease).
+    // Counters of this store the till's switcher lists. The series lease that used
+    // to hang off this group is retired with the offline counter (ONL-001).
     Route::get('/counters', [CounterController::class, 'index']);
-    Route::post('/counters/{id}/lease-sequence', [CounterController::class, 'leaseSequence']);
     Route::post('/stores/day-close', [CounterController::class, 'closeStoreDay']);
 
     Route::get('/inventory/negative-stock-report', [SyncController::class, 'getNegativeStockReport']);
@@ -284,41 +298,66 @@ Route::get('/app/update/{target}/{current_version}', [DesktopUpdateController::c
 */
 Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     Route::get('/store', [StoreController::class, 'show']);
-    Route::put('/store', [StoreController::class, 'update']);
+    Route::put('/store', [StoreController::class, 'update'])->middleware('billing.allowed');
 
     Route::get('/customers', [CustomerController::class, 'index']);
-    Route::post('/customers', [CustomerController::class, 'store']);
+    Route::post('/customers', [CustomerController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/customers/{id}', [CustomerController::class, 'show']);
-    Route::put('/customers/{id}', [CustomerController::class, 'update']);
+    Route::put('/customers/{id}', [CustomerController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
 
     Route::get('/products', [ProductController::class, 'index']);
-    Route::post('/products', [ProductController::class, 'store']);
+    Route::post('/products', [ProductController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/products/{id}', [ProductController::class, 'show']);
-    Route::put('/products/{id}', [ProductController::class, 'update']);
-    Route::delete('/products/{id}', [ProductController::class, 'destroy']);
-    Route::post('/products/{id}/batches', [ProductController::class, 'addBatch']);
+    Route::put('/products/{id}', [ProductController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/products/{id}', [ProductController::class, 'destroy'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/products/{id}/batches', [ProductController::class, 'addBatch'])->middleware(['billing.allowed', 'idempotency']);
+
+    // ONL-006 — the POS type-ahead, timed so ADR 0004 can decide the cache.
+    Route::get('/search/products', [SearchController::class, 'products']);
+    Route::get('/search/parties', [SearchController::class, 'parties']);
+    Route::get('/search/salespeople', [SearchController::class, 'salespeople']);
 
     Route::get('/purchases', [PurchaseController::class, 'index']);
-    Route::post('/purchases', [PurchaseController::class, 'store']);
+    Route::post('/purchases', [PurchaseController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/purchases/{id}', [PurchaseController::class, 'show']);
+    // ONL-001: a revise and a void from the till reach the server by name, not through
+    // the sync queue. The number the bill was filed under never changes.
+    Route::put('/purchases/{id}', [PurchaseController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/purchases/{id}/cancel', [PurchaseController::class, 'cancel'])->middleware(['billing.allowed', 'idempotency']);
+
+    // ONL-001: a purchase order raised at the till is filed and numbered by the server;
+    // the till caches the row it gets back instead of queueing one for later.
+    Route::get('/purchase-orders', [TillPurchaseOrderController::class, 'index']);
+    Route::post('/purchase-orders', [TillPurchaseOrderController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
+
+    // T2.5: quotations at the counter draw their number on the server; the till
+    // caches the row it gets back instead of queueing one for later.
+    Route::post('/quotations', [QuotationController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
+    Route::put('/quotations/{id}', [QuotationController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/quotations/{id}/convert', [QuotationController::class, 'convert'])->middleware(['billing.allowed', 'idempotency']);
+
+    // ONL-001: the B2B customer debit note register is the server's, not the till's.
+    Route::get('/customer-debit-notes', [CustomerDebitNoteController::class, 'index']);
+    Route::post('/customer-debit-notes', [CustomerDebitNoteController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
+    Route::put('/customer-debit-notes/{id}', [CustomerDebitNoteController::class, 'update'])->middleware(['billing.allowed', 'idempotency']);
 
     // Sales orders taken at the counter (phone orders / delivery later)
     Route::get('/sales-orders', [AdminSalesOrderController::class, 'index']);
-    Route::post('/sales-orders', [AdminSalesOrderController::class, 'store']);
+    Route::post('/sales-orders', [AdminSalesOrderController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/sales-orders/{id}', [AdminSalesOrderController::class, 'show'])->whereNumber('id');
 
     // Loyalty points & coupons at the counter
     Route::get('/loyalty/balance', [AdminLoyaltyController::class, 'balance']);
-    Route::post('/loyalty/earn', [AdminLoyaltyController::class, 'earnPoints']);
-    Route::post('/loyalty/redeem', [AdminLoyaltyController::class, 'redeemPoints']);
+    Route::post('/loyalty/earn', [AdminLoyaltyController::class, 'earnPoints'])->middleware('billing.allowed');
+    Route::post('/loyalty/redeem', [AdminLoyaltyController::class, 'redeemPoints'])->middleware('billing.allowed');
     Route::post('/coupons/validate', [AdminLoyaltyController::class, 'validateCoupon']);
-    Route::post('/coupons/redeem', [AdminLoyaltyController::class, 'redeemCoupon']);
+    Route::post('/coupons/redeem', [AdminLoyaltyController::class, 'redeemCoupon'])->middleware('billing.allowed');
 
-    Route::post('/stock/adjustments', [StockController::class, 'recordAdjustment']);
+    Route::post('/stock/adjustments', [StockController::class, 'recordAdjustment'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/stock/transfers', [StockController::class, 'listTransfers']);
-    Route::post('/stock/transfers', [StockController::class, 'dispatchTransfer']);
-    Route::post('/stock/transfers/{id}/receive', [StockController::class, 'receiveTransfer']);
-    Route::post('/stock/transfers/{id}/cancel', [StockController::class, 'cancelTransfer']);
+    Route::post('/stock/transfers', [StockController::class, 'dispatchTransfer'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/stock/transfers/{id}/receive', [StockController::class, 'receiveTransfer'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/stock/transfers/{id}/cancel', [StockController::class, 'cancelTransfer'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/stock/batches/near-expiry', [StockController::class, 'nearExpiry']);
     Route::get('/stock/products/low-stock', [StockController::class, 'lowStock']);
 
@@ -345,12 +384,15 @@ Route::middleware(['counter.auth', 'counter.profile'])->group(function () {
     Route::get('/data-exchange/history', [DataExchangeController::class, 'history']);
 
     // Payments & Returns API (MCP client parity)
-    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment']);
-    Route::post('/payments/supplier', [AdminTransactionController::class, 'storeSupplierPayment']);
+    Route::post('/payments/customer', [AdminTransactionController::class, 'storeCustomerPayment'])->middleware('idempotency');
+    Route::post('/payments/supplier', [AdminTransactionController::class, 'storeSupplierPayment'])->middleware('idempotency');
     Route::get('/payments/upi-intent', [PaymentIntentController::class, 'upiIntent']);
     Route::get('/gift-cards/lookup', [AdminGiftCardController::class, 'lookup']);
-    Route::post('/returns/sales', [AdminTransactionController::class, 'storeSalesReturn']);
-    Route::post('/returns/purchase', [AdminTransactionController::class, 'purchaseReturns']);
+    Route::post('/returns/sales', [AdminTransactionController::class, 'storeSalesReturn'])->middleware('idempotency');
+    Route::post('/returns/purchase', [AdminTransactionController::class, 'storePurchaseReturn'])->middleware('idempotency');
+    // ONL-001: voiding a debit note gives its units and its charge credit back exactly once,
+    // and keeps the note's number — the same door the inward bill uses.
+    Route::post('/returns/purchase/{id}/cancel', [PurchaseController::class, 'cancel'])->middleware('idempotency');
 });
 
 /*
@@ -415,7 +457,8 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/counters/{id}/resync', [AdminCounterSyncController::class, 'requestResync'])->middleware('rbac:devices,edit');
     Route::post('/counters', [AdminCounterController::class, 'store'])->middleware('rbac:devices,create');
     Route::put('/counters/{id}', [AdminCounterController::class, 'update'])->middleware('rbac:devices,edit');
-    // TALLY-01: a counter's own serial rendering rule; without it the series follows the store default.
+    // ONL-001: the per-counter series rule is retired — the door answers, and the
+    // frozen table keeps the historic rule for the migration survey.
     Route::put('/counters/{id}/sequence', [AdminCounterController::class, 'updateSequence'])->middleware('rbac:devices,edit');
     Route::delete('/counters/{id}', [AdminCounterController::class, 'destroy'])->middleware('rbac:devices,delete');
     Route::post('/counters/{id}/lock', [AdminCounterController::class, 'lock'])->middleware('rbac:devices,edit');
@@ -461,7 +504,6 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::any('/counters/approve-pairing', RetiredRouteController::class);
     Route::post('/counters/{id}/status', [CounterController::class, 'updateStatus'])->middleware('rbac:devices,edit');
     Route::post('/counters/{id}/settings', [CounterController::class, 'updateSettings'])->middleware('rbac:devices,edit');
-    Route::post('/counters/{id}/lease-sequence', [CounterController::class, 'leaseSequence'])->middleware('rbac:devices,edit');
 
     // Module 4: Menu & Feature Control
     Route::get('/stores/{id}/features', [AdminFeatureController::class, 'show'])->middleware('rbac:features,view');

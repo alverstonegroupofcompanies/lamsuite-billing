@@ -1,7 +1,6 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { chargeHeadsStore } from "../masters/chargeHeadsStore";
-import { purchaseChargeSummary } from "../reports/purchaseChargeRegister";
 import { companySettingsService } from "../settings/companySettingsService";
 import {
   calculateDocumentTaxes,
@@ -10,7 +9,7 @@ import {
   type TaxEngineLineInput,
 } from "../tax-engine/taxEngine";
 import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
-import { purchaseService, type PurchaseDocumentInput, type PurchaseLineItemInput } from "./purchaseService";
+import { purchaseService, type PurchaseLineItemInput } from "./purchaseService";
 
 /**
  * CR-C-11 on the till — the store decides whether a separately-paid charge is money the supplier
@@ -162,7 +161,7 @@ describe("CR-C-11 payable policy in the shared engine (PUR-009, PUR-013, PUR-016
   });
 });
 
-// ------------------------------------------------------------------ posting and the sync payload
+// ------------------------------------------------------------------ the bill and its note on the wire
 
 const goodsLine: PurchaseLineItemInput = {
   product_id: "prod_pps",
@@ -175,9 +174,9 @@ const goodsLine: PurchaseLineItemInput = {
   gst_percent: 12,
 };
 
-const apartFreight = (key: string) => [
+const apartFreight = [
   {
-    external_id: `chg-pps-${key}-freight`,
+    external_id: "chg-pps-freight",
     head_code: "FREIGHT",
     amount: 200,
     gst_percent: 18,
@@ -186,133 +185,184 @@ const apartFreight = (key: string) => [
   },
 ];
 
-/**
- * Each bill owns its own numbers. A note finds the bill it returns by number as well as by id,
- * so two fixtures sharing a purchase number would read each other's returns and reverse twice.
- */
-async function postCharges(key: string, overrides: Partial<PurchaseDocumentInput> = {}) {
-  const { purchaseId } = await purchaseService.recordInwardPurchaseBill({
-    supplier_id: "sup_pps",
-    supplier_name: "PPS Distributors",
-    supplier_invoice_no: `PPS-${key}`,
-    purchase_date: "2026-11-15",
-    purchase_number: `PUR-PPS-${key}`,
-    lines: [goodsLine],
-    charges: apartFreight(key),
-    ...overrides,
+let server: ReturnType<typeof vi.fn>;
+
+function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    status: 201,
+    json: async () => ({
+      success: true,
+      purchase: {
+        id: 701,
+        external_id: body.external_id,
+        document_number: "PUR/2026-27/0010",
+        invoice_number: body.invoice_number,
+        supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
+        supplier_name: body.supplier_name,
+        invoice_date: body.invoice_date,
+        subtotal: 10000,
+        tax_total: 1200,
+        cgst_total: 600,
+        sgst_total: 600,
+        igst_total: 0,
+        grand_total: 11200,
+        status: "received",
+        items: (body.lines ?? []).map((line: any, idx: number) => ({ id: 910 + idx, ...line })),
+        ...overrides,
+      },
+    }),
+  } as any;
+}
+
+function returnReply(body: any, overrides: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    status: 201,
+    json: async () => ({
+      success: true,
+      return_number: "DN/2026-27/0001",
+      purchase_return: {
+        id: 77,
+        document_number: "DN/2026-27/0001",
+        invoice_number: "DN/2026-27/0001",
+        supplier_name: body.supplier_name,
+        supplier_invoice_no: body.supplier_invoice_no,
+        invoice_date: "2026-11-16",
+        subtotal: 5000,
+        tax_total: 600,
+        cgst_total: 300,
+        sgst_total: 300,
+        igst_total: 0,
+        grand_total: 5500,
+        status: "completed",
+        items: (body.items ?? []).map((line: any, idx: number) => ({
+          id: 920 + idx,
+          ...line,
+          taxable_amount: 5000,
+          total_amount: 5500,
+        })),
+        ...overrides,
+      },
+    }),
+  } as any;
+}
+
+function stubServer(billTotals: Record<string, unknown> = {}, noteTotals: Record<string, unknown> = {}) {
+  server = vi.fn(async (input: any, init: any) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.includes("/api/returns/purchase")) return returnReply(body, noteTotals);
+    return purchaseReply(body, billTotals);
   });
-
-  return purchaseId;
+  vi.stubGlobal("fetch", server);
+  return server;
 }
 
-async function chargeRows(purchaseId: string) {
-  const rows = await sqliteStorage.findAll<any>("purchase_charges");
-  return rows.filter((r) => r.purchase_id === purchaseId).sort((a, b) => a.seq - b.seq);
+function sentBody(callIndex = 0) {
+  const call = server.mock.calls[callIndex] as any[];
+  return JSON.parse(String(call[1].body));
 }
 
-async function queuedPayload(purchaseId: string) {
-  const queue = await sqliteStorage.findAll<any>("sync_queue");
-  const item = queue.filter((q) => q.entity_type === "purchase" && q.entity_id === purchaseId).pop();
-  return item ? JSON.parse(item.payload_json) : null;
-}
-
-async function payablePolicy(inPayable: boolean) {
-  await companySettingsService.saveLocalSettings({
-    purchase_charges: { reverse_on_return: "proportional", separately_paid_in_payable: inPayable },
-  });
-}
-
-describe("CR-C-11 posting on the till (PUR-011, PUR-013, PUR-016, SYNC-007)", () => {
+describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-007)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     await chargeHeadsStore.resetToDefaults();
     await companySettingsService.loadSettings();
     // Settings live in localStorage across files, so each test starts from the documented default.
-    await payablePolicy(false);
+    await companySettingsService.saveLocalSettings({
+      purchase_charges: { reverse_on_return: "proportional", separately_paid_in_payable: false },
+    });
   });
 
-  it("stores the payable answer on the charge row and prices the bill with it", async () => {
-    const off = await postCharges("OFF");
-    expect(await chargeRows(off)).toMatchObject([{ paid_separately: 1, in_payable: 0 }]);
-    expect((await sqliteStorage.findById<any>("purchase_documents", off)).grand_total).toBe(11200);
-
-    await payablePolicy(true);
-
-    const on = await postCharges("ON");
-    expect(await chargeRows(on)).toMatchObject([{ paid_separately: 1, in_payable: 1 }]);
-
-    const header = await sqliteStorage.findById<any>("purchase_documents", on);
-    expect(header.grand_total).toBe(11436);
-    expect(header.tax_total).toBe(1236);
-    expect(header.cgst_total).toBe(618);
-
-    // Only the payable moved: the freight still sits on the goods at the supplier's own rate.
-    const item = (await sqliteStorage.findAll<any>("purchase_items")).find((i) => i.purchase_id === on);
-    expect(item.charge_allocation).toBe(200);
-    expect(item.landed_unit_cost).toBe(102);
-    expect(item.purchase_rate).toBe(100);
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("sends who was paid, never what the store's policy says", async () => {
-    await payablePolicy(true);
-    const purchaseId = await postCharges("PAYLOAD");
+    await companySettingsService.saveLocalSettings({
+      purchase_charges: { reverse_on_return: "proportional", separately_paid_in_payable: true },
+    });
+    stubServer();
 
-    const payload = await queuedPayload(purchaseId);
-    expect(payload.charges[0]).toMatchObject({ paid_separately: 1, paid_to_label: "Ganga Courier" });
-    // The server derives the membership from its own read of the setting, so a till that has not
-    // synced cannot push a payable answer of its own (SYNC-007).
-    expect(Object.keys(payload.charges[0])).not.toContain("in_payable");
+    await purchaseService.recordInwardPurchaseBill({
+      supplier_id: "sup_pps",
+      supplier_name: "PPS Distributors",
+      supplier_invoice_no: "PPS-PAYLOAD",
+      purchase_date: "2026-11-15",
+      lines: [goodsLine],
+      charges: apartFreight,
+    });
+
+    const charge = sentBody().charges[0];
+    expect(charge).toMatchObject({ paid_separately: 1, paid_to_label: "Ganga Courier" });
+    // The server derives the membership from its own read of the setting, so a till that has
+    // not synced cannot push a payable answer of its own (SYNC-007).
+    expect(Object.keys(charge)).not.toContain("in_payable");
   });
 
-  it("totals a posted bill the same way the register does under either policy", async () => {
-    const off = await postCharges("REG-OFF");
-    await payablePolicy(true);
-    const on = await postCharges("REG-ON");
+  it("mirrors the payable the server answered under either policy", async () => {
+    stubServer({ grand_total: 11200, tax_total: 1200 });
 
-    for (const [purchaseId, chargeTotal] of [
-      [off, 0],
-      [on, 236],
-    ] as const) {
-      const header = await sqliteStorage.findById<any>("purchase_documents", purchaseId);
-      const summary = purchaseChargeSummary(
-        {
-          id: purchaseId,
-          subtotal: header.subtotal,
-          tax_total: header.tax_total,
-          grand_total: header.grand_total,
-          round_off: header.round_off,
-        },
-        await chargeRows(purchaseId)
-      );
+    const off = await purchaseService.recordInwardPurchaseBill({
+      supplier_id: "sup_pps",
+      supplier_name: "PPS Distributors",
+      supplier_invoice_no: "PPS-OFF",
+      purchase_date: "2026-11-15",
+      lines: [goodsLine],
+      charges: apartFreight,
+    });
+    const offCharges = sentBody(0).charges;
 
-      expect(summary.charge_total).toBe(chargeTotal);
-      expect(summary.separately_paid.total).toBe(chargeTotal ? 0 : 236);
-      // PUR-001 with the CR-C-11 split: the payable is the goods money plus what is inside it.
-      expect(summary.goods_taxable + summary.goods_tax + summary.charge_total).toBe(header.grand_total);
-    }
+    stubServer({ grand_total: 11436, tax_total: 1236, cgst_total: 618, sgst_total: 618 });
+
+    const on = await purchaseService.recordInwardPurchaseBill({
+      supplier_id: "sup_pps",
+      supplier_name: "PPS Distributors",
+      supplier_invoice_no: "PPS-ON",
+      purchase_date: "2026-11-15",
+      lines: [goodsLine],
+      charges: apartFreight,
+    });
+
+    // The wire is identical; only the server's answer decides where the freight sits.
+    expect(sentBody(0).charges).toEqual(offCharges);
+
+    const offHeader = await sqliteStorage.findById<any>("purchase_documents", off.purchaseId);
+    const onHeader = await sqliteStorage.findById<any>("purchase_documents", on.purchaseId);
+    expect(offHeader.grand_total).toBe(11200);
+    expect(onHeader.grand_total).toBe(11436);
+    expect(onHeader.tax_total).toBe(1236);
+    expect(onHeader.cgst_total).toBe(618);
   });
 });
 
 // ------------------------------------------------------------------ returns follow the bill
 
-describe("CR-C-11 returns on the till (PUR-013, PUR-015, PUR-016)", () => {
+describe("CR-C-11 returns follow the bill at the server (PUR-013, PUR-015, PUR-016)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     await chargeHeadsStore.resetToDefaults();
     await companySettingsService.loadSettings();
-    await payablePolicy(false);
+    await companySettingsService.saveLocalSettings({
+      purchase_charges: { reverse_on_return: "proportional", separately_paid_in_payable: false },
+    });
   });
 
-  async function halfReturn(billId: string, key: string) {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function halfReturn(billKey: string) {
     const input: PurchaseReturnInput = {
-      original_purchase_id: billId,
-      original_purchase_number: `PUR-PPS-${key}`,
+      original_purchase_id: "701",
+      original_purchase_number: `PUR-PPS-${billKey}`,
       supplier_id: "sup_pps",
       supplier_name: "PPS Distributors",
       supplier_gstin: "32AAACA1234B1Z2",
-      supplier_invoice_no: `PPS-${key}`,
+      supplier_invoice_no: `PPS-${billKey}`,
       settlement_type: "credit_adjust",
       lines: [
         {
@@ -330,37 +380,52 @@ describe("CR-C-11 returns on the till (PUR-013, PUR-015, PUR-016)", () => {
       ],
     };
 
-    return (await purchaseReturnService.createPurchaseReturn(input)).returnId;
+    return purchaseReturnService.createPurchaseReturn(input);
   }
 
-  it("routes the note's freight share the way the bill it returns was billed", async () => {
-    await payablePolicy(true);
-    const inside = await postCharges("ON-BILL");
-    expect(await chargeRows(inside)).toMatchObject([{ in_payable: 1 }]);
+  it("never sends a payable answer or a charge credit of its own", async () => {
+    // The two bills differ only in the policy that was on when they were filed. The till has
+    // no way to know that, so the note it sends is the same goods and units either way.
+    stubServer();
+    await halfReturn("ON-BILL");
+    const onWire = sentBody(0);
 
-    await payablePolicy(false);
-    const outside = await postCharges("OFF-BILL");
-    expect(await chargeRows(outside)).toMatchObject([{ in_payable: 0 }]);
+    stubServer();
+    await halfReturn("OFF-BILL");
+    const offWire = sentBody(0);
 
-    // Half the goods gives back half of what the 200 spread, whichever side it was billed on.
-    const insideNote = await halfReturn(inside, "ON-BILL");
-    const outsideNote = await halfReturn(outside, "OFF-BILL");
-
-    expect(await chargeRows(insideNote)).toMatchObject([{ taxable_amount: -100, in_payable: 1 }]);
-    expect(await chargeRows(outsideNote)).toMatchObject([{ taxable_amount: -100, in_payable: 0 }]);
-    expect((await chargeRows(inside))[0].reversed_amount).toBe(100);
-    expect((await chargeRows(outside))[0].reversed_amount).toBe(100);
+    for (const sent of [onWire, offWire]) {
+      expect(Object.keys(sent)).not.toContain("in_payable");
+      expect(sent).not.toHaveProperty("charges");
+      expect(sent.items).toEqual([
+        expect.objectContaining({
+          product_id: goodsLine.product_id,
+          batch_no: goodsLine.batch_no,
+          qty: 50,
+          purchase_rate: 100,
+          gst_percent: 12,
+        }),
+      ]);
+    }
   });
 
-  it("follows the bill, not the policy that happened to be on when the note was keyed", async () => {
-    const billId = await postCharges("FLIP-BILL");
-    expect(await chargeRows(billId)).toMatchObject([{ in_payable: 0 }]);
+  it("prints the credit the server derived from the bill it returns", async () => {
+    stubServer({}, { subtotal: 5000, tax_total: 510, grand_total: 5010 });
 
-    await payablePolicy(true);
-    const noteId = await halfReturn(billId, "FLIP-BILL");
+    const res = await halfReturn("CREDIT-BILL");
 
-    // The bill stays 11,200.00 and the note reduces nothing from it — the two still net to zero.
-    expect(await chargeRows(noteId)).toMatchObject([{ taxable_amount: -100, in_payable: 0 }]);
-    expect((await chargeRows(billId))[0].in_payable).toBe(0);
+    // Half the freight came back on the note: the server's 5,010, not a locally priced 5,600.
+    expect(res.grandTotal).toBe(5010);
+    expect(res.returnNumber).toBe("DN/2026-27/0001");
+
+    const note = await purchaseReturnService.getPurchaseReturnById(res.returnId);
+    expect(note).toMatchObject({
+      server_id: "77",
+      return_number: "DN/2026-27/0001",
+      subtotal: 5000,
+      tax_total: 510,
+      grand_total: 5010,
+      status: "completed",
+    });
   });
 });

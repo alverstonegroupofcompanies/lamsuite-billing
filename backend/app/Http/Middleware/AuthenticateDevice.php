@@ -46,20 +46,30 @@ class AuthenticateDevice
         // still reads "active".
         $counter = $counter ?? ($device?->counter_id ? Counter::find($device->counter_id) : null);
 
-        if (!$store || !$store->is_active) {
+        if (!$store) {
             return $this->deny('Store license is suspended or deactivated.', 403);
         }
 
-        if (in_array($status, ['revoked', 'locked'], true)) {
+        // The workstation's own credential is dead once it is revoked or locked:
+        // that is an authentication failure, not a billing decision.
+        if ($device && in_array($status, ['revoked', 'locked'], true)) {
             return $this->deny('This workstation has been revoked or locked by the store administrator.', 403);
-        }
-
-        if ($counter && in_array($counter->status, [Counter::STATUS_REVOKED, Counter::STATUS_LOCKED], true)) {
-            return $this->deny('This counter has been locked or retired by the store administrator.', 403);
         }
 
         if ($status === 'pending_approval') {
             return $this->deny('This workstation is pending approval from the store owner.', 403);
+        }
+
+        // ONL-007: a suspended store or a retired counter still reads. The state
+        // is carried on the request so write doors can name the reason exactly
+        // (EnsureBillingAllowed) instead of every read failing with an auth error.
+        if (!$store->is_active) {
+            $request->attributes->set('billing_block', 'STORE_DISABLED');
+        } elseif ($counter && in_array($counter->status, [Counter::STATUS_REVOKED, Counter::STATUS_LOCKED], true)) {
+            $request->attributes->set(
+                'billing_block',
+                $counter->status === Counter::STATUS_REVOKED ? 'COUNTER_REVOKED' : 'COUNTER_LOCKED'
+            );
         }
 
         $storeId = (int) $store->id;

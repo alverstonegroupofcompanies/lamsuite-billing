@@ -24,7 +24,15 @@ import {
   Receipt,
   BookOpen,
 } from "lucide-react";
-import { productsStore, formatExpiryDisplay, isBatchExpired, type ProductItem, type ProductBatch } from "../lib/masters/productsStore";
+import {
+  productsStore,
+  formatExpiryDisplay,
+  isBatchExpired,
+  parseExpiryDateParts,
+  type ProductItem,
+  type ProductBatch,
+} from "../lib/masters/productsStore";
+import { saveProduct, saveBatch, deleteProduct, saveParty, masterWriteKey } from "../lib/data/serverMasters";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import {
@@ -324,8 +332,36 @@ export const MastersPage: React.FC = () => {
       await unitsStore.ensureUnitExists(prodForm.sub_unit_name.trim());
     }
 
+    let reply: Awaited<ReturnType<typeof saveProduct>>;
+    try {
+      reply = await saveProduct(
+        {
+          name: prodForm.name,
+          print_name: prodForm.print_name || prodForm.name,
+          barcode: prodForm.barcode.trim(),
+          hsn_sac_code: prodForm.hsn_sac_code || "30049099",
+          mrp: Number(prodForm.mrp) || 0,
+          sel_rate: Number(prodForm.sel_rate) || 0,
+          ptr: Number(prodForm.ptr) || 0,
+          pts: Number(prodForm.pts) || 0,
+          ptss: Number(prodForm.ptss) || 0,
+          gst_percent: Number(prodForm.gst_percent) || 0,
+          units_per_pack: Number(prodForm.units_per_pack) || 1,
+          generic_name: prodForm.generic_name || "",
+          rack_location: prodForm.rack_location || "",
+          shelf_location: prodForm.shelf_location || "",
+          reorder_level: Number(prodForm.reorder_level) || 0,
+        },
+        { id: editingProduct?.id ?? undefined, key: masterWriteKey("product") }
+      );
+    } catch (err: any) {
+      showNotification(err?.message || "The server refused the product", "error");
+      return;
+    }
+
+    const server = reply.raw ?? {};
     const item: ProductItem = {
-      id: editingProduct ? editingProduct.id : `prod_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+      id: String(reply.id),
       name: prodForm.name,
       print_name: prodForm.print_name || prodForm.name,
       barcode: prodForm.barcode.trim(),
@@ -344,11 +380,15 @@ export const MastersPage: React.FC = () => {
       rack_location: prodForm.rack_location || "",
       shelf_location: prodForm.shelf_location || "",
       reorder_level: Number(prodForm.reorder_level) || 0,
-      current_stock: Number(prodForm.current_stock) || 0,
-      is_active: prodForm.is_active ?? true,
+      // Stock is the server's books (batches, purchases, adjustments), never the form.
+      current_stock:
+        server.current_stock !== undefined && server.current_stock !== null
+          ? Number(server.current_stock)
+          : editingProduct?.current_stock ?? 0,
+      is_active: server.is_active !== false,
     };
 
-    await productsStore.upsertProduct(item, true);
+    await productsStore.upsertProduct(item);
     showNotification(`Product "${item.name}" saved successfully`);
     setIsProductModalOpen(false);
     setEditingProduct(null);
@@ -521,6 +561,7 @@ export const MastersPage: React.FC = () => {
   const handleDeactivateProduct = async (product: ProductItem) => {
     if (!confirm(`Deactivate "${product.name}"? It will no longer appear in billing or this list.`)) return;
     try {
+      await deleteProduct(product.id, { key: masterWriteKey("product_delete") });
       await productsStore.deactivateProduct(product.id);
       showNotification(`Product "${product.name}" deactivated`);
       setProducts(await productsStore.getAllProducts(false));
@@ -554,7 +595,31 @@ export const MastersPage: React.FC = () => {
       shelf_location: batchForm.shelf_location || "",
     };
 
-    await productsStore.upsertBatch(batch, true);
+    if (!editingBatch) {
+      // A new batch is a server row (its opening stock posts with it). Editing an
+      // existing batch has no till door, so the edit stays on this device's cache.
+      try {
+        const expiry = parseExpiryDateParts(batch.expiry_date);
+        const reply = await saveBatch(
+          batch.product_id,
+          {
+            batch_no: batch.batch_no,
+            expiry_date: expiry?.fullDateStr ?? batch.expiry_date,
+            stock_qty: batch.stock_qty,
+            mrp: batch.mrp,
+            purchase_rate: batch.purchase_rate,
+            selling_rate: batch.selling_rate,
+          },
+          { key: masterWriteKey("batch") }
+        );
+        batch.id = String(reply.id);
+      } catch (err: any) {
+        showNotification(err?.message || "The server refused the batch", "error");
+        return;
+      }
+    }
+
+    await productsStore.upsertBatch(batch);
     showNotification(`Batch "${batch.batch_no}" saved successfully`);
     setIsBatchModalOpen(false);
     setEditingBatch(null);
@@ -579,9 +644,10 @@ export const MastersPage: React.FC = () => {
       return;
     }
 
+    const partyType = partyForm.type || "customer";
     const party: PartyMaster = {
       id: editingParty ? editingParty.id : `party_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
-      type: partyForm.type || "customer",
+      type: partyType,
       name: partyForm.name.trim(),
       phone: partyForm.phone ? normalizeIndianPhone(partyForm.phone) : "",
       gstin: partyForm.gstin ? partyForm.gstin.trim().toUpperCase() : undefined,
@@ -595,6 +661,38 @@ export const MastersPage: React.FC = () => {
       gender: partyForm.gender,
       is_active: partyForm.is_active ?? true,
     };
+
+    // Customers have a till door; suppliers, doctors and patients have none yet,
+    // so those stay in this device's register.
+    if (partyType === "customer") {
+      try {
+        const reply = await saveParty(
+          {
+            name: party.name,
+            phone: party.phone || undefined,
+            gstin: party.gstin,
+            address: party.address || undefined,
+            state_code: partyForm.state_code || undefined,
+            credit_limit: party.credit_limit,
+          },
+          { id: editingParty?.id ?? undefined, key: masterWriteKey("party") }
+        );
+        const server = reply.raw ?? {};
+        party.id = String(reply.id);
+        if (typeof server.name === "string") party.name = server.name;
+        if (typeof server.phone === "string") party.phone = server.phone;
+        if (typeof server.gstin === "string") party.gstin = server.gstin;
+        if (typeof server.address === "string") party.address = server.address;
+        if (typeof server.state_code === "string") party.state_code = server.state_code;
+        if (server.credit_limit !== undefined && server.credit_limit !== null) {
+          party.credit_limit = Number(server.credit_limit);
+        }
+        party.is_active = server.is_active !== false;
+      } catch (err: any) {
+        showNotification(err?.message || "The server refused the party", "error");
+        return;
+      }
+    }
 
     await partiesStore.upsertParty(party);
     showNotification(`Party "${party.name}" saved successfully`);
@@ -2729,11 +2827,6 @@ export const MastersPage: React.FC = () => {
           isOpen={Boolean(importEntityId)}
           initialEntityId={importEntityId}
           onClose={() => setImportEntityId(null)}
-          onSuccess={() => {
-            setImportEntityId(null);
-            loadData();
-            showNotification("Master data imported successfully!");
-          }}
         />
       )}
 

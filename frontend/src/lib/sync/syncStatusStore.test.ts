@@ -1,35 +1,33 @@
 import { describe, it, expect, vi } from "vitest";
 import { SyncStatusStore } from "./syncStatusStore";
 
-describe("Sync status indicator (SYNC-110 / T6.3)", () => {
+describe("Sync status indicator (SYNC-110 / T6.3, ONL-004)", () => {
   it("stays out of date before the first pull", () => {
     const store = new SyncStatusStore();
 
     expect(store.snapshot(1_000).state).toBe("stale");
   });
 
-  it("says synced only after a fresh pull with nothing waiting", () => {
+  it("says synced only after a fresh pull with nothing running", () => {
     const store = new SyncStatusStore({ staleAfterMs: 120_000 });
     store.pulled(["product", "party"], 1_000);
-    store.queue(0, false);
 
     expect(store.snapshot(30_000).state).toBe("synced");
   });
 
-  it("never says synced while a bill is waiting to be sent", () => {
+  it("has no send-queue to wait on", () => {
     const store = new SyncStatusStore({ staleAfterMs: 120_000 });
     store.pulled(["product"], 1_000);
-    store.queue(2, false);
 
     const snapshot = store.snapshot(5_000);
-    expect(snapshot.state).toBe("waiting");
-    expect(snapshot.label).toBe("Waiting to send");
+    expect(snapshot.state).toBe("synced");
+    expect(snapshot).not.toHaveProperty("unsent");
   });
 
   it("never says synced while the pipeline is running", () => {
     const store = new SyncStatusStore({ staleAfterMs: 120_000 });
     store.pulled(["product"], 1_000);
-    store.queue(0, true);
+    store.running(true);
 
     expect(store.snapshot(5_000).state).toBe("syncing");
   });
@@ -52,7 +50,7 @@ describe("Sync status indicator (SYNC-110 / T6.3)", () => {
   it("a failed phase blocks synced until the next successful pull", () => {
     const store = new SyncStatusStore({ staleAfterMs: 120_000 });
     store.pulled(["product"], 1_000);
-    store.failed("push", "503 Service Unavailable", 2_000);
+    store.failed("masters", "503 Service Unavailable", 2_000);
 
     const failed = store.snapshot(3_000);
     expect(failed.state).toBe("stale");
@@ -63,16 +61,16 @@ describe("Sync status indicator (SYNC-110 / T6.3)", () => {
   });
 
   it("publishes snapshots to subscribers", () => {
-    const store = new SyncStatusStore();
+    const store = new SyncStatusStore({ staleAfterMs: 120_000 });
     const seen: string[] = [];
     const unsubscribe = store.subscribe((snapshot) => seen.push(snapshot.state));
 
     store.pulled(["product"], 1_000);
-    store.queue(1, false);
+    store.running(true);
     unsubscribe();
-    store.queue(0, false);
+    store.running(false);
 
     expect(seen.length).toBe(2);
-    expect(seen.at(-1)).toBe("waiting");
+    expect(seen.at(-1)).toBe("syncing");
   });
 });

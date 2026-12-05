@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { SyncRuntime, PHASE_TYPES } from "./syncRuntime";
+import { PHASE_ORDER } from "./syncOrchestrator";
 import type { PullClient, PullResponse } from "./deltaPullService";
 import type { Notice } from "./noticeChannel";
-import type { SyncQueueItem } from "./syncQueueService";
 
 function pullClient(): PullClient & { calls: string[][] } {
   const calls: string[][] = [];
@@ -20,29 +20,17 @@ function pullClient(): PullClient & { calls: string[][] } {
   };
 }
 
-function drainer(result: { transportError?: string } = {}) {
-  return {
-    drain: vi.fn().mockResolvedValue({
-      accepted: 0,
-      duplicate: 0,
-      rejected: 0,
-      conflict: 0,
-      mergeOffer: 0,
-      sent: 0,
-      waiting: 0,
-      paused: false,
-      ...result,
-    }),
-  };
-}
-
-describe("Sync runtime (SYNC-105/110 / T6.1, T6.2)", () => {
+describe("Sync runtime (SYNC-105/110 / T6.1, T6.2, ONL-004)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
   });
 
-  it("pulls critical masters before draining the queue, then the rest", async () => {
+  it("has no push phase — a run only walks the pulls", () => {
+    expect(PHASE_ORDER).toEqual(["critical", "masters", "documents", "derived"]);
+  });
+
+  it("pulls the critical masters before the rest", async () => {
     const order: string[] = [];
     const client = pullClient();
     const pull = client.pull.bind(client);
@@ -50,36 +38,28 @@ describe("Sync runtime (SYNC-105/110 / T6.1, T6.2)", () => {
       order.push(`pull:${(args[2] ?? []).join(",")}`);
       return pull(...args);
     };
-    const drain = drainer();
-    drain.drain.mockImplementation(async () => {
-      order.push("drain");
-      return {
-        accepted: 0, duplicate: 0, rejected: 0, conflict: 0, mergeOffer: 0,
-        sent: 0, waiting: 0, paused: false,
-      };
-    });
 
-    const runtime = new SyncRuntime({ storeId: "1", pullClient: client, drainer: drain });
+    const runtime = new SyncRuntime({ storeId: "1", pullClient: client });
     await runtime.orchestrator.run("manual");
 
     expect(order).toEqual([
       `pull:${PHASE_TYPES.critical.join(",")}`,
-      "drain",
       `pull:${PHASE_TYPES.masters.join(",")}`,
     ]);
   });
 
-  it("records a transport fault as a push-phase failure but still pulls masters", async () => {
+  it("records a failed pull but still runs the phases after it", async () => {
     const client = pullClient();
-    const runtime = new SyncRuntime({
-      storeId: "1",
-      pullClient: client,
-      drainer: drainer({ transportError: "503 Service Unavailable" }),
-    });
+    const pull = client.pull.bind(client);
+    client.pull = async (storeId, cursors, types, epoch) => {
+      if (types?.includes("product")) throw new Error("503 Service Unavailable");
+      return pull(storeId, cursors, types, epoch);
+    };
 
+    const runtime = new SyncRuntime({ storeId: "1", pullClient: client });
     const result = await runtime.orchestrator.run("manual");
 
-    expect(result.failures).toEqual([{ phase: "push", error: "503 Service Unavailable" }]);
+    expect(result.failures).toEqual([{ phase: "critical", error: "503 Service Unavailable" }]);
     expect(client.calls).toContainEqual(PHASE_TYPES.masters);
   });
 
@@ -93,7 +73,6 @@ describe("Sync runtime (SYNC-105/110 / T6.1, T6.2)", () => {
     const runtime = new SyncRuntime({
       storeId: "1",
       pullClient: client,
-      drainer: drainer(),
       noticeFetch: async () => notices.shift() ?? { epoch: 1, seq: 11 },
     });
 
@@ -108,32 +87,27 @@ describe("Sync runtime (SYNC-105/110 / T6.1, T6.2)", () => {
 
   it("manual sync routes through the same single-flight orchestrator", async () => {
     const client = pullClient();
-    const runtime = new SyncRuntime({ storeId: "1", pullClient: client, drainer: drainer() });
+    const runtime = new SyncRuntime({ storeId: "1", pullClient: client });
 
     await Promise.all([runtime.triggers.syncNow(), runtime.triggers.online()]);
 
     expect(client.calls.filter((types) => types.includes("product"))).toHaveLength(1);
   });
 
-  it("keeps the queue rows untouched when the push phase is not reached", async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
-    await sqliteStorage.insertRecord("sync_queue", "q1", {
-      id: "q1",
-      entity_type: "invoice",
-      entity_id: "inv-1",
-      action: "create",
-      payload_json: "{}",
-      status: "pending",
-      retry_count: 0,
-      created_at: 1,
-    } satisfies SyncQueueItem as unknown as Record<string, unknown>);
-
+  it("tells the badge when a run starts and what it ended with", async () => {
     const client = pullClient();
-    const runtime = new SyncRuntime({ storeId: "1", pullClient: client, drainer: drainer() });
+    const started: string[] = [];
+    const ended: string[] = [];
+    const runtime = new SyncRuntime({
+      storeId: "1",
+      pullClient: client,
+      onRunStart: (trigger) => started.push(trigger),
+      onRun: (result) => ended.push(result.trigger),
+    });
+
     await runtime.orchestrator.run("manual");
 
-    const row = await sqliteStorage.findById<SyncQueueItem>("sync_queue", "q1");
-    expect(row?.status).toBe("pending");
+    expect(started).toEqual(["manual"]);
+    expect(ended).toEqual(["manual"]);
   });
 });

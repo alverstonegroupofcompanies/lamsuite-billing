@@ -11,6 +11,7 @@ class CustomerPayment extends Model
 
     protected $fillable = [
         'store_id',
+        'document_number',
         'customer_id',
         'amount',
         'payment_mode',

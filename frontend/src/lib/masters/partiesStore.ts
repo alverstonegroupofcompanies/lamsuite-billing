@@ -1,6 +1,5 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
-import { getResolvedApiBaseUrl } from "../../config/env";
+import { saveParty, masterWriteKey } from "../data/serverMasters";
 import { fetchMasterDeltas } from "../sync/masterDeltaFetch";
 import { companySettingsService } from "../settings/companySettingsService";
 import { stateCodeOf, stateLabel } from "../gst/stateCodes";
@@ -282,8 +281,6 @@ export class PartiesStore {
       }
     }
 
-    const id = `cust_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const customerCode = `CUST-${Date.now().toString().slice(-4)}`;
     const now = Date.now();
 
     // GSTIN prefix wins, then an explicit choice, then the store's own state.
@@ -293,53 +290,48 @@ export class PartiesStore {
       explicitStateCode(companySettingsService.getSettings().state_code) ??
       "32";
 
-    const newCustomer: Customer = {
-      id,
-      customer_code: customerCode,
-      name,
-      phone: cleanPhone || (data.phone ? data.phone.trim() : ""),
-      gstin: data.gstin ? data.gstin.trim().toUpperCase() : undefined,
-      address: data.address ? data.address.trim() : undefined,
-      state_code: stateCode,
-      place_of_supply: stateLabel(stateCode),
-      credit_limit: data.credit_limit !== undefined ? Number(data.credit_limit) : undefined,
+    // ONL-001: the server authors the row. A duplicate phone comes back as the
+    // existing customer, so the till adopts that identity instead of inventing one.
+    const reply = await saveParty(
+      {
+        name,
+        phone: cleanPhone || (data.phone ? data.phone.trim() : "") || undefined,
+        gstin: data.gstin ? data.gstin.trim().toUpperCase() : undefined,
+        address: data.address ? data.address.trim() : undefined,
+        state_code: stateCode,
+        credit_limit: data.credit_limit !== undefined ? Number(data.credit_limit) : undefined,
+      },
+      { key: masterWriteKey("party") },
+    );
+
+    const server = reply.raw ?? {};
+    const savedState = typeof server.state_code === "string" ? server.state_code : stateCode;
+    const saved: Customer = {
+      id: String(reply.id),
+      name: typeof server.name === "string" ? server.name : name,
+      phone: typeof server.phone === "string" ? server.phone : cleanPhone || (data.phone ? data.phone.trim() : ""),
+      gstin: typeof server.gstin === "string" ? server.gstin : data.gstin ? data.gstin.trim().toUpperCase() : undefined,
+      address: typeof server.address === "string" ? server.address : data.address ? data.address.trim() : undefined,
+      state_code: savedState,
+      place_of_supply: stateLabel(savedState),
+      credit_limit:
+        server.credit_limit !== undefined && server.credit_limit !== null
+          ? Number(server.credit_limit)
+          : data.credit_limit !== undefined ? Number(data.credit_limit) : undefined,
       default_discount_percent: data.default_discount_percent !== undefined ? Number(data.default_discount_percent) : undefined,
-      outstanding_balance: 0,
-      is_active: true,
+      outstanding_balance:
+        server.current_balance !== undefined && server.current_balance !== null
+          ? Number(server.current_balance)
+          : server.outstanding_balance !== undefined && server.outstanding_balance !== null
+            ? Number(server.outstanding_balance)
+            : 0,
+      is_active: server.is_active !== false,
       created_at: now,
       updated_at: now,
     };
 
-    await this.upsertCustomer(newCustomer);
-
-    // Queue for sync and attempt live write to backend API
-    try {
-      await syncQueueService.enqueue("customer", id, "create", newCustomer as unknown as Record<string, unknown>);
-      const baseUrl = getResolvedApiBaseUrl();
-      fetch(`${baseUrl}/api/customers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          name: newCustomer.name,
-          phone: newCustomer.phone,
-          gstin: newCustomer.gstin,
-          address: newCustomer.address,
-          state_code: newCustomer.state_code,
-        }),
-      }).then(async (res) => {
-        if (res.ok) {
-          const json = await res.json();
-          if (json.customer?.id) {
-            newCustomer.id = String(json.customer.id);
-            await this.upsertCustomer(newCustomer);
-          }
-        }
-      }).catch(() => {});
-    } catch {
-      // Sync enqueue silent fallback if queue not ready
-    }
-
-    return newCustomer;
+    await this.upsertCustomer(saved);
+    return saved;
   }
 
   /**
@@ -368,7 +360,7 @@ export class PartiesStore {
           credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
           outstanding_balance: party.current_balance !== undefined ? Number(party.current_balance) : (party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : 0),
         };
-        await this.upsertParty(normalizedParty, false);
+        await this.upsertParty(normalizedParty);
       }
       if (rawParties.length > 0) {
         return { count: rawParties.length, source: "sync_deltas" };
@@ -478,7 +470,8 @@ export class PartiesStore {
     return await sqliteStorage.findById<Patient>("patients", id);
   }
 
-  async upsertParty(party: PartyMaster, enqueueSync = true): Promise<void> {
+  /** Cache write only: a party edit goes through the server door first. */
+  async upsertParty(party: PartyMaster): Promise<void> {
     if (party.type === "supplier") {
       await this.upsertSupplier({
         id: party.id,
@@ -521,21 +514,6 @@ export class PartiesStore {
         is_active: party.is_active ?? true,
       });
     }
-
-    if (enqueueSync) {
-      try {
-        await syncQueueService.enqueue("party", party.id, "update", party as unknown as Record<string, unknown>);
-      } catch (_) {}
-    }
-  }
-
-  async deleteParty(id: string, type: "customer" | "supplier" | "doctor" | "patient" = "customer"): Promise<boolean> {
-    const table = type === "customer" ? "customers" : type === "supplier" ? "suppliers" : type === "doctor" ? "doctors" : "patients";
-    const res = await sqliteStorage.deleteRecord(table, id);
-    try {
-      await syncQueueService.enqueue("party", id, "delete", { id, type });
-    } catch (_) {}
-    return res;
   }
 
   async getAllParties(): Promise<PartyMaster[]> {

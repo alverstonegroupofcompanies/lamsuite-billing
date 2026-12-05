@@ -26,8 +26,6 @@ describe("OnlineTransactionService - pre-claim health probe", () => {
   it("never names a store before one is claimed", async () => {
     service = new OnlineTransactionService("http://127.0.0.1:8000");
     service.stopHealthMonitor();
-    vi.spyOn(service, "getPendingQueueCount").mockResolvedValue(0);
-    vi.spyOn(service, "checkLeaseBlockStatus").mockResolvedValue({ remaining: 999, isLow: false });
 
     await service.checkConnectionHealth();
 
@@ -48,8 +46,6 @@ describe("OnlineTransactionService - pre-claim health probe", () => {
 
     service = new OnlineTransactionService("http://127.0.0.1:8000");
     service.stopHealthMonitor();
-    vi.spyOn(service, "getPendingQueueCount").mockResolvedValue(0);
-    vi.spyOn(service, "checkLeaseBlockStatus").mockResolvedValue({ remaining: 999, isLow: false });
 
     await service.checkConnectionHealth();
 

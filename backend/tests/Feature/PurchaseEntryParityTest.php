@@ -211,6 +211,117 @@ class PurchaseEntryParityTest extends TestCase
         $this->assertEquals(112.28, (float) $purchase->grand_total);
     }
 
+    public function test_till_local_ids_resolve_to_this_stores_party_and_products(): void
+    {
+        $supplier = \App\Models\Party::create([
+            'store_id' => $this->pharmacy->id,
+            'type' => 'supplier',
+            'name' => 'Parity Distributors',
+            'external_id' => 'sup_1700000000000_ab12',
+            'is_active' => true,
+        ]);
+
+        $product = \App\Models\Product::create([
+            'store_id' => $this->pharmacy->id,
+            'barcode' => '8901234567890',
+            'name' => 'Paracetamol 500mg',
+            'mrp' => 150,
+            'sel_rate' => 140,
+            'gst_percent' => 12,
+            'units_per_pack' => 10,
+            'external_id' => 'prd_1700000000000_cd34',
+            'is_active' => true,
+        ]);
+
+        $response = $this->postJson('/api/purchases', $this->payload([
+            'supplier_id' => 'sup_1700000000000_ab12',
+            'lines' => [$this->line(['product_id' => 'prd_1700000000000_cd34'])],
+        ]))->assertCreated();
+
+        $purchase = Purchase::findOrFail($response->json('purchase.id'));
+        $item = PurchaseItem::where('purchase_id', $purchase->id)->firstOrFail();
+
+        $this->assertSame($supplier->id, (int) $purchase->supplier_id);
+        $this->assertSame($product->id, (int) $item->product_id);
+        $this->assertNotNull($purchase->document_number, 'the server stamps the inward number');
+    }
+
+    public function test_numeric_foreign_supplier_is_refused_by_name(): void
+    {
+        $other = Store::create([
+            'name' => 'Other Pharmacy',
+            'code' => 'OPH01',
+            'store_type' => 'pharmacy',
+            'state_code' => '32',
+            'is_active' => true,
+        ]);
+
+        $foreign = \App\Models\Party::create([
+            'store_id' => $other->id,
+            'type' => 'supplier',
+            'name' => 'Foreign Distributors',
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/purchases', $this->payload([
+            'supplier_id' => $foreign->id,
+            'supplier_name' => 'Foreign Distributors',
+        ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['supplier_id']);
+    }
+
+    public function test_a_till_retry_with_the_same_external_id_returns_the_same_bill(): void
+    {
+        $first = $this->postJson('/api/purchases', $this->payload(['external_id' => 'pb_till_1']))
+            ->assertCreated();
+
+        $second = $this->postJson('/api/purchases', $this->payload(['external_id' => 'pb_till_1']))
+            ->assertOk()
+            ->assertJson(['success' => true, 'replayed' => true]);
+
+        $this->assertSame($first->json('purchase.id'), $second->json('purchase.id'));
+        $this->assertSame(1, Purchase::count());
+    }
+
+    public function test_a_filed_bill_can_be_revised_by_its_till_id_without_renumbering(): void
+    {
+        $created = $this->postJson('/api/purchases', $this->payload(['external_id' => 'pb_till_2']))
+            ->assertCreated();
+
+        $number = $created->json('purchase.document_number');
+        $id = $created->json('purchase.id');
+
+        $this->putJson('/api/purchases/pb_till_2', [
+            'items' => [$this->line(['pack_qty' => 2, 'qty' => 2])],
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $purchase = Purchase::findOrFail($id);
+        $this->assertSame($number, $purchase->document_number, 'a revise never renumbers the bill');
+        $this->assertEquals(2, (float) PurchaseItem::where('purchase_id', $id)->firstOrFail()->pack_qty);
+    }
+
+    public function test_a_filed_bill_is_voided_once_and_keeps_its_number(): void
+    {
+        $created = $this->postJson('/api/purchases', $this->payload([
+            'external_id' => 'pb_till_3',
+            'invoice_number' => 'SUP-CANCEL-1',
+        ]))->assertCreated();
+
+        $number = $created->json('purchase.document_number');
+        $id = $created->json('purchase.id');
+
+        $this->postJson('/api/purchases/pb_till_3/cancel', ['reason' => 'Wrong supplier'])
+            ->assertOk()->assertJson(['success' => true]);
+        $this->postJson('/api/purchases/pb_till_3/cancel', ['reason' => 'Wrong supplier'])
+            ->assertOk()->assertJson(['success' => true]);
+
+        $purchase = Purchase::findOrFail($id);
+        $this->assertSame('cancelled', $purchase->status);
+        $this->assertSame($number, $purchase->document_number);
+        $this->assertSame('Wrong supplier', $purchase->cancel_reason);
+    }
+
     public function test_sync_purchase_upsert_persists_new_fields_and_nulls_missing_batch(): void
     {
         $this->postJson('/api/sync/push/purchases', [

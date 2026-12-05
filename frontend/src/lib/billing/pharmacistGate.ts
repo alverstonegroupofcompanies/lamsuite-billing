@@ -9,8 +9,8 @@ import type { BusinessRuleErrorPayload, RestrictedDrugLine } from "../errors/bus
  * the two things only it can do — show the cashier which lines are held, and
  * carry a pharmacist's PIN to the server exactly once. A credential that outlives
  * the save is a liability, so nothing the till keeps on disk is allowed to hold
- * one, and an offline bill queues who was named and lets the server re-check the
- * credential when the document lands.
+ * one. With no link there is no bill to write and no PIN to hold: the refusal is
+ * the end of the transaction, not a queue entry waiting for a later re-check.
  */
 
 /** What the refusal tells the till to open. */

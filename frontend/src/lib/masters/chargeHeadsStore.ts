@@ -1,5 +1,4 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
 import type {
   ChargeItcEligibility,
   ChargeSpreadMethod,
@@ -505,17 +504,6 @@ export class ChargeHeadsStore {
       row as unknown as Record<string, unknown>
     );
 
-    try {
-      await syncQueueService.enqueue(
-        "charge_head",
-        fullHead.id,
-        "update",
-        row as unknown as Record<string, unknown>
-      );
-    } catch {
-      // offline/background
-    }
-
     return fullHead;
   }
 
@@ -529,18 +517,7 @@ export class ChargeHeadsStore {
   }
 
   async deleteHead(id: string): Promise<boolean> {
-    const deleted = await sqliteStorage.deleteRecord("master_lookups", id);
-    if (deleted) {
-      try {
-        await syncQueueService.enqueue("charge_head", id, "delete", {
-          id,
-          type: "charge_head",
-        });
-      } catch {
-        // offline/background
-      }
-    }
-    return deleted;
+    return sqliteStorage.deleteRecord("master_lookups", id);
   }
 }
 

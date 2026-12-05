@@ -2,17 +2,10 @@ import { invokeCommand } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { companySettingsService } from "../settings/companySettingsService";
-import { staffCryptoService } from "./staffCryptoService";
-import { validatePassword, validatePin } from "./credentialPolicy";
 import { detectDeviceFriendlyName, getOrCreateClientDeviceUuid } from "./clientDeviceIdentifier";
 import { productsStore } from "../masters/productsStore";
 import { partiesStore } from "../masters/partiesStore";
 import { counterSequenceService } from "./counterSequenceService";
-import {
-  GRACE_EXPIRED_MESSAGE,
-  counterGraceService,
-  type GraceArm,
-} from "./counterGraceService";
 import {
   API_BASE_URL,
   DEFAULT_LAN_PORT,
@@ -54,13 +47,6 @@ export interface StoreDeviceProfile {
   device_token?: string;
 }
 
-export interface FirstAdminInput {
-  name: string;
-  username: string;
-  password: string;
-  pin: string;
-}
-
 /**
  * The key this till's number series are filed under.
  *
@@ -93,13 +79,6 @@ export function counterSequenceKey(
  * panel prints. The QR carries store and counter ids, and only the code is
  * ever sent back — the server reads the tenancy off the code (IS2).
  */
-/**
- * SYNC-02: where a retired counter's token waits while its offline bills are
- * sent. The name ends in "device_token" so the vault treats it as a credential
- * and never copies it to web storage.
- */
-export const RETIRED_TOKEN_KEY = "retired_device_token";
-
 /**
  * CNT-006: what the panel mints — two 16-hex groups, or the eight-character
  * suffix of codes issued before v2.1.2 that the server still honours until
@@ -238,10 +217,9 @@ export class StoreDeviceService {
       const profile = JSON.parse(json) as StoreDeviceProfile;
       await invokeCommand("secure_store_set", { key: "store_device_profile", value: json }).catch(() => {});
       this.activeProfile = profile;
-      // Same follow-ups a profile read makes: the counter's series and its
-      // offline window belong to the counter this profile names.
+      // Same follow-up a profile read makes: the counter's series belongs to
+      // the counter this profile names.
       await this.knownCounterSeries();
-      await this.knownGraceWindow();
       return profile;
     } catch {
       return null;
@@ -269,7 +247,6 @@ export class StoreDeviceService {
       try {
         this.activeProfile = JSON.parse(storedJson) as StoreDeviceProfile;
         await this.knownCounterSeries();
-        await this.knownGraceWindow();
         return this.activeProfile;
       } catch (e) {
         console.warn("Failed to parse device profile from secure store:", e);
@@ -299,7 +276,6 @@ export class StoreDeviceService {
         is_active: c.status === "active",
       };
       await this.knownCounterSeries();
-      await this.knownGraceWindow();
       return this.activeProfile;
     }
 
@@ -334,36 +310,6 @@ export class StoreDeviceService {
         storeId: /^\d+$/.test(storeId) ? storeId : undefined,
       })
       .catch(() => null);
-  }
-
-  /** CNT-011: the counter whose offline window this till is honouring. */
-  private graceKey(): string | null {
-    const profile = this.activeProfile;
-    if (!profile) return null;
-
-    const key = profile.server_counter_id ?? profile.counter_id ?? profile.device_id;
-    return key === undefined || key === null || String(key) === "" ? null : String(key);
-  }
-
-  /**
-   * CNT-011: a window the till was granted earlier keeps closing across
-   * restarts, so boot reads the stored deadline back instead of letting the
-   * machine pretend it has never been offline.
-   */
-  private async knownGraceWindow(): Promise<void> {
-    const key = this.graceKey();
-    if (!key) return;
-
-    await counterGraceService.hydrate(key).catch(() => null);
-  }
-
-  /** CNT-011: a clean handshake renews the window; a refusal renews nothing. */
-  private async renewGraceWindow(answer: GraceArm | null | undefined): Promise<void> {
-    const key = this.graceKey();
-    if (!key) return;
-
-    counterGraceService.use(key);
-    await counterGraceService.arm(key, answer).catch(() => null);
   }
 
   /**
@@ -516,10 +462,6 @@ export class StoreDeviceService {
       await this.knownCounterSeries();
     }
 
-    // CNT-011: the claim is the first watermark. The window the owner set for
-    // this counter runs from here, so an offline till is not left to guess.
-    await this.renewGraceWindow(data);
-
     // PRF-001: the document this till works inside arrives with the claim, so
     // the very first screen it draws is already the owner's surface. Read
     // lazily: the session service takes its headers from this module.
@@ -595,45 +537,12 @@ export class StoreDeviceService {
         return { valid: false, locked: false, reason: body.message };
       }
 
-      // CNT-011: a clean handshake is a renewal — the window starts again from
-      // the moment the server agreed to.
-      await this.renewGraceWindow(body);
-
       return { valid: true };
     } catch (networkErr) {
-      // Offline fallback: a counter still inside the window the store server
-      // granted keeps working locally. Once that window closes the till stops,
-      // and stops on its own clock — a spent grace is not a revocation, so the
-      // claim it needs to reconnect with is left intact.
-      const state = counterGraceService.state(this.graceKey() ?? counterGraceService.activeCounterKey());
-      if (state.reason === "grace_expired") {
-        return { valid: false, locked: true, reason: GRACE_EXPIRED_MESSAGE };
-      }
-
+      // A cloud that will not answer is not a revocation. The till keeps its
+      // registration and the operator on screen; every write needs the link,
+      // so an unlinked till is already unable to bill rather than locked out.
       return { valid: true, locked: false };
-    }
-  }
-
-  /** The credential of the counter this till was retired from, kept only while bills wait. */
-  async getRetiredDeviceToken(): Promise<string | null> {
-    return await invokeCommand<string | null>("secure_store_get", { key: RETIRED_TOKEN_KEY }).catch(() => null);
-  }
-
-  async clearRetiredDeviceToken(): Promise<void> {
-    await invokeCommand("secure_store_delete", { key: RETIRED_TOKEN_KEY }).catch(() => {});
-  }
-
-  private async retireCredentialForUnsentBills(): Promise<void> {
-    try {
-      const token = await this.getDeviceToken();
-      if (!token) return;
-      // Read lazily: the sync queue already imports this module.
-      const { syncQueueService } = await import("../sync/syncQueueService");
-      if ((await syncQueueService.getUnsentCount()) === 0) return;
-      await invokeCommand("secure_store_set", { key: RETIRED_TOKEN_KEY, value: token });
-    } catch (_) {
-      // Nothing to keep, or the vault is unavailable: the bills stay queued
-      // for the next claim either way.
     }
   }
 
@@ -642,7 +551,6 @@ export class StoreDeviceService {
     this.isAccessRevoked = true;
     this.revocationReason = "Device token revoked by server";
     counterSequenceService.clearActiveCounter();
-    await counterGraceService.clear();
     // IS9: a counter that is no longer this machine's takes its cached unlock
     // credential and its owner's idle minutes with it. Read lazily so the
     // counterLocking <-> storeDevice module graph stays acyclic.
@@ -651,11 +559,6 @@ export class StoreDeviceService {
     // IS9: the permission document goes with the counter it was read for.
     const { counterSessionService } = await import("./counterSessionService");
     await counterSessionService.clear();
-
-    // SYNC-02 / CR Q1: bills this till saved before the owner retired it are
-    // still the store's. The old token stops working everywhere except the one
-    // door the server keeps for them, so it is set aside rather than lost.
-    await this.retireCredentialForUnsentBills();
 
     await invokeCommand("secure_store_delete", { key: "device_token" });
     await invokeCommand("secure_store_delete", { key: "refresh_token" });
@@ -681,53 +584,6 @@ export class StoreDeviceService {
     } catch (e) {
       console.warn("Registry cleanup notice:", e);
     }
-  }
-
-  async setupFirstAdmin(admin: FirstAdminInput): Promise<void> {
-    if (!admin.username || !admin.password || !admin.pin) {
-      throw new Error("Admin username, password and PIN are required");
-    }
-    const passwordError = validatePassword(admin.password);
-    if (passwordError) throw new Error(passwordError);
-    const pinError = validatePin(admin.pin);
-    if (pinError) throw new Error(pinError);
-
-    const passwordHash = await staffCryptoService.hashSecret(admin.password);
-    const pinHash = await staffCryptoService.hashPin(admin.pin);
-
-    const adminId = `usr_admin_${Date.now()}`;
-    await sqliteStorage.insertRecord("staff_users", adminId, {
-      id: adminId,
-      store_id: this.activeProfile?.store_id || "store_main",
-      username: admin.username.toLowerCase().trim(),
-      full_name: admin.name || "Store Administrator",
-      role: "admin",
-      password_hash: passwordHash,
-      pin_hash: pinHash,
-      is_active: 1,
-      must_change_password: 0,
-      biometric_registered: 0,
-      failed_attempts: 0,
-      locked_until: null,
-      permissions_json: JSON.stringify(["*"]),
-      enabled_menus_json: JSON.stringify([
-        "pos", "bills", "purchases", "stock", "stock_transfers", "reports", "masters", "settings"
-      ]),
-      updated_at: Date.now(),
-    });
-
-    try {
-      const { syncQueueService, defaultBackendApiClient } = await import("../sync/syncQueueService");
-      await syncQueueService.enqueue("staff_user", adminId, "create", {
-        id: adminId,
-        store_id: this.activeProfile?.store_id || "store_main",
-        username: admin.username.toLowerCase().trim(),
-        full_name: admin.name || "Store Administrator",
-        role: "admin",
-        biometric_registered: 0,
-      });
-      syncQueueService.processQueue(defaultBackendApiClient).catch(() => {});
-    } catch (_) {}
   }
 
   async checkLicenseStatus(): Promise<{
@@ -795,7 +651,6 @@ export class StoreDeviceService {
     await sqliteStorage.clearTable("store_counters");
     await sqliteStorage.clearTable("counter_sequences");
     counterSequenceService.clearActiveCounter();
-    await counterGraceService.clear();
     // The counter's idle minutes and its cached unlock credential are wiped with
     // the rest of the store. Forgetting the counter first makes the purge cover
     // both cache tables, not only the row of the counter being wiped.

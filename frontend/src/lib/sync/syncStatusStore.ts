@@ -1,9 +1,12 @@
 /**
  * SYNC-110 / T6.3: what the counter's badge is allowed to claim. "Synced" is
- * earned: nothing waiting, nothing running, nothing failed, and the last pull
- * is inside the freshness window. Otherwise the badge says what is wrong.
+ * earned: nothing running, nothing failed, and the last pull is inside the
+ * freshness window. Otherwise the badge says what is wrong.
+ *
+ * ONL-004 / T5.0: the "waiting to send" state went with the queue — this till
+ * holds no documents to push, so the badge only speaks for what it has received.
  */
-export type SyncIndicatorState = "offline" | "syncing" | "waiting" | "stale" | "synced";
+export type SyncIndicatorState = "offline" | "syncing" | "stale" | "synced";
 
 export interface TypeSyncResult {
   type: string;
@@ -15,7 +18,6 @@ export interface SyncStatusSnapshot {
   state: SyncIndicatorState;
   label: string;
   ageMs: number | null;
-  unsent: number;
   isProcessing: boolean;
   lastRunAt: number | null;
   lastError: string | null;
@@ -23,14 +25,13 @@ export interface SyncStatusSnapshot {
 }
 
 export interface SyncStatusOptions {
-  /** A pull older than this is stale even if nothing is queued. */
+  /** A pull older than this is stale even if nothing is running. */
   staleAfterMs?: number;
 }
 
 const LABELS: Record<SyncIndicatorState, string> = {
   offline: "Offline",
   syncing: "Syncing…",
-  waiting: "Waiting to send",
   stale: "Out of date",
   synced: "Synced",
 };
@@ -39,7 +40,6 @@ export class SyncStatusStore {
   private types: Record<string, TypeSyncResult> = {};
   private lastRunAt: number | null = null;
   private lastError: string | null = null;
-  private unsent = 0;
   private isProcessing = false;
   private online = true;
   private listeners = new Set<(snapshot: SyncStatusSnapshot) => void>();
@@ -61,8 +61,8 @@ export class SyncStatusStore {
     this.emit();
   }
 
-  queue(unsent: number, isProcessing: boolean): void {
-    this.unsent = Math.max(0, unsent);
+  /** True while a pull run is walking the phases. */
+  running(isProcessing: boolean): void {
     this.isProcessing = isProcessing;
     this.emit();
   }
@@ -85,7 +85,6 @@ export class SyncStatusStore {
     if (!this.online) state = "offline";
     else if (this.lastError !== null) state = "stale";
     else if (this.isProcessing) state = "syncing";
-    else if (this.unsent > 0) state = "waiting";
     else if (ageMs === null || ageMs > staleAfter) state = "stale";
     else state = "synced";
 
@@ -93,7 +92,6 @@ export class SyncStatusStore {
       state,
       label: LABELS[state],
       ageMs,
-      unsent: this.unsent,
       isProcessing: this.isProcessing,
       lastRunAt: this.lastRunAt,
       lastError: this.lastError,

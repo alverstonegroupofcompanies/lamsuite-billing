@@ -8,7 +8,6 @@ import { counterSessionService, type CounterContextPayload } from "../lib/auth/c
 import { I18nProvider } from "../lib/i18n/I18nContext";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
-import { resetOfflineStaffVaultKeyCache } from "../lib/auth/offlineStaffVault";
 
 /**
  * PRF-001 / SEC-001 at the till — the counter's document is the surface.
@@ -75,7 +74,6 @@ const LiveGate: React.FC<{ menu: string }> = ({ menu }) => {
 describe("The counter document decides what the till opens (PRF-001)", () => {
   beforeEach(async () => {
     resetMockHandlers();
-    resetOfflineStaffVaultKeyCache();
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();

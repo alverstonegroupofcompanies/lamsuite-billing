@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /**
  * P-STORE-SCOPE one-time migration (specs/constitution.md).
@@ -158,6 +159,7 @@ class StoreScopeMigrate extends Command
                 }
             }
             $existing['changes'] = array_merge($existing['changes'] ?? [], $journal['changes']);
+            File::ensureDirectoryExists(dirname($journalFile));
             file_put_contents($journalFile, json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             $this->info('Journal written to ' . $journalFile . ' (' . count($journal['changes']) . ' changes this run)');
         }

@@ -7,6 +7,7 @@ use App\Models\Device;
 use App\Models\Store;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /**
  * CNT-012 — one-time conversion of the workstations a store registered under the
@@ -98,6 +99,7 @@ class MigrateCountersFromDevices extends Command
         }
 
         $path = $this->manifestPath();
+        File::ensureDirectoryExists(dirname($path));
         file_put_contents($path, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         $this->info('Manifest and rollback journal written to ' . $path
             . ' (' . count($this->journal['changes']) . ' changes, ' . count($this->journal['created']) . ' rows created)');

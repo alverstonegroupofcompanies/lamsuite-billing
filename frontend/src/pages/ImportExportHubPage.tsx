@@ -113,7 +113,7 @@ export const ImportExportHubPage: React.FC = () => {
             <span>Universal Import & Export Hub</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Pluggable data exchange with 100% offline support, atomic rollback, and GST statutory exports
+            Reads a spreadsheet, maps its columns and previews the batch — the store server files the rows
           </p>
         </div>
 
@@ -258,13 +258,6 @@ export const ImportExportHubPage: React.FC = () => {
           isOpen={Boolean(importEntityId)}
           initialEntityId={importEntityId}
           onClose={() => {
-            setImportEntityId(null);
-            setSearchParams({});
-          }}
-          onSuccess={() => {
-            const label = entityRegistry.get(importEntityId)?.label || importEntityId;
-            setHubNotice(`Import completed successfully for ${label}.`);
-            setTimeout(() => setHubNotice(null), 6000);
             setImportEntityId(null);
             setSearchParams({});
           }}

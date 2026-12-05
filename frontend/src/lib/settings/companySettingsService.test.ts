@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { CompanySettingsService, companySettingsService, DEFAULT_SETTINGS } from "./companySettingsService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 
@@ -6,6 +6,10 @@ describe("Company Settings, Sequences & Menu Visibility (CFG-001, CFG-002)", () 
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("CFG-001: Store Profile & Sequential Invoice Numbers", () => {
@@ -171,6 +175,14 @@ describe("Company Settings, Sequences & Menu Visibility (CFG-001, CFG-002)", () 
     });
 
     it("supports saving and deleting custom user presets", async () => {
+      // CFG-003: a preset is store data, so it goes through the settings door
+      // and needs the server to take it.
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, settings: { settings_version: 2 } }),
+      } as Response);
+
       const customCols = companySettingsService.getBillingColumns();
       const customHeaders = companySettingsService.getHeaderFields();
 

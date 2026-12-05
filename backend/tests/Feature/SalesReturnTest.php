@@ -165,7 +165,7 @@ class SalesReturnTest extends TestCase
             ->assertJsonPath('invoice.original_invoice_number', 'INV-RET-100');
 
         $creditNote = Invoice::where('module_key', 'credit_note')->firstOrFail();
-        $this->assertSame('CN-' . $this->store->id . '-0001', $creditNote->invoice_number);
+        $this->assertMatchesRegularExpression('#^CN/\d{4}-\d{2}/0001$#', $creditNote->invoice_number);
         $this->assertSame((string) $this->invoice->id, $creditNote->original_invoice_id);
 
         $item = $creditNote->items()->firstOrFail();
@@ -409,5 +409,86 @@ class SalesReturnTest extends TestCase
         $this->assertSame(72.32, (float) $creditNote->taxable_subtotal);
         $this->assertSame(9.0, (float) $creditNote->discount_total);
         $this->assertSame(9.0, (float) $creditNote->items()->firstOrFail()->discount_amount);
+    }
+
+    public function test_a_discarded_line_never_goes_back_on_the_shelf(): void
+    {
+        $res = $this->postReturn([
+            'items' => [[
+                'product_id' => $this->product->id,
+                'batch_no' => 'B1',
+                'qty' => 0,
+                'loose_qty' => 5,
+                'units_per_pack' => 10,
+                'stock_action' => 'damaged_discard',
+            ]],
+        ]);
+
+        $res->assertStatus(201);
+
+        $item = Invoice::where('module_key', 'credit_note')->firstOrFail()->items()->firstOrFail();
+        $this->assertSame('damaged_discard', $item->stock_action);
+        $this->assertFalse($item->restocksShelf());
+        $this->assertSame(0.0, (float) $this->batch->fresh()->stock_qty);
+        $this->assertSame(0.0, (float) $this->product->fresh()->current_stock);
+    }
+
+    public function test_a_replayed_external_id_returns_the_same_note_without_filing_a_second(): void
+    {
+        $first = $this->postReturn(['external_id' => 'sr_till_key_1'])->assertStatus(201);
+        $second = $this->postReturn(['external_id' => 'sr_till_key_1'])->assertStatus(200);
+
+        $second->assertJsonPath('replayed', true);
+        $this->assertSame($first->json('credit_note_number'), $second->json('credit_note_number'));
+        $this->assertSame(1, Invoice::where('module_key', 'credit_note')->count());
+        // The retry must not restock the same units a second time.
+        $this->assertSame(12.0, (float) $this->batch->fresh()->stock_qty);
+    }
+
+    public function test_the_note_gives_back_the_income_ledger_the_sale_collected(): void
+    {
+        \App\Models\InvoiceCharge::create([
+            'store_id' => $this->store->id,
+            'invoice_id' => $this->invoice->id,
+            'external_id' => 'chg_courier_1',
+            'seq' => 1,
+            'head_code' => 'COURIER',
+            'head_name' => 'Courier Charges Collected',
+            'sac_code' => '996812',
+            'spread_method' => 'value',
+            'spread_basis_used' => 'value',
+            'include_in_assessable' => false,
+            'place_of_supply' => '32',
+            'amount' => 100,
+            'gst_percent' => 18,
+            'taxable_amount' => 100,
+            'cgst_amount' => 9,
+            'sgst_amount' => 9,
+            'igst_amount' => 0,
+            'cess_amount' => 0,
+            'total_amount' => 118,
+            'allocated_amount' => 100,
+            'source' => 'manual',
+        ]);
+
+        $this->postReturn()->assertStatus(201);
+
+        $creditNote = Invoice::where('module_key', 'credit_note')->firstOrFail();
+        $reversal = $creditNote->charges()->firstOrFail();
+
+        $this->assertSame('COURIER', $reversal->head_code);
+        $this->assertSame('return_reversal', $reversal->source);
+        $this->assertSame(-40.0, (float) $reversal->amount);
+        $this->assertSame(-40.0, (float) $reversal->taxable_amount);
+        $this->assertSame(-3.6, (float) $reversal->cgst_amount);
+        $this->assertSame(-3.6, (float) $reversal->sgst_amount);
+        $this->assertSame(-47.2, (float) $reversal->total_amount);
+
+        // 12 of 30 units came back: goods 120.00 + 14.40 GST, and forty percent of the
+        // courier 40.00 + 7.20 GST, so the customer is refunded 181.60.
+        $this->assertSame(181.6, (float) $creditNote->grand_total);
+        $this->assertSame(134.4, (float) $creditNote->subtotal);
+        $this->assertSame(160.0, (float) $creditNote->taxable_subtotal);
+        $this->assertSame(21.6, (float) $creditNote->tax_total);
     }
 }

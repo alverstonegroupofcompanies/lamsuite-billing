@@ -10,7 +10,9 @@ import { posCartService } from "./posCartService";
 import { cashShiftService } from "./cashShiftService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
+
+const jsonResponse = (body: unknown, status: number) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** The body the server actually sends for a restricted drug with no confirmation. */
 const refusalBody = {
@@ -152,31 +154,35 @@ describe("posCartService pharmacist hold", () => {
   it("holds a restricted bill instead of saving it and hands the lines over", async () => {
     await posCartService.scanBarcodeAndAddToCart("8903333");
 
-    vi.spyOn(onlineTransactionService, "submitAuthoritativeInvoice").mockResolvedValue({
-      success: false,
-      isOnline: true,
-      invoice: null,
-      error: "A restricted drug is on this bill.",
-      businessRule: {
-        code: "PHARMACIST_CONFIRMATION_REQUIRED",
-        rule: "PHR-004",
-        line: 1,
-        field: "pharmacist_id",
-        message: "A restricted drug is on this bill. It needs a pharmacist's confirmation.",
-        fix: "Ask the pharmacist on duty to enter their PIN.",
-        actions: ["pos.pharmacist_confirmation"],
-        restricted_items: [
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
           {
+            success: false,
+            error: "A restricted drug is on this bill.",
+            code: "PHARMACIST_CONFIRMATION_REQUIRED",
+            rule: "PHR-004",
             line: 1,
-            product_id: 41,
-            product_name: "Alprazolam 0.25 Strip",
-            batch_no: "BCH-ALP",
-            schedule_code: "H1",
-            qty: 1,
+            field: "pharmacist_id",
+            message: "A restricted drug is on this bill. It needs a pharmacist's confirmation.",
+            fix: "Ask the pharmacist on duty to enter their PIN.",
+            actions: ["pos.pharmacist_confirmation"],
+            restricted_items: [
+              {
+                line: 1,
+                product_id: 41,
+                product_name: "Alprazolam 0.25 Strip",
+                batch_no: "BCH-ALP",
+                schedule_code: "H1",
+                qty: 1,
+              },
+            ],
           },
-        ],
-      },
-    });
+          422,
+        ),
+      ),
+    );
 
     let caught: unknown;
     await posCartService
@@ -194,13 +200,22 @@ describe("posCartService pharmacist hold", () => {
   it("sends the same bill again with the pharmacist the cashier named", async () => {
     await posCartService.scanBarcodeAndAddToCart("8903333");
 
-    const submit = vi
-      .spyOn(onlineTransactionService, "submitAuthoritativeInvoice")
-      .mockResolvedValue({
-        success: true,
-        isOnline: true,
-        invoice: { id: "77", invoice_number: "INV-PHR-2" },
-      });
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          success: true,
+          invoice: {
+            id: 77,
+            invoice_number: "INV/2026-27/0077",
+            items: [],
+            payments: [],
+            status: "issued",
+          },
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(cashShiftService, "recordSaleTenders").mockResolvedValue(undefined as never);
 
     const saved = await posCartService.finalizeInvoice("INV-PHR-2", "Cash", {
@@ -211,7 +226,7 @@ describe("posCartService pharmacist hold", () => {
 
     expect(saved.success).toBe(true);
 
-    const sent = submit.mock.calls[0][0];
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     // The identity the first attempt was refused under is reused, so the
     // confirmation lands on the bill it was given for.
     expect(sent.external_id).toBe("ext_phr_1");

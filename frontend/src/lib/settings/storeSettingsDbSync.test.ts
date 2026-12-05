@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { companySettingsService, DEFAULT_SETTINGS } from "./companySettingsService";
+import { companySettingsService, DEFAULT_SETTINGS, SettingsNotSavedError } from "./companySettingsService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { staffAuthService } from "../auth/staffAuthService";
 import { reversalPolicy } from "../purchases/chargeReversal";
@@ -86,30 +86,27 @@ describe("Store Settings DB Synchronization & Cross-Device Parity", () => {
       expect(pushedPayload.allow_tax_override_per_bill).toBe(true);
     });
 
-    it("enqueues settings into sync_queue when server is offline or unreachable", async () => {
+    it("refuses a store save the server never saw, and queues nothing", async () => {
       vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network connection offline"));
 
-      await companySettingsService.saveStoreSettings({
-        store_id: "store_offline_01",
-        tax_mode: "exclusive",
-        gst_type: "no_tax",
-        round_off_enabled: false,
-      });
+      await expect(
+        companySettingsService.saveStoreSettings({
+          store_id: "store_offline_01",
+          tax_mode: "exclusive",
+          gst_type: "no_tax",
+          round_off_enabled: false,
+        })
+      ).rejects.toBeInstanceOf(SettingsNotSavedError);
 
-      // Should still save locally to SQLite
+      // SET-03/ONL-001: this till mirrors the server's settings; an unreachable
+      // server leaves the mirror exactly as it was rather than holding a change
+      // that would silently diverge from every other device in the store.
       const local = await companySettingsService.loadSettings();
-      expect(local.tax_mode).toBe("exclusive");
-      expect(local.gst_type).toBe("no_tax");
+      expect(local.tax_mode).toBe(DEFAULT_SETTINGS.tax_mode);
+      expect(local.gst_type).toBe(DEFAULT_SETTINGS.gst_type);
 
-      // And must queue into sync_queue for automatic transmission
       const queue = await sqliteStorage.findAll<any>("sync_queue");
-      const settingItem = queue.find((q) => q.entity_type === "settings");
-      expect(settingItem).toBeDefined();
-      expect(settingItem.entity_id).toBe("store_offline_01");
-
-      const payload = JSON.parse(settingItem.payload_json);
-      expect(payload.tax_mode).toBe("exclusive");
-      expect(payload.gst_type).toBe("no_tax");
+      expect(queue.filter((q) => q.entity_type === "settings")).toHaveLength(0);
     });
   });
 

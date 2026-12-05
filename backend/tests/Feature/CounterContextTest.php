@@ -246,16 +246,8 @@ class CounterContextTest extends TestCase
         );
 
         foreach ($manifest as $entry) {
-            if ($entry['kind'] === 'counter_unlock') {
-                // B7 ships this one: the till verifies its own counter offline.
-                $this->assertTrue($entry['available']);
-                $this->assertSame('/api/credentials/offline-cache', $entry['url']);
-                $this->assertSame('bcrypt_hash', $entry['offline_verification']);
-                continue;
-            }
-
-            // Waves C, D and E light these up; the till must be told, not guess.
-            $this->assertFalse($entry['available'], $entry['kind'].' is not shipped yet');
+            // T4.3: phase 1 is online-only; the till must be told, not guess.
+            $this->assertFalse($entry['available'], $entry['kind'].' is not shipped in phase 1');
             $this->assertNull($entry['url']);
             $this->assertSame('not_shipped', $entry['offline_verification']);
         }

@@ -57,6 +57,12 @@ final class CounterActionRegistry
         'report.view' => ['control' => 'reports', 'module' => 'reports'],
         'dashboard.view' => ['control' => 'modules', 'module' => 'dashboard'],
         'sales_order.manage' => ['control' => 'modules', 'module' => 'bills'],
+        // A quotation is written from the POS screen, so it answers to the
+        // same module control a bill does.
+        'quotation.manage' => ['control' => 'modules', 'module' => 'pos'],
+        // A customer debit note is a B2B reconciliation, so it answers to the
+        // sales-returns screen that owns the workflow.
+        'debit_note.manage' => ['control' => 'modules', 'module' => 'sales_returns'],
         'loyalty.use' => ['control' => 'modules', 'module' => 'pos'],
         'data_exchange.run' => ['control' => 'modules', 'module' => 'import_export'],
         'settings.change' => ['control' => 'settings_editable', 'module' => 'settings'],
@@ -104,6 +110,15 @@ final class CounterActionRegistry
             'settles_approval' => true,
         ],
         'POST invoices/{id}/cancel' => ['action' => 'invoice.cancel'],
+        // ONL-001: a revision re-books the money, so it is measured by the same
+        // controls as a fresh sale — inside the counter's edit window for the bill.
+        'PUT invoices/{id}' => [
+            'action' => 'invoice.edit',
+            'invoice_date' => true,
+            'bill' => true,
+            'bill_checks' => ['pos.discount', 'pos.price_override', 'pos.payment_mode'],
+            'settles_approval' => true,
+        ],
         'POST invoices/{id}/lock' => ['action' => 'invoice.edit', 'invoice_date' => true],
         'POST invoices/{id}/unlock' => ['action' => 'invoice.edit', 'invoice_date' => true],
 
@@ -141,6 +156,12 @@ final class CounterActionRegistry
         // --- catalog --------------------------------------------------------
         'GET products' => ['action' => 'catalog.view'],
         'GET products/{id}' => ['action' => 'catalog.view'],
+
+        // ONL-006 — the POS type-ahead answers to the same screens as the
+        // lists it narrows.
+        'GET search/products' => ['action' => 'catalog.view'],
+        'GET search/parties' => ['action' => 'customer.view'],
+        'GET search/salespeople' => ['action' => 'salesperson.view'],
         'POST products' => ['action' => 'catalog.manage'],
         'PUT products/{id}' => ['action' => 'catalog.manage'],
         'DELETE products/{id}' => ['action' => 'catalog.manage'],
@@ -150,11 +171,27 @@ final class CounterActionRegistry
         'GET purchases' => ['action' => 'purchase.view'],
         'GET purchases/{id}' => ['action' => 'purchase.view'],
         'POST purchases' => ['action' => 'purchase.entry'],
+        'PUT purchases/{id}' => ['action' => 'purchase.entry'],
+        'POST purchases/{id}/cancel' => ['action' => 'purchase.entry'],
+        // ONL-001: an order is raised on the same screen as an inward bill, so it
+        // answers to the purchase-entry control; reading it is the register view.
+        'GET purchase-orders' => ['action' => 'purchase.view'],
+        'POST purchase-orders' => ['action' => 'purchase.entry'],
 
         // --- sales orders, loyalty, gift cards, UPI -------------------------
         'GET sales-orders' => ['action' => 'sales_order.manage'],
         'POST sales-orders' => ['action' => 'sales_order.manage'],
         'GET sales-orders/{id}' => ['action' => 'sales_order.manage'],
+
+        // --- quotations (T2.5) ----------------------------------------------
+        'POST quotations' => ['action' => 'quotation.manage'],
+        'PUT quotations/{id}' => ['action' => 'quotation.manage'],
+        'POST quotations/{id}/convert' => ['action' => 'quotation.manage'],
+
+        // --- customer debit note register (ONL-001) -------------------------
+        'GET customer-debit-notes' => ['action' => 'debit_note.manage'],
+        'POST customer-debit-notes' => ['action' => 'debit_note.manage'],
+        'PUT customer-debit-notes/{id}' => ['action' => 'debit_note.manage'],
         'GET loyalty/balance' => ['action' => 'loyalty.use'],
         'POST loyalty/earn' => ['action' => 'loyalty.use'],
         'POST loyalty/redeem' => ['action' => 'loyalty.use'],
@@ -213,6 +250,7 @@ final class CounterActionRegistry
         'POST payments/supplier' => ['action' => 'payment.supplier', 'modes' => true],
         'POST returns/sales' => ['action' => 'return.create', 'value' => true],
         'POST returns/purchase' => ['action' => 'return.purchase', 'value' => true],
+        'POST returns/purchase/{id}/cancel' => ['action' => 'return.purchase'],
     ];
 
     /**
@@ -234,8 +272,6 @@ final class CounterActionRegistry
         'POST counter/sequences/lease',
         'POST counters/{id}/lease-sequence',
         'POST counter/unlock',
-        'GET credentials/offline-cache',
-        'GET staff/offline-cache',
         'POST staff/admin-unlock',
         'POST staff/login',
         'POST staff/logout',
@@ -264,6 +300,15 @@ final class CounterActionRegistry
         'POST devices/heartbeat',
         'POST device-sessions/logout',
         'POST devices/logout',
+        // ONL-004: asking what became of your own write grants nothing; the key
+        // is store-scoped, so a till can only read a verdict it filed itself.
+        'GET writes/{key}',
+        // ONL-003: a draft is the cashier's own open cart, not a permission —
+        // it is store- and counter-scoped, and saving it draws no number.
+        'GET drafts',
+        'GET drafts/{id}',
+        'PUT drafts/{id}',
+        'DELETE drafts/{id}',
         'GET device-sessions',
         'GET devices/logged-in',
         'GET devices/connected',

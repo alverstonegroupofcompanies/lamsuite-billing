@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ConversionModal } from "./ConversionModal";
 import { PurchaseEntryForm } from "./purchases/PurchaseEntryForm";
@@ -24,6 +24,10 @@ describe("ConversionModal & Purchase product master persistence", () => {
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("checks 'Update Product Master permanently' by default in ConversionModal", async () => {
@@ -76,6 +80,11 @@ describe("ConversionModal & Purchase product master persistence", () => {
     });
 
     vi.spyOn(unitsStore, "ensureUnitExists").mockResolvedValue({} as any);
+    // The master edit is a server write; the cache mirrors the server's row.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 501, name: "Dolo 650", units_per_pack: 12 }) })),
+    );
     const upsertSpy = vi.spyOn(productsStore, "upsertProduct");
 
     render(

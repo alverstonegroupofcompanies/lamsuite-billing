@@ -2,7 +2,6 @@ import { API_BASE_URL } from "../../config/env";
 import { APP_VERSION } from "../../config/version";
 import { storeDeviceService } from "../auth/storeDeviceService";
 import { storeRegistryService } from "../auth/storeRegistryService";
-import { syncQueueService } from "../sync/syncQueueService";
 import { counterLockingService } from "../auth/counterLockingService";
 import { counterSessionService } from "../auth/counterSessionService";
 import { handleDeviceAuthFailure, isDeviceAuthFailure } from "../auth/deviceAuthFailure";
@@ -204,11 +203,9 @@ export class DeviceSessionService {
         || (isServerStoreKey(activeStore?.id) ? activeStore!.id : null)
         || undefined;
 
-      let unsynced = params?.unsynced_items_count;
-      if (unsynced === undefined) {
-        const pending = await syncQueueService.getPendingItems().catch(() => []);
-        unsynced = pending.length;
-      }
+      // ONL-004 / T5.0: this till keeps no documents back, so the beat reports
+      // zero unless a caller names a number.
+      const unsynced = params?.unsynced_items_count ?? 0;
 
       const publicIp = await publicIpService.getPublicIp().catch(() => null);
       const localIpv4 = await deviceIpService.getLocalIpv4().catch(() => null);

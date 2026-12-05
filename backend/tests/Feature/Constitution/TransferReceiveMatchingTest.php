@@ -104,7 +104,7 @@ class TransferReceiveMatchingTest extends TestCase
         $this->assertEquals(6, (float) $batch->stock_qty);
         $this->assertEquals(6, (float) $source->current_stock);
 
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-1')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
         $this->assertNotNull($transfer);
         $this->assertEquals($this->storeA->id, $transfer->from_store_id);
         $item = $transfer->items()->first();
@@ -112,7 +112,7 @@ class TransferReceiveMatchingTest extends TestCase
         $this->assertEquals($source->id, $item->product_id);
 
         $ledger = StockLedgerEntry::where('reference_type', 'STOCK_TRANSFER')
-            ->where('reference_id', 'TRF-T9-1')
+            ->where('reference_id', $transfer->transfer_number)
             ->where('store_id', $this->storeA->id)
             ->first();
         $this->assertNotNull($ledger, 'TRANSFER_OUT ledger row missing in source store');
@@ -141,7 +141,7 @@ class TransferReceiveMatchingTest extends TestCase
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 5]],
         ])->assertCreated();
 
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-2')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($transfer)->assertOk();
 
@@ -158,7 +158,7 @@ class TransferReceiveMatchingTest extends TestCase
         $this->assertEquals(25.50, (float) $destBatch->mrp);
 
         $ledger = StockLedgerEntry::where('reference_type', 'STOCK_TRANSFER')
-            ->where('reference_id', 'TRF-T9-2')
+            ->where('reference_id', $transfer->transfer_number)
             ->where('store_id', $this->storeB->id)
             ->first();
         $this->assertNotNull($ledger, 'TRANSFER_IN ledger row missing in destination store');
@@ -193,7 +193,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-3',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 2]],
         ])->assertCreated();
-        $first = StockTransfer::where('transfer_number', 'TRF-T9-3')->first();
+        $first = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($first, [
             'lines' => [
@@ -215,7 +215,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-4',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B2', 'qty' => 3]],
         ])->assertCreated();
-        $second = StockTransfer::where('transfer_number', 'TRF-T9-4')->first();
+        $second = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($second)->assertOk();
 
@@ -240,7 +240,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-5',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 5]],
         ])->assertCreated();
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-5')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($transfer, ['auto_create' => true])->assertOk();
 
@@ -251,7 +251,7 @@ class TransferReceiveMatchingTest extends TestCase
         $this->assertNotSame($source->id, $created->id);
         $this->assertEquals(5, (float) $created->current_stock);
 
-        $ledger = StockLedgerEntry::where('reference_id', 'TRF-T9-5')
+        $ledger = StockLedgerEntry::where('reference_id', $transfer->transfer_number)
             ->where('store_id', $this->storeB->id)
             ->first();
         $this->assertNotNull($ledger);
@@ -273,7 +273,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-6',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 5]],
         ])->assertCreated();
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-6')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($transfer)->assertStatus(422);
 
@@ -302,7 +302,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-7',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 2]],
         ])->assertCreated();
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-7')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->receive($transfer)->assertOk();
         $this->receive($transfer)->assertStatus(422);
@@ -322,7 +322,7 @@ class TransferReceiveMatchingTest extends TestCase
             'transfer_no' => 'TRF-T9-8',
             'lines' => [['product_id' => $source->id, 'batch_no' => 'B1', 'qty' => 4]],
         ])->assertCreated();
-        $transfer = StockTransfer::where('transfer_number', 'TRF-T9-8')->first();
+        $transfer = StockTransfer::orderByDesc('id')->firstOrFail();
 
         $this->actingAs($this->superAdmin, 'sanctum')
             ->withHeaders(['X-Store-Id' => (string) $this->storeA->id])
@@ -335,7 +335,7 @@ class TransferReceiveMatchingTest extends TestCase
         $this->assertEquals(10, (float) $source->current_stock);
         $this->assertSame('cancelled', $transfer->fresh()->status);
 
-        $cancelLedger = StockLedgerEntry::where('reference_id', 'TRF-T9-8')
+        $cancelLedger = StockLedgerEntry::where('reference_id', $transfer->transfer_number)
             ->where('store_id', $this->storeA->id)
             ->where('event_type', 'TRANSFER_CANCEL')
             ->first();
@@ -470,6 +470,6 @@ class TransferReceiveMatchingTest extends TestCase
             ],
         ])->assertStatus(422);
 
-        $this->assertSame(0, StockTransfer::where('transfer_number', 'TRF-T9-FGN')->count());
+        $this->assertSame(0, StockTransfer::count());
     }
 }

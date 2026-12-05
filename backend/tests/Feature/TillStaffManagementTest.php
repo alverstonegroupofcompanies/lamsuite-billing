@@ -255,7 +255,7 @@ class TillStaffManagementTest extends TestCase
             ->assertOk();
     }
 
-    public function test_a_locked_counter_loses_staff_management_with_it(): void
+    public function test_a_locked_counter_keeps_staff_reads_and_loses_management(): void
     {
         Sanctum::actingAs($this->owner);
         $this->withHeaders(['X-Store-Id' => (string) $this->store->id])
@@ -265,7 +265,12 @@ class TillStaffManagementTest extends TestCase
 
         $this->withHeaders($this->counterHeaders())
             ->getJson('/api/till/staff')
-            ->assertStatus(403);
+            ->assertOk();
+
+        $this->withHeaders($this->counterHeaders())
+            ->postJson('/api/till/staff', $this->newStaff('locked@test.in'))
+            ->assertStatus(403)
+            ->assertJsonPath('error', 'COUNTER_LOCKED');
     }
 
     public function test_the_audit_trail_names_the_counter_and_carries_no_email_or_secret(): void

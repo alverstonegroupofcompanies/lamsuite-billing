@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import {
   partiesStore,
   isValidGstin,
@@ -13,6 +13,10 @@ describe("PartiesStore & Statutory Validators (MST-003, MST-004, MST-005)", () =
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe("Indian Statutory Format Validators", () => {
@@ -138,6 +142,18 @@ describe("PartiesStore & Statutory Validators (MST-003, MST-004, MST-005)", () =
     });
 
     it("creates new customer with quickCreateCustomer and prevents phone duplicate", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: any, init: any) => {
+          const body = JSON.parse(String(init?.body ?? "{}"));
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({ id: 501, name: body.name, phone: body.phone, gstin: body.gstin }),
+          };
+        }),
+      );
+
       const newCust = await partiesStore.quickCreateCustomer({
         name: "Anoop Varma",
         phone: "9895001122",

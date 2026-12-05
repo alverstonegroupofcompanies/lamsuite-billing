@@ -1,14 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 
-const mocks = vi.hoisted(() => ({
-  enqueue: vi.fn(),
-}));
-
-vi.mock("../sync/syncQueueService", () => ({
-  syncQueueService: { enqueue: mocks.enqueue },
-}));
-
 vi.mock("../../config/env", () => ({
   getResolvedApiBaseUrl: () => "http://api.test",
 }));
@@ -31,7 +23,6 @@ describe("partiesStore.quickCreateCustomer — party state (MST-01)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    mocks.enqueue.mockResolvedValue(undefined);
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ customer: { id: "server_1" } }),

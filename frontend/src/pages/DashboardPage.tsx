@@ -24,7 +24,6 @@ import {
   PauseCircle,
 } from "lucide-react";
 import { dashboardMetricsService, type DashboardMetricsResult } from "../lib/dashboard/dashboardMetricsService";
-import { operatorAuthService } from "../lib/auth/operatorAuthService";
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -37,9 +36,6 @@ export const DashboardPage: React.FC = () => {
 
   const [metrics, setMetrics] = useState<DashboardMetricsResult | null>(null);
 
-  const currentUser = operatorAuthService.getSession()?.user;
-  const userRole = currentUser?.role || "admin";
-  const canViewFinancials = userRole === "admin" || userRole === "manager" || userRole === "pharmacist";
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -235,7 +231,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <p className="mt-2 text-[30px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">
-              {canViewFinancials ? formatMoney(metrics?.netSales || 0) : "••••••"}
+              {formatMoney(metrics?.netSales || 0)}
             </p>
             <div className="mt-1 flex items-center justify-between text-xs">
               {metrics?.salesDeltaPercent !== null ? (
@@ -273,7 +269,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <p className="mt-2 text-[30px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">{metrics?.billsIssuedCount || 0}</p>
             <p className="text-xs text-[var(--color-text-muted)] mt-1 font-medium">
-              Average ticket <span className="font-mono font-bold text-[var(--color-text)]">{canViewFinancials ? formatMoney(metrics?.averageTicket || 0) : "••••"}</span>
+              Average ticket <span className="font-mono font-bold text-[var(--color-text)]">{formatMoney(metrics?.averageTicket || 0)}</span>
             </p>
           </div>
 
@@ -286,9 +282,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <p className="mt-2 text-[26px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">
-              {canViewFinancials
-                ? `${formatCompact(metrics?.payments.digitalTotal || 0)} / ${formatCompact(metrics?.payments.cash || 0)}`
-                : "••••"}
+              {`${formatCompact(metrics?.payments.digitalTotal || 0)} / ${formatCompact(metrics?.payments.cash || 0)}`}
             </p>
             <div className="mt-1 flex items-center justify-between text-xs text-[var(--color-text-muted)]">
               <span className="font-medium font-mono">{metrics?.payments.digitalPercent || 0}% Digital Collections</span>

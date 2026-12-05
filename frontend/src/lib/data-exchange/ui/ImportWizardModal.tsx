@@ -15,7 +15,6 @@ import {
   Save,
   Check,
   RotateCcw,
-  RefreshCw,
   FolderOpen,
   Loader2,
 } from "lucide-react";
@@ -30,9 +29,8 @@ import type {
 import { universalDataParser, type ParseResult } from "../engine/parser";
 import { columnMapper, BUILTIN_SOURCE_PRESETS } from "../engine/columnMapper";
 import { dataValidator } from "../engine/validator";
+import { BULK_IMPORT_REFUSAL } from "../engine/transactionalImporter";
 import { templateGenerator } from "../engine/templateGenerator";
-import { transactionalImporter } from "../engine/transactionalImporter";
-import { nonBlockingChunkRunner, type WorkerProgressEvent } from "../engine/importWorker";
 import { EditablePreviewGrid } from "./EditablePreviewGrid";
 import { sqliteStorage } from "../../db/sqliteStorage";
 import { useModalEscape } from "../../ui/modalEscapeManager";
@@ -41,16 +39,14 @@ interface ImportWizardModalProps {
   isOpen: boolean;
   initialEntityId?: string;
   onClose: () => void;
-  onSuccess?: () => void;
 }
 
-type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
   isOpen,
   initialEntityId = "items",
   onClose,
-  onSuccess,
 }) => {
   useModalEscape(isOpen, onClose);
 
@@ -78,8 +74,6 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
 
   // Progress & Execution state
   const [isProcessing, setIsProcessing] = useState(false);
-  const [progress, setProgress] = useState<WorkerProgressEvent | null>(null);
-  const [importResult, setImportResult] = useState<any | null>(null);
   const [downloadingFormat, setDownloadingFormat] = useState<"csv" | "excel" | null>(null);
   const [templateNotification, setTemplateNotification] = useState<{
     message: string;
@@ -94,7 +88,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        if (currentStep < 8 && !isProcessing) {
+        if (currentStep < 7 && !isProcessing) {
           handleNextStep();
         }
       }
@@ -239,55 +233,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
     );
   };
 
-  // STEP 8: Execute Import
-  const handleCommitImport = async () => {
-    setIsProcessing(true);
-    setCurrentStep(8);
-    setProgress({
-      processed: 0,
-      total: previewRows.length,
-      percentage: 0,
-      rowsPerSecond: 0,
-      stage: "importing",
-    });
-
-    const actionMap = new Map<number, RowAction>();
-    previewRows.forEach((r) => actionMap.set(r.rowNumber, r.action));
-
-    try {
-      const result = await transactionalImporter.executeImport({
-        entityDef,
-        fileName,
-        rows: previewRows.map((r) => r.data),
-        rowActions: actionMap,
-        actionPolicy,
-        onProgress: (p) => {
-          setProgress({
-            processed: p.current,
-            total: p.total,
-            percentage: p.percent,
-            rowsPerSecond: 0,
-            stage: "importing",
-          });
-        },
-        shouldCancel: () => nonBlockingChunkRunner.cancelled,
-      });
-
-      setImportResult(result);
-    } catch (err: any) {
-      alert(`Import transaction aborted: ${err?.message || err}`);
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleModalClose = () => {
-    if (importResult && onSuccess) {
-      onSuccess();
-    } else {
-      onClose();
-    }
-  };
+  const handleModalClose = () => onClose();
 
   const handleDownloadTemplate = async (format: "csv" | "excel") => {
     setDownloadingFormat(format);
@@ -362,7 +308,6 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
     else if (currentStep === 4) preparePreviewAndValidate();
     else if (currentStep === 5) setCurrentStep(6);
     else if (currentStep === 6) setCurrentStep(7);
-    else if (currentStep === 7) handleCommitImport();
   };
 
   const handlePrevStep = () => {
@@ -382,11 +327,11 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-800">Import Wizard: {entityDef.label}</h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                  Step {currentStep} of 8
+                  Step {currentStep} of 7
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium">
-                Universal offline-first spreadsheet importer with atomic rollback
+                Reads a spreadsheet, maps its columns and reports what it found — the store server files the rows
               </p>
             </div>
           </div>
@@ -408,7 +353,6 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             { s: 5, label: "5. Preview" },
             { s: 6, label: "6. Dry Run" },
             { s: 7, label: "7. Policy" },
-            { s: 8, label: "8. Commit" },
           ].map((item) => (
             <div
               key={item.s}
@@ -779,7 +723,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             </div>
           )}
 
-          {/* STEP 7: Conflict Resolution Policy */}
+          {/* STEP 7: Action policy for the server-side batch */}
           {currentStep === 7 && (
             <div className="space-y-4">
               <div>
@@ -787,6 +731,33 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                 <p className="text-xs text-slate-500">
                   Choose how existing duplicate items and missing master records should be resolved.
                 </p>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-amber-900">
+                      This till reviews the file — the store server runs the import.
+                    </div>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      {BULK_IMPORT_REFUSAL} Pick the policy above, note what the dry run found, and repeat the import
+                      there with this same file.
+                    </p>
+                    {dryRunSummary && dryRunSummary.missingMasters.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {dryRunSummary.missingMasters.map((mm) => (
+                          <span
+                            key={mm.entityId}
+                            className="px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-900 font-semibold text-[11px]"
+                          >
+                            Needs {mm.entityId}: {mm.values.join(", ")}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -861,96 +832,6 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             </div>
           )}
 
-          {/* STEP 8: Execution & Result Progress */}
-          {currentStep === 8 && (
-            <div className="space-y-5 text-center py-6">
-              {isProcessing ? (
-                <div className="space-y-4 max-w-md mx-auto">
-                  <div className="p-4 rounded-full bg-blue-100 text-blue-600 inline-block animate-pulse">
-                    <RefreshCw className="h-8 w-8 animate-spin" />
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-800">Processing Batch Import...</h4>
-                  <div className="w-full bg-slate-200 rounded-full h-3 overflow-hidden">
-                    <div
-                      className="bg-blue-600 h-3 rounded-full transition-all duration-300"
-                      style={{ width: `${progress?.percentage || 0}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-xs text-slate-500 font-mono">
-                    <span>
-                      {progress?.processed || 0} of {progress?.total || 0} records
-                    </span>
-                    <span>{progress?.percentage || 0}%</span>
-                  </div>
-                  <button
-                    onClick={() => nonBlockingChunkRunner.cancel()}
-                    className="text-xs text-rose-600 hover:underline font-semibold"
-                  >
-                    Cancel Import
-                  </button>
-                </div>
-              ) : importResult ? (
-                <div className="space-y-4 max-w-md mx-auto">
-                  <div className="p-4 rounded-full bg-emerald-100 text-emerald-600 inline-block">
-                    <CheckCircle2 className="h-10 w-10" />
-                  </div>
-                  <div>
-                    <h4 className="text-base font-bold text-slate-800">Import Completed Successfully!</h4>
-                    <p className="text-xs text-slate-500 mt-1">
-                      All valid {entityDef.label.toLowerCase()} records have been committed to the database.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Created</div>
-                      <div className="text-lg font-bold text-emerald-600">{importResult.createdCount}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Updated</div>
-                      <div className="text-lg font-bold text-blue-600">{importResult.updatedCount}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Skipped</div>
-                      <div className="text-lg font-bold text-slate-600">{importResult.skippedCount}</div>
-                    </div>
-                  </div>
-                  {actionPolicy === "create_missing_masters" &&
-                    dryRunSummary &&
-                    dryRunSummary.missingMasters.length > 0 && (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-left text-xs text-emerald-800">
-                        <div className="font-bold mb-1 flex items-center gap-1.5">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                          <span>Referenced Masters Auto-Created:</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 mt-1">
-                          {dryRunSummary.missingMasters.map((mm) => (
-                            <span
-                              key={mm.entityId}
-                              className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-900 font-semibold text-[11px]"
-                            >
-                              {mm.entityId}: {mm.values.join(", ")}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  <div className="text-xs text-slate-500">
-                    Execution time: {importResult.executionTimeMs}ms · Batch Token:{" "}
-                    <span className="font-mono text-slate-700">{importResult.batchId}</span>
-                  </div>
-                  <div className="pt-2">
-                    <button
-                      onClick={handleModalClose}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-6 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
-                    >
-                      <Check className="h-4 w-4" />
-                      <span>Done & Close</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          )}
         </div>
 
         {/* Wizard Footer Controls */}
@@ -970,13 +851,9 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           <div className="flex gap-2">
             <button
               onClick={handleModalClose}
-              className={`rounded-lg px-4 py-1.5 text-xs font-semibold ${
-                currentStep === 8 && !isProcessing
-                  ? "bg-emerald-600 text-white hover:bg-emerald-700 font-bold"
-                  : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-              }`}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
-              {currentStep === 8 && !isProcessing ? "Done & Close" : "Cancel"}
+              Cancel
             </button>
 
             {currentStep < 7 && (
@@ -992,12 +869,11 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
 
             {currentStep === 7 && (
               <button
-                onClick={handleCommitImport}
-                disabled={isProcessing}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                onClick={handleModalClose}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>Execute Import Batch</span>
+                <span>Finish Review</span>
               </button>
             )}
           </div>

@@ -124,10 +124,15 @@ class SyncController
     }
 
     /**
-     * CNT-014 — the number a synced document is filed under. A counter issues
-     * its own numbers: a temporary or foreign number is replaced, a number the
-     * counter leased is adopted, and a document that already has a real number
-     * in the server's book keeps it, so a queue retry cannot rename or fork it.
+     * CNT-014 / DOC-001 — the number a synced document is filed under. The store's
+     * series owns the numbers now: a temporary mark the till wrote in the dark is
+     * replaced with the store's next number, and a document the server already
+     * holds keeps what it was filed under, so a queue retry cannot rename a
+     * printed bill. A real number another document already answers to is replaced
+     * too, so the intake cannot fork the series.
+     *
+     * @param string|null $documentDate the document's own date, which decides the
+     *                                  financial year the number is drawn from
      */
     private function numberDocument(
         int $storeId,
@@ -136,6 +141,7 @@ class SyncController
         ?Counter $counter,
         ?string $stored = null,
         ?string $externalId = null,
+        ?string $documentDate = null,
     ): ?string {
         $docType = $counter ? CounterSequenceService::forModuleKey($moduleKey) : null;
 
@@ -143,19 +149,105 @@ class SyncController
             return $incoming;
         }
 
-        $resolved = app(CounterSequenceService::class)->resolve($counter, $docType, $incoming, $stored);
+        $candidate = $stored !== null && $stored !== '' && !CounterSequenceService::isTemporary($stored)
+            ? $stored
+            : (is_string($incoming) ? trim($incoming) : null);
 
-        if ($resolved['replaced_from'] !== null) {
+        if ($candidate !== null && $candidate !== ''
+            && !CounterSequenceService::isTemporary($candidate)
+            && !$this->numberAlreadyFiled($storeId, $docType, $candidate, $externalId)) {
+            return $candidate;
+        }
+
+        $number = $this->reserveStoreNumber($storeId, $docType, $documentDate ?? now()->toDateString());
+
+        if ($candidate !== null && $candidate !== '') {
             $this->renumberings[] = [
                 'external_id' => $externalId,
-                'from' => $resolved['replaced_from'],
-                'to' => $resolved['number'],
+                'from' => $candidate,
+                'to' => $number,
                 'doc_type' => $docType,
                 'counter_id' => (int) $counter->id,
             ];
         }
 
-        return $resolved['number'];
+        return $number;
+    }
+
+    /**
+     * The store's next number for a document that arrived without one. The
+     * reservation is its own transaction when the intake is not already inside
+     * one; the registry row is linked to the document once it is saved.
+     */
+    private function reserveStoreNumber(int $storeId, string $docType, string $documentDate): string
+    {
+        $allocator = app(\App\Services\DocumentNumbering\NumberAllocator::class);
+        $type = \App\Services\DocumentNumbering\DocumentTypes::normalize($docType) ?? $docType;
+
+        $reserve = fn () => $allocator->reserve($storeId, $type, $documentDate);
+
+        return DB::transactionLevel() >= 1
+            ? $reserve()->number
+            : DB::transaction($reserve)->number;
+    }
+
+    /** Link the number registry to the document filed under it (DOC-009). */
+    private function attachFiledNumber(int $storeId, ?string $number, string $documentTable, int $documentId): void
+    {
+        if ($number === null || $number === '' || $documentId <= 0) {
+            return;
+        }
+
+        DB::table('document_numbers')
+            ->where('store_id', $storeId)
+            ->where('number', $number)
+            ->where(fn ($q) => $q->where('document_id', 0)->orWhere('document_table', 'pending'))
+            ->update([
+                'document_table' => $documentTable,
+                'document_id' => $documentId,
+                'updated_at' => now(),
+            ]);
+    }
+
+    /**
+     * Whether a number the intake received belongs to a document other than the
+     * one being pushed. The same document re-pushed from a till's leftover queue
+     * keeps its name; a number another bill, or the registry, already answers to
+     * is replaced so the intake cannot fork the series.
+     */
+    private function numberAlreadyFiled(int $storeId, string $docType, string $number, ?string $externalId = null): bool
+    {
+        $type = \App\Services\DocumentNumbering\DocumentTypes::normalize($docType) ?? $docType;
+
+        $probe = match ($type) {
+            \App\Services\DocumentNumbering\DocumentTypes::SALES_INVOICE,
+            \App\Services\DocumentNumbering\DocumentTypes::SALES_RETURN,
+            \App\Services\DocumentNumbering\DocumentTypes::QUOTATION => ['invoices', 'invoice_number', 'store_id', 'external_id'],
+            \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_BILL,
+            \App\Services\DocumentNumbering\DocumentTypes::PURCHASE_RETURN => ['purchases', 'invoice_number', 'store_id', 'external_id'],
+            \App\Services\DocumentNumbering\DocumentTypes::STOCK_TRANSFER => ['stock_transfers', 'transfer_number', 'from_store_id', null],
+            default => null,
+        };
+
+        if ($probe === null) {
+            return DB::table('document_numbers')->where('store_id', $storeId)->where('number', $number)->exists();
+        }
+
+        [$table, $column, $storeColumn, $identity] = $probe;
+
+        $held = DB::table($table)->where($storeColumn, $storeId)->where($column, $number);
+
+        if ($identity === null) {
+            return $held->exists();
+        }
+
+        $row = $held->first([$identity]);
+
+        if ($row !== null) {
+            return !($externalId !== null && $row->{$identity} === $externalId);
+        }
+
+        return DB::table('document_numbers')->where('store_id', $storeId)->where('number', $number)->exists();
     }
 
     /**
@@ -372,7 +464,7 @@ class SyncController
         ], $statusCode);
     }
 
-    private function upsertSingleInvoice(Request $request, array $inv): Invoice
+    public function upsertSingleInvoice(Request $request, array $inv): Invoice
     {
         $externalId = $inv['external_id'] ?? $inv['id'] ?? $inv['idempotency_key'] ?? null;
         if (!$externalId && !empty($inv['invoice_number'])) {
@@ -607,9 +699,9 @@ class SyncController
         );
         $counterId = $counter?->id ?? $invoice?->counter_id;
 
-        // CNT-014: the counter owns the number. A bill that worked in the dark is
-        // filed under its own series, never under the number the till wrote while
-        // it could not reach the server.
+        // DOC-001: a bill that worked in the dark is filed under the store's own
+        // series, never under the number the till wrote while it could not reach
+        // the server.
         $documentModuleKey = $inv['module_key']
             ?? ($this->syncedDocumentStockDirection($inv) > 0 ? 'credit_note' : 'invoice');
         $invoiceNumber = $this->numberDocument(
@@ -619,6 +711,7 @@ class SyncController
             $counter,
             $invoice?->invoice_number,
             $externalId,
+            $invoiceDate,
         ) ?? ('INV-' . time());
 
         $previousGrandTotal = $invoice ? (float) $invoice->grand_total : null;
@@ -775,6 +868,8 @@ class SyncController
             $invoiceData['external_id'] = $externalId;
             $invoice = Invoice::create($invoiceData);
         }
+
+        $this->attachFiledNumber($storeId, $invoiceNumber, 'invoices', (int) $invoice->id);
 
         // Upsert invoice line items if present
         if (!empty($inv['items']) && is_array($inv['items'])) {            // Delete previous synced items to maintain idempotent consistency
@@ -1242,93 +1337,12 @@ class SyncController
      */
     private function reverseOriginalCharges(int $storeId, Invoice $original, ?Invoice $current, array $totals): array
     {
-        $original->loadMissing('charges');
-
-        $charges = $original->charges
-            ->filter(fn ($charge) => !(bool) $charge->include_in_assessable && abs((float) $charge->total_amount) >= 0.005)
-            ->values();
-        if ($charges->isEmpty()) {
-            return [[], []];
-        }
-
-        $originalTaxable = (float) $original->taxable_subtotal;
-        if ($originalTaxable <= 0) {
-            $originalTaxable = (float) $original->items()->sum('taxable_amount');
-        }
-        $returned = (float) ($totals['taxable_subtotal'] ?? 0);
-        if ($originalTaxable <= 0 || $returned <= 0) {
-            return [[], []];
-        }
-
-        $share = min(1.0, $returned / $originalTaxable);
-
-        // What prior notes already credited for this bill, per ledger.
-        $prior = \App\Models\InvoiceCharge::where('store_id', $storeId)
-            ->where('source', 'return_reversal')
-            ->where('note', 'orig:' . $original->id)
-            ->when($current, fn ($q) => $q->where('invoice_id', '!=', $current->id))
-            ->get()
-            ->groupBy('head_code')
-            ->map(fn ($rows) => (float) $rows->sum('amount'));
-
-        $resolved = [];
-        $calculated = [];
-
-        foreach ($charges as $charge) {
-            $already = (float) ($prior[$charge->head_code] ?? 0);
-            $remaining = (float) $charge->amount + $already;
-            if ($remaining <= 0.005) {
-                continue;
-            }
-
-            $amount = round(-1 * min($remaining, (float) $charge->amount * $share), 2);
-            if (abs($amount) < 0.005) {
-                continue;
-            }
-
-            $factor = $amount / (float) $charge->amount;
-            $cgst = round((float) $charge->cgst_amount * $factor, 2);
-            $sgst = round((float) $charge->sgst_amount * $factor, 2);
-            $igst = round((float) $charge->igst_amount * $factor, 2);
-            $cess = round((float) $charge->cess_amount * $factor, 2);
-            $taxable = round((float) $charge->taxable_amount * $factor, 2);
-
-            $resolved[] = [
-                'charge_id' => 'REV' . (count($resolved) + 1),
-                'external_id' => null,
-                'seq' => count($resolved) + 1,
-                'head_code' => $charge->head_code,
-                'head_name' => $charge->head_name,
-                'note' => 'orig:' . $original->id,
-                'sac_code' => $charge->sac_code,
-                'amount' => $amount,
-                'gst_percent' => (float) $charge->gst_percent,
-                'cess_percent' => 0,
-                'treatment' => 'add_to_cost',
-                'spread_method' => 'value',
-                'include_in_assessable' => false,
-                'place_of_supply' => $original->place_of_supply,
-                'source' => 'return_reversal',
-            ];
-
-            $calculated[] = [
-                'allocations' => [],
-                'spread_method' => 'value',
-                'spread_basis_used' => 'value',
-                'include_in_assessable' => false,
-                'sac_code' => $charge->sac_code,
-                'amount' => $amount,
-                'gst_rate' => (float) $charge->gst_percent,
-                'taxable_amount' => $taxable,
-                'cgst_amount' => $cgst,
-                'sgst_amount' => $sgst,
-                'igst_amount' => $igst,
-                'cess_amount' => $cess,
-                'total_amount' => round($taxable + $cgst + $sgst + $igst + $cess, 2),
-            ];
-        }
-
-        return [$resolved, $calculated];
+        return app(\App\Services\Sales\SalesChargeReversalService::class)->calculate(
+            $storeId,
+            $original,
+            $current,
+            (float) ($totals['taxable_subtotal'] ?? 0)
+        );
     }
 
     /** The invoice a synced credit note says it credits, if this store holds it. */
@@ -2117,7 +2131,7 @@ class SyncController
         ]);
     }
 
-    private function upsertSinglePurchase(Request $request, array $pur): Purchase
+    public function upsertSinglePurchase(Request $request, array $pur): Purchase
     {
         // Header, lines, stock, charges and the supplier's share of the bill are one write.
         // A rejected charge or an over-return must leave the store exactly as it was (PUR-07).
@@ -2183,8 +2197,8 @@ class SyncController
         $grandTotalBefore = $existedBefore ? (float) $purchase->grand_total : 0.0;
         $status = $pur['status'] ?? ($purchase->status ?? ($isReturn ? 'completed' : 'received'));
 
-        // CNT-014: a bill the till numbered while it could not reach the server is filed under the
-        // counter's own series before a single line of it is written. A row the store already holds
+        // DOC-001: a bill the till numbered while it could not reach the server is filed under the
+        // store's own series before a single line of it is written. A row the store already holds
         // keeps the number it was first filed under, so a re-push cannot rename an inward bill that
         // returns, payments and the GST reports already point at.
         if (!$purchase->exists && CounterSequenceService::isTemporary($invoiceNumber)) {
@@ -2194,6 +2208,7 @@ class SyncController
                 $invoiceNumber,
                 $documentCounter,
                 externalId: $externalId,
+                documentDate: $invoiceDate,
             );
 
             if ($issued !== null && $issued !== $invoiceNumber) {
@@ -2309,6 +2324,8 @@ class SyncController
         // and the service agree on the same key.
         $purchase->setAttribute('bill_key', $posting->billKeyFor($purchase));
         $purchase->save();
+
+        $this->attachFiledNumber($storeId, $invoiceNumber, 'purchases', (int) $purchase->id);
 
         $headerChanged = $existedBefore && $purchase->wasChanged([
             'supplier_id', 'supplier_name', 'supplier_gstin', 'invoice_date',
@@ -3086,7 +3103,7 @@ class SyncController
         $transferNumber = $transfer['transfer_no'] ?? $transfer['transfer_number'] ?? ('TRF-' . time());
         $existing = StockTransfer::where('transfer_number', $transferNumber)->first();
 
-        // CNT-014: the counter issues the number for a transfer made in the dark; a transfer the
+        // DOC-001: the store's series numbers a transfer made in the dark; a transfer the
         // server already holds keeps the number it was received under.
         if ($existing === null && CounterSequenceService::isTemporary($transferNumber)) {
             $issued = $this->numberDocument(
@@ -3116,6 +3133,8 @@ class SyncController
                 'created_by' => $request->user()?->id ?? $existing?->created_by,
             ]
         );
+
+        $this->attachFiledNumber($storeId, $transferNumber, 'stock_transfers', (int) $stkTransfer->id);
 
         // A received/cancelled transfer is closed — a late re-push must not
         // rewrite its lines or re-apply stock effects.

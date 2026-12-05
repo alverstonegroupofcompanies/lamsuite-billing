@@ -3,7 +3,6 @@ import { storeRegistryService, STORE_PRESET_COLORS } from "./storeRegistryServic
 import { storeDeviceService, type StoreDeviceProfile } from "./storeDeviceService";
 import { staffAuthService } from "./staffAuthService";
 import { posCartService } from "../billing/posCartService";
-import { staffCryptoService } from "./staffCryptoService";
 import { sqliteStorage } from "../db/sqliteStorage";
 
 describe("IAM Complete Architecture: Multi-Store Switcher & Offline Auth", () => {
@@ -115,14 +114,15 @@ describe("IAM Complete Architecture: Multi-Store Switcher & Offline Auth", () =>
     expect(forced.id).toBe("store_calicut");
   });
 
-  it("authenticates staff member with salted PIN hash locally during offline fallback", async () => {
+  it("refuses a sign-in the store server could not check, even with a cached hash", async () => {
     const activeStore = "store_palakkad";
     await storeRegistryService.switchActiveStore(activeStore, true);
 
     const pin = "7890";
-    const pinHash = await staffCryptoService.hashPin(pin);
     const userId = "usr_tester_offline";
 
+    // A mirror row an older build left behind, hash included. ONL-008 says it
+    // answers nothing: the till has no credential check of its own any more.
     await sqliteStorage.insertRecord("staff_users", userId, {
       id: userId,
       store_id: activeStore,
@@ -130,7 +130,7 @@ describe("IAM Complete Architecture: Multi-Store Switcher & Offline Auth", () =>
       full_name: "Offline Operator",
       role: "cashier",
       password_hash: "mock_hash",
-      pin_hash: pinHash,
+      pin_hash: "$2y$10$mockpinhashmockpinhashmockpinhashmockpinhashmockpinha",
       is_active: 1,
       must_change_password: 0,
       biometric_registered: 0,
@@ -141,17 +141,9 @@ describe("IAM Complete Architecture: Multi-Store Switcher & Offline Auth", () =>
       updated_at: Date.now(),
     });
 
-    // Valid PIN succeeds
     const res = await staffAuthService.authenticateWithPin("tester_offline", pin);
-    expect(res.success).toBe(true);
-    expect(res.user?.username).toBe("tester_offline");
-
-    const session = staffAuthService.getCurrentSession();
-    expect(session).not.toBeNull();
-    expect(session?.user.username).toBe("tester_offline");
-
-    // Invalid PIN fails and records attempt
-    const failRes = await staffAuthService.authenticateWithPin("tester_offline", "0000");
-    expect(failRes.success).toBe(false);
-  });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/no connection to the store server/i);
+    expect(staffAuthService.getCurrentSession()).toBeNull();
+});
 });

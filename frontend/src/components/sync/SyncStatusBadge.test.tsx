@@ -4,26 +4,32 @@ import { SyncStatusStore } from "../../lib/sync/syncStatusStore";
 import { SyncStatusBadge } from "./SyncStatusBadge";
 
 describe("Sync status badge (SYNC-110 / T6.3)", () => {
-  it("shows the unsent count instead of claiming Synced", () => {
+  it("says Syncing while a pull is in flight, never Synced", () => {
     const store = new SyncStatusStore();
-    store.queue(3, false);
+    store.pulled(["product"]);
+    store.running(true);
     render(<SyncStatusBadge store={store} />);
 
-    expect(screen.getByText("Waiting to send")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("Syncing...")).toBeTruthy();
     expect(screen.queryByText("Synced")).toBeNull();
+  });
+
+  it("has no send-queue state to show", () => {
+    render(<SyncStatusBadge store={new SyncStatusStore()} />);
+
+    expect(screen.queryByText(/waiting to send/i)).toBeNull();
   });
 
   it("is Out of date when a run failed, with the reason in the tooltip", () => {
     const store = new SyncStatusStore();
     store.pulled(["product"]);
-    store.failed("push", "HTTP 500");
+    store.failed("masters", "HTTP 500");
 
     render(<SyncStatusBadge store={store} />);
 
     expect(screen.getByText("Out of date")).toBeTruthy();
     expect(screen.queryByText("Synced")).toBeNull();
-    expect((screen.getByRole("button") as HTMLButtonElement).title).toContain("push: HTTP 500");
+    expect((screen.getByRole("button") as HTMLButtonElement).title).toContain("masters: HTTP 500");
   });
 
   it("is Out of date when nothing has been pulled past the freshness window", () => {
@@ -39,7 +45,7 @@ describe("Sync status badge (SYNC-110 / T6.3)", () => {
     const onSync = vi.fn();
     const store = new SyncStatusStore();
     store.pulled(["product"]);
-    store.queue(2, false);
+    store.running(true);
     store.network(false);
 
     render(<SyncStatusBadge store={store} onSync={onSync} />);
@@ -49,7 +55,7 @@ describe("Sync status badge (SYNC-110 / T6.3)", () => {
     expect(onSync).not.toHaveBeenCalled();
   });
 
-  it("only says Synced once fresh, idle and empty, and click asks for a run", () => {
+  it("only says Synced once the last pull is fresh and idle, and click asks for a run", () => {
     const onSync = vi.fn();
     const store = new SyncStatusStore();
 

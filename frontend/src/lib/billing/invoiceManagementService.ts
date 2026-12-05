@@ -1,10 +1,12 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoiceCacheIdentity";
-import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { partiesStore } from "../masters/partiesStore";
-import { syncQueueService } from "../sync/syncQueueService";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { writeResolver, SaveInProgressError } from "../data/writeResolver";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
+import type { SaveOutcome, ServerDocument } from "../data/types";
 import type { PosCartLine } from "./posCartService";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
@@ -13,11 +15,10 @@ import {
   cacheServerInvoiceCharges,
   chargesFromPayload,
   invoiceChargePayload,
-  postInvoiceCharges,
   type ResolvedInvoiceCharge,
 } from "./invoiceCharges";
 import { companySettingsService } from "../settings/companySettingsService";
-import { addDaysToDateString, formatInStoreTZ, getStoreTimezone, storeToday } from "../dateTimeUtils";
+import { addDaysToDateString, formatInStoreTZ, getStoreTimezone, serverTimeToEpoch, storeToday } from "../dateTimeUtils";
 
 export interface InvoiceAuditEntry {
   timestamp: number;
@@ -205,6 +206,18 @@ function extractComplianceFields(raw: any): ComplianceFields {
     ewb_status_effective: raw?.ewb_status_effective ?? undefined,
     ewb_applicable: raw?.ewb_applicable ?? undefined,
   };
+}
+
+/**
+ * The name the server answers to for this bill: the row it filed, else the durable key this till
+ * minted for it, else the number it printed. A local-only id is the last resort, never the first.
+ */
+function serverInvoiceRef(invoice: InvoiceRecord): string {
+  const named = [invoice.server_id, invoice.external_id, invoice.invoice_number, invoice.id]
+    .map((value) => (value === undefined || value === null ? "" : String(value).trim()))
+    .find((value) => value !== "");
+
+  return named ?? "";
 }
 
 export class InvoiceManagementService {
@@ -721,14 +734,117 @@ export class InvoiceManagementService {
   }
 
   /**
-   * Save an edited invoice:
-   * 1. Reverses original stock deductions in ledger
-   * 2. Recalculates GST and totals with the store's tax profile
-   * 3. Replaces invoice items and applies the new stock deductions
-   * 4. Supersedes the collected tenders with the revised payable
-   * 5. Appends the revision to the audit log
-   * 6. Marks is_revised = 1 and rewrites the invoice row
-   * 7. Enqueues update to sync queue
+   * ONL-001 — one invoice command through the seam. A refusal is the server's answer and is
+   * shown as it reads; an unanswered write is recorded for Failed saves under the same key, so a
+   * retry asks about that bill instead of filing a second one.
+   */
+  private async runInvoiceCommand(
+    kind: "invoice.revise" | "invoice.cancel",
+    key: string,
+    payload: Record<string, unknown>
+  ): Promise<ServerDocument> {
+    let outcome: SaveOutcome;
+    try {
+      outcome = await writeResolver.run({ key, kind, payload });
+    } catch (error) {
+      if (error instanceof SaveInProgressError) {
+        throw new Error("This bill is already being saved. Wait for the server's answer.");
+      }
+      throw error;
+    }
+
+    if (outcome.status === "saved") return outcome.document;
+
+    if (outcome.status === "not_saved") {
+      const rule = parseBusinessRuleError(outcome.body ?? null);
+      throw new Error(rule ? formatBusinessRuleError(rule) : outcome.reason || "The server refused the bill.");
+    }
+
+    uncertainSavesStore.record({ key, kind, payload }, outcome);
+    throw new Error("The server never confirmed this bill. Do not save it again — retry it from Failed saves.");
+  }
+
+  /**
+   * The bill as the server filed it, written onto the one key this till holds for it. Stock is
+   * not recomputed here: the units the server moved reach the till with the server's own deltas.
+   */
+  private async mirrorInvoiceAnswer(
+    document: ServerDocument,
+    tillKey: string,
+    /** What only the till knows — its own edit trail. */
+    localOnly: Record<string, unknown> = {}
+  ): Promise<string> {
+    const raw = (document.raw ?? {}) as Record<string, any>;
+    const storeId = String(raw.store_id || storeRegistryService.getActiveStore()?.id || "1");
+
+    const identity = await canonicalizeInvoiceIdentity({
+      id: document.id,
+      external_id: raw.external_id ?? tillKey,
+      invoice_number: document.number ?? raw.invoice_number,
+      store_id: storeId,
+    });
+    const key = identity.canonicalKey || String(document.id ?? "") || tillKey;
+
+    await clearInvoiceChildren(key);
+    await sqliteStorage.insertRecord("invoices", key, {
+      ...raw,
+      id: key,
+      external_id: identity.external_id ?? raw.external_id ?? tillKey,
+      server_id: document.id,
+      store_id: storeId,
+      module_key: raw.module_key || "invoice",
+      invoice_number: document.number ?? raw.invoice_number,
+      invoice_date: String(raw.invoice_date ?? "").slice(0, 10),
+      customer_phone: raw.customer_phone || raw.customer?.phone || "",
+      created_at: serverTimeToEpoch(raw.created_at) || Date.now(),
+      updated_at: Date.now(),
+      sync_state: "synced",
+      ...localOnly,
+    });
+
+    if (Array.isArray(raw.items)) {
+      for (let idx = 0; idx < raw.items.length; idx++) {
+        const item = raw.items[idx];
+        const itemId = `item_${String(item?.id ?? `${key}_${idx}`)}`;
+        await sqliteStorage.insertRecord("invoice_items", itemId, {
+          ...item,
+          id: itemId,
+          invoice_id: key,
+          store_id: storeId,
+        });
+      }
+    }
+
+    // An empty list is an answer too: the ledger the revision removed has no row left.
+    if (Array.isArray(raw.charges)) {
+      await cacheServerInvoiceCharges(raw.charges, key, storeId);
+    }
+
+    if (Array.isArray(raw.payments)) {
+      for (let idx = 0; idx < raw.payments.length; idx++) {
+        const payment = raw.payments[idx];
+        const payId = String(payment?.id ?? `srv_pay_${key}_${idx}`);
+        await sqliteStorage.insertRecord("invoice_payments", payId, {
+          ...payment,
+          id: payId,
+          invoice_id: key,
+          store_id: storeId,
+          payment_mode: payment?.payment_mode || payment?.mode || "Cash",
+          amount: Number(payment?.amount) || 0,
+          status: payment?.status || "received",
+          created_at: serverTimeToEpoch(payment?.created_at) || Date.now(),
+          updated_at: Date.now(),
+        });
+      }
+    }
+
+    return key;
+  }
+
+  /**
+   * ONL-001 — revise a bill the till already filed. The till sends the lines, the income
+   * ledgers and the tender in front of the operator; the server re-prices them, moves only the
+   * stock that differs, keeps the number it issued, and the till caches that answer.
    */
   async saveInvoiceEdit(
     originalInvoiceId: string,
@@ -770,44 +886,8 @@ export class InvoiceManagementService {
 
     const now = Date.now();
 
-    // 1. REVERSE ORIGINAL STOCK
-    for (const orig of originalItems) {
-      const unitsPerPack = orig.units_per_pack || 1;
-      const baseUnits =
-        orig.qty * unitsPerPack +
-        (orig.loose_qty || 0) +
-        (orig.free_qty || 0) * unitsPerPack +
-        (orig.free_loose_qty || 0);
-
-      // Restore batch stock
-      const allBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-      const batch = allBatches.find(
-        (b) => b.product_id === orig.product_id && b.batch_no === orig.batch_no
-      );
-      if (batch) {
-        batch.stock_qty += baseUnits;
-        await productsStore.upsertBatch(batch);
-      }
-
-      // Record reverse stock transaction
-      const revTxId = `stk_rev_${now}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", revTxId, {
-        id: revTxId,
-        product_id: orig.product_id,
-        batch_id: batch?.id || "",
-        event_type: "INVOICE_EDIT_REVERSAL",
-        qty_delta: baseUnits,
-        reference_type: "INVOICE",
-        reference_id: originalInvoice.id,
-        notes: `Stock reversal for editing bill ${originalInvoice.invoice_number}`,
-        created_at: now,
-      });
-
-      // Delete old invoice_item record
-      await sqliteStorage.deleteRecord("invoice_items", orig.id);
-    }
-
-    // 2. CALCULATE NEW TOTALS
+    // The till prices the revision so the operator sees what it costs. The server re-prices the
+    // same lines and its figures are the ones filed.
     const billingLines: BillingLineInput[] = payload.lines.map((l) => ({
       qty: l.qty,
       loose_qty: l.loose_qty,
@@ -837,124 +917,67 @@ export class InvoiceManagementService {
       placeOfSupply: originalInvoice.place_of_supply ?? null,
     }, false, true, undefined, undefined, undefined, revisionCharges);
 
-    // 3. APPLY NEW ITEMS & DEDUCT NEW STOCK
-    const revisionItemIds: string[] = [];
-    for (const line of payload.lines) {
-      const lineItemId = `inv_item_${now}_${Math.random().toString(16).slice(2, 6)}`;
-      revisionItemIds.push(lineItemId);
-      await sqliteStorage.insertRecord("invoice_items", lineItemId, {
-        id: lineItemId,
-        invoice_id: originalInvoice.id,
-        product_id: line.product.id,
-        product_name: line.product.name,
-        hsn_code: line.product.hsn_sac_code || "",
-        batch_no: line.selectedBatch.batch_no,
-        expiry_date: line.selectedBatch.expiry_date,
-        qty: line.qty,
-        loose_qty: line.loose_qty,
-        free_qty: Math.max(0, Number(line.free_qty) || 0),
-        free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
-        units_per_pack: line.product.units_per_pack || 1,
-        unit_price: line.unit_price,
-        mrp: line.product.mrp,
-        discount_percent: line.discount_percent,
-        discount_amount: line.discount_amount,
-        gst_percent: line.product.gst_percent,
-        taxable_amount: line.calculated.taxable_amount,
-        tax_amount: line.calculated.total_tax,
-        cgst_amount: line.calculated.cgst_amount,
-        sgst_amount: line.calculated.sgst_amount,
-        igst_amount: line.calculated.igst_amount,
-        cess_amount: line.calculated.cess_amount ?? 0,
-        total_amount: line.calculated.total_amount,
-      });
+    // ONL-001: the revised lines, ledgers and tender are filed by the server. The line shape is
+    // the one a new bill posts, so the header can never be stored against lines with no split.
+    const items = payload.lines.map((line) => ({
+      product_id: line.product.id,
+      product_name: line.product.name,
+      hsn_code: line.product.hsn_sac_code || null,
+      batch_id: line.selectedBatch.id,
+      batch_no: line.selectedBatch.batch_no,
+      expiry_date: line.selectedBatch.expiry_date,
+      qty: line.qty,
+      loose_qty: line.loose_qty,
+      free_qty: Math.max(0, Number(line.free_qty) || 0),
+      free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
+      units_per_pack: line.product.units_per_pack,
+      unit_price: line.unit_price,
+      mrp: line.product.mrp,
+      discount_percent: line.discount_percent,
+      discount_amount: line.discount_amount,
+      gst_percent: line.product.gst_percent,
+      rate_basis: line.rate_basis,
+      taxable_amount: line.calculated.taxable_amount,
+      cgst_amount: line.calculated.cgst_amount,
+      sgst_amount: line.calculated.sgst_amount,
+      igst_amount: line.calculated.igst_amount,
+      cess_amount: line.calculated.cess_amount ?? 0,
+      tax_amount: line.calculated.total_tax,
+      total_amount: line.calculated.total_amount,
+    }));
 
-      // Deduct new stock
-      const upp = line.product.units_per_pack || 1;
-      const newBaseUnits =
-        line.qty * upp +
-        line.loose_qty +
-        Math.max(0, Number(line.free_qty) || 0) * upp +
-        Math.max(0, Number(line.free_loose_qty) || 0);
-      const allBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-      const batch = allBatches.find((b) => b.id === line.selectedBatch.id);
-      if (batch) {
-        batch.stock_qty = (batch.stock_qty || 0) - newBaseUnits;
-        await productsStore.upsertBatch(batch);
-      }
-
-      const newTxId = `stk_edit_${now}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", newTxId, {
-        id: newTxId,
-        product_id: line.product.id,
-        batch_id: line.selectedBatch.id,
-        event_type: "SALE",
-        qty_delta: -newBaseUnits,
-        reference_type: "INVOICE",
-        reference_id: originalInvoice.id,
-        notes: `Revised sale for bill ${originalInvoice.invoice_number}`,
-        created_at: now,
-      });
-    }
-
-    // Called even when the revision carries none: a charge the cashier removed has to leave
-    // no row behind, so the poster deletes what this revision did not send.
-    const itemIdsByLine: Record<string, string> = {};
-    revisionItemIds.forEach((id, idx) => {
-      itemIdsByLine[String(idx)] = id;
-    });
-    await postInvoiceCharges({
-      invoiceId: originalInvoice.id,
-      charges: revisionCharges,
-      result: totals as any,
-      itemIdsByLine,
-    });
-
-    // 4. RE-BOOK THE MONEY AGAINST THE REVISED PAYABLE
-    // The edit screen charges one payable in one mode, so the tenders collected under the old
-    // figures are superseded rather than left beside a header that no longer matches them.
-    const activeStoreId = String(originalInvoice.store_id || storeRegistryService.getActiveStore()?.id || "1");
-    const previousTenders = (
+    // The edit screen charges one payable in one mode, so the money the counter took under the
+    // old figures is superseded by the tender named here. Sending the charge list even when it is
+    // empty is what removes a ledger the cashier deleted.
+    const storedTenders = (
       await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => [])
-    ).filter((p) => String(p.invoice_id) === String(originalInvoice.id));
-    const collectedTenders = previousTenders.filter((p) => p.status !== "refunded");
+    ).filter((p) => String(p.invoice_id) === String(originalInvoice.id) && p.status !== "refunded");
     const tenderMode =
-      payload.paymentMode || collectedTenders[0]?.payment_mode || originalInvoice.payment_mode || "Cash";
+      payload.paymentMode || storedTenders[0]?.payment_mode || originalInvoice.payment_mode || "Cash";
 
-    for (const p of collectedTenders) {
-      await sqliteStorage.insertRecord("invoice_payments", p.id, {
-        ...p,
-        status: "refunded",
-        notes: (p.notes ? p.notes + " | " : "") + "Superseded by revised bill",
-        updated_at: now,
-      });
-    }
-
-    const revisedTenders: InvoicePaymentRecord[] = [];
-    if (totals.grand_total > 0) {
-      const tender: InvoicePaymentRecord = {
-        id: `pay_${now}_${Math.random().toString(16).slice(2, 6)}`,
-        invoice_id: originalInvoice.id,
-        store_id: activeStoreId,
-        counter_id: collectedTenders[0]?.counter_id,
-        counter_code: collectedTenders[0]?.counter_code,
+    const document = await this.runInvoiceCommand(
+      "invoice.revise",
+      `inv_edit_${originalInvoice.external_id || originalInvoice.id}_${now}`,
+      {
+        id: serverInvoiceRef(originalInvoice),
+        customer_name: payload.customerName || originalInvoice.customer_name,
+        customer_phone: payload.customerPhone || originalInvoice.customer_phone,
+        customer_gstin: payload.customerGstin ?? originalInvoice.customer_gstin ?? null,
         payment_mode: tenderMode,
-        amount: totals.grand_total,
-        status: "received",
-        notes: `Collected against revised bill ${originalInvoice.invoice_number}`,
-        received_by: collectedTenders[0]?.received_by,
-        created_at: now,
-        updated_at: now,
-      };
-      await sqliteStorage.insertRecord(
-        "invoice_payments",
-        tender.id,
-        tender as unknown as Record<string, unknown>
-      );
-      revisedTenders.push(tender);
-    }
+        notes: payload.notes ?? originalInvoice.notes,
+        grand_total: totals.grand_total,
+        taxable_subtotal: totals.taxable_subtotal,
+        tax_total: totals.total_tax,
+        paid_amount: totals.grand_total,
+        payments: totals.grand_total > 0 ? [{ mode: tenderMode, amount: totals.grand_total }] : [],
+        approval_token: payload.approval?.token,
+        items,
+        charges: invoiceChargePayload(revisionCharges),
+      }
+    );
 
-    // 5. PREPARE AUDIT LOG
+    // The till's audit trail records the revision it just had filed, against the figures the
+    // operator was shown while deciding it.
     const diff = this.computeDiff(originalItems, payload.lines);
     const auditEntry: InvoiceAuditEntry = {
       timestamp: now,
@@ -970,80 +993,19 @@ export class InvoiceManagementService {
     };
     const updatedAuditLog = [...auditLog, auditEntry];
 
-    // 6. UPDATE INVOICE RECORD
-    const updatedInvoiceRow: InvoiceRecord = {
-      ...originalInvoice,
-      store_id: activeStoreId,
-      external_id: originalInvoice.external_id || originalInvoice.id,
-      customer_name: payload.customerName || originalInvoice.customer_name,
-      customer_phone: payload.customerPhone || originalInvoice.customer_phone,
-      customer_gstin: payload.customerGstin ?? originalInvoice.customer_gstin,
-      payment_mode: tenderMode,
-      payment_status: tenderMode.toLowerCase() === "credit" ? "unpaid" : "paid",
-      notes: payload.notes ?? originalInvoice.notes,
-      subtotal: totals.gross_subtotal ?? totals.taxable_subtotal,
-      taxable_subtotal: totals.taxable_subtotal,
-      discount_total: totals.line_discount_total + totals.bill_discount_amount,
-      tax_total: totals.total_tax,
-      cgst_total: totals.cgst_total,
-      sgst_total: totals.sgst_total,
-      igst_total: totals.igst_total,
-      cess_total: totals.cess_total ?? 0,
-      round_off: totals.round_off,
-      grand_total: totals.grand_total,
-      paid_amount: totals.grand_total,
-      payments: revisedTenders,
+    // The till's own edit trail is the one thing it still writes for itself: no column of the
+    // server's document carries it, and the bills drawer reads it off the cached row.
+    const invoiceId = await this.mirrorInvoiceAnswer(document, originalInvoice.id, {
       is_revised: 1,
       edit_history: JSON.stringify(updatedAuditLog),
-      updated_at: now,
-      sync_state: "pending",
-    };
-
-    await sqliteStorage.insertRecord("invoices", originalInvoice.id, updatedInvoiceRow as unknown as Record<string, unknown>);
-
-    // 7. ENQUEUE TO SYNC QUEUE WITH UPDATED LINE ITEMS
-    // The same line shape a new bill posts, otherwise the server stores the revised header
-    // against lines that have no quantity split and no taxable value.
-    await syncQueueService.enqueue("invoice", originalInvoice.id, "update", {
-      ...updatedInvoiceRow,
-      items: payload.lines.map((line) => ({
-        product_id: line.product.id,
-        product_name: line.product.name,
-        batch_id: line.selectedBatch.id,
-        batch_no: line.selectedBatch.batch_no,
-        expiry_date: line.selectedBatch.expiry_date,
-        qty: line.qty,
-        loose_qty: line.loose_qty,
-        free_qty: Math.max(0, Number(line.free_qty) || 0),
-        free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
-        units_per_pack: line.product.units_per_pack,
-        unit_price: line.unit_price,
-        mrp: line.product.mrp,
-        discount_percent: line.discount_percent,
-        discount_amount: line.discount_amount,
-        gst_percent: line.product.gst_percent,
-        rate_basis: line.rate_basis,
-        taxable_amount: line.calculated.taxable_amount,
-        cgst_amount: line.calculated.cgst_amount,
-        sgst_amount: line.calculated.sgst_amount,
-        igst_amount: line.calculated.igst_amount,
-        cess_amount: line.calculated.cess_amount ?? 0,
-        tax_amount: line.calculated.total_tax,
-        total_amount: line.calculated.total_amount,
-      })),
-      ...(revisionCharges.length > 0 ? { charges: invoiceChargePayload(revisionCharges) } : {}),
     });
 
-    return { success: true, invoiceId: originalInvoice.id };
+    return { success: true, invoiceId };
   }
 
   /**
-   * Cancel an invoice:
-   * 1. Restores all batch inventory
-   * 2. Records cancel stock transactions
-   * 3. Sets status = 'cancelled' and records cancellation reason
-   * 4. Keeps the original invoice number (never hard-deletes)
-   * 5. Enqueues cancellation to sync queue
+   * Cancel an invoice: the server restores the stock, reverses the money and keeps the number.
+   * The till caches that answer and records the cancellation in its own edit trail.
    */
   async cancelInvoice(
     invoiceId: string,
@@ -1060,7 +1022,7 @@ export class InvoiceManagementService {
       throw new Error(`Invoice ${invoiceId} not found`);
     }
 
-    const { invoice, items, auditLog } = existing;
+    const { invoice, auditLog } = existing;
 
     if (invoice.status === "cancelled") {
       throw new Error("Invoice is already cancelled");
@@ -1073,40 +1035,19 @@ export class InvoiceManagementService {
 
     const now = Date.now();
 
-    // 1. RESTORE STOCK FOR ALL ITEMS
-    for (const item of items) {
-      const unitsPerPack = item.units_per_pack || 1;
-      const baseUnits =
-        item.qty * unitsPerPack +
-        (item.loose_qty || 0) +
-        (item.free_qty || 0) * unitsPerPack +
-        (item.free_loose_qty || 0);
-
-      const allBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-      const batch = allBatches.find(
-        (b) => b.product_id === item.product_id && b.batch_no === item.batch_no
-      );
-
-      if (batch) {
-        batch.stock_qty += baseUnits;
-        await productsStore.upsertBatch(batch);
+    // ONL-001: the void is the server's — it restores the stock, refunds the tenders, gives the
+    // customer's credit back and keeps the number the bill was filed under.
+    const document = await this.runInvoiceCommand(
+      "invoice.cancel",
+      `inv_cnl_${invoice.external_id || invoice.id}_${now}`,
+      {
+        id: serverInvoiceRef(invoice),
+        reason: reason.trim(),
+        // G12: the server redeems this against the invoice; without it the void is refused.
+        approval_token: approval?.token,
       }
+    );
 
-      const cancelTxId = `stk_cnl_${now}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", cancelTxId, {
-        id: cancelTxId,
-        product_id: item.product_id,
-        batch_id: batch?.id || "",
-        event_type: "INVOICE_CANCEL",
-        qty_delta: baseUnits,
-        reference_type: "INVOICE",
-        reference_id: invoice.id,
-        notes: `Cancellation of bill ${invoice.invoice_number}: ${reason}`,
-        created_at: now,
-      });
-    }
-
-    // 2. UPDATE AUDIT LOG
     const auditEntry: InvoiceAuditEntry = {
       timestamp: now,
       user: approval?.approvedByName || operatorUser,
@@ -1119,62 +1060,9 @@ export class InvoiceManagementService {
       approvalId: approval?.id,
       approvalMode: approval?.mode,
     };
-    const updatedAuditLog = [...auditLog, auditEntry];
 
-    // 3. REVERSE CUSTOMER CREDIT AND REFUND PAYMENT LINES
-    const allPayments = await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => []);
-    const invPayments = allPayments.filter((p) => p.invoice_id === invoice.id);
-    const creditRefund = invPayments
-      .filter((p) => p.payment_mode.toLowerCase() === "credit")
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-    if (creditRefund > 0 && invoice.customer_id) {
-      const cust = await sqliteStorage.findById<any>("customers", invoice.customer_id);
-      if (cust) {
-        await sqliteStorage.insertRecord("customers", invoice.customer_id, {
-          ...cust,
-          current_balance: Math.max(0, (Number(cust.current_balance) || 0) - creditRefund),
-          outstanding_balance: Math.max(0, (Number(cust.outstanding_balance) || 0) - creditRefund),
-          updated_at: now,
-        });
-      }
-    }
-
-    for (const p of invPayments) {
-      await sqliteStorage.insertRecord("invoice_payments", p.id, {
-        ...p,
-        status: "refunded",
-        notes: (p.notes ? p.notes + " | " : "") + `Cancelled: ${reason.trim()}`,
-        updated_at: now,
-      });
-    }
-
-    // 4. MARK INVOICE CANCELLED
-    const activeStoreId = String(invoice.store_id || storeRegistryService.getActiveStore()?.id || "1");
-    const updatedInvoiceRow: InvoiceRecord = {
-      ...invoice,
-      store_id: activeStoreId,
-      status: "cancelled",
-      cancel_reason: reason.trim(),
-      edit_history: JSON.stringify(updatedAuditLog),
-      updated_at: now,
-      sync_state: "pending",
-    };
-
-    await sqliteStorage.insertRecord("invoices", invoice.id, updatedInvoiceRow as unknown as Record<string, unknown>);
-
-    // 4. ENQUEUE CANCEL ACTION
-    await syncQueueService.enqueue("invoice", invoice.id, "update", {
-      id: invoice.id,
-      store_id: activeStoreId,
-      invoice_number: invoice.invoice_number,
-      status: "cancelled",
-      cancel_reason: reason.trim(),
-      updated_at: now,
-      approval_id: approval?.id,
-      approved_by: approval?.approvedByName,
-      // G12: the server redeems this against the invoice; without it the push is refused.
-      approval_token: approval?.token,
+    await this.mirrorInvoiceAnswer(document, invoice.id, {
+      edit_history: JSON.stringify([...auditLog, auditEntry]),
     });
 
     return { success: true };

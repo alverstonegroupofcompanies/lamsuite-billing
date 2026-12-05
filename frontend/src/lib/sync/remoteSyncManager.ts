@@ -3,7 +3,6 @@ import { canonicalizeInvoiceIdentity, clearInvoiceChildren } from "../db/invoice
 import { cloudDeltaSyncService } from "./cloudDeltaSyncService";
 import { masterDeltaClient } from "./masterDeltaFetch";
 import { invoicePullService } from "./invoicePullService";
-import { syncQueueService, defaultBackendApiClient } from "./syncQueueService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
 import { storeDeviceService } from "../auth/storeDeviceService";
 import { DeviceAuthError } from "../auth/deviceAuthFailure";
@@ -19,7 +18,6 @@ export interface RemoteSyncState {
   counterCode: string;
   counterName: string;
   locationName: string;
-  pendingCount: number;
   lastSyncedAt?: number;
   serverClockDeltaMs: number;
   isRevoked: boolean;
@@ -59,7 +57,6 @@ export class RemoteSyncManager {
 
   private async notify(specificListener?: (state: RemoteSyncState) => void): Promise<void> {
     const profile = await storeDeviceService.getDeviceProfile();
-    const pendingItems = await syncQueueService.getPendingItems();
 
     const state: RemoteSyncState = {
       transportMode: this.transportMode,
@@ -68,7 +65,6 @@ export class RemoteSyncManager {
       counterCode: profile?.counter_code || "C01",
       counterName: profile?.counter_name || "Main Counter",
       locationName: profile?.store_name || "Shop Floor",
-      pendingCount: pendingItems.length,
       lastSyncedAt: this.lastSyncedAt,
       serverClockDeltaMs: this.serverClockDeltaMs,
       isRevoked: this.isRevoked,
@@ -325,7 +321,9 @@ export class RemoteSyncManager {
   }
 
   /**
-   * Fallback polling mechanism every 10s if SSE is not available.
+   * Fallback polling mechanism every 10s if SSE is not available. ONL-004 /
+   * T5.0: the beat only reads — a 403 here means these credentials were
+   * revoked, not that a queue failed to drain.
    */
   startPollingFallback(baseUrl: string): void {
     if (this.pollingTimer) return;
@@ -335,7 +333,8 @@ export class RemoteSyncManager {
 
     this.pollingTimer = setInterval(async () => {
       try {
-        await syncQueueService.processQueue(defaultBackendApiClient);
+        await this.pollMasterDelta();
+        await this.pollInvoiceDelta();
         this.lastSyncedAt = Date.now();
         this.notify();
       } catch (e: any) {
@@ -343,8 +342,6 @@ export class RemoteSyncManager {
           this.handleDeviceRevocation("Counter credentials revoked by administrator");
         }
       }
-      await this.pollMasterDelta();
-      await this.pollInvoiceDelta();
     }, 10000);
   }
 

@@ -93,7 +93,7 @@ class OnlineFirstBillingTest extends TestCase
             ]);
 
         $invNumber = $response->json('invoice.invoice_number');
-        $this->assertStringContainsString('C01-INV', $invNumber);
+        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $invNumber);
 
         // Verify remaining stock is 8
         $this->assertEquals(8, $this->batch->fresh()->stock_qty);
@@ -317,10 +317,10 @@ class OnlineFirstBillingTest extends TestCase
         $listRes->assertStatus(200)
             ->assertJsonCount(1, 'held_bills');
 
-        // Counter 2 claims held bill
+        // Counter 2 claims held bill (its device token says which counter it is)
         $claimRes = $this->withHeader('X-Store-Id', $this->store->id)
             ->postJson("/api/held-bills/{$holdId}/claim", [
-                'counter_id' => 'C02',
+                'counter_code' => 'C02',
             ]);
         $claimRes->assertStatus(200)
             ->assertJson([
@@ -334,7 +334,7 @@ class OnlineFirstBillingTest extends TestCase
         // Second counter attempting to claim already claimed bill gets 409
         $conflictRes = $this->withHeader('X-Store-Id', $this->store->id)
             ->postJson("/api/held-bills/{$holdId}/claim", [
-                'counter_id' => 'C03',
+                'counter_code' => 'C03',
             ]);
         $conflictRes->assertStatus(409);
     }
@@ -415,9 +415,8 @@ class OnlineFirstBillingTest extends TestCase
         $this->assertGreaterThanOrEqual(1, $reportRes->json('negative_batches_count'));
     }
 
-    public function test_emergency_temporary_number_mapping(): void
+    public function test_a_temporary_marker_never_becomes_a_book_number(): void
     {
-        // Counter operated offline and exhausted block, used TEMP-C01-999
         $response = $this->withHeader('X-Store-Id', $this->store->id)
             ->postJson('/api/invoices', [
                 'counter_code' => 'C01',
@@ -434,8 +433,8 @@ class OnlineFirstBillingTest extends TestCase
             ]);
 
         $response->assertStatus(201);
-        $this->assertEquals('TEMP-C01-999', $response->json('temp_mapped_from'));
-        $this->assertStringStartsWith('C01-INV-', $response->json('invoice.invoice_number'));
+        $this->assertMatchesRegularExpression('#^INV/\d{4}-\d{2}/0001$#', $response->json('invoice.invoice_number'));
+        $this->assertArrayNotHasKey('temp_mapped_from', $response->json());
     }
 
     public function test_invoice_creation_auto_creates_and_links_customer_in_db(): void

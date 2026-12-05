@@ -10,6 +10,7 @@ class StockAdjustmentDocument extends Model
 {
     protected $fillable = [
         'document_id',
+        'document_number',
         'store_id',
         'counter_id',
         'mode',

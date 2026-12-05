@@ -1,5 +1,4 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
 
 export interface UnitMaster {
   id: string;
@@ -290,20 +289,6 @@ export class UnitsStore {
       store_id,
     });
 
-    try {
-      await syncQueueService.enqueue("unit", id, "update", {
-        id,
-        type: "unit",
-        name,
-        symbol,
-        precision,
-        is_active,
-        store_id,
-      } as unknown as Record<string, unknown>);
-    } catch {
-      // offline/background
-    }
-
     return fullUnit;
   }
 
@@ -311,15 +296,7 @@ export class UnitsStore {
    * Delete a unit by ID from master_lookups
    */
   async deleteUnit(id: string): Promise<boolean> {
-    const deleted = await sqliteStorage.deleteRecord("master_lookups", id);
-    if (deleted) {
-      try {
-        await syncQueueService.enqueue("unit", id, "delete", { id, type: "unit" });
-      } catch {
-        // offline/background
-      }
-    }
-    return deleted;
+    return sqliteStorage.deleteRecord("master_lookups", id);
   }
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sqliteStorage } from "../db/sqliteStorage";
+import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore } from "../masters/productsStore";
 import { partiesStore } from "../masters/partiesStore";
 import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
@@ -23,18 +23,112 @@ describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
     product_id: "prod_amx_pr",
     batch_no: "AMX501",
     expiry_date: "2027-12",
-    stock_qty: 50, // 50 units in stock
+    stock_qty: 50,
     purchase_rate: 60.0,
     selling_rate: 90.0,
   };
 
+  function returnReply(body: any, overrides: Record<string, unknown> = {}) {
+    const items = (body.items ?? []).map((line: any, idx: number) => ({
+      id: 900 + idx,
+      product_id: line.product_id,
+      product_name: line.product_name,
+      hsn_code: line.hsn_code,
+      batch_no: line.batch_no,
+      expiry_date: line.expiry_date,
+      qty: line.qty,
+      loose_qty: line.loose_qty ?? 0,
+      units_per_pack: line.units_per_pack ?? 1,
+      purchase_rate: line.purchase_rate,
+      gst_percent: line.gst_percent,
+      taxable_amount: 600,
+      cgst_amount: 36,
+      sgst_amount: 36,
+      igst_amount: 0,
+      cess_amount: 0,
+      total_amount: 672,
+    }));
+
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({
+        success: true,
+        return_number: "DN/2026-27/0001",
+        purchase_return: {
+          id: 77,
+          external_id: body.external_id,
+          document_number: "DN/2026-27/0001",
+          invoice_number: "DN/2026-27/0001",
+          invoice_date: "2026-11-20",
+          supplier_name: body.supplier_name,
+          supplier_gstin: body.supplier_gstin,
+          supplier_invoice_no: body.supplier_invoice_no,
+          subtotal: 600,
+          tax_total: 72,
+          cgst_total: 36,
+          sgst_total: 36,
+          igst_total: 0,
+          cess_total: 0,
+          round_off: 0,
+          grand_total: 672,
+          status: "completed",
+          items,
+          ...overrides,
+        },
+      }),
+    } as any;
+  }
+
+  let server: ReturnType<typeof vi.fn>;
+
+  function stubServer(overrides: Record<string, unknown> = {}) {
+    server = vi.fn(async (input: any, init: any) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url.endsWith("/cancel")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            purchase: { id: 77, external_id: body.id, invoice_number: "DN/2026-27/0001", status: "cancelled" },
+          }),
+        } as any;
+      }
+      return returnReply(body, overrides);
+    });
+    vi.stubGlobal("fetch", server);
+    return server;
+  }
+
+  const noteInput = (overrides: Partial<PurchaseReturnInput> = {}): PurchaseReturnInput => ({
+    original_purchase_number: "PUR-2026-001",
+    supplier_id: "supp_apollo_pr",
+    supplier_name: "Apollo Pharma Distributors Pvt Ltd",
+    supplier_gstin: "32AAACA1234B1Z2",
+    supplier_invoice_no: "AP-9988",
+    settlement_type: "credit_adjust",
+    lines: [
+      {
+        product_id: "prod_amx_pr",
+        product_name: "Amoxicillin 500mg Capsule",
+        batch_id: "batch_amx_pr1",
+        batch_no: "AMX501",
+        expiry_date: "2027-12",
+        purchased_qty: 20,
+        return_qty: 10,
+        purchase_rate: 60.0,
+        gst_percent: 12,
+        reason: "near_expiry",
+      },
+    ],
+    ...overrides,
+  });
+
   beforeEach(async () => {
+    getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    await sqliteStorage.clearTable("purchase_returns");
-    await sqliteStorage.clearTable("stock_transactions");
-    await sqliteStorage.clearTable("products");
-    await sqliteStorage.clearTable("product_batches");
-    await sqliteStorage.clearTable("suppliers");
 
     await productsStore.upsertProduct(dummyProduct);
     await productsStore.upsertBatch({ ...dummyBatch });
@@ -50,242 +144,132 @@ describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
     });
   });
 
-  const queueItemFor = async (returnId: string) => {
-    const queue = await sqliteStorage.findAll<any>("sync_queue");
-    return queue
-      .filter((q) => q.entity_id === returnId)
-      .sort((a, b) => Number(a.created_at ?? 0) - Number(b.created_at ?? 0))
-      .pop();
-  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-  const parsePayload = (item: any) => JSON.parse(item.payload_json ?? item.payload ?? "{}");
+  it("files the debit note on the server and mirrors the server's answer", async () => {
+    stubServer();
 
-  it("successfully creates a purchase return, reduces batch stock, and records debit note", async () => {
-    const input: PurchaseReturnInput = {
-      original_purchase_number: "PUR-2026-001",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      supplier_gstin: "32AAACA1234B1Z2",
-      supplier_invoice_no: "AP-9988",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          expiry_date: "2027-12",
-          purchased_qty: 20,
-          return_qty: 10,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "near_expiry",
-        },
-      ],
-    };
-
-    const res = await purchaseReturnService.createPurchaseReturn(input);
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
     expect(res.success).toBe(true);
-    expect(res.returnNumber).toMatch(/^PR-\d+$/);
-
-    // Stock was 50, returned 10 -> new stock should be 40
-    const updatedBatch = await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1");
-    expect(updatedBatch.stock_qty).toBe(40);
-
-    // Financial check: 10 @ 60 = 600 taxable, GST 12% = 72, Total = 672
+    expect(res.returnNumber).toBe("DN/2026-27/0001");
     expect(res.grandTotal).toBe(672);
 
-    // Stock transaction check
-    const txs = await sqliteStorage.findAll<any>("stock_transactions");
-    const prTx = txs.find((t) => t.event_type === "PURCHASE_RETURN");
-    expect(prTx).toBeDefined();
-    expect(prTx.qty_delta).toBe(-10);
+    expect(server).toHaveBeenCalledTimes(1);
+    const [url, init] = server.mock.calls[0] as any[];
+    expect(String(url)).toContain("/api/returns/purchase");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(String(init.body));
+    expect(sent).toMatchObject({
+      supplier_id: "supp_apollo_pr",
+      supplier_invoice_no: "AP-9988",
+      settlement_type: "credit_adjust",
+      original_purchase_number: "PUR-2026-001",
+    });
+    expect(sent.items[0]).toMatchObject({ batch_no: "AMX501", qty: 10, purchase_rate: 60, gst_percent: 12 });
 
-    // Verify record in purchase_returns
+    // The shelf is the server's: the till's batch mirror is untouched by the note.
+    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+
     const saved = await purchaseReturnService.getPurchaseReturnById(res.returnId);
     expect(saved).not.toBeNull();
-    expect(saved?.status).toBe("completed");
-    expect(saved?.grand_total).toBe(672);
+    expect(saved).toMatchObject({
+      server_id: "77",
+      return_number: "DN/2026-27/0001",
+      status: "completed",
+      grand_total: 672,
+    });
+    expect(saved?.lines[0]).toMatchObject({ return_qty: 10, purchase_rate: 60, total_amount: 672 });
   });
 
-  it("hard blocks return if requested quantity exceeds current in-store physical stock (stock already sold)", async () => {
-    // Current stock is 50. Suppose we originally bought 100, but already sold 60, leaving only 40 in store.
-    const batch = await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1");
-    batch.stock_qty = 40;
-    await productsStore.upsertBatch(batch);
-
-    const inputExcess: PurchaseReturnInput = {
-      original_purchase_number: "PUR-2026-002",
+  it("sends the bill's server id when the note is raised from the till's mirror", async () => {
+    await sqliteStorage.insertRecord("purchase_documents", "pb_local_1", {
+      id: "pb_local_1",
+      server_id: "601",
+      external_id: "pb_local_1",
+      module_key: "purchase",
+      purchase_number: "PUR/2026-27/0001",
       supplier_id: "supp_apollo_pr",
       supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 100,
-          return_qty: 45, // Stock is only 40!
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "expired",
-        },
-      ],
-    };
+      supplier_invoice_no: "AP-9988",
+      purchase_date: "2026-11-15",
+      status: "received",
+      grand_total: 672,
+      created_at: Date.now(),
+    });
+    stubServer();
 
-    await expect(purchaseReturnService.createPurchaseReturn(inputExcess)).rejects.toThrow(
-      /Available physical stock in store is only 40.*already sold/i
+    await purchaseReturnService.createPurchaseReturn(
+      noteInput({ original_purchase_id: "pb_local_1", original_purchase_number: "PUR/2026-27/0001" })
     );
+
+    const sent = JSON.parse(String(server.mock.calls[0][1].body));
+    expect(sent.original_purchase_id).toBe("601");
+    expect(sent.original_purchase_number).toBe("PUR/2026-27/0001");
   });
 
-  it("hard blocks return if requested quantity exceeds purchased bill allowance", async () => {
-    // 1st return: return 15 of 20
-    const return1: PurchaseReturnInput = {
-      original_purchase_number: "PUR-2026-003",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 20,
-          return_qty: 15,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "wrong_supply",
-        },
-      ],
-    };
-    await purchaseReturnService.createPurchaseReturn(return1);
+  it("refuses a note with no goods going back before asking the server", async () => {
+    stubServer();
 
-    // 2nd return: trying to return 10 more (only 5 left on bill) -> MUST FAIL
-    const return2Excess: PurchaseReturnInput = {
-      original_purchase_number: "PUR-2026-003",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 20,
-          return_qty: 10,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "wrong_supply",
-        },
-      ],
-    };
+    await expect(
+      purchaseReturnService.createPurchaseReturn(noteInput({ lines: [{ ...noteInput().lines[0], return_qty: 0 }] }))
+    ).rejects.toThrow(/must be greater than 0/);
+    expect(server).not.toHaveBeenCalled();
+  });
 
-    await expect(purchaseReturnService.createPurchaseReturn(return2Excess)).rejects.toThrow(
-      /Maximum bill allowance is 5/
+  it("shows the server's over-return refusal and files nothing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({ message: "Maximum bill allowance is 5 units on batch AMX501", errors: {} }),
+      })) as any
     );
+
+    await expect(
+      purchaseReturnService.createPurchaseReturn(noteInput({ lines: [{ ...noteInput().lines[0], return_qty: 10 }] }))
+    ).rejects.toThrow(/Maximum bill allowance is 5/);
+
+    expect(await sqliteStorage.findAll("purchase_returns")).toHaveLength(0);
+    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
   });
 
-  it("cancelling a purchase return restores stock back to batch", async () => {
-    const input: PurchaseReturnInput = {
-      original_purchase_number: "PUR-2026-004",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 20,
-          return_qty: 10,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "damaged",
-        },
-      ],
-    };
+  it("voids the note on the server and keeps its number", async () => {
+    stubServer();
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
 
-    const res = await purchaseReturnService.createPurchaseReturn(input);
-    // Stock decreased from 50 to 40
-    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(40);
-
-    // Cancel return
     const cancelRes = await purchaseReturnService.cancelPurchaseReturn(res.returnId, "Supplier rejected return note");
     expect(cancelRes.success).toBe(true);
 
-    // Stock restored back to 50
-    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
+    const [url, init] = server.mock.calls[1] as any[];
+    expect(String(url)).toContain("/api/returns/purchase/77/cancel");
+    expect(JSON.parse(String(init.body))).toEqual({ id: "77", reason: "Supplier rejected return note" });
 
     const saved = await purchaseReturnService.getPurchaseReturnById(res.returnId);
     expect(saved?.status).toBe("cancelled");
     expect(saved?.cancellation_reason).toBe("Supplier rejected return note");
+    expect(saved?.return_number).toBe("DN/2026-27/0001");
+
+    // The till never reversed a shelf it does not keep, and a second void is refused locally.
+    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "again")).rejects.toThrow(
+      /already cancelled/
+    );
+    expect(server).toHaveBeenCalledTimes(2);
   });
 
-  it("queues the debit note as a purchase document, not as a product", async () => {
-    const res = await purchaseReturnService.createPurchaseReturn({
-      original_purchase_number: "PUR-2026-001",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      supplier_gstin: "32AAACA1234B1Z2",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 20,
-          return_qty: 10,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "damaged",
-        },
-      ],
-    });
+  it("requires a cancellation reason", async () => {
+    stubServer();
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
 
-    // entity_type "product" made the server drop the whole document: it has no name to match.
-    const queued = await queueItemFor(res.returnId);
-    expect(queued).toBeDefined();
-    expect(queued.entity_type).toBe("purchase");
-    expect(queued.action).toBe("create");
-    const payload = parsePayload(queued);
-    expect(payload.module_key).toBe("purchase_return");
-    expect(payload.return_number).toBe(res.returnNumber);
-    expect(payload.original_purchase_number).toBe("PUR-2026-001");
-    expect(payload.lines[0].return_qty).toBe(10);
-  });
-
-  it("queues the cancellation so the server gives the units back too", async () => {
-    const res = await purchaseReturnService.createPurchaseReturn({
-      original_purchase_number: "PUR-2026-002",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      settlement_type: "credit_adjust",
-      lines: [
-        {
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 20,
-          return_qty: 4,
-          purchase_rate: 60.0,
-          gst_percent: 12,
-          reason: "wrong_supply",
-        },
-      ],
-    });
-    await purchaseReturnService.cancelPurchaseReturn(res.returnId, "Entered in error");
-
-    const queued = await queueItemFor(res.returnId);
-    expect(queued.action).toBe("update");
-    const payload = parsePayload(queued);
-    expect(payload.status).toBe("cancelled");
-    expect(payload.module_key).toBe("purchase_return");
+    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "  ")).rejects.toThrow(
+      /reason is required/
+    );
+    expect(server).toHaveBeenCalledTimes(1);
   });
 });
 

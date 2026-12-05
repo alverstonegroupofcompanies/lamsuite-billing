@@ -69,7 +69,7 @@ class SyncPushV2Controller
             if (! $gate->supports($reportedApp, $storeId)) {
                 return response()->json([
                     'success' => false,
-                    'error' => 'APP_VERSION_UNSUPPORTED',
+                    'error' => 'APP_VERSION_TOO_OLD',
                     'min_version' => $gate->minVersion($storeId),
                     'message' => "This desktop build ({$reportedApp}) is older than the minimum the owner requires. Update the app to keep billing.",
                 ], 426);

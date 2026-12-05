@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Package, X, AlertCircle, Check } from "lucide-react";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
+import { saveProduct, masterWriteKey } from "../../lib/data/serverMasters";
 import { companySettingsService } from "../../lib/settings/companySettingsService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 
@@ -74,7 +75,6 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
       setIsSubmitting(true);
       setError(null);
 
-      const id = `prod_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
       const cleanBarcode = barcode.trim() || `890${Math.floor(100000000 + Math.random() * 900000000)}`;
       const settings = companySettingsService.getSettings();
       const hsnFallback = settings.default_hsn_code || (settings.store_type === "pharmacy" ? "30049099" : "");
@@ -83,8 +83,25 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
       const numPurchaseRate = Number(purchaseRate) || 0;
       const numSelRate = Number(selRate) || (numMrp > 0 ? numMrp : numPurchaseRate * 1.2);
 
+      // ONL-001: the server authors the product; the till caches the row it returns.
+      const reply = await saveProduct(
+        {
+          name: name.trim(),
+          print_name: name.trim(),
+          generic_name: genericName.trim() || undefined,
+          barcode: cleanBarcode,
+          hsn_sac_code: hsnSacCode.trim().replace(/\D/g, "") || hsnFallback,
+          mrp: numMrp,
+          ptr: numPurchaseRate,
+          sel_rate: numSelRate,
+          gst_percent: Number(gstRate) || 12,
+          units_per_pack: Number(packSize) || 1,
+        },
+        { key: masterWriteKey("product") }
+      );
+
       const newProduct: ProductItem = {
-        id,
+        id: String(reply.id),
         name: name.trim(),
         print_name: name.trim(),
         generic_name: genericName.trim() || undefined,
@@ -99,9 +116,10 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
         loose_selling_rate: (Number(packSize) || 1) > 1 ? numSelRate / (Number(packSize) || 1) : numSelRate,
         schedule_type: isScheduleH ? "H" : "NONE",
         is_active: true,
+        current_stock: Number((reply.raw as any)?.current_stock ?? 0),
       };
 
-      await productsStore.upsertProduct(newProduct, true);
+      await productsStore.upsertProduct(newProduct);
       onProductCreated(newProduct);
       onClose();
     } catch (err) {

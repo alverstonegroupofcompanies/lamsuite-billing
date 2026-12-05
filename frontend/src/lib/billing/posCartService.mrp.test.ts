@@ -1,10 +1,29 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { posCartService } from "./posCartService";
 import { companySettingsService } from "../settings/companySettingsService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { resetMockHandlers } from "../ipc/ipcBridge";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
+
+const serverIssued = (body: any) =>
+  new Response(
+    JSON.stringify({
+      success: true,
+      invoice: {
+        id: 501,
+        invoice_number: "INV/2026-27/0501",
+        items: (body.items ?? []).map((item: any, index: number) => ({
+          ...item,
+          line_number: index + 1,
+          total_amount: Number(item.qty || 0) * Number(item.unit_price || 0),
+        })),
+        payments: body.payments ?? [],
+        status: "issued",
+      },
+      affected_batches: [],
+    }),
+    { status: 201, headers: { "Content-Type": "application/json" } },
+  );
 
 /**
  * TAX-02 at the counter: the server refuses a rate above MRP, but a till billing
@@ -41,7 +60,12 @@ async function oneLine(): Promise<string> {
 
 describe("A counter cannot bill above MRP (TAX-02)", () => {
   beforeEach(async () => {
-    (onlineTransactionService as any).connectionState = "offline";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+        serverIssued(JSON.parse(String(init?.body ?? "{}"))),
+      ),
+    );
     resetMockHandlers();
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();

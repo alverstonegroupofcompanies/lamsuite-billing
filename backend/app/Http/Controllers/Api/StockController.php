@@ -87,15 +87,43 @@ class StockController
         /** @var \App\Models\StockAdjustmentDocument $document */
         $document = $result['document'];
 
+        // ONL-004: a status read after a lost answer still finds the document.
+        $request->attributes->set('written_document', [
+            'document_table' => 'stock_adjustment_documents',
+            'document_id' => (int) $document->id,
+            'document_number' => $document->document_number !== null ? (string) $document->document_number : null,
+        ]);
+
         return response()->json([
             'success' => true,
             'duplicate' => $result['duplicate'],
+            'id' => $document->id,
             'document_id' => $document->document_id,
+            // The book number, drawn by the server only when the document took effect.
+            'document_number' => $document->document_number,
             'status' => $document->status,
             'requires_approval' => (bool) $document->requires_approval,
             'lines_count' => $document->lines_count,
             'total_qty' => (float) $document->total_qty,
             'adjustments_posted' => $document->status === 'posted' ? $document->lines_count : 0,
+            // The shelf as the server now holds it; a till mirroring the answer
+            // stores these absolute quantities instead of re-subtracting.
+            'affected_batches' => $document->status === 'posted'
+                ? $document->lines()->get()->map(function ($line) use ($storeId) {
+                    $batch = ProductBatch::where('store_id', $storeId)->where('id', $line->batch_id)->first();
+                    if (!$batch) {
+                        return null;
+                    }
+                    return [
+                        'product_id' => $line->product_id,
+                        'batch_id' => $batch->id,
+                        'batch_no' => $batch->batch_no,
+                        'stock_qty' => (float) $batch->stock_qty,
+                        'qty_delta' => (float) $line->adjustment_qty,
+                        'unit_cost' => (float) ($line->unit_cost ?? 0),
+                    ];
+                })->filter()->values()
+                : [],
             'message' => $document->status === 'pending_approval'
                 ? 'Stock adjustment submitted for manager approval.'
                 : 'Stock adjustment posted to the ledger.',
@@ -197,9 +225,17 @@ class StockController
             (int) $toStoreId,
             $validated['lines'],
             $request->user(),
-            $validated['transfer_no'] ?? null,
+            // DOC-001: a live dispatch never keeps a number the client printed.
+            null,
             $validated['notes'] ?? null
         );
+
+        // ONL-004: the ledger points at the transfer it numbered.
+        $request->attributes->set('written_document', [
+            'document_table' => 'stock_transfers',
+            'document_id' => (int) $transfer->id,
+            'document_number' => (string) $transfer->transfer_number,
+        ]);
 
         return response()->json([
             'success' => true,
@@ -242,9 +278,18 @@ class StockController
             $request->boolean('auto_create')
         );
 
+        // ONL-004: a lost receipt answer can be asked about by its command id.
+        $request->attributes->set('written_document', [
+            'document_table' => 'stock_transfers',
+            'document_id' => (int) $transfer->id,
+            'document_number' => (string) $transfer->transfer_number,
+        ]);
+
         return response()->json([
             'success' => true,
+            'id' => $transfer->id,
             'transfer_id' => $transfer->id,
+            'transfer_no' => $transfer->transfer_number,
             'status' => $result['transfer']->status,
             'received_at' => optional($result['transfer']->received_at)->toDateTimeString(),
             'resolutions' => $result['resolutions'],
@@ -263,6 +308,12 @@ class StockController
         }
 
         $cancelled = $this->transfers->cancel($transfer, $request->user(), (string) $request->input('reason', ''));
+
+        $request->attributes->set('written_document', [
+            'document_table' => 'stock_transfers',
+            'document_id' => (int) $cancelled->id,
+            'document_number' => (string) $cancelled->transfer_number,
+        ]);
 
         return response()->json([
             'success' => true,

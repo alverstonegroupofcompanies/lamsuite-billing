@@ -85,7 +85,7 @@ class AdminWorkflowParityTest extends TestCase
         $res->assertCreated();
         $quotation = $res->json('quotation');
 
-        $this->assertStringStartsWith('QUO-' . now()->format('Ym') . '-', $quotation['invoice_number']);
+        $this->assertMatchesRegularExpression('#^QUO/\d{4}-\d{2}/0001$#', $quotation['invoice_number']);
         $this->assertEquals('quotation', $quotation['module_key']);
         $this->assertEquals(200, (float) $quotation['subtotal']);
         $this->assertEquals(30, (float) $quotation['tax_total']);

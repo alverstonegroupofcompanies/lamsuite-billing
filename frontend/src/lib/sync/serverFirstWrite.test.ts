@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService, type OnlineInvoicePayload } from "./onlineTransactionService";
 import { counterSequenceService } from "../auth/counterSequenceService";
-import { syncQueueService } from "./syncQueueService";
 
 function leaseBlock(next: number, end: number): string {
   const fy = counterSequenceService.getCurrentFinancialYear();
@@ -18,7 +17,6 @@ describe("Server-first online write (SYNC-106 / T4.9)", () => {
     await sqliteStorage.clearTable("invoice_items");
     await sqliteStorage.clearTable("stock_transactions");
     await sqliteStorage.clearTable("counter_sequences");
-    vi.spyOn(syncQueueService, "isOnline").mockReturnValue(false);
 
     onlineTransactionService.setBaseUrl("http://localhost:8000");
     (onlineTransactionService as any).connectionState = "online";
@@ -62,23 +60,27 @@ describe("Server-first online write (SYNC-106 / T4.9)", () => {
     items: [{ product_id: "prod_sfw", batch_id: "batch_sfw", qty: 1, unit_price: 18 }],
   });
 
-  it("a timeout reports 'waiting to sync' and queues the bill exactly once", async () => {
+  it("a timeout files nothing and holds no copy on this till", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Object.assign(new Error("aborted"), { name: "AbortError" })));
 
     const first = await onlineTransactionService.submitAuthoritativeInvoice(payload("tx_sfw_1"));
-    expect(first.success).toBe(true);
-    expect(first.isOfflineQueued).toBe(true);
+    expect(first.success).toBe(false);
     expect(first.isOnline).toBe(false);
+    expect(first.invoice).toBeNull();
 
     const second = await onlineTransactionService.submitAuthoritativeInvoice(payload("tx_sfw_1"));
-    expect(second.isOfflineQueued).toBe(true);
+    expect(second.success).toBe(false);
 
-    const queued = await sqliteStorage.findAll("sync_queue");
-    expect(queued).toHaveLength(1);
-    const queuedRow = queued[0] as any;
-    expect(queuedRow.entity_id).toMatch(/^offline_inv_/);
-    expect(JSON.parse(queuedRow.payload_json).external_id).toBe("tx_sfw_1");
-    expect(queuedRow.status).toBe("pending");
+    // No bill, no queue row, no spent number and untouched stock: there is nothing for a later
+    // reconnect to reconcile, because the till never filed anything.
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("offline_durable_queue")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("invoices")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    const seq = await sqliteStorage.findById<any>("counter_sequences", leaseBlock(1001, 1050));
+    expect(seq?.next_number).toBe(1001);
+    const batch = await sqliteStorage.findById<any>("product_batches", "batch_sfw");
+    expect(batch?.stock_qty).toBe(10);
   });
 
   it("a confirmed reply writes the server's record and nothing waits in the queue", async () => {

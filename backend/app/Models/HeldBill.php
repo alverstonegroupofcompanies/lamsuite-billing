@@ -22,6 +22,7 @@ class HeldBill extends Model
         'held_at',
         'cart_payload',
         'status',
+        'recall_scope',
         'claimed_by_counter_id',
         'claimed_at',
     ];

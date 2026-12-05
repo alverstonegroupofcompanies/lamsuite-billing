@@ -1,12 +1,12 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage, getMockDatabase } from "../db/sqliteStorage";
 import { interStoreTransferService, type InterStoreTransfer } from "./interStoreTransferService";
 
 /**
  * P-STORE-SCOPE: a till receives a transfer into ITS OWN store. The transfer
- * lines reference the sending store's product ids, so receive must resolve
- * each line to the receiving store's product (barcode first, then create
- * locally) — never assume the source product id exists here.
+ * lines reference the sending store's product ids; the SERVER resolves each
+ * line to the receiving store's product and reports the resolution, and the
+ * till only mirrors what that answer credited.
  */
 describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
   beforeEach(() => {
@@ -15,9 +15,18 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
     getMockDatabase().setStore("store_B");
   });
 
-  function dispatchedTransfer(lineOverrides: Partial<InterStoreTransfer["lines"][number]> = {}): InterStoreTransfer {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function dispatchedTransfer(
+    overrides: Partial<InterStoreTransfer> = {},
+    lineOverrides: Partial<InterStoreTransfer["lines"][number]> = {}
+  ): InterStoreTransfer {
     return {
       id: "st_trx_1",
+      server_id: "700",
       transfer_no: "TRF-FE-1",
       transfer_date: "2026-11-19",
       source_store_id: "store_A",
@@ -37,6 +46,7 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
       lines: [
         {
           id: "line_1",
+          server_item_id: "9101",
           line_no: 1,
           product_id: "prod_src_1",
           product_name: "Paracetamol 500mg",
@@ -83,16 +93,48 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
       audit_logs: [],
       created_at: Date.now(),
       updated_at: Date.now(),
+      ...overrides,
     } as InterStoreTransfer;
   }
 
-  async function seedTransfer(lineOverrides: Partial<InterStoreTransfer["lines"][number]> = {}) {
-    const transfer = dispatchedTransfer(lineOverrides);
+  async function seedTransfer(overrides: Partial<InterStoreTransfer> = {}, lineOverrides: Partial<InterStoreTransfer["lines"][number]> = {}) {
+    const transfer = dispatchedTransfer(overrides, lineOverrides);
     await sqliteStorage.insertRecord("stock_transfers", transfer.id, transfer as unknown as Record<string, unknown>);
     return transfer;
   }
 
-  it("matches the receiving store's product by barcode", async () => {
+  function stubReceive(body: Record<string, any>, status = 200) {
+    const calls: Array<{ url: string; init: any }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return { ok: status < 400, status, json: async () => body };
+      })
+    );
+    return calls;
+  }
+
+  const receivedReply = (resolution: Record<string, any>) => ({
+    success: true,
+    id: 700,
+    transfer_id: 700,
+    transfer_no: "TRF-FE-1",
+    status: "received",
+    received_at: "2026-12-05 10:00:00",
+    resolutions: [
+      {
+        item_id: 9101,
+        source_product_id: "prod_src_1",
+        qty: 5,
+        short_qty: 0,
+        batch_no: "B1",
+        ...resolution,
+      },
+    ],
+  });
+
+  it("credits the destination product the server resolved", async () => {
     await sqliteStorage.insertRecord("products", "prod_mine_1", {
       id: "prod_mine_1",
       name: "My Paracetamol",
@@ -106,12 +148,23 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
       sync_state: "synced",
     });
 
+    const calls = stubReceive(receivedReply({ dest_product_id: "prod_mine_1", received_qty: 5 }));
     const transfer = await seedTransfer();
-    const received = await interStoreTransferService.receiveTransfer(transfer.id, [{ line_id: "line_1", received_packs: 0, received_loose: 5 }], "Receiver");
+
+    const received = await interStoreTransferService.receiveTransfer(
+      transfer.id,
+      [{ line_id: "line_1", received_packs: 0, received_loose: 5 }],
+      "Receiver"
+    );
 
     expect(received.status).toBe("received");
     expect(received.lines[0].dest_product_id).toBe("prod_mine_1");
     expect(received.lines[0].dest_match).toBe("barcode");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/stock/transfers/700/receive");
+    const sent = JSON.parse(calls[0].init.body);
+    expect(sent.lines).toEqual([{ item_id: "9101", received_qty: 5, shortage_reason: null }]);
 
     const mine = await sqliteStorage.findById<any>("products", "prod_mine_1");
     expect(mine.current_stock).toBe(5);
@@ -130,30 +183,29 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
     expect(tx?.qty_delta).toBe(5);
   });
 
-  it("creates an independent product in my store when nothing matches", async () => {
+  it("does not invent stock for a product the server created in this store", async () => {
+    stubReceive(receivedReply({ dest_product_id: "prod_created_9", received_qty: 5 }));
     const transfer = await seedTransfer();
-    const received = await interStoreTransferService.receiveTransfer(transfer.id, [{ line_id: "line_1", received_packs: 0, received_loose: 5 }], "Receiver");
+
+    const received = await interStoreTransferService.receiveTransfer(
+      transfer.id,
+      [{ line_id: "line_1", received_packs: 0, received_loose: 5 }],
+      "Receiver"
+    );
 
     expect(received.status).toBe("received");
-    expect(received.lines[0].dest_match).toBe("created");
+    expect(received.lines[0].dest_product_id).toBe("prod_created_9");
 
-    const createdId = received.lines[0].dest_product_id!;
-    const created = await sqliteStorage.findById<any>("products", createdId);
-    expect(created).toBeTruthy();
-    expect(created.name).toBe("Paracetamol 500mg");
-    expect(created.barcode).toBe("SRC-100");
-    expect(created.store_id).toBe("store_B");
-    expect(created.sync_state).toBe("pending");
-    expect(created.current_stock).toBe(5);
-
-    const batch = (await sqliteStorage.findAll<any>("product_batches")).find(
-      (b) => b.product_id === createdId && b.batch_no === "B1"
+    // The catalog pull brings the server-created product's row and stock; the
+    // till does not fashion a local copy of its own.
+    const stray = (await sqliteStorage.findAll<any>("product_batches")).filter(
+      (b) => b.batch_no === "B1"
     );
-    expect(batch).toBeTruthy();
-    expect(batch.stock_qty).toBe(5);
+    expect(stray).toHaveLength(0);
+    expect(await sqliteStorage.findAll<any>("stock_transactions")).toHaveLength(0);
   });
 
-  it("refuses to credit a barcode twin that disagrees on HSN or GST", async () => {
+  it("shows the server's identity refusal and keeps the shelf untouched", async () => {
     await sqliteStorage.insertRecord("products", "prod_twin_1", {
       id: "prod_twin_1",
       name: "Glow Face Cream 50g",
@@ -168,17 +220,42 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
       sync_state: "synced",
     });
 
+    stubReceive(
+      {
+        success: false,
+        error: "TRANSFER_MAPPING_REQUIRED",
+        message: 'No product in this store matches "Paracetamol 500mg" (barcode SRC-100, batch B1).',
+      },
+      422
+    );
     const transfer = await seedTransfer();
 
     await expect(
-      interStoreTransferService.receiveTransfer(transfer.id, [{ line_id: "line_1", received_packs: 0, received_loose: 5 }], "Receiver")
-    ).rejects.toThrow(/Glow Face Cream 50g.*Paracetamol 500mg|Paracetamol 500mg.*Glow Face Cream 50g/);
+      interStoreTransferService.receiveTransfer(
+        transfer.id,
+        [{ line_id: "line_1", received_packs: 0, received_loose: 5 }],
+        "Receiver"
+      )
+    ).rejects.toThrow(/No product in this store matches/);
 
     const twin = await sqliteStorage.findById<any>("products", "prod_twin_1");
     expect(twin.current_stock).toBe(0);
+    expect(await sqliteStorage.findAll<any>("stock_transactions")).toHaveLength(0);
   });
 
-  it("never matches or mutates a foreign store's product", async () => {
+  it("refuses to receive a transfer that never reached the server", async () => {
+    const transfer = await seedTransfer({ server_id: undefined });
+
+    await expect(
+      interStoreTransferService.receiveTransfer(
+        transfer.id,
+        [{ line_id: "line_1", received_packs: 0, received_loose: 5 }],
+        "Receiver"
+      )
+    ).rejects.toThrow(/has not reached the server/);
+  });
+
+  it("never mutates a foreign store's product", async () => {
     getMockDatabase().setStore("store_A");
     await sqliteStorage.insertRecord("products", "prod_foreign_1", {
       id: "prod_foreign_1",
@@ -197,13 +274,14 @@ describe("InterStoreTransferService receive matching (P-STORE-SCOPE)", () => {
     });
     getMockDatabase().setStore("store_B");
 
+    stubReceive(receivedReply({ dest_product_id: "prod_foreign_1", received_qty: 5 }));
     const transfer = await seedTransfer();
-    await interStoreTransferService.receiveTransfer(transfer.id, [{ line_id: "line_1", received_packs: 0, received_loose: 5 }], "Receiver");
 
-    const createdList = (await sqliteStorage.findAll<any>("products")).filter(
-      (p) => p.store_id === "store_B" || !p.store_id
+    await interStoreTransferService.receiveTransfer(
+      transfer.id,
+      [{ line_id: "line_1", received_packs: 0, received_loose: 5 }],
+      "Receiver"
     );
-    expect(createdList.some((p) => p.barcode === "SRC-100")).toBe(true);
 
     getMockDatabase().setStore("store_A");
     const foreign = await sqliteStorage.findById<any>("products", "prod_foreign_1");

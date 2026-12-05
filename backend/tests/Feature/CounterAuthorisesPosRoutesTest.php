@@ -225,7 +225,7 @@ class CounterAuthorisesPosRoutesTest extends TestCase
         $this->getJson('/api/me/preferences')->assertOk();
     }
 
-    public function test_a_locked_counter_loses_the_till_routes_with_it(): void
+    public function test_a_locked_counter_keeps_reads_and_loses_billing(): void
     {
         Sanctum::actingAs($this->owner);
         $this->withHeaders(['X-Store-Id' => (string) $this->store->id])
@@ -233,8 +233,15 @@ class CounterAuthorisesPosRoutesTest extends TestCase
             ->assertOk();
         $this->signOut();
 
+        // ONL-007: the counter may still show what happened, but it cannot
+        // write, and the refusal names the state.
         $this->withHeaders($this->counterHeaders())
             ->getJson('/api/sales-orders')
-            ->assertStatus(403);
+            ->assertOk();
+
+        $this->withHeaders($this->counterHeaders())
+            ->postJson('/api/sales-orders', $this->orderPayload())
+            ->assertStatus(403)
+            ->assertJsonPath('error', 'COUNTER_LOCKED');
     }
 }

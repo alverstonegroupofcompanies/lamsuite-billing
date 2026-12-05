@@ -1,16 +1,63 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { expenseService } from "./expenseService";
 import { customerCreditService } from "./customerCreditService";
 import { partiesStore } from "../../masters/partiesStore";
 import { cashShiftService } from "../../billing/cashShiftService";
+import { sqliteStorage } from "../../db/sqliteStorage";
+
+/** The expense door: the server numbers the row and answers with its own copy. */
+const stubExpenseServer = () => {
+  const calls: Array<{ url: string; body: any }> = [];
+  let seq = 1;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: any, init: any) => {
+      const body = init?.body ? JSON.parse(init.body) : null;
+      calls.push({ url: String(url), body });
+      const issued = seq;
+      seq += 1;
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          expense: {
+            id: 1200 + issued,
+            store_id: 1,
+            counter_id: 7,
+            counter_code: "COUNTER-01",
+            expense_number: `EXP/2026-27/${String(issued).padStart(5, "0")}`,
+            expense_head: body?.expense_head,
+            // the till's own key is what it sent; the server's id is what it made
+            amount: body?.amount,
+            payment_mode: body?.payment_mode ?? "Cash",
+            reference_no: body?.reference_no ?? null,
+            notes: body?.notes ?? null,
+            expense_date: body?.expense_date ?? "2026-12-05",
+          },
+        }),
+      };
+    })
+  );
+  return calls;
+};
 
 describe("ExpenseService and CustomerCreditService", () => {
   beforeEach(async () => {
     // initialize
     await expenseService.getExpenseHeads();
+    await sqliteStorage.clearTable("expenses");
+    await sqliteStorage.clearTable("sync_queue");
+    await sqliteStorage.clearTable("cash_shifts");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("records an operational expense correctly", async () => {
+    const calls = stubExpenseServer();
     const expense = await expenseService.recordExpense({
       expense_head: "Shop Rent",
       amount: 15000,
@@ -19,10 +66,21 @@ describe("ExpenseService and CustomerCreditService", () => {
       notes: "October rent payment",
     });
 
+    // ONL-001: one write to the expense door, and the till sends no number of its own.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/expenses");
+    expect(calls[0].body.external_id).toMatch(/^expense_/);
+    expect(calls[0].body).not.toHaveProperty("expense_number");
+    expect(calls[0].body).toMatchObject({ expense_head: "Shop Rent", amount: 15000, payment_mode: "Bank Transfer" });
+
     expect(expense.id).toBeDefined();
-    expect(expense.expense_number).toContain("EXP-");
+    // The printed number is the series the server drew, not a local count.
+    expect(expense.expense_number).toBe("EXP/2026-27/00001");
+    expect(expense.server_id).toBe("1201");
+    expect(expense.counter_id).toBe("7");
     expect(expense.amount).toBe(15000);
     expect(expense.payment_mode).toBe("Bank Transfer");
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
 
     const all = await expenseService.getAllExpenses();
     expect(all.some((e) => e.id === expense.id)).toBe(true);
@@ -33,6 +91,14 @@ describe("ExpenseService and CustomerCreditService", () => {
   });
 
   it("records customer credit payment and decreases outstanding balance", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: any, init: any) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        return { ok: true, status: 201, json: async () => ({ id: 701, name: body.name, phone: body.phone }) };
+      })
+    );
+
     // Create customer with outstanding
     const customer = await partiesStore.quickCreateCustomer({
       name: "Ramesh Kumar",
@@ -41,6 +107,35 @@ describe("ExpenseService and CustomerCreditService", () => {
     });
     customer.outstanding_balance = 5000;
     await partiesStore.upsertCustomer(customer);
+
+    // ONL-001: the server files the receipt; its number and settled balance are mirrored.
+    const calls: Array<{ url: string; init: any }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: any, init: any) => {
+        calls.push({ url: String(url), init });
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            success: true,
+            payment: {
+              id: 601,
+              document_number: "RCP/2026-27/0001",
+              customer_id: customer.id,
+              amount: "2000.00",
+              payment_mode: "UPI",
+              reference_no: "UPI-998877",
+              notes: "Part payment for credit purchases",
+              payment_date: "2026-12-04T00:00:00.000000Z",
+              customer: { id: customer.id, name: customer.name },
+              new_balance: 3000,
+              allocations: [],
+            },
+          }),
+        };
+      })
+    );
 
     const payment = await customerCreditService.recordCustomerPayment({
       customer_id: customer.id,
@@ -51,15 +146,29 @@ describe("ExpenseService and CustomerCreditService", () => {
       notes: "Part payment for credit purchases",
     });
 
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/payments/customer");
+    expect(JSON.parse(calls[0].init.body)).toMatchObject({
+      customer_id: customer.id,
+      amount: 2000,
+      payment_mode: "UPI",
+    });
+
     expect(payment.id).toBeDefined();
-    expect(payment.payment_number).toContain("RCP-CUST-");
+    expect(payment.payment_number).toBe("RCP/2026-27/0001");
     expect(payment.amount).toBe(2000);
+
+    const stored = await sqliteStorage.findById<any>("customer_payments", payment.id);
+    expect(stored.server_id).toBe("601");
+    const queued = await sqliteStorage.findAll<any>("sync_queue");
+    expect(queued.filter((q) => q.entity_type === "customer_payment")).toHaveLength(0);
 
     const updatedCustomer = (await partiesStore.getAllParties()).find((p) => p.id === customer.id);
     expect(updatedCustomer?.outstanding_balance).toBe(3000);
   });
 
   it("takes a cash expense out of the drawer the counter is standing on", async () => {
+    stubExpenseServer();
     // No device profile in the test harness, so this is the counter the till charges.
     await cashShiftService.openShift("Counter 01", "Counter 01", "staff_exp", "Counter 01", 1000);
 
@@ -84,5 +193,30 @@ describe("ExpenseService and CustomerCreditService", () => {
     const afterBank = await cashShiftService.getActiveShift("Counter 01");
     expect(afterBank?.cash_out).toBe(50);
     expect(afterBank?.expected_cash).toBe(950);
+  });
+
+  it("charges nothing when the server refuses the expense", async () => {
+    await cashShiftService.openShift("Counter 01", "Counter 01", "staff_exp", "Counter 01", 1000);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({ success: false, error: "reference_required", message: "A reference is required for this payment mode." }),
+      }))
+    );
+
+    await expect(
+      expenseService.recordExpense({
+        expense_head: "Shop Rent",
+        amount: 5000,
+        payment_mode: "Cash",
+      })
+    ).rejects.toThrow(/reference is required/i);
+
+    expect(await sqliteStorage.findAll("expenses")).toHaveLength(0);
+    const shift = await cashShiftService.getActiveShift("Counter 01");
+    expect(shift?.cash_out).toBe(0);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 });

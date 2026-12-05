@@ -133,6 +133,9 @@ class StockAdjustmentService
             }
 
             if ($status === 'posted') {
+                // DOC-003: only a document that takes effect draws a number; one waiting
+                // for approval is a draft in the book's eyes until it is approved.
+                $this->assignNumber($document);
                 $this->applyLines($document, $user, $storeId);
             }
 
@@ -169,6 +172,9 @@ class StockAdjustmentService
         }
 
         return DB::transaction(function () use ($document, $approver) {
+            // An approved document is the moment it enters the book, so its number is
+            // drawn here, dated when the server issues it (DOC-006/DOC-011).
+            $this->assignNumber($document);
             $this->applyLines($document, $approver, (int) $document->store_id);
 
             $document->update([
@@ -219,6 +225,30 @@ class StockAdjustmentService
         );
 
         return $document->fresh('lines');
+    }
+
+    /**
+     * DOC-001/DOC-002: draw the store's next adjustment number inside the
+     * transaction that makes the document effective, then point the registry
+     * row at it. The document date is kept as the count date; the series moves
+     * on the server's issue date.
+     */
+    private function assignNumber(StockAdjustmentDocument $document): void
+    {
+        if ($document->document_number !== null && $document->document_number !== '') {
+            return;
+        }
+
+        $allocator = app(\App\Services\DocumentNumbering\NumberAllocator::class);
+        $allocation = $allocator->reserve(
+            (int) $document->store_id,
+            'stock_adjustment',
+            now()->toDateString(),
+            ['document_table' => 'stock_adjustment_documents']
+        );
+
+        $document->forceFill(['document_number' => $allocation->number])->save();
+        $allocator->attach($allocation, 'stock_adjustment_documents', (int) $document->id);
     }
 
     /**

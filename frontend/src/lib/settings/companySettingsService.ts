@@ -903,6 +903,16 @@ export const DEFAULT_SETTINGS: CompanySettings = {
 };
 
 /** SET-03: the store's settings changed elsewhere since this device read them. */
+/** The server never took the delta, so the till's settings stay as they were. */
+export class SettingsNotSavedError extends Error {
+  constructor() {
+    super(
+      "These settings need the store server, and it did not answer. Nothing was changed — reconnect and save again."
+    );
+    this.name = "SettingsNotSavedError";
+  }
+}
+
 export class SettingsConflictError extends Error {
   constructor(message?: string) {
     super(message || "These settings were changed elsewhere since this screen loaded. Review them and save again.");
@@ -1364,11 +1374,14 @@ export class CompanySettingsService {
    */
   async saveStoreSettings(updates: Partial<CompanySettings>): Promise<CompanySettings> {
     const delta = this.changedKeys(updates);
-    await this.applyLocally(updates);
 
+    // ONL-001: the server holds the store's settings, so it takes the change
+    // first and this machine's mirror follows. A save it refused is not applied.
     if (Object.keys(delta).length > 0) {
       await this.pushStoreDelta(delta);
     }
+
+    await this.applyLocally(updates);
 
     return { ...this.currentSettings };
   }
@@ -1453,10 +1466,11 @@ export class CompanySettingsService {
   }
 
   /**
-   * Sends one store-settings delta (SET-03). See saveStoreSettings for what
-   * each outcome means. If offline or the server fails, the delta is queued.
+   * Sends one store-settings delta (SET-03). The server's answer is the only
+   * outcome that saves: a conflict reloads its settings and a missing answer is
+   * refused, because a delta parked on this till has no queue left to carry it.
    */
-  private async pushStoreDelta(delta: Record<string, unknown>): Promise<boolean> {
+  private async pushStoreDelta(delta: Record<string, unknown>): Promise<void> {
     const storeId = String(this.currentSettings.store_id || "1");
     const baseUrl = getResolvedApiBaseUrl();
     const body: Record<string, unknown> = { ...delta, store_id: storeId };
@@ -1485,7 +1499,7 @@ export class CompanySettingsService {
       });
       clearTimeout(timeoutId);
     } catch (_) {
-      res = null; // Server unreachable or offline: queue below.
+      res = null; // The tail of this method refuses a delta the server never saw.
     }
 
     if (res && res.ok) {
@@ -1495,7 +1509,7 @@ export class CompanySettingsService {
         this.currentSettings.settings_version = Number(nextVersion);
         await this.persistLocal();
       }
-      return true;
+      return;
     }
 
     if (res && res.status === 409) {
@@ -1513,21 +1527,7 @@ export class CompanySettingsService {
       throw new Error(json?.message || `Store settings were not saved (HTTP ${res.status}).`);
     }
 
-    try {
-      const queueId = `sync_set_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("sync_queue", queueId, {
-        id: queueId,
-        entity_type: "settings",
-        entity_id: storeId,
-        action: "update",
-        payload_json: JSON.stringify(body),
-        status: "pending",
-        retry_count: 0,
-        created_at: Date.now(),
-      });
-    } catch (_) {}
-
-    return false;
+    throw new SettingsNotSavedError();
   }
 
   /**

@@ -1,5 +1,4 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
 
 export interface DiscountSchema {
   id: string;
@@ -70,21 +69,8 @@ export class DiscountSchemaEngine {
         }),
         is_active: rule.is_active ? 1 : 0,
       });
-
-      await syncQueueService.enqueue("discount_schema", rule.rule_id, "update", {
-        type: "discount_schema",
-        name: rule.name,
-        code: rule.rule_id,
-        config: {
-          rule_type: rule.rule_type,
-          discount_percent: rule.discount_percent,
-          min_quantity: rule.min_quantity,
-          free_quantity: rule.free_quantity,
-        },
-        is_active: rule.is_active,
-      });
     } catch {
-      // offline / in-memory fallback
+      // in-memory fallback
     }
   }
 
@@ -92,9 +78,8 @@ export class DiscountSchemaEngine {
     this.activeRules = this.activeRules.filter((r) => r.rule_id !== ruleId);
     try {
       await sqliteStorage.deleteRecord("master_lookups", ruleId);
-      await syncQueueService.enqueue("discount_schema", ruleId, "delete", { rule_id: ruleId });
     } catch {
-      // offline / in-memory fallback
+      // in-memory fallback
     }
   }
 

@@ -14,7 +14,7 @@ import {
 import { salesMetricsService } from "../data-layer/financials/salesMetrics";
 import type { InvoiceRecord, InvoiceItemRecord } from "../billing/invoiceManagementService";
 import type { ProductBatch } from "../masters/productsStore";
-import type { SyncQueueItem } from "../sync/syncQueueService";
+import { syncStatusStore } from "../sync/syncStatusStore";
 
 export interface GstSlabBreakdown {
   rate: number; // 0, 5, 12, 18, 28
@@ -78,7 +78,6 @@ export interface DashboardMetricsResult {
   heldBillsCount: number;
   syncStatus: {
     isOnline: boolean;
-    pendingCount: number;
     lastSyncedText: string;
   };
 }
@@ -326,15 +325,10 @@ export class DashboardMetricsService {
     // 6. Held bills count
     const heldBillsCount = billingTenderService.listHeldBills().length;
 
-    // 7. Sync status
-    const syncQueue = await sqliteStorage.findAll<SyncQueueItem>("sync_queue");
-    const pendingCount = syncQueue.filter((q) => q.status === "pending" || q.status === "in_progress").length;
+    // 7. The link to the store server. ONL-004 / T5.0: nothing queues on this
+    // machine, so the card only says how fresh its copy of the book is.
     const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
-    const lastSyncedText = isOnline
-      ? pendingCount === 0
-        ? "All data in sync"
-        : `${pendingCount} item(s) queued`
-      : "Offline Active";
+    const lastSyncedText = syncStatusStore.snapshot().label;
 
     return {
       period: {
@@ -376,7 +370,6 @@ export class DashboardMetricsService {
       heldBillsCount,
       syncStatus: {
         isOnline,
-        pendingCount,
         lastSyncedText,
       },
     };

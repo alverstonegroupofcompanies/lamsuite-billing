@@ -1,5 +1,4 @@
 import { SyncRuntime, PHASE_TYPES } from "./syncRuntime";
-import { syncQueueService } from "./syncQueueService";
 import { syncStatusStore } from "./syncStatusStore";
 import { checkAndRepairDriftFromServer } from "./syncDriftService";
 import { companySettingsService } from "../settings/companySettingsService";
@@ -7,7 +6,7 @@ import { companySettingsService } from "../settings/companySettingsService";
 /**
  * SYNC-110 / T6.1–T6.3: one runtime per open store. Boot starts the pipeline
  * and the notice channel; reconnect and returning to the tab ask for a run;
- * the badge is fed from the queue and the runs themselves.
+ * the badge is fed by the runs themselves.
  */
 interface Mounted {
   storeId: string;
@@ -40,7 +39,11 @@ export function startCounterSyncRuntime(storeId: string): void {
     refreshSettings: async () => {
       await companySettingsService.fetchRemoteSettings(storeId);
     },
+    onRunStart: () => {
+      syncStatusStore.running(true);
+    },
     onRun: (result) => {
+      syncStatusStore.running(false);
       if (result.failures.length > 0) {
         const first = result.failures[0];
         syncStatusStore.failed(first.phase, first.error);
@@ -52,9 +55,6 @@ export function startCounterSyncRuntime(storeId: string): void {
       }
     },
   });
-  const unsubQueue = syncQueueService.subscribe((state) =>
-    syncStatusStore.queue(state.unsentCount, state.isProcessing)
-  );
 
   const onOnline = () => {
     syncStatusStore.network(true);
@@ -80,7 +80,7 @@ export function startCounterSyncRuntime(storeId: string): void {
     runtime,
     cleanup: () => {
       runtime.stop();
-      unsubQueue();
+      syncStatusStore.running(false);
       window.clearInterval(safety);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);

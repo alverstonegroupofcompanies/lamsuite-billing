@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { SyncRuntime } from "./syncRuntime";
 import { companySettingsService } from "../settings/companySettingsService";
-import { offlineCapabilityGuard } from "../auth/offlineCapabilityGuard";
-import { onlineTransactionService } from "./onlineTransactionService";
 import type { PullClient, PullResponse } from "./deltaPullService";
 
 const pull: PullClient = {
@@ -16,23 +14,10 @@ const pull: PullClient = {
   },
 };
 
-const drainer = () => ({
-  drain: async () => ({
-    accepted: 0,
-    duplicate: 0,
-    rejected: 0,
-    conflict: 0,
-    mergeOffer: 0,
-    sent: 0,
-    waiting: 0,
-    paused: false,
-  }),
-});
-
 /**
  * SYNC-111 / T6.5: an owner's settings save used to wait for the next launch.
  * The runtime now reads the settings document on boot and on every manual run,
- * and on ordinary runs once per window, so the guard sees the policy that pull.
+ * and on ordinary runs once per window, so the till sees the policy that pull.
  */
 describe("Feature config freshness (SYNC-111 / T6.5)", () => {
   let clock: number;
@@ -41,7 +26,6 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     clock = 1_000_000;
-    (onlineTransactionService as unknown as { connectionState: string }).connectionState = "online";
   });
 
   it("reads settings on boot, and not again inside the freshness window", async () => {
@@ -49,7 +33,6 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
     const runtime = new SyncRuntime({
       storeId: "1",
       pullClient: pull,
-      drainer: drainer(),
       refreshSettings: refresh,
       now: () => clock,
     });
@@ -71,7 +54,6 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
     const runtime = new SyncRuntime({
       storeId: "1",
       pullClient: pull,
-      drainer: drainer(),
       refreshSettings: refresh,
       now: () => clock,
     });
@@ -83,10 +65,13 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
   });
 
   it("a failed settings read keeps the cached document and fails no phase", async () => {
+    await companySettingsService.updateLocalFromRemote({
+      feature_flags: { allow_pos_stock_edit: true },
+    });
+
     const runtime = new SyncRuntime({
       storeId: "1",
       pullClient: pull,
-      drainer: drainer(),
       refreshSettings: async () => {
         throw new Error("settings endpoint down");
       },
@@ -96,25 +81,23 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
     const result = await runtime.orchestrator.run("boot");
 
     expect(result.failures).toEqual([]);
-    // Cached settings still answer the guard.
-    (onlineTransactionService as unknown as { connectionState: string }).connectionState = "offline";
-    expect(offlineCapabilityGuard.isOperationAllowed("create_sale", "cashier").allowed).toBe(true);
+    // The cached document still answers the till after a failed read.
+    expect(companySettingsService.getSettings().allow_pos_stock_edit).toBe(true);
   });
 
-  it("a policy saved between runs reaches the guard on the next pull", async () => {
+  it("a policy saved between runs reaches the till on the next pull", async () => {
     // The till's cached document starts permissive.
     await companySettingsService.updateLocalFromRemote({
-      feature_flags: { allow_offline_billing: true },
-      offline_permissions: {},
+      feature_flags: { allow_pos_stock_edit: true },
     });
+    expect(companySettingsService.getSettings().allow_pos_stock_edit).toBe(true);
 
     const runtime = new SyncRuntime({
       storeId: "1",
       pullClient: pull,
-      drainer: drainer(),
       refreshSettings: async () => {
         await companySettingsService.updateLocalFromRemote({
-          feature_flags: { allow_offline_billing: false },
+          feature_flags: { allow_pos_stock_edit: false },
         });
       },
       now: () => clock,
@@ -122,9 +105,6 @@ describe("Feature config freshness (SYNC-111 / T6.5)", () => {
 
     await runtime.orchestrator.run("boot");
 
-    (onlineTransactionService as unknown as { connectionState: string }).connectionState = "offline";
-    const refused = offlineCapabilityGuard.isOperationAllowed("create_sale", "cashier");
-    expect(refused.allowed).toBe(false);
-    expect(refused.reason).toContain("offline billing off");
+    expect(companySettingsService.getSettings().allow_pos_stock_edit).toBe(false);
   });
 });

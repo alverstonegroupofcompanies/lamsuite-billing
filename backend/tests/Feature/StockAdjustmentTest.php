@@ -395,6 +395,57 @@ class StockAdjustmentTest extends TestCase
         $this->assertSame(2, StockLedgerEntry::where('reference_id', 'adj_sync_1')->count());
     }
 
+    public function test_a_lost_adjustment_answer_can_be_asked_about_and_names_the_document(): void
+    {
+        $this->autoIdempotencyKey = false;
+
+        $this->withHeader('X-Idempotency-Key', 'adj-door-retry-1')
+            ->postJson('/api/stock/adjustments', $this->document())
+            ->assertCreated();
+
+        $document = StockAdjustmentDocument::orderByDesc('id')->firstOrFail();
+
+        $this->getJson('/api/writes/adj-door-retry-1')
+            ->assertOk()
+            ->assertJsonPath('status', 'saved')
+            ->assertJsonPath('document.table', 'stock_adjustment_documents')
+            ->assertJsonPath('document.id', $document->id)
+            ->assertJsonPath('document.number', $document->document_number);
+    }
+
+    public function test_a_lost_dispatch_answer_can_be_asked_about_and_names_the_transfer(): void
+    {
+        $this->autoIdempotencyKey = false;
+
+        $target = Store::create([
+            'name' => 'Adjustment Destination',
+            'code' => 'ADJ02',
+            'store_type' => 'pharmacy',
+            'state_code' => '32',
+            'is_active' => true,
+        ]);
+
+        $this->withHeader('X-Idempotency-Key', 'transfer-door-retry-1')
+            ->postJson('/api/stock/transfers', [
+                'to_store_id' => $target->id,
+                'lines' => [[
+                    'product_id' => $this->paracetamol->id,
+                    'batch_no' => 'PAR-01',
+                    'qty' => 4,
+                ]],
+            ])
+            ->assertCreated();
+
+        $transfer = \App\Models\StockTransfer::orderByDesc('id')->firstOrFail();
+
+        $this->getJson('/api/writes/transfer-door-retry-1')
+            ->assertOk()
+            ->assertJsonPath('status', 'saved')
+            ->assertJsonPath('document.table', 'stock_transfers')
+            ->assertJsonPath('document.id', $transfer->id)
+            ->assertJsonPath('document.number', $transfer->transfer_number);
+    }
+
     public function test_admin_reconcile_cannot_bypass_store_policy(): void
     {
         CompanySetting::create([

@@ -97,7 +97,7 @@ class TransferReceiveIdentityTest extends TestCase
             ])
             ->assertCreated();
 
-        return StockTransfer::where('transfer_number', $transferNo)->firstOrFail();
+        return StockTransfer::orderByDesc('id')->firstOrFail();
     }
 
     private function receive(StockTransfer $transfer, array $body = []): \Illuminate\Testing\TestResponse

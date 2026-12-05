@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Casts\CalendarDate;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /**
  * G8-UI / UI-03 one-time repair: batch expiries written a day (or more) early.
@@ -218,6 +219,7 @@ class ExpiryDateRepairCommand extends Command
         $existing['database'] = $this->databaseIdentity();
         $existing['changes'] = array_merge($existing['changes'] ?? [], $changes);
 
+        File::ensureDirectoryExists(dirname($file));
         file_put_contents($file, json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         $this->info('Journal written to ' . $file . ' (' . count($changes) . ' changes this run)');
     }

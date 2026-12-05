@@ -8,12 +8,16 @@ import {
   type CompanyTaxMode,
 } from "./billingCalculations";
 import { sqliteStorage } from "../db/sqliteStorage";
-import { syncQueueService } from "../sync/syncQueueService";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { storeDeviceService } from "../auth/storeDeviceService";
-import { counterGraceService } from "../auth/counterGraceService";
 import { assertBillingAllowed } from "../sync/readOnlyMode";
+import { writeResolver, SaveInProgressError } from "../data/writeResolver";
+import { saveProduct, masterWriteKey } from "../data/serverMasters";
+import { connectionStore, OFFLINE_BANNER_TEXT } from "../data/connectionStore";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import type { Command } from "../data/types";
+import { parseBusinessRuleError } from "../errors/businessRuleError";
 import { billingTenderService, type PaymentTenderLine } from "./billingTenderService";
 import { cashShiftService } from "./cashShiftService";
 import { ApprovalRequiredError } from "./approvalGateService";
@@ -631,9 +635,34 @@ export class PosCartService {
       line.calculated = this.calculateLine(line);
 
       if (persistToProductMaster) {
-        await productsStore.upsertProduct(updatedProduct);
+        await this.saveProductToMaster(updatedProduct);
       }
     }
+  }
+
+  /** ONL-001: the master change is the server's; the cache mirrors its answer. */
+  private async saveProductToMaster(product: ProductItem): Promise<void> {
+    await saveProduct(
+      {
+        name: product.name,
+        print_name: product.print_name,
+        generic_name: product.generic_name,
+        barcode: product.barcode ?? undefined,
+        hsn_sac_code: product.hsn_sac_code,
+        mrp: product.mrp,
+        sel_rate: product.sel_rate,
+        ptr: product.ptr,
+        pts: product.pts,
+        ptss: product.ptss,
+        gst_percent: product.gst_percent,
+        units_per_pack: product.units_per_pack,
+        rack_location: product.rack_location,
+        shelf_location: product.shelf_location,
+        reorder_level: product.reorder_level,
+      },
+      { id: product.id, key: masterWriteKey("product") }
+    );
+    await productsStore.upsertProduct(product);
   }
 
   async updateLineProductAndBatch(
@@ -673,8 +702,10 @@ export class PosCartService {
       this.refreshStockStatus(line);
 
       if (persistToMaster) {
-        await productsStore.upsertProduct(updatedProduct, true);
-        await productsStore.upsertBatch(updatedBatch, true);
+        await this.saveProductToMaster(updatedProduct);
+        // Batch rate/expiry edits have no till door; the line keeps them for this
+        // bill and the cache carries them until the batch arrives from the server.
+        await productsStore.upsertBatch(updatedBatch);
       }
     }
   }
@@ -716,8 +747,8 @@ export class PosCartService {
     this.refreshStockStatus(this.lines[index]);
 
     if (persistToMaster) {
-      await productsStore.upsertProduct(product, true);
-      await productsStore.upsertBatch(batch, true);
+      await this.saveProductToMaster(product);
+      await productsStore.upsertBatch(batch);
     }
   }
 
@@ -815,7 +846,9 @@ export class PosCartService {
   }
 
   async finalizeInvoice(
-    invoiceNumber?: string,
+    // The number the screen previewed. The server issues the real one, so it
+    // is kept only so the caller's signature does not change.
+    _invoiceNumber?: string,
     paymentModeOrPayments: string | PaymentTenderLine[] = "Cash",
     options?: {
       autoClear?: boolean;
@@ -831,12 +864,17 @@ export class PosCartService {
       /** PHR-004: retry of a restricted bill, with the pharmacist who vouched. */
       pharmacist?: PharmacistCredential | null;
     }
-  ): Promise<{ success: boolean; invoiceId: string; invoiceNumber?: string; isOfflineQueued?: boolean; isTempNumber?: boolean }> {
+  ): Promise<{ success: boolean; invoiceId: string; invoiceNumber?: string }> {
     // SYN-008 / T7.6: a build below the owner's floor may read and print, but
     // a new document is refused here — before numbering or writing anything.
     assertBillingAllowed();
 
-    const resolvedInvoiceNumber = invoiceNumber || (await companySettingsService.generateNextInvoiceNumber());
+    // ONL-002: with no connection there is no door to save through, and the
+    // cart stays exactly as it is until one returns.
+    if (connectionStore.serverActionsBlocked()) {
+      throw new Error(OFFLINE_BANNER_TEXT);
+    }
+
     const linesToFinalize = options?.linesSnapshot && options.linesSnapshot.length > 0
       ? options.linesSnapshot
       : this.lines;
@@ -849,11 +887,6 @@ export class PosCartService {
     if (activeStore && activeStore.is_active === false) {
       throw new Error("Cannot finalize invoice: Store is disabled by administration.");
     }
-
-    // CNT-011: the grace the store server granted is what lets a dark counter
-    // keep taking bills. Once that window closes the cart stops, here rather
-    // than in the sync queue, so nothing is written that cannot be defended.
-    counterGraceService.assertWorkAllowed();
 
     // TAX-02: the server refuses a rate above MRP, but an offline bill never reaches it
     // before the customer leaves, so the counter holds the same ceiling here.
@@ -911,93 +944,127 @@ export class PosCartService {
 
     const activeTax = this.getActiveTaxMode();
 
-    // 1. Submit through Online Transaction Service (Online-First with offline fallback)
-    const txRes = await onlineTransactionService.submitAuthoritativeInvoice({
-      store_id: activeStoreId,
-      store_code: activeStoreCode,
-      external_id: externalId,
-      idempotency_key: externalId,
-      invoice_number: resolvedInvoiceNumber,
-      invoice_date: storeToday(companySettingsService.getSettings()),
-      customer_id: this.customerId,
-      customer_name: this.customerName,
-      customer_phone: this.customerPhone,
-      customer_gstin: this.customerGstin,
-      place_of_supply: this.placeOfSupply,
-      payment_mode: primaryPaymentMode,
-      paid_amount: settled.paid,
-      payments: settled.lines,
-      counter_id: activeCounterId,
-      tax_mode: activeTax.taxMode,
-      store_state: this.storeState,
-      gst_type: activeTax.gstType,
-      is_composition: activeTax.isComposition,
-      patient_name: this.prescriptionMeta.patient_name,
-      doctor_name: this.prescriptionMeta.doctor_name,
-      doctor_reg_no: this.prescriptionMeta.doctor_reg_no,
-      salesperson_id: this.salespersonId,
-      salesperson_name: this.salespersonName,
-      bill_discount_percent: this.billDiscount?.type === "percent" ? this.billDiscount.value : 0,
-      bill_discount_amount: totals.bill_discount_amount,
-      manual_round_off: this.manualRoundOff,
-      subtotal: totals.taxable_subtotal,
-      discount_total: totals.line_discount_total + totals.bill_discount_amount,
-      tax_total: totals.total_tax,
-      round_off: totals.round_off,
-      grand_total: totals.grand_total,
-      is_inter_state: this.isInterState,
-      ...(this.charges.length > 0 ? { charges: invoiceChargePayload(this.charges) } : {}),
-      ...(options?.approvalToken
-        ? { approval_token: options.approvalToken, approval_reason: options.approvalReason }
-        : {}),
-      ...pharmacistFields(options?.pharmacist),
-      items: linesToFinalize.map((line) => ({
-        product_id: line.product.id,
-        product_name: line.product.name,
-        batch_id: line.selectedBatch.id,
-        batch_no: line.selectedBatch.batch_no,
-        expiry_date: line.selectedBatch.expiry_date,
-        qty: line.qty,
-        loose_qty: line.loose_qty,
-        free_qty: Math.max(0, Number(line.free_qty) || 0),
-        free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
-        units_per_pack: line.product.units_per_pack,
-        unit_price: line.unit_price,
-        mrp: line.product.mrp,
-        discount_percent: line.discount_percent,
-        discount_amount: line.discount_amount,
-        gst_percent: line.product.gst_percent,
-        rate_basis: line.rate_basis,
-      })),
-    });
+    // ONL-001 / ONL-004: one command, one key. The resolver decides whether
+    // this write is saved, refused, or still uncertain — and never sends the
+    // same key twice after an unanswered attempt without asking first.
+    const command: Command = {
+      key: externalId,
+      kind: "invoice.create",
+      payload: {
+        store_id: activeStoreId,
+        store_code: activeStoreCode,
+        external_id: externalId,
+        idempotency_key: externalId,
+        invoice_date: storeToday(companySettingsService.getSettings()),
+        customer_id: this.customerId,
+        customer_name: this.customerName,
+        customer_phone: this.customerPhone,
+        customer_gstin: this.customerGstin,
+        place_of_supply: this.placeOfSupply,
+        payment_mode: primaryPaymentMode,
+        paid_amount: settled.paid,
+        payments: settled.lines,
+        counter_id: activeCounterId,
+        tax_mode: activeTax.taxMode,
+        store_state: this.storeState,
+        gst_type: activeTax.gstType,
+        is_composition: activeTax.isComposition,
+        patient_name: this.prescriptionMeta.patient_name,
+        doctor_name: this.prescriptionMeta.doctor_name,
+        doctor_reg_no: this.prescriptionMeta.doctor_reg_no,
+        salesperson_id: this.salespersonId,
+        salesperson_name: this.salespersonName,
+        bill_discount_percent: this.billDiscount?.type === "percent" ? this.billDiscount.value : 0,
+        bill_discount_amount: totals.bill_discount_amount,
+        manual_round_off: this.manualRoundOff,
+        subtotal: totals.taxable_subtotal,
+        discount_total: totals.line_discount_total + totals.bill_discount_amount,
+        tax_total: totals.total_tax,
+        round_off: totals.round_off,
+        grand_total: totals.grand_total,
+        is_inter_state: this.isInterState,
+        ...(this.charges.length > 0 ? { charges: invoiceChargePayload(this.charges) } : {}),
+        ...(options?.approvalToken
+          ? { approval_token: options.approvalToken, approval_reason: options.approvalReason }
+          : {}),
+        ...pharmacistFields(options?.pharmacist),
+        items: linesToFinalize.map((line) => ({
+          product_id: line.product.id,
+          product_name: line.product.name,
+          batch_id: line.selectedBatch.id,
+          batch_no: line.selectedBatch.batch_no,
+          expiry_date: line.selectedBatch.expiry_date,
+          qty: line.qty,
+          loose_qty: line.loose_qty,
+          free_qty: Math.max(0, Number(line.free_qty) || 0),
+          free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
+          units_per_pack: line.product.units_per_pack,
+          unit_price: line.unit_price,
+          mrp: line.product.mrp,
+          discount_percent: line.discount_percent,
+          discount_amount: line.discount_amount,
+          gst_percent: line.product.gst_percent,
+          rate_basis: line.rate_basis,
+        })),
+      },
+    };
 
-    if (!txRes.success) {
+    let outcome;
+    try {
+      outcome = await writeResolver.run(command);
+    } catch (error) {
+      if (error instanceof SaveInProgressError) {
+        throw new Error("A bill is already being saved. Wait for the server's answer.");
+      }
+      throw error;
+    }
+
+    if (outcome.status === "not_saved") {
+      const businessRule = parseBusinessRuleError(outcome.body ?? null);
+
       // The server said a threshold was crossed. Hand the caller the action
       // keys and the document identity the grant must name, so the till can
       // collect an approver PIN and send the same bill again.
-      if (txRes.businessRule?.code === "approval_required") {
+      if (outcome.code === "approval_required" || businessRule?.code === "approval_required") {
         throw new ApprovalRequiredError(
-          txRes.businessRule.actions || [],
-          txRes.businessRule.reasons || {},
+          businessRule?.actions || [],
+          businessRule?.reasons || {},
           externalId
         );
       }
 
-      if (isPharmacistRefusal(txRes.businessRule?.code)) {
+      if (isPharmacistRefusal(outcome.code ?? "") || isPharmacistRefusal(businessRule?.code)) {
         // Nothing was written. The lines are held until a pharmacist with a
         // registration that holds says so with their own PIN.
-        throw new PharmacistConfirmationRequiredError(txRes.businessRule!, externalId);
+        if (!businessRule) {
+          throw new Error(outcome.reason || "This bill needs a pharmacist's confirmation.");
+        }
+        throw new PharmacistConfirmationRequiredError(businessRule, externalId);
       }
 
-      throw new Error(txRes.error || "Invoice failed to finalize.");
+      throw new Error(outcome.reason || "Invoice failed to finalize.");
     }
 
-    const finalizedInvoice = txRes.invoice;
-    const finalId = finalizedInvoice.id || externalId;
-    const finalDocNumber = finalizedInvoice.invoice_number || resolvedInvoiceNumber;
+    if (outcome.status === "needs_attention") {
+      // The write may have committed. It is kept with its key so the operator
+      // retries this exact command (which the server replays, not duplicates).
+      uncertainSavesStore.record(command, outcome);
+      throw new Error(
+        "The server never confirmed this bill. Do not bill it again — retry it from Failed saves."
+      );
+    }
 
-    // Advance setting document sequence
-    await companySettingsService.syncNextInvoiceSequence(finalDocNumber).catch(() => {});
+    const finalizedInvoice = outcome.document.raw;
+    const finalDocNumber = outcome.document.number
+      ?? (finalizedInvoice.invoice_number as string | undefined)
+      ?? "";
+
+    // The till's cache is written from the server's own account of the bill;
+    // its number, totals and stock effect are the server's, not the preview's.
+    await onlineTransactionService.syncAuthoritativeInvoiceToLocalCache(
+      finalizedInvoice,
+      outcome.document.stockEffect as Array<{ product_id: any; batch_id: any; batch_no: string; remaining_stock: number }> | undefined,
+    );
 
     // Record tender in active counter shift
     await cashShiftService.recordSaleTenders(activeCounterId, settled.lines, options?.cashChange || 0);
@@ -1009,10 +1076,8 @@ export class PosCartService {
 
     return {
       success: true,
-      invoiceId: String(finalId),
+      invoiceId: String(outcome.document.id),
       invoiceNumber: finalDocNumber,
-      isOfflineQueued: txRes.isOfflineQueued,
-      isTempNumber: txRes.isTempNumber,
     };
   }
 }

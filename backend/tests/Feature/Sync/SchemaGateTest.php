@@ -58,7 +58,7 @@ class SchemaGateTest extends TestCase
 
         $this->push('2.3.9')
             ->assertStatus(426)
-            ->assertJsonPath('error', 'APP_VERSION_UNSUPPORTED')
+            ->assertJsonPath('error', 'APP_VERSION_TOO_OLD')
             ->assertJsonPath('min_version', '2.4.0');
 
         $this->assertSame(0, Product::where('store_id', $this->store->id)->count(), 'Nothing from the refused push may land.');

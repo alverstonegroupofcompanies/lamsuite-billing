@@ -113,7 +113,7 @@ import {
   resolveInvoiceChargesWith,
   type InvoiceChargeDraft,
 } from "../lib/billing/invoiceCharges";
-import { syncQueueService } from "../lib/sync/syncQueueService";
+import { saveParty, masterWriteKey } from "../lib/data/serverMasters";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
@@ -873,6 +873,7 @@ export const PosBillingPage: React.FC = () => {
           product_name: l.product.name,
           batch_id: l.selectedBatch.id,
           batch_no: l.selectedBatch.batch_no,
+          expiry_date: l.selectedBatch.expiry_date,
           hsn_code: l.product.hsn_sac_code,
           qty: l.qty,
           loose_qty: l.loose_qty,
@@ -3466,11 +3467,16 @@ export const PosBillingPage: React.FC = () => {
         }
 
         if (activeCust) {
-          if ((cleanPhone && activeCust.phone !== cleanPhone) || (customerGstin && activeCust.gstin !== customerGstin)) {
-            activeCust.phone = cleanPhone || activeCust.phone;
-            activeCust.gstin = customerGstin?.trim().toUpperCase() || activeCust.gstin;
-            await partiesStore.upsertCustomer(activeCust).catch(() => {});
-            syncQueueService.enqueue("customer", activeCust.id, "update", activeCust as unknown as Record<string, unknown>).catch(() => {});
+          const cust = activeCust;
+          if ((cleanPhone && cust.phone !== cleanPhone) || (customerGstin && cust.gstin !== customerGstin)) {
+            cust.phone = cleanPhone || cust.phone;
+            cust.gstin = customerGstin?.trim().toUpperCase() || cust.gstin;
+            await saveParty(
+              { name: cust.name, phone: cust.phone, gstin: cust.gstin },
+              { id: cust.id, key: masterWriteKey("party") }
+            )
+              .then(() => partiesStore.upsertCustomer(cust))
+              .catch(() => {});
           }
         } else {
           const created = await partiesStore.quickCreateCustomer({
@@ -3483,11 +3489,16 @@ export const PosBillingPage: React.FC = () => {
           }
         }
       } else if (activeCust) {
-        if ((cleanPhone && activeCust.phone !== cleanPhone) || (customerGstin && activeCust.gstin !== customerGstin)) {
-          activeCust.phone = cleanPhone || activeCust.phone;
-          activeCust.gstin = customerGstin?.trim().toUpperCase() || activeCust.gstin;
-          await partiesStore.upsertCustomer(activeCust).catch(() => {});
-          syncQueueService.enqueue("customer", activeCust.id, "update", activeCust as unknown as Record<string, unknown>).catch(() => {});
+        const cust = activeCust;
+        if ((cleanPhone && cust.phone !== cleanPhone) || (customerGstin && cust.gstin !== customerGstin)) {
+          cust.phone = cleanPhone || cust.phone;
+          cust.gstin = customerGstin?.trim().toUpperCase() || cust.gstin;
+          await saveParty(
+            { name: cust.name, phone: cust.phone, gstin: cust.gstin },
+            { id: cust.id, key: masterWriteKey("party") }
+          )
+            .then(() => partiesStore.upsertCustomer(cust))
+            .catch(() => {});
         }
       }
 

@@ -5,8 +5,11 @@ import {
   DEFAULT_STOCK_ADJUSTMENT_POLICY,
   type StockAdjustmentPolicyConfig,
 } from "../settings/companySettingsService";
-import { syncQueueService } from "../sync/syncQueueService";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { writeResolver, SaveInProgressError } from "../data/writeResolver";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
+import type { SaveOutcome, ServerDocument } from "../data/types";
 
 export type StockAdjustmentMode = "adjustment" | "physical_count";
 
@@ -74,6 +77,7 @@ export interface StockAdjustmentRecentDocument {
 export interface StockAdjustmentPostResult {
   success: boolean;
   document_id: string;
+  document_number?: string | null;
   status: "posted" | "pending_approval";
   requires_approval: boolean;
   lines_posted: number;
@@ -299,8 +303,9 @@ export function validateStockAdjustmentDocument(
 }
 
 /**
- * Post a multi-line adjustment locally, write one ledger row per line and
- * enqueue exactly one sync event carrying the same document_id.
+ * ONL-001: the server posts the adjustment — its status, its number, its stock
+ * effect. The local ledger is only a mirror of that answer, and a document that
+ * waits for approval changes no shelf here either.
  */
 export async function postStockAdjustment(
   document: StockAdjustmentDocumentInput,
@@ -323,6 +328,8 @@ export async function postStockAdjustment(
     productMap[product.id] = product;
   }
 
+  // The same policy the server enforces, judged before the write so the operator
+  // sees per-line errors at the grid instead of one refusal blob.
   const { lines, lineErrors } = resolveStockAdjustmentLines(document, batches, productMap);
   const validation = validateStockAdjustmentDocument(document, lines, lineErrors, {
     policy: options.policy,
@@ -340,56 +347,101 @@ export async function postStockAdjustment(
     document.document_id ||
     options.documentId ||
     `adj_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
-  const status: "posted" | "pending_approval" = validation.requiresApproval ? "pending_approval" : "posted";
   const documentDate = String(document.document_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const postedLines = lines.filter((line) => line.adjustment_qty !== 0);
-  const now = Date.now();
+
+  const payload = {
+    document_id: documentId,
+    mode: document.mode,
+    reason: document.reason || postedLines[0]?.reason || "",
+    notes: document.notes || "",
+    document_date: documentDate,
+    lines: postedLines.map((line) => ({
+      product_id: line.product_id,
+      batch_no: line.batch_no,
+      adjustment_qty: line.adjustment_qty,
+      counted_qty: line.counted_qty ?? null,
+      unit_cost: line.unit_cost,
+      reason: line.reason,
+      notes: line.notes || null,
+    })),
+  };
+
+  const server = await runAdjustmentCommand(documentId, payload);
+  const raw = (server.raw ?? {}) as Record<string, any>;
+  const status: "posted" | "pending_approval" =
+    raw.status === "pending_approval" ? "pending_approval" : "posted";
+  const requiresApproval = Boolean(raw.requires_approval);
+  const serverTotals = {
+    qty: Number(raw.total_qty ?? validation.totalQty),
+    value: validation.totalValue,
+  };
+
+  const existingLocal = await sqliteStorage.findById<{ id: string }>("stock_adjustment_documents", documentId);
+
+  // The server's stock effect, applied as absolute values so a replayed answer
+  // can never subtract twice.
+  const affected = (server.stockEffect ?? []) as Array<Record<string, unknown>>;
   const ledgerRows: Array<{ id: string; record: Record<string, unknown> }> = [];
-  const auditRows: Array<{ id: string; record: Record<string, unknown> }> = [];
+  const touchedProducts = new Set<string>();
+  const now = Date.now();
 
-  if (status === "posted") {
-    const batchTotals = new Map<string, number>();
-
-    for (const line of postedLines) {
-      const batch = batches.find((b) => String(b.id) === String(line.batch_id));
+  if (status === "posted" && affected.length > 0) {
+    for (const entry of affected) {
+      const productId = String(entry.product_id ?? "");
+      const batchNo = String(entry.batch_no ?? "");
+      const batch = batches.find(
+        (b) => String(b.product_id) === productId && String(b.batch_no || "") === batchNo
+      );
       if (!batch) continue;
 
-      batch.stock_qty = Number((Number(batch.stock_qty || 0) + line.adjustment_qty).toFixed(3));
+      batch.stock_qty = Number(Number(entry.stock_qty ?? batch.stock_qty ?? 0).toFixed(3));
       await productsStore.upsertBatch(batch);
-      batchTotals.set(
-        String(line.product_id),
-        Number(((batchTotals.get(String(line.product_id)) || 0) + line.adjustment_qty).toFixed(3))
-      );
+      touchedProducts.add(productId);
 
-      const txId = `stk_${documentId}_${line.line_no}`;
-      ledgerRows.push({
-        id: txId,
-        record: {
-          id: txId,
-          product_id: line.product_id,
-          batch_id: line.batch_id,
-          event_type:
-            document.mode === "physical_count"
-              ? "RECONCILIATION_ADJUSTMENT"
-              : line.adjustment_qty >= 0
-              ? "ADJUSTMENT_IN"
-              : "ADJUSTMENT_OUT",
-          qty_delta: line.adjustment_qty,
-          unit_cost: line.unit_cost,
-          reference_type: "STOCK_ADJUSTMENT",
-          reference_id: documentId,
-          notes: `${line.reason}: ${line.notes || document.notes || ""}`.trim().replace(/:$/, ""),
-          created_at: now,
-        },
-      });
+      if (!existingLocal) {
+        const source = postedLines.find(
+          (line) => String(line.batch_no || "") === batchNo && String(line.product_id) === productId
+        );
+        const delta = Number(entry.qty_delta ?? source?.adjustment_qty ?? 0);
+        if (delta !== 0) {
+          const txId = `stk_${documentId}_${source?.line_no ?? ledgerRows.length + 1}`;
+          ledgerRows.push({
+            id: txId,
+            record: {
+              id: txId,
+              product_id: productId,
+              batch_id: batch.id,
+              event_type:
+                document.mode === "physical_count"
+                  ? "RECONCILIATION_ADJUSTMENT"
+                  : delta >= 0
+                  ? "ADJUSTMENT_IN"
+                  : "ADJUSTMENT_OUT",
+              qty_delta: delta,
+              unit_cost: Number(entry.unit_cost ?? source?.unit_cost ?? 0),
+              reference_type: "STOCK_ADJUSTMENT",
+              reference_id: documentId,
+              notes: `${source?.reason ?? ""}: ${source?.notes || document.notes || ""}`.trim().replace(/:$/, ""),
+              created_at: now,
+            },
+          });
+        }
+      }
     }
 
-    for (const [productId, delta] of batchTotals.entries()) {
+    // A product's stock is the sum of its batches, exactly as the server keeps it.
+    for (const productId of touchedProducts) {
       const product = productMap[productId];
-      if (product) {
-        product.current_stock = Number((Number(product.current_stock || 0) + delta).toFixed(3));
-        await productsStore.upsertProduct(product);
-      }
+      if (!product) continue;
+      const productBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
+      product.current_stock = Number(
+        productBatches
+          .filter((b) => String(b.product_id) === productId)
+          .reduce((sum, b) => sum + Number(b.stock_qty || 0), 0)
+          .toFixed(3)
+      );
+      await productsStore.upsertProduct(product);
     }
 
     if (ledgerRows.length > 0) {
@@ -400,72 +452,85 @@ export async function postStockAdjustment(
   await sqliteStorage.insertRecord("stock_adjustment_documents", documentId, {
     id: documentId,
     document_id: documentId,
+    server_id: String(server.id),
+    document_number: server.number ?? null,
     mode: document.mode,
     reason: document.reason || postedLines[0]?.reason || "",
     notes: document.notes || "",
     document_date: documentDate,
     status,
-    requires_approval: validation.requiresApproval ? 1 : 0,
-    total_qty: validation.totalQty,
-    total_value: validation.totalValue,
+    requires_approval: requiresApproval ? 1 : 0,
+    total_qty: serverTotals.qty,
+    total_value: serverTotals.value,
     lines_json: JSON.stringify(postedLines),
     created_at: now,
   });
 
-  auditRows.push({
-    id: `audit_${documentId}`,
-    record: {
-      id: `audit_${documentId}`,
-      event_type: status === "posted" ? "STOCK_ADJUSTMENT_POSTED" : "STOCK_ADJUSTMENT_SUBMITTED",
-      // B8b: the counter posted this — no person signs in at the till.
-      user_id: null,
-      user_name: null,
-      counter_id: deviceProfile?.counter_id || null,
-      details: JSON.stringify({
-        document_id: documentId,
-        mode: document.mode,
-        lines: postedLines.length,
-        total_qty: validation.totalQty,
-        total_value: validation.totalValue,
-      }),
-      ip_address: null,
-      created_at: now,
-    },
-  });
-  await sqliteStorage.insertBatch("security_audit_logs", auditRows);
-
-  try {
-    await syncQueueService.enqueue("stock_adjustment", documentId, "create", {
-      id: documentId,
-      document_id: documentId,
-      mode: document.mode,
-      reason: document.reason || postedLines[0]?.reason || "",
-      notes: document.notes || "",
-      document_date: documentDate,
-      lines: postedLines.map((line) => ({
-        product_id: line.product_id,
-        batch_id: line.batch_id,
-        batch_no: line.batch_no,
-        adjustment_qty: line.adjustment_qty,
-        counted_qty: line.counted_qty ?? null,
-        unit_cost: line.unit_cost,
-        reason: line.reason,
-        notes: line.notes || null,
-      })),
-    });
-  } catch {
-    // Local post already succeeded; the sync queue retries on reconnect.
+  if (!existingLocal) {
+    await sqliteStorage.insertBatch("security_audit_logs", [
+      {
+        id: `audit_${documentId}`,
+        record: {
+          id: `audit_${documentId}`,
+          event_type: status === "posted" ? "STOCK_ADJUSTMENT_POSTED" : "STOCK_ADJUSTMENT_SUBMITTED",
+          // B8b: the counter posted this — no person signs in at the till.
+          user_id: null,
+          user_name: null,
+          counter_id: deviceProfile?.counter_id || null,
+          details: JSON.stringify({
+            document_id: documentId,
+            document_number: server.number ?? null,
+            mode: document.mode,
+            lines: postedLines.length,
+            total_qty: serverTotals.qty,
+            total_value: serverTotals.value,
+          }),
+          ip_address: null,
+          created_at: now,
+        },
+      },
+    ]);
   }
 
   return {
     success: true,
     document_id: documentId,
+    document_number: server.number ?? null,
     status,
-    requires_approval: validation.requiresApproval,
-    lines_posted: status === "posted" ? postedLines.length : 0,
-    total_qty: validation.totalQty,
-    total_value: validation.totalValue,
+    requires_approval: requiresApproval,
+    lines_posted: status === "posted" ? Number(raw.adjustments_posted ?? postedLines.length) : 0,
+    total_qty: serverTotals.qty,
+    total_value: serverTotals.value,
   };
+}
+
+async function runAdjustmentCommand(
+  key: string,
+  payload: Record<string, unknown>
+): Promise<ServerDocument> {
+  let outcome: SaveOutcome;
+  try {
+    outcome = await writeResolver.run({ key, kind: "adjustment.create", payload });
+  } catch (error) {
+    if (error instanceof SaveInProgressError) {
+      throw new Error("An adjustment is already being saved. Wait for the server's answer.");
+    }
+    throw error;
+  }
+
+  if (outcome.status === "saved") return outcome.document;
+
+  if (outcome.status === "not_saved") {
+    const rule = parseBusinessRuleError(outcome.body ?? null);
+    throw new Error(
+      rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the stock adjustment.")
+    );
+  }
+
+  uncertainSavesStore.record({ key, kind: "adjustment.create", payload }, outcome);
+  throw new Error(
+    "The server never confirmed this adjustment. Do not post it again — retry it from Failed saves."
+  );
 }
 
 export interface CsvInvalidRow {

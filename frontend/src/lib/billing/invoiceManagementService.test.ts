@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import {
   invoiceManagementService,
@@ -8,6 +8,9 @@ import {
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { posCartService, type PosCartLine } from "./posCartService";
 import { reportEngine } from "../reports/reportEngine";
+import { storeDeviceService } from "../auth/storeDeviceService";
+import { writeResolver } from "../data/writeResolver";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
 
 describe("InvoiceManagementService", () => {
   const dummyProduct: ProductItem = {
@@ -31,10 +34,37 @@ describe("InvoiceManagementService", () => {
     selling_rate: 30.0,
   };
 
+  /**
+   * ONL-001: a revision and a void are the server's writes. These tests hold the till to that
+   * contract — one numbered door, the server's own document mirrored back, and no parallel book
+   * of stock, money or queued work.
+   */
+  type DoorCall = { url: string; method: string; headers: Record<string, string>; body: any };
+
+  const stubInvoiceServer = (reply: (body: any) => unknown, status = 200) => {
+    const calls: DoorCall[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: any, init: any) => {
+        const method = String(init?.method ?? "GET");
+        const body = init?.body ? JSON.parse(init.body) : null;
+        calls.push({ url: String(url), method, headers: (init?.headers ?? {}) as Record<string, string>, body });
+        if (method === "GET") return { ok: true, status: 200, json: async () => ({ success: true }) };
+        return { ok: status < 400, status, json: async () => reply(body) };
+      })
+    );
+    return calls;
+  };
+
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
   beforeEach(async () => {
     // Clear storage tables
     await sqliteStorage.clearTable("invoices");
     await sqliteStorage.clearTable("invoice_items");
+    await sqliteStorage.clearTable("invoice_payments");
+    await sqliteStorage.clearTable("invoice_charges");
+    await sqliteStorage.clearTable("invoice_charge_allocations");
     await sqliteStorage.clearTable("product_batches");
     await sqliteStorage.clearTable("products");
     await sqliteStorage.clearTable("stock_transactions");
@@ -43,6 +73,14 @@ describe("InvoiceManagementService", () => {
     // Seed master product and batch
     await productsStore.upsertProduct(dummyProduct);
     await productsStore.upsertBatch({ ...dummyBatch });
+
+    vi.spyOn(storeDeviceService, "getDeviceAuthHeaders").mockResolvedValue({});
+    uncertainSavesStore.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("lists invoices with search filtering across invoice number, customer, and line items", async () => {
@@ -226,24 +264,16 @@ describe("InvoiceManagementService", () => {
     expect(diff.changes[0].newQty).toBe(5);
   });
 
-  it("saves invoice revisions: reverses original stock, applies new stock, updates totals, and logs audit trail", async () => {
-    const now = Date.now();
-    const formatYmdKolkata = (d: Date) => {
-      try {
-        return d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-      } catch {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      }
-    };
-    const todayStr = formatYmdKolkata(new Date());
+  it("saves an invoice revision as one write, and caches the server's answer rather than its own arithmetic", async () => {
+    const todayStr = today();
 
-    // Initial invoice: sold 2 packs (30 units) of Dolo 650
-    // Initial batch stock starts at 150 - 30 = 120
-    const currentBatch = await productsStore.getProductById("prod_dolo_650");
+    // The bill the till filed: 2 packs of Dolo, and the server's row is what the till answers to.
     await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 120 });
 
     const originalInvoice: InvoiceRecord = {
       id: "inv_test_edit",
+      server_id: "77",
+      external_id: "till_key_edit",
       module_key: "invoice",
       invoice_number: "INV-8888",
       invoice_date: todayStr,
@@ -257,8 +287,8 @@ describe("InvoiceManagementService", () => {
       paid_amount: 60.0,
       payment_mode: "Cash",
       status: "issued",
-      created_at: now,
-      updated_at: now,
+      created_at: Date.now(),
+      updated_at: Date.now(),
     };
     await sqliteStorage.insertRecord("invoices", originalInvoice.id, originalInvoice as unknown as Record<string, unknown>);
 
@@ -278,8 +308,7 @@ describe("InvoiceManagementService", () => {
     };
     await sqliteStorage.insertRecord("invoice_items", origItem.id, origItem as unknown as Record<string, unknown>);
 
-    // Now edit invoice: revise quantity to 1 pack (15 units) instead of 2
-    // Stock should be: 120 (current) + 30 (reversed) - 15 (new sale) = 135 base units
+    // The cashier cut the bill to 1 pack; the till previewed it at ₹30.
     const revisedLines: PosCartLine[] = [
       {
         id: "cart_line_rev",
@@ -305,6 +334,54 @@ describe("InvoiceManagementService", () => {
       },
     ];
 
+    // The server re-prices the same line at the batch's current rate: ₹32.
+    const calls = stubInvoiceServer(() => ({
+      success: true,
+      invoice: {
+        id: 77,
+        external_id: "till_key_edit",
+        store_id: "1",
+        module_key: "invoice",
+        invoice_number: "INV-8888",
+        invoice_date: todayStr,
+        customer_name: "Revised Customer Name",
+        customer_phone: "9876543210",
+        subtotal: 28.57,
+        taxable_subtotal: 28.57,
+        discount_total: 0,
+        tax_total: 3.43,
+        cgst_total: 1.72,
+        sgst_total: 1.71,
+        igst_total: 0,
+        round_off: 0,
+        grand_total: 32,
+        paid_amount: 32,
+        payment_mode: "Cash",
+        status: "issued",
+        created_at: "2026-12-05T10:00:00.000000Z",
+        items: [
+          {
+            id: 901,
+            product_id: "prod_dolo_650",
+            product_name: "Dolo 650 Tablet",
+            batch_no: "DL650-B1",
+            expiry_date: "2027-12-31",
+            qty: 1,
+            loose_qty: 0,
+            units_per_pack: 15,
+            unit_price: 32,
+            gst_percent: 12,
+            taxable_amount: 28.57,
+            cgst_amount: 1.72,
+            sgst_amount: 1.71,
+            total_amount: 32,
+          },
+        ],
+        charges: [],
+        payments: [{ id: 880, payment_mode: "Cash", amount: 32, status: "received" }],
+      },
+    }));
+
     const res = await invoiceManagementService.saveInvoiceEdit("inv_test_edit", {
       lines: revisedLines,
       customerName: "Revised Customer Name",
@@ -314,34 +391,66 @@ describe("InvoiceManagementService", () => {
     });
 
     expect(res.success).toBe(true);
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
 
-    // Verify stock restored & adjusted
-    const updatedBatches = await productsStore.getBatchesForProduct("prod_dolo_650", false);
-    const updatedBatch = updatedBatches.find((b) => b.batch_no === "DL650-B1");
-    expect(updatedBatch?.stock_qty).toBe(135);
+    // Addressed by the server's own row, under a key that makes a replay re-answer, not re-file.
+    const write = calls.find((c) => c.method === "PUT")!;
+    expect(write.url).toContain("/api/invoices/77");
+    expect(write.headers["X-Idempotency-Key"]).toMatch(/^inv_edit_till_key_edit_/);
 
-    // Verify invoice updated with is_revised flag and audit log
-    const updatedDetails = await invoiceManagementService.getInvoiceWithDetails("inv_test_edit");
-    expect(updatedDetails?.invoice.is_revised).toBe(1);
-    expect(updatedDetails?.invoice.customer_name).toBe("Revised Customer Name");
-    expect(updatedDetails?.invoice.grand_total).toBe(30);
-    expect(updatedDetails?.auditLog.length).toBe(1);
-    expect(updatedDetails?.auditLog[0].action).toBe("EDITED");
-    expect(updatedDetails?.auditLog[0].reason).toBe("Customer reduced pack quantity");
+    const sent = write.body;
+    // The till names its bill and sends its lines; it neither numbers nor dates it.
+    expect(sent).not.toHaveProperty("invoice_number");
+    expect(sent).not.toHaveProperty("invoice_date");
+    expect(sent.id).toBe("77");
+    expect(sent.items).toHaveLength(1);
+    expect(sent.items[0]).toMatchObject({
+      product_id: "prod_dolo_650",
+      batch_id: "batch_dolo_01",
+      batch_no: "DL650-B1",
+      qty: 1,
+      loose_qty: 0,
+      units_per_pack: 15,
+      unit_price: 30,
+      gst_percent: 12,
+    });
+    // A revision has to carry its money or the server keeps the ₹60 already collected.
+    expect(sent.grand_total).toBe(30);
+    expect(sent.payments).toEqual([{ mode: "Cash", amount: 30 }]);
+    expect(sent.charges).toEqual([]);
 
-    // Verify reversal and new stock transactions
-    const transactions = await sqliteStorage.findAll<any>("stock_transactions");
-    const reversalTx = transactions.find((t) => t.event_type === "INVOICE_EDIT_REVERSAL");
-    expect(reversalTx).toBeDefined();
-    expect(reversalTx.qty_delta).toBe(30); // 2 packs * 15 restored
+    // The shelf is the server's: the till restored 30 units and re-deducted none of its own.
+    const batches = await productsStore.getBatchesForProduct("prod_dolo_650", false);
+    expect(batches.find((b) => b.batch_no === "DL650-B1")?.stock_qty).toBe(120);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+
+    // One bill, one row: the till's key is retired and the server's figures are what it shows.
+    expect(res.invoiceId).toBe("77");
+    expect(await sqliteStorage.findById("invoices", "inv_test_edit")).toBeFalsy();
+
+    const details = await invoiceManagementService.getInvoiceWithDetails("77");
+    expect(details?.invoice.is_revised).toBe(1);
+    expect(details?.invoice.invoice_number).toBe("INV-8888");
+    expect(details?.invoice.customer_name).toBe("Revised Customer Name");
+    expect(details?.invoice.grand_total).toBe(32);
+    expect(details?.items[0]).toMatchObject({ unit_price: 32, qty: 1 });
+    expect(details?.auditLog).toHaveLength(1);
+    expect(details?.auditLog[0]).toMatchObject({
+      action: "EDITED",
+      reason: "Customer reduced pack quantity",
+      user: "Manager John",
+    });
   });
 
-  it("re-posts the revised income ledgers, and a revision that sends none drops them (EXP-02)", async () => {
-    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  it("re-posts the revised income ledgers through the server, and a revision that sends none drops them (EXP-02)", async () => {
+    const todayStr = today();
     await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 100 });
 
     const invoice: InvoiceRecord = {
       id: "inv_chg_edit",
+      server_id: "78",
+      external_id: "till_key_chg",
       module_key: "invoice",
       invoice_number: "INV-7777",
       invoice_date: todayStr,
@@ -374,7 +483,7 @@ describe("InvoiceManagementService", () => {
       total_amount: 30,
     } as unknown as Record<string, unknown>);
 
-    // The bill was posted with a ₹100 courier line; the till's own row id and external id.
+    // The bill was posted with a ₹100 courier line, cached under the till's own row key.
     await sqliteStorage.insertRecord("invoice_charges", "chg_inv_chg_edit_ext_old", {
       id: "chg_inv_chg_edit_ext_old",
       external_id: "ext_old",
@@ -415,8 +524,58 @@ describe("InvoiceManagementService", () => {
       },
     ];
 
-    // The cashier raised the courier charge to ₹150 on the edit screen.
-    await invoiceManagementService.saveInvoiceEdit("inv_chg_edit", {
+    // The cashier raised the courier charge to ₹150 on the edit screen; the server prices it back.
+    const calls = stubInvoiceServer((body) => {
+      const amount = Number(body?.charges?.[0]?.amount ?? 0);
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const chargeTotal = r2(amount * 1.18);
+      return {
+        success: true,
+        invoice: {
+          id: 78,
+          external_id: "till_key_chg",
+          store_id: "1",
+          module_key: "invoice",
+          invoice_number: "INV-7777",
+          invoice_date: todayStr,
+          customer_name: "Charge Customer",
+          customer_phone: "9876543210",
+          subtotal: 30,
+          taxable_subtotal: 30,
+          discount_total: 0,
+          tax_total: r2(3.21 + chargeTotal - amount),
+          round_off: 0,
+          grand_total: 30 + chargeTotal,
+          paid_amount: 30 + chargeTotal,
+          payment_mode: "Cash",
+          status: "issued",
+          items: [{ id: 902, product_id: "prod_dolo_650", product_name: "Dolo 650 Tablet", batch_no: "DL650-B1", qty: 1, loose_qty: 0, units_per_pack: 15, unit_price: 30, gst_percent: 12, total_amount: 30 }],
+          charges: amount
+            ? [
+                {
+                  id: 500,
+                  external_id: body.charges[0].external_id,
+                  seq: 1,
+                  head_code: "COURIER",
+                  head_name: "Courier Charges Collected",
+                  amount,
+                  gst_percent: 18,
+                  taxable_amount: amount,
+                  cgst_amount: r2(amount * 0.09),
+                  sgst_amount: r2(amount * 0.09),
+                  total_amount: chargeTotal,
+                  allocated_amount: amount,
+                  source: "manual",
+                  allocations: [{ invoice_item_id: 902, allocated_amount: amount }],
+                },
+              ]
+            : [],
+          payments: [{ id: 881, payment_mode: "Cash", amount: 30 + chargeTotal, status: "received" }],
+        },
+      };
+    });
+
+    const first = await invoiceManagementService.saveInvoiceEdit("inv_chg_edit", {
       lines: revisedLines,
       customerName: "Charge Customer",
       customerPhone: "9876543210",
@@ -435,49 +594,52 @@ describe("InvoiceManagementService", () => {
           place_of_supply: null,
           sac_code: "996812",
           source: "manual",
-        },
+        } as any,
       ],
     });
 
-    let rows = await invoiceManagementService.getInvoiceChargeRows("inv_chg_edit");
-    expect(rows.length).toBe(1);
-    // The row keeps its identity and takes the revised money: ₹150 + 18% = ₹177.
-    expect(rows[0].id).toBe("chg_inv_chg_edit_ext_old");
+    const sent = calls.find((c) => c.method === "PUT")!.body;
+    expect(sent.charges).toHaveLength(1);
+    expect(sent.charges[0]).toMatchObject({ external_id: "ext_old", head_code: "COURIER", amount: 150, gst_percent: 18 });
+
+    // The ledger now reads as the server priced it, under the server's key.
+    let rows = await invoiceManagementService.getInvoiceChargeRows(first.invoiceId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe("srvchg_500");
     expect(rows[0].amount).toBe(150);
     expect(rows[0].total_amount).toBe(177);
-    let details = await invoiceManagementService.getInvoiceWithDetails("inv_chg_edit");
+    expect(await sqliteStorage.findById("invoice_charges", "chg_inv_chg_edit_ext_old")).toBeFalsy();
+
+    let details = await invoiceManagementService.getInvoiceWithDetails(first.invoiceId);
     expect(details?.invoice.grand_total).toBe(207); // ₹30 goods + ₹177 courier
 
-    // A revision that sends no ledgers removed them: no row may survive.
-    await invoiceManagementService.saveInvoiceEdit("inv_chg_edit", {
+    // A revision that sends no ledgers tells the server so: an empty list is the instruction.
+    await invoiceManagementService.saveInvoiceEdit(first.invoiceId, {
       lines: revisedLines,
       customerName: "Charge Customer",
       customerPhone: "9876543210",
       charges: [],
     });
 
-    rows = await invoiceManagementService.getInvoiceChargeRows("inv_chg_edit");
-    expect(rows.length).toBe(0);
-    details = await invoiceManagementService.getInvoiceWithDetails("inv_chg_edit");
+    const dropped = calls.filter((c) => c.method === "PUT").pop()!;
+    expect(dropped.body.charges).toEqual([]);
+
+    rows = await invoiceManagementService.getInvoiceChargeRows(first.invoiceId);
+    expect(rows).toHaveLength(0);
+    details = await invoiceManagementService.getInvoiceWithDetails(first.invoiceId);
     expect(details?.invoice.grand_total).toBe(30);
+
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
-  it("cancels invoice: restores batch stock, marks invoice cancelled, and retains record for audit/reports", async () => {
-    const now = Date.now();
-    const formatYmdKolkata = (d: Date) => {
-      try {
-        return d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-      } catch {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      }
-    };
-    const todayStr = formatYmdKolkata(new Date());
-
-    // Initial batch stock starts at 100 base units
+  it("cancels a bill through the server, which restores the stock and keeps the number", async () => {
+    const todayStr = today();
     await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 100 });
 
+    // A bill the server has never been told its own id for: the till addresses it by its durable key.
     const invoice: InvoiceRecord = {
       id: "inv_to_cancel",
+      external_id: "till_key_cancel",
       module_key: "invoice",
       invoice_number: "INV-9999",
       invoice_date: todayStr,
@@ -490,12 +652,11 @@ describe("InvoiceManagementService", () => {
       paid_amount: 60.0,
       payment_mode: "Cash",
       status: "issued",
-      created_at: now,
-      updated_at: now,
+      created_at: Date.now(),
+      updated_at: Date.now(),
     };
     await sqliteStorage.insertRecord("invoices", invoice.id, invoice as unknown as Record<string, unknown>);
-
-    const item: InvoiceItemRecord = {
+    await sqliteStorage.insertRecord("invoice_items", "item_cancel_1", {
       id: "item_cancel_1",
       invoice_id: "inv_to_cancel",
       product_id: "prod_dolo_650",
@@ -508,8 +669,35 @@ describe("InvoiceManagementService", () => {
       unit_price: 30,
       gst_percent: 12,
       total_amount: 60,
-    };
-    await sqliteStorage.insertRecord("invoice_items", item.id, item as unknown as Record<string, unknown>);
+    } as unknown as Record<string, unknown>);
+
+    const calls = stubInvoiceServer(() => ({
+      success: true,
+      invoice: {
+        id: 91,
+        external_id: "till_key_cancel",
+        store_id: "1",
+        module_key: "invoice",
+        invoice_number: "INV-9999",
+        invoice_date: todayStr,
+        customer_name: "Walk-in Customer",
+        subtotal: 53.57,
+        taxable_subtotal: 53.57,
+        discount_total: 0,
+        tax_total: 6.43,
+        round_off: 0,
+        grand_total: 60,
+        paid_amount: 0,
+        payment_mode: "Cash",
+        status: "cancelled",
+        cancel_reason: "Customer returned medicine unopened",
+        cancelled_at: "2026-12-05T10:00:00.000000Z",
+        items: [{ id: 903, product_id: "prod_dolo_650", product_name: "Dolo 650 Tablet", batch_no: "DL650-B1", qty: 2, loose_qty: 0, units_per_pack: 15, unit_price: 30, gst_percent: 12, total_amount: 60 }],
+        charges: [],
+        // The server's own answer: the ₹60 it refunded, on its own tender row.
+        payments: [{ id: 882, payment_mode: "Cash", amount: 60, status: "refunded" }],
+      },
+    }));
 
     const res = await invoiceManagementService.cancelInvoice(
       "inv_to_cancel",
@@ -524,39 +712,216 @@ describe("InvoiceManagementService", () => {
     );
     expect(res.success).toBe(true);
 
-    // Verify stock is restored: 100 + 30 = 130
-    const updatedBatches = await productsStore.getBatchesForProduct("prod_dolo_650", false);
-    const updatedBatch = updatedBatches.find((b) => b.batch_no === "DL650-B1");
-    expect(updatedBatch?.stock_qty).toBe(130);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    const write = calls.find((c) => c.method === "POST")!;
+    expect(write.url).toContain("/api/invoices/till_key_cancel/cancel");
+    expect(write.headers["X-Idempotency-Key"]).toMatch(/^inv_cnl_till_key_cancel_/);
+    // G12: the grant travels as its token — the approver is whoever the server redeems it for.
+    expect(write.body).toMatchObject({ reason: "Customer returned medicine unopened", approval_token: "grant-token-abc" });
+    expect(write.body).not.toHaveProperty("status");
+    expect(write.body).not.toHaveProperty("approved_by");
 
-    // Verify invoice is marked cancelled, not deleted
-    const cancelledDetails = await invoiceManagementService.getInvoiceWithDetails("inv_to_cancel");
-    expect(cancelledDetails?.invoice.status).toBe("cancelled");
-    expect(cancelledDetails?.invoice.cancel_reason).toBe("Customer returned medicine unopened");
+    // The void is the server's bookkeeping: the till put 30 units back on no shelf of its own.
+    const batches = await productsStore.getBatchesForProduct("prod_dolo_650", false);
+    expect(batches.find((b) => b.batch_no === "DL650-B1")?.stock_qty).toBe(100);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
 
-    // Verify Cancelled Bills report in reportEngine
+    // Cancelled, not deleted, and still the same number the bill was filed under.
+    const cancelled = await invoiceManagementService.getInvoiceWithDetails("91");
+    expect(cancelled?.invoice.status).toBe("cancelled");
+    expect(cancelled?.invoice.invoice_number).toBe("INV-9999");
+    expect(cancelled?.invoice.cancel_reason).toBe("Customer returned medicine unopened");
+    expect(cancelled?.auditLog[0]).toMatchObject({
+      action: "CANCELLED",
+      newTotal: 0,
+      approvedBy: "Floor Manager",
+      approvalId: "appr_cancel_1",
+    });
+    const tenders = await sqliteStorage.findAll<any>("invoice_payments");
+    expect(tenders).toHaveLength(1);
+    expect(tenders[0]).toMatchObject({ status: "refunded", amount: 60 });
+
     const cancelledReport = await reportEngine.getCancelledBillsReport(todayStr, todayStr);
-    expect(cancelledReport.length).toBe(1);
-    expect(cancelledReport[0].invoice_number).toBe("INV-9999");
-    expect(cancelledReport[0].cancel_reason).toBe("Customer returned medicine unopened");
+    expect(cancelledReport.map((row) => row.invoice_number)).toContain("INV-9999");
+  });
 
-    // G12: the queued cancellation carries the approver's grant, not just its id —
-    // the server cannot redeem a cancellation without it.
-    const queued = await sqliteStorage.findAll<{ payload_json: string }>("sync_queue");
-    const cancelItem = queued.find((row) => {
-      try {
-        return JSON.parse(row.payload_json).id === "inv_to_cancel";
-      } catch {
-        return false;
-      }
+  it("shows the server's refusal of a revision and leaves its own copy of the bill untouched", async () => {
+    const todayStr = today();
+    await productsStore.upsertBatch({ ...dummyBatch, stock_qty: 120 });
+    await sqliteStorage.insertRecord("invoices", "inv_locked", {
+      id: "inv_locked",
+      server_id: "79",
+      external_id: "till_key_locked",
+      module_key: "invoice",
+      invoice_number: "INV-6666",
+      invoice_date: todayStr,
+      customer_name: "Locked Customer",
+      subtotal: 30,
+      discount_total: 0,
+      tax_total: 0,
+      round_off: 0,
+      grand_total: 30,
+      paid_amount: 30,
+      payment_mode: "Cash",
+      status: "issued",
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    } as unknown as Record<string, unknown>);
+    await sqliteStorage.insertRecord("invoice_items", "item_locked_1", {
+      id: "item_locked_1",
+      invoice_id: "inv_locked",
+      product_id: "prod_dolo_650",
+      product_name: "Dolo 650 Tablet",
+      batch_no: "DL650-B1",
+      qty: 1,
+      loose_qty: 0,
+      units_per_pack: 15,
+      unit_price: 30,
+      gst_percent: 0,
+      total_amount: 30,
+    } as unknown as Record<string, unknown>);
+
+    stubInvoiceServer(
+      () => ({
+        success: false,
+        code: "DAY_CLOSED",
+        rule: "day-close",
+        message: "This day is closed for editing.",
+        fix: "Ask an administrator to reopen the day, then revise the bill.",
+      }),
+      422
+    );
+
+    await expect(
+      invoiceManagementService.saveInvoiceEdit("inv_locked", {
+        lines: [
+          {
+            id: "cart_locked",
+            product: dummyProduct,
+            selectedBatch: { ...dummyBatch, stock_qty: 120 },
+            qty: 2,
+            loose_qty: 0,
+            unit_price: 30,
+            rate_basis: "sel_rate",
+            discount_percent: 0,
+            discount_amount: 0,
+            calculated: {
+              gross_amount: 60,
+              discount_amount: 0,
+              net_amount: 60,
+              taxable_amount: 60,
+              cgst_amount: 0,
+              sgst_amount: 0,
+              igst_amount: 0,
+              total_tax: 0,
+              total_amount: 60,
+            },
+          },
+        ],
+        customerName: "Locked Customer",
+        customerPhone: "",
+        reason: "Added a strip",
+      })
+    ).rejects.toThrow(/This day is closed for editing\. Ask an administrator to reopen the day/);
+
+    // A refusal is not half-applied: the till's row still reads the money the server holds.
+    const details = await invoiceManagementService.getInvoiceWithDetails("inv_locked");
+    expect(details?.invoice.grand_total).toBe(30);
+    expect(details?.invoice.is_revised).toBeUndefined();
+    expect((details?.invoice as any).sync_state).not.toBe("pending");
+
+    const batch = await productsStore.getBatchesForProduct("prod_dolo_650", false);
+    expect(batch.find((b) => b.batch_no === "DL650-B1")?.stock_qty).toBe(120);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(uncertainSavesStore.list()).toHaveLength(0);
+  });
+
+  it("holds a revision the server never answered for Failed saves instead of writing it again", async () => {
+    const todayStr = today();
+    await sqliteStorage.insertRecord("invoices", "inv_hold", {
+      id: "inv_hold",
+      external_id: "till_key_hold",
+      module_key: "invoice",
+      invoice_number: "INV-5555",
+      invoice_date: todayStr,
+      customer_name: "Unanswered Customer",
+      subtotal: 30,
+      discount_total: 0,
+      tax_total: 0,
+      round_off: 0,
+      grand_total: 30,
+      paid_amount: 30,
+      payment_mode: "Cash",
+      status: "issued",
+      sync_state: "synced",
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    } as unknown as Record<string, unknown>);
+    await sqliteStorage.insertRecord("invoice_items", "item_hold_1", {
+      id: "item_hold_1",
+      invoice_id: "inv_hold",
+      product_id: "prod_dolo_650",
+      product_name: "Dolo 650 Tablet",
+      batch_no: "DL650-B1",
+      qty: 1,
+      loose_qty: 0,
+      units_per_pack: 15,
+      unit_price: 30,
+      gst_percent: 0,
+      total_amount: 30,
+    } as unknown as Record<string, unknown>);
+
+    // The link dropped before the answer: the write is uncertain, so it is asked about, not resent.
+    const run = vi.spyOn(writeResolver, "run").mockResolvedValue({
+      status: "needs_attention",
+      reason: "The server never said whether the save went through.",
+      key: "inv_edit_till_key_hold_1",
     });
-    expect(cancelItem).toBeDefined();
-    expect(JSON.parse(cancelItem!.payload_json)).toMatchObject({
-      status: "cancelled",
-      approval_id: "appr_cancel_1",
-      approval_token: "grant-token-abc",
-      approved_by: "Floor Manager",
-    });
+
+    await expect(
+      invoiceManagementService.saveInvoiceEdit("inv_hold", {
+        lines: [
+          {
+            id: "cart_hold",
+            product: dummyProduct,
+            selectedBatch: dummyBatch,
+            qty: 2,
+            loose_qty: 0,
+            unit_price: 30,
+            rate_basis: "sel_rate",
+            discount_percent: 0,
+            discount_amount: 0,
+            calculated: {
+              gross_amount: 60,
+              discount_amount: 0,
+              net_amount: 60,
+              taxable_amount: 60,
+              cgst_amount: 0,
+              sgst_amount: 0,
+              igst_amount: 0,
+              total_tax: 0,
+              total_amount: 60,
+            },
+          },
+        ],
+        customerName: "Unanswered Customer",
+        customerPhone: "",
+        reason: "Added a strip",
+      })
+    ).rejects.toThrow(/Do not save it again — retry it from Failed saves/);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    const held = uncertainSavesStore.list();
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ kind: "invoice.revise", status: "needs_attention" });
+    expect(held[0].command.payload).toMatchObject({ id: "till_key_hold" });
+
+    // Nothing was invented locally while the answer is unknown.
+    const details = await invoiceManagementService.getInvoiceWithDetails("inv_hold");
+    expect(details?.invoice.grand_total).toBe(30);
+    expect(details?.auditLog).toHaveLength(0);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
   it("enforces invoice locking rules and verifies manager PIN", () => {

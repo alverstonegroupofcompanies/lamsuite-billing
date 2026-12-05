@@ -1,14 +1,20 @@
-export type SyncPhase = "critical" | "push" | "masters" | "documents" | "derived";
+export type SyncPhase = "critical" | "masters" | "documents" | "derived";
 
 export type SyncTrigger = "boot" | "online" | "focus" | "notice" | "interval" | "manual";
 
-/** SYNC-105: phase 1 gates billing; the rest run beside it, never before it. */
-export const PHASE_ORDER: SyncPhase[] = ["critical", "push", "masters", "documents", "derived"];
+/**
+ * SYNC-105: phase 1 gates billing; the rest run beside it, never before it.
+ * ONL-004 / T5.0: there is no push phase — a document reaches the store server
+ * on the save that created it, so a run here only pulls.
+ */
+export const PHASE_ORDER: SyncPhase[] = ["critical", "masters", "documents", "derived"];
 
 export interface SyncOrchestratorDeps {
   runPhase(phase: SyncPhase, trigger: SyncTrigger): Promise<void>;
   /** SYNC-110: the badge hears every run's outcome, boot and notice alike. */
   onResult?(result: SyncRunResult): void;
+  /** The badge shows a run in flight only while the pipeline is actually walking phases. */
+  onRunStart?(trigger: SyncTrigger): void;
 }
 
 export interface SyncFailure {
@@ -47,6 +53,7 @@ export class SyncOrchestrator {
 
     this.trigger = trigger;
     this.resetBillingGate();
+    this.deps.onRunStart?.(trigger);
     this.running = this.pipeline(trigger).finally(() => {
       this.running = null;
       this.phase = null;
@@ -79,8 +86,8 @@ export class SyncOrchestrator {
       try {
         await this.deps.runPhase(phase, trigger);
       } catch (error: any) {
-        // One unreachable phase (the queue, a slow documents pull) must not keep
-        // the cashier from billing on the data that did load.
+        // A phase that cannot be reached (an offline server, a slow documents
+        // pull) must not keep the cashier from billing on the data that did load.
         failures.push({ phase, error: String(error?.message ?? error) });
       } finally {
         if (phase === "critical") this.resolveBill();

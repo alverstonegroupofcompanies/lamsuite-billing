@@ -1,12 +1,10 @@
 import { sqliteStorage } from "../db/sqliteStorage";
-import { staffCryptoService } from "./staffCryptoService";
 import { storeDeviceService } from "./storeDeviceService";
 import { deviceSessionService } from "../devices/deviceSessionService";
 import { API_BASE_URL } from "../../config/env";
 import { getOrCreateClientDeviceUuid, detectDeviceFriendlyName } from "./clientDeviceIdentifier";
 import { publicIpService } from "../network/publicIpService";
 import { validatePassword, validatePin } from "./credentialPolicy";
-import { decryptStaffSecret, encryptStaffSecret } from "./offlineStaffVault";
 import {
   canAccessMenu as canAccessMenuForSubject,
   hasModulePermission,
@@ -28,8 +26,6 @@ export interface StaffUser {
     | "support"
     | "accountant"
     | "operator";
-  password_hash: string;
-  pin_hash: string;
   is_active: boolean;
   must_change_password: boolean;
   biometric_registered: boolean;
@@ -37,8 +33,6 @@ export interface StaffUser {
   locked_until: number | null;
   permissions: PermissionSet;
   enabled_menus?: string[];
-  /** Global admin: can sign in online only, never cached offline. */
-  online_only?: boolean;
 }
 
 export interface ActiveStaffSession {
@@ -105,15 +99,13 @@ export interface ManageableStaffInput {
 
 const isNumericId = (val: string) => /^\d+$/.test(val);
 
-const OFFLINE_SYNC_STORAGE_KEY = "lamsuite_staff_offline_sync_at";
-const DEFAULT_OFFLINE_GRACE_HOURS = 72;
+/** ONL-008: with no store server in reach a credential check simply does not happen. */
+const NO_SERVER_MESSAGE =
+  "No connection to the store server. Sign-in is checked there, so reconnect and try again.";
 
 export class StaffAuthService {
   private currentSession: ActiveStaffSession | null = null;
-  private maxFailedAttempts = 5;
-  private lockoutDurationMs = 15 * 60 * 1000; // 15 mins
   private idleTimeoutMs = 5 * 60 * 1000; // 5 mins default
-  private offlineGraceHours = DEFAULT_OFFLINE_GRACE_HOURS;
   private sessionListeners: Array<(session: ActiveStaffSession | null) => void> = [];
 
   constructor() {
@@ -149,177 +141,95 @@ export class StaffAuthService {
     } catch (_) {}
   }
 
+  /**
+   * ONL-008 / SEC-001: the counter reads its own staff list from the server and
+   * mirrors the names, roles and menus its screens show. No credential is part of
+   * that mirror, so nothing on this machine can answer a sign-in by itself.
+   */
   async syncStaffFromBackend(storeId?: string): Promise<StaffUser[]> {
     if (typeof process !== "undefined" && process.env.NODE_ENV === "test") {
       return [];
     }
     const activeStore = String(storeId || (await storeDeviceService.getDeviceProfile())?.store_id || "1");
+
+    let rows: any[];
     try {
-      const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
-      // The device token already scopes the response server-side. Sending a
-      // local registry key ("store_main") as store_id would be rejected as a
-      // tenant-isolation violation.
-      const res = await fetch(`${API_BASE_URL}/api/staff/offline-cache`, {
-        headers: { Accept: "application/json", ...deviceHeaders },
-      });
-      if (res.ok) {
-        const body = await res.json();
-        if (body.success && Array.isArray(body.staff)) {
-          const serverStoreId = String(body.store_id || activeStore);
-          const currentLocal = (await sqliteStorage.findAll<any>("staff_users")) || [];
-          const localById = new Map<string, any>();
-          const localByUsername = new Map<string, any>();
-          for (const u of currentLocal) {
-            localById.set(String(u.id), u);
-            localByUsername.set(String(u.username).toLowerCase(), u);
-          }
-
-          const consumedLocalIds = new Set<string>();
-          const incomingIds = new Set<string>();
-          const incomingUsernames = new Set<string>();
-          const syncedStaff: StaffUser[] = [];
-
-          for (const s of body.staff) {
-            const serverId = String(s.id);
-            const username = String(s.username || "");
-            const local = localById.get(serverId) || localByUsername.get(username.toLowerCase());
-            if (local) consumedLocalIds.add(String(local.id));
-
-            const cachedPassword = local?.password_hash ? await decryptStaffSecret(local.password_hash) : "";
-            const cachedPin = local?.pin_hash ? await decryptStaffSecret(local.pin_hash) : "";
-
-            const passwordHash = s.password_hash || cachedPassword;
-            const pinHash = s.pin_hash || (s.has_pin === false ? "" : cachedPin);
-
-            const userRecord = {
-              id: serverId,
-              store_id: String(s.store_id || serverStoreId),
-              username,
-              full_name: s.full_name,
-              role: s.role,
-              password_hash: await encryptStaffSecret(passwordHash),
-              pin_hash: await encryptStaffSecret(pinHash),
-              is_active: s.is_active ? 1 : 0,
-              must_change_password: s.must_change_password ? 1 : 0,
-              biometric_registered: s.biometric_registered ? 1 : 0,
-              failed_attempts: s.failed_attempts || 0,
-              locked_until: s.locked_until,
-              permissions_json: s.permissions ? JSON.stringify(s.permissions) : null,
-              enabled_menus_json: JSON.stringify(s.enabled_menus || ["pos", "bills"]),
-              cache_synced_at: Date.now(),
-              updated_at: Date.now(),
-            };
-            await sqliteStorage.insertRecord("staff_users", userRecord.id, userRecord);
-
-            incomingIds.add(serverId);
-            incomingUsernames.add(username.toLowerCase());
-            syncedStaff.push({
-              id: serverId,
-              store_id: userRecord.store_id,
-              username,
-              full_name: s.full_name,
-              role: s.role,
-              password_hash: passwordHash,
-              pin_hash: pinHash,
-              is_active: Boolean(s.is_active),
-              must_change_password: Boolean(s.must_change_password),
-              biometric_registered: Boolean(s.biometric_registered),
-              failed_attempts: s.failed_attempts || 0,
-              locked_until: s.locked_until,
-              permissions: s.permissions || null,
-              enabled_menus: s.enabled_menus || ["pos", "bills"],
-            });
-          }
-
-          // Users removed or revoked at the cloud are removed locally too.
-          for (const u of currentLocal) {
-            if (String(u.store_id) !== serverStoreId && String(u.store_id) !== activeStore) continue;
-            if (consumedLocalIds.has(String(u.id))) continue;
-            if (incomingIds.has(String(u.id)) || incomingUsernames.has(String(u.username).toLowerCase())) continue;
-            await sqliteStorage.deleteRecord("staff_users", u.id).catch(() => {});
-          }
-
-          // Global administrators are online-only: listed for sign-in but never
-          // written to the offline cache because the server withholds their
-          // credential hashes.
-          const globalAdmins: StaffUser[] = Array.isArray(body.global_admins)
-            ? body.global_admins.map((a: any) => ({
-                id: String(a.id),
-                store_id: "",
-                username: String(a.username || ""),
-                full_name: a.full_name,
-                role: a.role,
-                password_hash: "",
-                pin_hash: "",
-                is_active: Boolean(a.is_active),
-                must_change_password: Boolean(a.must_change_password),
-                biometric_registered: false,
-                failed_attempts: a.failed_attempts || 0,
-                locked_until: a.locked_until ?? null,
-                permissions: a.permissions || null,
-                enabled_menus: a.enabled_menus || ["dashboard", "pos", "bills"],
-                online_only: true,
-              }))
-            : [];
-
-          syncedStaff.push(...globalAdmins);
-
-          this.setOfflineCacheSyncedAt(activeStore);
-          this.flushOfflineAudit().catch(() => {});
-          return syncedStaff;
-        }
-      }
+      // The device token already scopes the answer to this counter's branch. A
+      // local registry key ("store_main") would be refused as a tenant violation.
+      const params = new URLSearchParams({ per_page: "100" });
+      if (isNumericId(activeStore)) params.set("store_id", activeStore);
+      const data = await this.staffAdminRequest<any>(`/staff?${params.toString()}`);
+      // Anything that is not a list says nothing about who works here, and must
+      // not be taken as "nobody" and prune the mirror.
+      if (!Array.isArray(data?.data) && !Array.isArray(data)) return [];
+      rows = Array.isArray(data?.data) ? data.data : data;
     } catch (_) {
-      // Cloud unreachable: fallback to local cache
+      return [];
     }
-    return [];
-  }
 
-  setMaxFailedAttempts(maxFailedAttempts: number): void {
-    if (Number.isFinite(maxFailedAttempts) && maxFailedAttempts > 0) {
-      this.maxFailedAttempts = Math.trunc(maxFailedAttempts);
+    const currentLocal = (await sqliteStorage.findAll<any>("staff_users")) || [];
+    const incomingIds = new Set<string>();
+    const incomingUsernames = new Set<string>();
+    const syncedStaff: StaffUser[] = [];
+
+    for (const u of rows) {
+      const serverId = String(u.id);
+      const username = String(u.username || u.email || "");
+      const parsedLock = u.locked_until ? Date.parse(String(u.locked_until)) : NaN;
+      const staff: StaffUser = {
+        id: serverId,
+        store_id: String(u.store_id ?? activeStore),
+        username,
+        full_name: u.name || username,
+        role: (u.role || "cashier") as StaffUser["role"],
+        is_active: true,
+        must_change_password: Boolean(u.must_change_password),
+        biometric_registered: Boolean(u.is_biometric_enabled),
+        failed_attempts: Number(u.failed_login_attempts || 0),
+        locked_until: Number.isFinite(parsedLock) ? parsedLock : null,
+        permissions: u.permissions || null,
+        enabled_menus: u.enabled_menus || ["pos", "bills"],
+      };
+
+      await sqliteStorage.insertRecord("staff_users", serverId, {
+        id: serverId,
+        store_id: staff.store_id,
+        username,
+        full_name: staff.full_name,
+        role: staff.role,
+        // The columns stay for an upgrading till and stay empty: a credential the
+        // till holds is one the till could check without the store server.
+        password_hash: "",
+        pin_hash: "",
+        is_active: 1,
+        must_change_password: staff.must_change_password ? 1 : 0,
+        biometric_registered: staff.biometric_registered ? 1 : 0,
+        failed_attempts: staff.failed_attempts,
+        locked_until: staff.locked_until,
+        permissions_json: staff.permissions ? JSON.stringify(staff.permissions) : null,
+        enabled_menus_json: JSON.stringify(staff.enabled_menus || []),
+        cache_synced_at: Date.now(),
+        updated_at: Date.now(),
+      });
+
+      incomingIds.add(serverId);
+      incomingUsernames.add(username.toLowerCase());
+      syncedStaff.push(staff);
     }
-  }
 
-  setOfflineGraceHours(hours: number): void {
-    if (Number.isFinite(hours) && hours >= 0) {
-      this.offlineGraceHours = hours;
+    // A person the server stopped listing cannot sign in here, and the row the
+    // till kept for them — a hash an older build cached included — goes with them.
+    for (const u of currentLocal) {
+      const localStore = String(u.store_id);
+      if (localStore !== activeStore && !syncedStaff.some((x) => x.store_id === localStore)) continue;
+      if (incomingIds.has(String(u.id))) continue;
+      if (incomingUsernames.has(String(u.username || "").toLowerCase())) continue;
+      await sqliteStorage.deleteRecord("staff_users", u.id).catch(() => {});
     }
-  }
 
-  getOfflineGraceHours(): number {
-    return this.offlineGraceHours;
+    this.flushOfflineAudit().catch(() => {});
+    return syncedStaff;
   }
-
-  private setOfflineCacheSyncedAt(storeId: string): void {
-    try {
-      if (typeof localStorage === "undefined") return;
-      localStorage.setItem(`${OFFLINE_SYNC_STORAGE_KEY}_${storeId}`, String(Date.now()));
-    } catch {
-      // Storage unavailable
-    }
-  }
-
-  getOfflineCacheSyncedAt(storeId: string): number | null {
-    try {
-      if (typeof localStorage === "undefined") return null;
-      const raw = localStorage.getItem(`${OFFLINE_SYNC_STORAGE_KEY}_${storeId}`);
-      const parsed = raw ? Number(raw) : NaN;
-      return Number.isFinite(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private offlineCacheExpired(storeId: string): boolean {
-    if (this.offlineGraceHours <= 0) return false;
-    const syncedAt = this.getOfflineCacheSyncedAt(storeId);
-    if (!syncedAt) return false;
-    return Date.now() - syncedAt > this.offlineGraceHours * 60 * 60 * 1000;
-  }
-
-  private static readonly OFFLINE_EXPIRED_MESSAGE =
-    "Offline sign-in has expired. Connect this workstation to the internet to refresh staff credentials, then try again.";
 
   onSessionChange(listener: (session: ActiveStaffSession | null) => void): () => void {
     this.sessionListeners.push(listener);
@@ -361,7 +271,7 @@ export class StaffAuthService {
       }
     } catch (_) {}
 
-    // 2. Fallback to local offline cache
+    // 2. The mirror of the last server roster, for the screens only.
     let raw = await sqliteStorage.findAll<any>("staff_users");
     // Legacy installs tag the local store with a "store_*" key while synced
     // rows carry the numeric server id. The sqlite file is already per-store,
@@ -378,8 +288,6 @@ export class StaffAuthService {
         username: u.username,
         full_name: u.full_name,
         role: u.role,
-        password_hash: u.password_hash ? await decryptStaffSecret(u.password_hash) : "",
-        pin_hash: u.pin_hash ? await decryptStaffSecret(u.pin_hash) : "",
         is_active: Boolean(u.is_active),
         must_change_password: Boolean(u.must_change_password),
         biometric_registered: Boolean(u.biometric_registered),
@@ -464,8 +372,6 @@ export class StaffAuthService {
               username: body.user.username,
               full_name: body.user.name || body.user.username,
               role: body.user.role,
-              password_hash: "",
-              pin_hash: "",
               is_active: true,
               must_change_password: Boolean(body.user.must_change_password),
               biometric_registered: false,
@@ -502,7 +408,7 @@ export class StaffAuthService {
           return { success: false, error: err.message || "Invalid PIN." };
         }
       } catch (_) {
-        // Cloud unreachable: fallback to local offline cache
+        // The server never answered; the check below is not made locally.
       }
 
       if (onlineSuccessStaff) {
@@ -512,30 +418,9 @@ export class StaffAuthService {
       }
     }
 
-    // 2. OFFLINE FALLBACK
-    if (this.offlineCacheExpired(String(activeStore))) {
-      return { success: false, error: StaffAuthService.OFFLINE_EXPIRED_MESSAGE };
-    }
-
-    const user = localUser || (await this.findStaff(usernameOrId));
-    if (!user) return { success: false, error: "Staff member not found or inactive." };
-
-    // Check lockout
-    if (user.locked_until && Date.now() < user.locked_until) {
-      const minsLeft = Math.ceil((user.locked_until - Date.now()) / 60000);
-      return {
-        success: false,
-        error: `Account is temporarily locked due to failed attempts. Try again in ${minsLeft}m or request Admin Unlock.`,
-      };
-    }
-
-    const isValid = await staffCryptoService.verifyPin(pin, user.pin_hash);
-    if (!isValid) {
-      return await this.recordFailedAttempt(user);
-    }
-
-    // Success
-    return await this.establishSession(user);
+    // ONL-008: sign-in is a server verdict. Without it the till compares nothing
+    // — no cached hash, no local attempt count, no lockout of its own.
+    return { success: false, error: NO_SERVER_MESSAGE };
   }
 
   async authenticateWithPassword(
@@ -589,8 +474,6 @@ export class StaffAuthService {
               username: body.user.username,
               full_name: body.user.name || body.user.username,
               role: body.user.role,
-              password_hash: "",
-              pin_hash: "",
               is_active: true,
               must_change_password: Boolean(body.user.must_change_password),
               biometric_registered: false,
@@ -627,7 +510,7 @@ export class StaffAuthService {
           return { success: false, error: err.message || "Invalid credentials." };
         }
       } catch (_) {
-        // Cloud unreachable: fallback to local offline cache
+        // The server never answered; the check below is not made locally.
       }
 
       if (onlineSuccessStaff) {
@@ -637,28 +520,9 @@ export class StaffAuthService {
       }
     }
 
-    // 2. OFFLINE FALLBACK
-    if (this.offlineCacheExpired(String(activeStore))) {
-      return { success: false, error: StaffAuthService.OFFLINE_EXPIRED_MESSAGE };
-    }
-
-    const user = localUser || (await this.findStaff(usernameOrId));
-    if (!user) return { success: false, error: "Staff member not found or inactive." };
-
-    if (user.locked_until && Date.now() < user.locked_until) {
-      const minsLeft = Math.ceil((user.locked_until - Date.now()) / 60000);
-      return {
-        success: false,
-        error: `Account is temporarily locked due to failed attempts. Try again in ${minsLeft}m or request Admin Unlock.`,
-      };
-    }
-
-    const isValid = await staffCryptoService.verifySecret(password, user.password_hash);
-    if (!isValid) {
-      return await this.recordFailedAttempt(user);
-    }
-
-    return await this.establishSession(user);
+    // ONL-008: same as the PIN path — the verdict comes from the server or not
+    // at all.
+    return { success: false, error: NO_SERVER_MESSAGE };
   }
 
   async adminUnlock(
@@ -696,42 +560,27 @@ export class StaffAuthService {
         }
 
         const err = await res.json().catch(() => ({}));
-        // Device is unpaired/revoked: the server cannot scope the request, so
-        // fall back to the local administrator check instead of misreporting
-        // the credentials as invalid.
-        if (err?.error !== "DEVICE_AUTH_FAILED") {
-          return { success: false, error: err.message || "Invalid administrator credentials or unlock denied." };
+        // Device is unpaired/revoked: the server cannot scope the request. That
+        // is said plainly rather than as a bad PIN, and the account stays locked.
+        if (err?.error === "DEVICE_AUTH_FAILED") {
+          return {
+            success: false,
+            error: "This workstation is not paired with a counter the server accepts, so it cannot unlock accounts.",
+          };
         }
+        return { success: false, error: err.message || "Invalid administrator credentials or unlock denied." };
       } catch (_) {
-        // Fallback to offline unlock check
+        // The server never answered the unlock.
       }
     }
 
-    // 2. OFFLINE FALLBACK
-    const admin = await this.findStaff(adminUsername);
-    const allowedRoles = ["admin", "super_admin", "store_owner", "manager"];
-    if (!admin || !allowedRoles.includes(admin.role)) {
-      return { success: false, error: "Only an Administrator, Store Owner, or Manager can unlock accounts." };
-    }
-
-    const pinOk = await staffCryptoService.verifyPin(adminPinOrPassword, admin.pin_hash);
-    const passOk = !pinOk && (await staffCryptoService.verifySecret(adminPinOrPassword, admin.password_hash));
-
-    if (!pinOk && !passOk) {
-      return { success: false, error: "Invalid administrator credentials." };
-    }
-
-    if (!target) return { success: false, error: "Target user not found." };
-
-    // Reset lock
-    target.failed_attempts = 0;
-    target.locked_until = null;
-    await this.persistUserRecord(target).catch(() => {});
-
-    await this.logAudit("ADMIN_UNLOCK", admin, `Admin unlocked user ${target.username}`).catch(() => {});
-    return { success: true };
+    // ONL-008: an account is unlocked by the server, which knows who may do it.
+    // A till with no link leaves the account locked rather than trusting a
+    // locally-compared administrator PIN.
+    return { success: false, error: NO_SERVER_MESSAGE };
   }
 
+  /** ONL-001: the register hashes and stores a credential; the till only mirrors its answer. */
   async changePasswordOrPin(
     userId: string,
     newPassword?: string,
@@ -743,30 +592,33 @@ export class StaffAuthService {
     if (newPassword) {
       const passwordError = validatePassword(newPassword);
       if (passwordError) return { success: false, error: passwordError };
-      user.password_hash = await staffCryptoService.hashSecret(newPassword);
     }
 
     if (newPin) {
       const pinError = validatePin(newPin);
       if (pinError) return { success: false, error: pinError };
-      user.pin_hash = await staffCryptoService.hashPin(newPin);
     }
 
-    user.must_change_password = false;
-    await this.persistUserRecord(user);
+    const payload: Record<string, string> = {};
+    if (newPassword) payload.password = newPassword;
+    if (newPin) payload.pin = newPin;
+    if (Object.keys(payload).length === 0) return { success: false, error: "Nothing to change" };
 
+    let answered: any;
     try {
-      const { syncQueueService, defaultBackendApiClient } = await import("../sync/syncQueueService");
-      await syncQueueService.enqueue("staff_user", user.id, "update", {
-        id: user.id,
-        store_id: user.store_id,
-        username: user.username,
-        full_name: user.full_name,
-        role: user.role,
-        biometric_registered: user.biometric_registered,
-      });
-      syncQueueService.processQueue(defaultBackendApiClient).catch(() => {});
-    } catch (_) {}
+      answered = await this.staffAdminRequest<any>(`/staff/${user.id}`, { method: "PUT", body: payload });
+    } catch (err: any) {
+      return { success: false, error: err?.message || "The server refused the credential change." };
+    }
+
+    // ONL-008: the credential is not copied to the till even after the server
+    // takes it — the mirror only tracks the state the server reported.
+    if (answered && typeof answered.must_change_password === "boolean") {
+      user.must_change_password = answered.must_change_password;
+    }
+    user.failed_attempts = 0;
+    user.locked_until = null;
+    await this.persistUserRecord(user);
 
     if (this.currentSession && this.currentSession.user.id === user.id) {
       this.currentSession.user = { ...user };
@@ -846,21 +698,12 @@ export class StaffAuthService {
           return { success: false, error: err.message || "Incorrect PIN" };
         }
       } catch (_) {
-        // Fallback to offline verification
+        // The server never answered the unlock.
       }
     }
 
-    // 2. Offline fallback
-    const isValid = user.pin_hash ? await staffCryptoService.verifyPin(pin, user.pin_hash) : false;
-    if (!isValid) {
-      return { success: false, error: "Incorrect PIN" };
-    }
-
-    this.currentSession.isLocked = false;
-    this.currentSession.lastActivityAt = Date.now();
-    this.notifySessionChange();
-    this.logAudit("SESSION_UNLOCKED", user, "Terminal unlocked");
-    return { success: true };
+    // ONL-008: a locked screen stays locked without the server's verdict.
+    return { success: false, error: NO_SERVER_MESSAGE };
   }
 
   logout(): void {
@@ -1074,41 +917,9 @@ export class StaffAuthService {
     return all.find((u) => u.id === usernameOrId || u.username.toLowerCase() === clean) || null;
   }
 
-  private async recordFailedAttempt(user: StaffUser): Promise<{ success: boolean; error: string }> {
-    user.failed_attempts += 1;
-    let errorMsg = `Invalid PIN or Password.`;
-
-    if (user.failed_attempts >= this.maxFailedAttempts) {
-      user.locked_until = Date.now() + this.lockoutDurationMs;
-      errorMsg = `Account locked for 15 minutes due to ${this.maxFailedAttempts} failed attempts. Contact Admin to unlock immediately.`;
-      await this.logAudit("ACCOUNT_LOCKED", user, `Account locked: ${user.failed_attempts} failed attempts`);
-    } else {
-      const remaining = this.maxFailedAttempts - user.failed_attempts;
-      errorMsg = `Invalid credentials. ${remaining} attempt(s) remaining before lockout.`;
-      await this.logAudit("LOGIN_FAILED", user, `Failed login attempt ${user.failed_attempts}`);
-    }
-
-    await this.persistUserRecord(user);
-    return { success: false, error: errorMsg };
-  }
-
   private async establishSession(
     user: StaffUser
   ): Promise<{ success: boolean; mustChangePassword?: boolean; user: StaffUser }> {
-    // Online sign-in never returns credential hashes; reuse the cached slow
-    // hash so the session can still be unlocked and re-authenticated offline.
-    if (!user.password_hash || !user.pin_hash) {
-      const cached = await this.findCachedStaffRecord(user.id, user.username);
-      if (cached) {
-        if (!user.password_hash && cached.password_hash) {
-          user.password_hash = await decryptStaffSecret(cached.password_hash);
-        }
-        if (!user.pin_hash && cached.pin_hash) {
-          user.pin_hash = await decryptStaffSecret(cached.pin_hash);
-        }
-      }
-    }
-
     user.failed_attempts = 0;
     user.locked_until = null;
     await this.persistUserRecord(user).catch(() => {});
@@ -1155,33 +966,15 @@ export class StaffAuthService {
     };
   }
 
-  private async findCachedStaffRecord(userId: string, username: string): Promise<any | null> {
-    const all = (await sqliteStorage.findAll<any>("staff_users").catch(() => [])) || [];
-    return (
-      all.find((u) => String(u.id) === String(userId)) ||
-      all.find((u) => String(u.username).toLowerCase() === String(username).toLowerCase()) ||
-      null
-    );
-  }
-
   private async persistUserRecord(user: StaffUser): Promise<void> {
     try {
       // Find if user already exists by username or id and delete to prevent UNIQUE constraint violation
       const all = await sqliteStorage.findAll<any>("staff_users").catch(() => []);
-      let existing: any = null;
       for (const u of all || []) {
         if (u.username === user.username || String(u.id) === String(user.id)) {
-          existing = existing || u;
           await sqliteStorage.deleteRecord("staff_users", u.id).catch(() => {});
         }
       }
-
-      // Never replace a cached slow hash with an empty value (online login does
-      // not return hashes, and that must not disable offline sign-in).
-      const passwordHash = user.password_hash
-        ? await encryptStaffSecret(user.password_hash)
-        : existing?.password_hash || "";
-      const pinHash = user.pin_hash ? await encryptStaffSecret(user.pin_hash) : existing?.pin_hash || "";
 
       await sqliteStorage.insertRecord("staff_users", user.id, {
         id: user.id,
@@ -1189,8 +982,10 @@ export class StaffAuthService {
         username: user.username,
         full_name: user.full_name,
         role: user.role,
-        password_hash: passwordHash,
-        pin_hash: pinHash,
+        // Written empty on purpose: whatever an older build cached here is
+        // overwritten the first time this person's row is touched (ONL-008).
+        password_hash: "",
+        pin_hash: "",
         is_active: user.is_active ? 1 : 0,
         must_change_password: user.must_change_password ? 1 : 0,
         biometric_registered: user.biometric_registered ? 1 : 0,

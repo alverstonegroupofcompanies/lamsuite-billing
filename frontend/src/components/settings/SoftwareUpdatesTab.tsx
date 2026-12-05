@@ -22,18 +22,15 @@ import {
   type UpdateInfo,
   type UpdateSettingsConfig,
 } from "../../lib/settings/autoUpdateService";
-import { syncQueueService } from "../../lib/sync/syncQueueService";
 
 interface SoftwareUpdatesTabProps {
   onFoundUpdate: (info: UpdateInfo) => void;
   showNotification: (msg: string, type?: "success" | "error") => void;
-  onNavigateToSync?: () => void;
 }
 
 export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
   onFoundUpdate,
   showNotification,
-  onNavigateToSync,
 }) => {
   const [config, setConfig] = useState<UpdateSettingsConfig>(autoUpdateService.getConfig());
   const [isChecking, setIsChecking] = useState<boolean>(false);
@@ -41,8 +38,6 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
   const [lastDiagnostic, setLastDiagnostic] = useState<UpdateCheckDiagnostic | null>(null);
   const [showDetails, setShowDetails] = useState<boolean>(false);
   const [copiedDiag, setCopiedDiag] = useState<boolean>(false);
-  const [unsyncedCount, setUnsyncedCount] = useState<number>(0);
-
   const currentVersion = autoUpdateService.getCurrentVersion();
   const primaryEndpoint = autoUpdateService.getPrimaryEndpoint(config.channel);
 
@@ -57,18 +52,6 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
       setLastDiagnostic(diag);
     }
 
-    const refreshCount = () => {
-      autoUpdateService.getUnsyncedBillsCount().then(setUnsyncedCount);
-    };
-    refreshCount();
-
-    const unsub = syncQueueService.subscribe(() => {
-      refreshCount();
-    });
-
-    return () => {
-      unsub();
-    };
   }, []);
 
   const handleCheckNow = async () => {
@@ -94,7 +77,6 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
       showNotification(`Update check failed: ${msg}`, "error");
     } finally {
       setIsChecking(false);
-      autoUpdateService.getUnsyncedBillsCount().then(setUnsyncedCount);
     }
   };
 
@@ -155,31 +137,6 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
             </div>
           </div>
         </div>
-
-        {/* Unsynced Transactions Alert Banner */}
-        {unsyncedCount > 0 && (
-          <div className="flex items-center justify-between rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-amber-900 text-xs">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                <strong>{unsyncedCount} unsynced bill(s)</strong> in local offline queue. Pending bills will remain safe during update.
-              </span>
-            </div>
-            {onNavigateToSync ? (
-              <button
-                type="button"
-                onClick={onNavigateToSync}
-                className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded transition cursor-pointer"
-              >
-                Sync Queue
-              </button>
-            ) : (
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-amber-100 text-amber-800 rounded">
-                Sync Queue
-              </span>
-            )}
-          </div>
-        )}
 
         {/* Action Buttons & Status */}
         <div className="flex items-center justify-between pt-1">

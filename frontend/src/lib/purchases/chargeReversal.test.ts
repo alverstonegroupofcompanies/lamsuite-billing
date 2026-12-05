@@ -1,76 +1,129 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { chargeHeadsStore } from "../masters/chargeHeadsStore";
 import { companySettingsService } from "../settings/companySettingsService";
-import { purchaseService, type PurchaseDocumentInput, type PurchaseLineItemInput } from "./purchaseService";
-import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
-import { isFullyReversed, reversalChargesForReturn, reversibleAmount } from "./chargeReversal";
+import {
+  purchaseReturnService,
+  type PurchaseReturnInput,
+  type PurchaseReturnLineInput,
+} from "./purchaseReturnService";
+import { isFullyReversed, reversalPolicy, reversibleAmount } from "./chargeReversal";
 
 /**
- * CR-C Task 4.12 on the till — the offline mirror of `PurchaseChargeReversalService`. The debit
- * note an operator prints without a network has to carry the money the cloud will agree to, so
- * these tests run the same worked example as the backend suite and pin the same paisa: a share
- * per goods line, never a percentage of the note (PUR-003), re-derived from the returns the till
- * holds so nothing reverses twice (PUR-015), and the batch valued back towards the supplier's own
- * rate (PUR-011).
+ * CR-C charge reversal after ONL-001. The debit note is priced by the server — the share of
+ * freight, packing and expensed charges the returned line takes with it (PUR-003), derived
+ * from the notes the server already holds (PUR-015), and the batch valued back towards the
+ * supplier's rate (PUR-011). The till sends the goods going back and mirrors the credit the
+ * server answered; it posts no charge reversal, expense credit or landed-cost move of its own.
  */
 
-const lineA: PurchaseLineItemInput = {
+const lineA: PurchaseReturnLineInput = {
   product_id: "prod_crs_a",
   product_name: "CRS Product A",
   batch_no: "CRS-A",
   expiry_date: "2027-12-31",
-  pack_qty: 100,
-  units_per_pack: 1,
+  purchased_qty: 100,
+  return_qty: 50,
   purchase_rate: 100,
   gst_percent: 12,
+  reason: "excess",
 };
 
-const lineB: PurchaseLineItemInput = {
-  product_id: "prod_crs_b",
-  product_name: "CRS Product B",
-  batch_no: "CRS-B",
-  expiry_date: "2027-12-31",
-  pack_qty: 100,
-  units_per_pack: 1,
-  purchase_rate: 50,
-  gst_percent: 12,
-};
-
-const BILL_NUMBER = "PUR-CRS-001";
+const BILL_NUMBER = "PUR/2026-27/0001";
 const INVOICE_NUMBER = "CRS-SUP-0001";
 
-async function bill(charges: PurchaseDocumentInput["charges"] = []) {
-  return (await purchaseService.recordInwardPurchaseBill({
+function returnReply(body: any, overrides: Record<string, unknown> = {}) {
+  const items = (body.items ?? []).map((line: any, idx: number) => ({
+    id: 900 + idx,
+    product_id: line.product_id,
+    product_name: line.product_name,
+    batch_no: line.batch_no,
+    qty: line.qty,
+    units_per_pack: line.units_per_pack ?? 1,
+    purchase_rate: line.purchase_rate,
+    gst_percent: line.gst_percent,
+    taxable_amount: 5000,
+    cgst_amount: 45,
+    sgst_amount: 45,
+    igst_amount: 0,
+    cess_amount: 0,
+    total_amount: 5010,
+  }));
+
+  return {
+    ok: true,
+    status: 201,
+    json: async () => ({
+      success: true,
+      return_number: "DN/2026-27/0001",
+      purchase_return: {
+        id: 77,
+        external_id: body.external_id,
+        document_number: "DN/2026-27/0001",
+        invoice_number: "DN/2026-27/0001",
+        invoice_date: "2026-11-20",
+        supplier_name: body.supplier_name,
+        supplier_gstin: body.supplier_gstin,
+        supplier_invoice_no: body.supplier_invoice_no,
+        subtotal: 5000,
+        tax_total: 510,
+        cgst_total: 255,
+        sgst_total: 255,
+        igst_total: 0,
+        cess_total: 0,
+        round_off: 0,
+        grand_total: 5010,
+        status: "completed",
+        items,
+        ...overrides,
+      },
+    }),
+  } as any;
+}
+
+let server: ReturnType<typeof vi.fn>;
+
+function stubServer(create: (body: any) => any = (body) => returnReply(body)) {
+  server = vi.fn(async (input: any, init: any) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.endsWith("/cancel")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          purchase: { id: 77, external_id: body.id, invoice_number: "DN/2026-27/0001", status: "cancelled" },
+        }),
+      } as any;
+    }
+    return create(body);
+  });
+  vi.stubGlobal("fetch", server);
+  return server;
+}
+
+async function seedBill() {
+  // The bill was filed by the server; the till keeps its mirror with the server's id, which is
+  // the id a note must return against.
+  await sqliteStorage.insertRecord("purchase_documents", "pb_bill_1", {
+    id: "pb_bill_1",
+    server_id: "601",
+    external_id: "pb_bill_1",
+    module_key: "purchase",
+    purchase_number: BILL_NUMBER,
     supplier_id: "sup_crs",
     supplier_name: "CRS Distributors",
     supplier_invoice_no: INVOICE_NUMBER,
     purchase_date: "2026-11-15",
-    purchase_number: BILL_NUMBER,
-    lines: [lineA, lineB],
-    charges,
-  })).purchaseId;
+    status: "received",
+    grand_total: 11200,
+    created_at: Date.now(),
+  });
 }
 
-/** One line of goods going back, keyed the way the return screen keys it. */
-function returned(product: PurchaseLineItemInput, qty: number) {
+function noteInput(lines: PurchaseReturnLineInput[] = [lineA]): PurchaseReturnInput {
   return {
-    product_id: product.product_id,
-    product_name: product.product_name,
-    batch_id: `batch_${product.product_id}_${product.batch_no}`,
-    batch_no: product.batch_no,
-    expiry_date: product.expiry_date,
-    purchased_qty: product.pack_qty,
-    return_qty: qty,
-    purchase_rate: product.purchase_rate,
-    gst_percent: product.gst_percent,
-    reason: "excess" as const,
-  };
-}
-
-async function noteFor(purchaseId: string, lines: ReturnType<typeof returned>[]) {
-  const input: PurchaseReturnInput = {
-    original_purchase_id: purchaseId,
+    original_purchase_id: "pb_bill_1",
     original_purchase_number: BILL_NUMBER,
     supplier_id: "sup_crs",
     supplier_name: "CRS Distributors",
@@ -79,276 +132,144 @@ async function noteFor(purchaseId: string, lines: ReturnType<typeof returned>[])
     settlement_type: "credit_adjust",
     lines,
   };
-
-  return purchaseReturnService.createPurchaseReturn(input);
 }
 
-async function chargesOf(purchaseId: string) {
-  const rows = await sqliteStorage.findAll<any>("purchase_charges");
-  return rows.filter((r) => r.purchase_id === purchaseId).sort((a, b) => a.seq - b.seq);
-}
-
-async function billCharge(purchaseId: string, headCode: string) {
-  const rows = await chargesOf(purchaseId);
-  return rows.find((r) => r.head_code === headCode);
-}
-
-async function batch(productId: string, batchNo: string) {
-  return sqliteStorage.findById<any>("product_batches", `batch_${productId}_${batchNo}`);
-}
-
-async function expensesOf(purchaseId: string) {
-  const rows = await sqliteStorage.findAll<any>("expenses");
-  return rows.filter((e) => e.purchase_id === purchaseId);
-}
-
-async function policy(reverseOnReturn: "proportional" | "sunk") {
-  await companySettingsService.saveLocalSettings({ purchase_charges: { reverse_on_return: reverseOnReturn } });
-}
-
-describe("Purchase charge reversal on the till (PUR-003, PUR-011, PUR-015, PUR-016, SYNC-007)", () => {
+describe("Purchase charge reversal on the server (PUR-003, PUR-011, PUR-015, ONL-001)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    await chargeHeadsStore.resetToDefaults();
     await companySettingsService.loadSettings();
-    await policy("proportional");
+    await seedBill();
   });
 
-  it("reverses exactly the returned line's share onto the debit note", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    // Freight 1,500 over goods 10,000 : 5,000 puts 1,000 on A and 500 on B.
-    const freight = await billCharge(purchaseId, "FREIGHT");
-    expect(freight).toMatchObject({ allocated_amount: 1500, reversed_amount: 0 });
-    const allocs = (await sqliteStorage.findAll<any>("purchase_charge_allocations"))
-      .filter((a) => a.purchase_charge_id === freight.id)
-      .sort((a, b) => Number(a.allocated_amount) - Number(b.allocated_amount));
-    expect(allocs.map((a) => a.allocated_amount)).toEqual([500, 1000]);
+  it("sends the goods back against the bill's server id and mirrors the server's credit", async () => {
+    stubServer();
 
-    const { returnId, grandTotal } = await noteFor(purchaseId, [returned(lineA, 50)]);
+    const result = await purchaseReturnService.createPurchaseReturn(noteInput());
 
-    // Half of A goes back, so half of A's 1,000 goes back: −500 plus its −90 GST.
-    const noteCharges = await chargesOf(returnId);
-    expect(noteCharges).toHaveLength(1);
-    expect(noteCharges[0]).toMatchObject({
-      head_code: "FREIGHT",
-      source: "return_reversal",
-      external_id: "rev|chg-FREIGHT-1500",
-      amount: -500,
-      taxable_amount: -500,
-      cgst_amount: -45,
-      sgst_amount: -45,
-      total_amount: -590,
+    expect(server).toHaveBeenCalledTimes(1);
+    const [url, init] = server.mock.calls[0] as any[];
+    expect(String(url)).toContain("/api/returns/purchase");
+    expect(init.method).toBe("POST");
+
+    const sent = JSON.parse(String(init.body));
+    expect(sent.original_purchase_id).toBe("601");
+    expect(sent.original_purchase_number).toBe(BILL_NUMBER);
+    expect(sent.items).toHaveLength(1);
+    expect(sent.items[0]).toMatchObject({ batch_no: "CRS-A", qty: 50, purchase_rate: 100, gst_percent: 12 });
+    // The credit the note carries is the server's to derive: no charge set, no payable answer.
+    expect(sent).not.toHaveProperty("charges");
+    expect(sent).not.toHaveProperty("in_payable");
+
+    expect(result.returnNumber).toBe("DN/2026-27/0001");
+    expect(result.grandTotal).toBe(5010);
+
+    const mirror = await sqliteStorage.findById<any>("purchase_returns", result.returnId);
+    expect(mirror).toMatchObject({
+      server_id: "77",
+      return_number: "DN/2026-27/0001",
+      grand_total: 5010,
+      status: "completed",
     });
+    expect(mirror.lines).toHaveLength(1);
+    expect(mirror.lines[0]).toMatchObject({ return_qty: 50, purchase_rate: 100 });
 
-    // The note's own totals already carry the credit, so the printed debit note is the bill.
-    // The goods subtotal stays the goods subtotal (PUR-004): the credit shows in the tax and in
-    // what the supplier owes.
-    const saved = await purchaseReturnService.getPurchaseReturnById(returnId);
-    expect(saved).toMatchObject({ subtotal: 5000, tax_total: 510, grand_total: 5010 });
-    expect(grandTotal).toBe(5010);
-
-    // PUR-015: the bill reads what its returns have taken, and PUR-011 the batch follows.
-    // Only A's stock gave goods back, so only A's landed cost drops — B still carries its 500.
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 500 });
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(105, 4);
-    expect(Number((await batch(lineB.product_id, lineB.batch_no)).landed_cost_rate)).toBeCloseTo(55, 4);
+    // No second reversal book: the till posts no charge rows, allocations, expense credit or
+    // landed-cost move — the server moved all of it.
+    expect(await sqliteStorage.findAll("purchase_charges")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("purchase_charge_allocations")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("expenses")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("product_batches")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 
-  it("reverses every charge to the paisa when every line goes back", async () => {
-    const purchaseId = await bill([
-      { external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 },
-      { external_id: "chg-PACKING-100", head_code: "PACKING", amount: 100, gst_percent: 18 },
-    ]);
+  it("mirrors whatever credit the server derived under either store policy", async () => {
+    // A sunk store reverses nothing, so the same wire carries a smaller note; the till shows
+    // the server's figure rather than computing one from its own policy.
+    stubServer((body) => returnReply(body, { subtotal: 5000, tax_total: 600, grand_total: 5600 }));
 
-    const { returnId } = await noteFor(purchaseId, [returned(lineA, 100), returned(lineB, 100)]);
+    const result = await purchaseReturnService.createPurchaseReturn(noteInput());
+    expect(result.grandTotal).toBe(5600);
 
-    const noteCharges = await chargesOf(returnId);
-    expect(noteCharges.map((c) => c.taxable_amount)).toEqual([-1500, -100]);
-
-    const rows = await chargesOf(purchaseId);
-    expect(rows.map((r) => r.reversed_amount)).toEqual([1500, 100]);
-    rows.forEach((row) => expect(isFullyReversed(row)).toBe(true));
-    expect(rows.reduce((s, r) => s + reversibleAmount(r), 0)).toBe(1600);
-
-    // The landed cost is the supplier's rate again — the charges have all come off the stock.
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(100, 4);
-    expect(Number((await batch(lineB.product_id, lineB.batch_no)).landed_cost_rate)).toBeCloseTo(50, 4);
+    const mirror = await sqliteStorage.findById<any>("purchase_returns", result.returnId);
+    expect(mirror.grand_total).toBe(5600);
+    expect(JSON.parse(String(server.mock.calls[0][1].body))).not.toHaveProperty("charges");
   });
 
-  it("makes two part returns reverse exactly what one full return of the line would", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1000", head_code: "FREIGHT", amount: 1000, gst_percent: 18 }]);
+  it("voids the note on the server and keeps its number", async () => {
+    stubServer();
+    const { returnId } = await purchaseReturnService.createPurchaseReturn(noteInput());
 
-    // A carries 666.67 of the 1,000, B the remainder paisa 333.33.
-    const first = await noteFor(purchaseId, [returned(lineA, 33)]);
-    expect((await chargesOf(first.returnId))[0].taxable_amount).toBe(-220);
+    const result = await purchaseReturnService.cancelPurchaseReturn(returnId, "Wrong batch keyed");
+    expect(result.success).toBe(true);
 
-    const second = await noteFor(purchaseId, [returned(lineA, 67)]);
-    expect((await chargesOf(second.returnId))[0].taxable_amount).toBe(-446.67);
+    const [url, init] = server.mock.calls[1] as any[];
+    expect(String(url)).toContain("/api/returns/purchase/77/cancel");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ id: "77", reason: "Wrong batch keyed" });
 
-    const freight = await billCharge(purchaseId, "FREIGHT");
-    expect(freight.reversed_amount).toBe(666.67);
-    // B still holds its share, so the charge is not reversed yet — and never double-counted.
-    expect(isFullyReversed(freight)).toBe(false);
-  });
+    const mirror = await sqliteStorage.findById<any>("purchase_returns", returnId);
+    expect(mirror.status).toBe("cancelled");
+    expect(mirror.cancellation_reason).toBe("Wrong batch keyed");
+    // A cancelled note keeps the number it was filed under.
+    expect(mirror.return_number).toBe("DN/2026-27/0001");
 
-  it("cancelling a note takes its reversals out of the bill and back onto the stock", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
-    const { returnId } = await noteFor(purchaseId, [returned(lineA, 50)]);
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 500 });
-
-    await purchaseReturnService.cancelPurchaseReturn(returnId, "Keyed the wrong batch");
-
-    expect(await chargesOf(returnId)).toHaveLength(0);
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 0 });
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(110, 4);
-    expect((await batch(lineA.product_id, lineA.batch_no)).stock_qty).toBe(100);
-  });
-
-  it("leaves every charge unreversed on a sunk store", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
-    await policy("sunk");
-
-    const { returnId, grandTotal } = await noteFor(purchaseId, [returned(lineA, 50)]);
-
-    expect(await chargesOf(returnId)).toHaveLength(0);
-    expect(grandTotal).toBe(5600);
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 0 });
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(110, 4);
-  });
-
-  it("never reverses a charge past what it put on the line", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
-
-    // The service blocks an over-quantity note, so the primitive is asked directly: 120 of a
-    // 100-unit line may only take that line's 1,000, not 1,200.
-    const over = await reversalChargesForReturn(
-      purchaseId,
-      [{ product_id: lineA.product_id, batch_no: lineA.batch_no, return_qty: 120 }],
-      "pr_would_be_saved"
+    await expect(purchaseReturnService.cancelPurchaseReturn(returnId, "again")).rejects.toThrow(
+      /already cancelled/
     );
-    expect(over).toHaveLength(1);
-    expect(over[0].amount).toBe(-1000);
+    expect(server).toHaveBeenCalledTimes(2);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 
-  it("credits an expensed charge back through the expense register", async () => {
-    const purchaseId = await bill([
-      {
-        external_id: "chg-INSURANCE-200",
-        head_code: "INSURANCE",
-        amount: 200,
-        gst_percent: 18,
-        treatment: "expense",
-        itc_eligibility: "blocked",
-      },
-      { external_id: "chg-FREIGHT-1000", head_code: "FREIGHT", amount: 1000, gst_percent: 18 },
-    ]);
+  it("shows the server's refusal and mirrors nothing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          message: "Return quantity 120 exceeds the 100 units received on batch CRS-A",
+          errors: {},
+        }),
+      })) as any
+    );
 
-    // Booked as an expense it spreads no paisa onto the lines, so the basis is notional: the
-    // 236 it cost the store splits 157.33 / 78.67 by line value.
-    const insurance = await billCharge(purchaseId, "INSURANCE");
-    expect(insurance.allocated_amount).toBe(0);
-    expect(reversibleAmount(insurance)).toBe(236);
+    await expect(
+      purchaseReturnService.createPurchaseReturn(noteInput([{ ...lineA, return_qty: 120 }]))
+    ).rejects.toThrow(/exceeds the 100 units/);
 
-    const { returnId } = await noteFor(purchaseId, [returned(lineA, 100)]);
+    expect(await sqliteStorage.findAll("purchase_returns")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("purchase_charges")).toHaveLength(0);
+  });
+});
 
-    const noteCharges = await chargesOf(returnId);
-    expect(noteCharges.map((c) => c.head_code)).toEqual(["INSURANCE", "FREIGHT"]);
-    // The engine prices a charge from its taxable amount, so 157.33 of credit is −133.33 of value.
-    expect(noteCharges[0]).toMatchObject({ taxable_amount: -133.33, total_amount: -157.33 });
-    expect(noteCharges[1].taxable_amount).toBe(-666.67);
-
-    expect(await expensesOf(returnId)).toMatchObject([{ amount: -157.33 }]);
-    expect(await billCharge(purchaseId, "INSURANCE")).toMatchObject({ reversed_amount: 157.33 });
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 666.67 });
+describe("Charge money primitives (PUR-003, PUR-011, PUR-016)", () => {
+  beforeEach(async () => {
+    getMockDatabase().reset();
+    await sqliteStorage.initDatabase();
+    await companySettingsService.loadSettings();
   });
 
-  it("keeps an expensed charge's credit out of the batch's landed cost", async () => {
-    // The bill of the credit above: the 236 of expensed insurance is notionally 157.33 of line A,
-    // but it never reached the batch, so giving it back cannot move the batch's landed rate
-    // (PUR-011, PUR-012). Only the freight that actually spread does.
-    const purchaseId = await bill([
-      {
-        external_id: "chg-INSURANCE-200",
-        head_code: "INSURANCE",
-        amount: 200,
-        gst_percent: 18,
-        treatment: "expense",
-        itc_eligibility: "blocked",
-      },
-      { external_id: "chg-FREIGHT-1000", head_code: "FREIGHT", amount: 1000, gst_percent: 18 },
-    ]);
-    await noteFor(purchaseId, [returned(lineA, 100)]);
-
-    // 1,000 of freight spread 2:1 by value lands 666.67 on line A, and the note gives the whole of
-    // that back — which leaves the batch at the supplier's own rate, not below it.
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(100, 4);
-
-    // Line B kept the 333.33 it was charged and its notional insurance share never entered it.
-    expect(Number((await batch(lineB.product_id, lineB.batch_no)).landed_cost_rate)).toBeCloseTo(53.3333, 4);
+  it("pays back what a charge put on stock, or the non-creditable cost of an expensed one", () => {
+    expect(reversibleAmount({ allocated_amount: 500 })).toBe(500);
+    expect(reversibleAmount({ allocated_amount: 0, treatment: "expense", itc_eligibility: "blocked", taxable_amount: 200, cgst_amount: 18, sgst_amount: 18 })).toBe(236);
+    expect(reversibleAmount({ allocated_amount: 0, treatment: "expense", itc_eligibility: "eligible", taxable_amount: 200, cgst_amount: 18, sgst_amount: 18 })).toBe(200);
+    expect(reversibleAmount({ allocated_amount: 0, treatment: "add_to_cost" })).toBe(0);
   });
 
-  it("keeps a filed return reversing after the bill is edited", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
-    await noteFor(purchaseId, [returned(lineA, 50)]);
-
-    // The edit re-keys every goods line, which is what silently stopped a note reversing before.
-    await purchaseService.updatePurchaseBill(purchaseId, {
-      supplier_id: "sup_crs",
-      supplier_name: "CRS Distributors",
-      supplier_invoice_no: INVOICE_NUMBER,
-      purchase_date: "2026-11-15",
-      purchase_number: BILL_NUMBER,
-      lines: [lineA, lineB],
-      charges: [{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 3000, gst_percent: 18 }],
-    });
-
-    const freight = await billCharge(purchaseId, "FREIGHT");
-    expect(freight).toMatchObject({ allocated_amount: 3000, reversed_amount: 1000 });
-    // A now carries 2,000 and has given 1,000 back, so the batch sits at 100 + 1,000 / 100.
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(110, 4);
+  it("calls a charge fully reversed only when its money is all back", () => {
+    expect(isFullyReversed({ allocated_amount: 500, reversed_amount: 500 })).toBe(true);
+    expect(isFullyReversed({ allocated_amount: 500, reversed_amount: 499.99 })).toBe(false);
+    expect(isFullyReversed({ allocated_amount: 0, treatment: "expense", itc_eligibility: "blocked", taxable_amount: 200, cgst_amount: 18, sgst_amount: 18, reversed_amount: 236 })).toBe(true);
   });
 
-  it("gives every charge back when the inward bill itself is cancelled", async () => {
-    const purchaseId = await bill([
-      { external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 },
-      {
-        external_id: "chg-INSURANCE-200",
-        head_code: "INSURANCE",
-        amount: 200,
-        gst_percent: 18,
-        treatment: "expense",
-        itc_eligibility: "blocked",
-      },
-    ]);
-
-    await purchaseService.cancelPurchaseBill(purchaseId, "Supplier sent the wrong goods");
-
-    const rows = await chargesOf(purchaseId);
-    expect(rows.map((r) => r.reversed_amount)).toEqual([1500, 236]);
-    rows.forEach((row) => expect(isFullyReversed(row)).toBe(true));
-    // The register entry the charge booked is withdrawn with the bill, so the book balances.
-    expect(await expensesOf(purchaseId)).toHaveLength(0);
-    expect(Number((await batch(lineA.product_id, lineA.batch_no)).landed_cost_rate)).toBeCloseTo(100, 4);
-    expect((await batch(lineA.product_id, lineA.batch_no)).stock_qty).toBe(0);
-  });
-
-  it("posts nothing when a note has no original bill", async () => {
-    const purchaseId = await bill([{ external_id: "chg-FREIGHT-1500", head_code: "FREIGHT", amount: 1500, gst_percent: 18 }]);
-
-    const orphan: PurchaseReturnInput = {
-      original_purchase_number: "PUR-CRS-999",
-      supplier_id: "sup_crs",
-      supplier_name: "CRS Distributors",
-      supplier_gstin: "32AAACA1234B1Z2",
-      settlement_type: "credit_adjust",
-      lines: [returned(lineA, 20)],
-    };
-    const { returnId, grandTotal } = await purchaseReturnService.createPurchaseReturn(orphan);
-
-    expect(await chargesOf(returnId)).toHaveLength(0);
-    expect(grandTotal).toBe(2240);
-    expect(await billCharge(purchaseId, "FREIGHT")).toMatchObject({ reversed_amount: 0 });
+  it("reads the store's own reversal rule, defaulting to proportional", async () => {
+    expect(await reversalPolicy()).toBe("proportional");
+    await companySettingsService.saveLocalSettings({ purchase_charges: { reverse_on_return: "sunk" } });
+    expect(await reversalPolicy()).toBe("sunk");
   });
 });

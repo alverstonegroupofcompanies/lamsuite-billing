@@ -1,24 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Clock, RefreshCw } from "lucide-react";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
 import { storeRegistryService } from "../lib/auth/storeRegistryService";
-import { syncQueueService, type SyncQueueItem } from "../lib/sync/syncQueueService";
 import { syncCursorStore, type SyncCursor } from "../lib/sync/syncCursorStore";
 import { syncStatusStore } from "../lib/sync/syncStatusStore";
 import { currentSyncRuntime } from "../lib/sync/counterSyncRuntime";
 import { PHASE_TYPES } from "../lib/sync/syncRuntime";
-import { ConflictResolverPanel } from "../components/sync/ConflictResolverPanel";
+import { UncertainSavesPanel } from "../components/UncertainSavesPanel";
 import { SyncStatusBadge, formatAge } from "../components/sync/SyncStatusBadge";
 import type { SyncRuntime } from "../lib/sync/syncRuntime";
 
 const PULLED_TYPES = [...new Set([...PHASE_TYPES.critical, ...PHASE_TYPES.masters])].sort();
-
-const STATUS_TONE: Record<string, string> = {
-  pending: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
-  in_progress: "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
-  failed: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300",
-  synced: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
-};
 
 interface Props {
   runtime?: Pick<SyncRuntime, "triggers"> | null;
@@ -27,14 +18,12 @@ interface Props {
 }
 
 /**
- * SYNC-111 / T6.4: everything the counter can say about its own sync in one
- * place — what is waiting, what failed and why, what needs a decision, how old
- * each type's cursor is, and one button that runs the same pipeline the boot
- * and the notice channel use.
+ * ONL-006 / T5.1: what this counter knows about its own connection. The till sends
+ * no documents, so the page is one direction only — what the server pushed down,
+ * how old each cursor is, and the saves that never got a clean answer.
  */
 export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }: Props) {
   const storeId = storeIdProp ?? String(storeRegistryService.getActiveStore()?.id || "");
-  const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [cursors, setCursors] = useState<Record<string, SyncCursor>>({});
   const [status, setStatus] = useState(() => syncStatusStore.snapshot());
   const [busy, setBusy] = useState(false);
@@ -42,7 +31,6 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
   const [now, setNow] = useState(Date.now());
 
   const load = useCallback(async () => {
-    setQueue(await sqliteStorage.findAll<SyncQueueItem>("sync_queue"));
     setCursors(await syncCursorStore.all(storeId));
     setStatus(syncStatusStore.snapshot());
   }, [storeId]);
@@ -65,7 +53,7 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
       if (target) {
         await target.triggers.syncNow();
       } else {
-        await (onSyncFallback ? onSyncFallback() : syncQueueService.processQueue());
+        await onSyncFallback?.();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -74,12 +62,6 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
       await load().catch(() => {});
     }
   };
-
-  const waiting = queue.filter((q) => q.status !== "synced");
-  const failed = queue.filter((q) => q.status === "failed");
-  const needingDecision = queue.filter(
-    (q) => q.conflict_state === "open" || q.conflict_state === "merge_offer" || q.conflict_state === "rejected"
-  );
 
   const types = [...new Set([...PULLED_TYPES, ...Object.keys(cursors), ...Object.keys(status.types)])].sort();
 
@@ -93,7 +75,7 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
             <SyncStatusBadge onSync={syncNow} />
           </h1>
           <p className="mt-0.5 text-xs text-text-muted">
-            What this counter has received, what it still owes the store server, and what needs a person.
+            What this counter received from the store server, and what still needs a person.
           </p>
         </div>
         <button
@@ -111,18 +93,6 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-card border border-border-main bg-surface p-3.5 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Waiting to send</span>
-          <p className="mt-1 text-2xl font-bold text-amber-600">{waiting.length}</p>
-        </div>
-        <div className="rounded-card border border-border-main bg-surface p-3.5 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Failed</span>
-          <p className="mt-1 text-2xl font-bold text-rose-600">{failed.length}</p>
-        </div>
-        <div className="rounded-card border border-border-main bg-surface p-3.5 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Need a decision</span>
-          <p className="mt-1 text-2xl font-bold text-amber-600">{needingDecision.length}</p>
-        </div>
-        <div className="rounded-card border border-border-main bg-surface p-3.5 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Last pull</span>
           <p className="mt-1 text-base font-bold text-text-main">
             {status.ageMs === null ? "Never" : formatAge(status.ageMs)}
@@ -131,7 +101,15 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
         </div>
       </div>
 
-      <ConflictResolverPanel onResolved={() => load().catch(() => {})} />
+      <div className="rounded-card border border-border-main bg-surface shadow-xs">
+        <div className="flex items-center gap-2 border-b border-border-main px-4 py-2.5">
+          <AlertCircle className="h-4 w-4 text-text-muted" />
+          <h2 className="text-sm font-bold text-text-main">Saves the server never confirmed</h2>
+        </div>
+        <div className="px-4 py-3">
+          <UncertainSavesPanel />
+        </div>
+      </div>
 
       <div className="rounded-card border border-border-main bg-surface shadow-xs">
         <div className="flex items-center gap-2 border-b border-border-main px-4 py-2.5">
@@ -169,31 +147,10 @@ export function SyncCentrePage({ runtime, onSyncFallback, storeId: storeIdProp }
         </table>
       </div>
 
-      <div className="rounded-card border border-border-main bg-surface shadow-xs">
-        <div className="flex items-center gap-2 border-b border-border-main px-4 py-2.5">
-          <AlertCircle className="h-4 w-4 text-text-muted" />
-          <h2 className="text-sm font-bold text-text-main">Owed to the store server</h2>
-          <span className="text-[11px] text-text-muted">{waiting.length} item(s)</span>
-        </div>
-        {waiting.length === 0 ? (
-          <p className="px-4 py-3 text-xs text-text-muted">Nothing is waiting. Every change has been taken by the server.</p>
-        ) : (
-          <ul className="divide-y divide-border-main/50">
-            {waiting.map((item) => (
-              <li key={item.queue_id || item.id} className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
-                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${STATUS_TONE[item.status]}`}>
-                  {item.status}
-                </span>
-                <span className="font-semibold text-text-main">
-                  {item.entity_type} · {item.entity_id}
-                </span>
-                <span className="text-text-muted">{item.action}</span>
-                {item.last_error && <span className="text-rose-600">{item.last_error}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <p className="text-xs text-text-muted">
+        This counter sends no documents of its own — every bill, purchase and master is filed by the store server the
+        moment it is saved, so there is nothing queued here to wait for.
+      </p>
     </div>
   );
 }

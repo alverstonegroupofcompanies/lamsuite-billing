@@ -5,7 +5,7 @@ import { productsStore, type ProductItem } from "./productsStore";
 
 /**
  * P-STORE-SCOPE (T8): the till's local catalog is scoped to the active store.
- * Deltas tag store_id; offline-created products wait to sync.
+ * The server authors rows; the cache keeps each one tagged with its store.
  */
 describe("productsStore store scoping", () => {
   beforeEach(() => {
@@ -27,12 +27,12 @@ describe("productsStore store scoping", () => {
     ...overrides,
   });
 
-  it("tags locally-created products with the active store and a pending sync state", async () => {
-    await productsStore.upsertProduct(prod("p_offline"), true);
+  it("tags cached products with the active store and a synced state", async () => {
+    await productsStore.upsertProduct(prod("p_offline"));
 
     const row = (await sqliteStorage.findById<any>("products", "p_offline"))!;
     expect(row.store_id).toBe("store_A");
-    expect(row.sync_state).toBe("pending");
+    expect(row.sync_state).toBe("synced");
 
     const visible = await productsStore.getAllProducts(false);
     expect(visible.map((p) => p.id)).toContain("p_offline");
@@ -88,12 +88,12 @@ describe("productsStore store scoping", () => {
     expect((await productsStore.getAllProducts(false)).map((p) => p.id)).toContain("p_legacy");
   });
 
-  it("deactivate keeps the pending flag so the edit syncs", async () => {
-    await productsStore.upsertProduct(prod("p_x"), false);
+  it("deactivate mirrors the server's soft delete in the cache", async () => {
+    await productsStore.upsertProduct(prod("p_x"));
     await productsStore.deactivateProduct("p_x");
 
     const row = (await sqliteStorage.findById<any>("products", "p_x"))!;
     expect(row.is_active).toBe(false);
-    expect(row.sync_state).toBe("pending");
+    expect(row.sync_state).toBe("synced");
   });
 });

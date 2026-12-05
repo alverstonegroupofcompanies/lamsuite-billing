@@ -37,7 +37,6 @@ import { API_BASE_URL } from "./config/env";
 import { cloudDeltaSyncService } from "./lib/sync/cloudDeltaSyncService";
 import { masterDeltaClient } from "./lib/sync/masterDeltaFetch";
 import { deviceSessionService } from "./lib/devices/deviceSessionService";
-import { syncQueueService } from "./lib/sync/syncQueueService";
 import { productsStore } from "./lib/masters/productsStore";
 import { startCounterSyncRuntime, stopCounterSyncRuntime } from "./lib/sync/counterSyncRuntime";
 import { unitsStore } from "./lib/masters/unitsStore";
@@ -79,26 +78,13 @@ export const App: React.FC = () => {
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [win7Status, setWin7Status] = useState<Windows7PrereqStatus | null>(null);
   const [showWin7Modal, setShowWin7Modal] = useState<boolean>(false);
-  const [unsentBillCount, setUnsentBillCount] = useState<number>(0);
 
   useEffect(() => {
     initWorkspaceSettings();
 
-    // Apply store security policy to the local staff auth service and push any
-    // security audit events queued while the workstation was offline.
-    companySettingsService
-      .loadSettings()
-      .then((cfg) => {
-        if (cfg?.security) {
-          if (Number.isFinite(cfg.security.maxFailedLogins)) {
-            staffAuthService.setMaxFailedAttempts(cfg.security.maxFailedLogins);
-          }
-          if (cfg.security.offlineGraceHours !== undefined) {
-            staffAuthService.setOfflineGraceHours(cfg.security.offlineGraceHours);
-          }
-        }
-      })
-      .catch(() => {});
+    // ONL-008: sign-in rules (attempt counts, lockout) belong to the server, so
+    // nothing of the security policy is applied to a local auth service. What
+    // still moves is the sign-in audit the till logged while it had no link.
     staffAuthService.flushOfflineAudit().catch(() => {});
     const flushAuditOnReconnect = () => {
       staffAuthService.flushOfflineAudit().catch(() => {});
@@ -220,16 +206,6 @@ export const App: React.FC = () => {
       // PRF-001: the counter's own document is in hand before the first screen
       // draws, so a till never paints a surface the owner closed.
       await counterSessionService.hydrate().catch(() => {});
-      // SYNC-01 repair: bills an older build marked sent when the server had
-      // refused them are found first (logged), then queued again in order.
-      syncQueueService
-        .requeueOrphanedDocuments({ dryRun: true })
-        .then(async (report) => {
-          if (report.found.length === 0) return;
-          console.info(`[sync] ${report.found.length} saved document(s) were never taken by the server; queuing them again.`);
-          await syncQueueService.requeueOrphanedDocuments({ dryRun: false });
-        })
-        .catch(() => {});
       setIsInitializing(false);
     });
 
@@ -259,10 +235,6 @@ export const App: React.FC = () => {
     // than on the 45-second beat.
     counterSessionService.startWatermarkWatch();
 
-    const unsubSync = syncQueueService.subscribe((status) => {
-      setUnsentBillCount(status.unsentCount);
-    });
-
     const unsubReg = storeRegistryService.onRegistryChange((reg) => {
       // SYNC-02: a retired counter is marked "revoked" in the registry. Dropping
       // it here is what takes the shell away; keeping it selected left a retired
@@ -278,7 +250,6 @@ export const App: React.FC = () => {
       clearInterval(heartbeatTimer);
       stopDeviceHeartbeat();
       counterSessionService.stopWatermarkWatch();
-      unsubSync();
       unsubReg();
       window.removeEventListener("online", flushAuditOnReconnect);
     };
@@ -318,14 +289,6 @@ export const App: React.FC = () => {
     return (
       <>
         {updateModal}
-        {unsentBillCount > 0 && (
-          <div className="fixed inset-x-0 top-0 z-50 border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
-            {unsentBillCount} bill{unsentBillCount === 1 ? "" : "s"} saved on this till{" "}
-            {unsentBillCount === 1 ? "is" : "are"} waiting to be sent. Bills saved before the owner
-            re-issued this counter are sent to the owner for review as soon as the store server is
-            reachable; anything else stays on this machine until a counter code is claimed again.
-          </div>
-        )}
         <StoreSetupPage
           onSetupComplete={async (profile) => {
             setIsAddingStore(false);
@@ -334,9 +297,6 @@ export const App: React.FC = () => {
             const active = storeRegistryService.getActiveStore() || reg.stores[reg.stores.length - 1];
             setActiveStore(active);
             setShowGateway(false);
-            // The queue survived the revocation; the fresh claim is what lets it go.
-            syncQueueService.resumeAfterClaim();
-            syncQueueService.processQueue().catch(() => {});
             productsStore.ensureCatalogPopulated(active?.id || profile.store_id).catch(() => {});
           }}
           onCancel={registeredStores.length > 0 ? () => setIsAddingStore(false) : undefined}

@@ -10,7 +10,6 @@ use App\Services\Auth\PinPolicy;
 use App\Services\Counter\CounterProfileSaveException;
 use App\Services\Counter\CounterProfileSaver;
 use App\Support\Counter\CounterProfile;
-use App\Services\CounterSequenceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -74,10 +73,6 @@ class AdminCounterController
                 'copies' => 1,
             ],
         ]);
-
-        // CNT-014: the series belongs to the counter, so it exists from the
-        // moment the owner names the counter — a till never brings its own.
-        app(CounterSequenceService::class)->ensureFor($counter);
 
         AuditLog::log('counter_created', 'Counter', (string) $counter->id, null, [
             'counter_code' => $counter->counter_code,
@@ -152,54 +147,21 @@ class AdminCounterController
     }
 
     /**
-     * TALLY-01: how one of this counter's series renders its serial. A series with no rule of its own
-     * inherits the store's numbering default, and clearing the rule here puts it back on inheritance.
+     * ONL-001 / plan §8 step 5: a counter no longer owns a number series, so the
+     * frozen table takes no edits. The panel keeps its answer honest rather than
+     * reporting a save that changes nothing — the store's own series is edited
+     * under Settings → Document sequences (SET-001).
      */
-    public function updateSequence(Request $request, string $id, CounterSequenceService $sequences): JsonResponse
+    public function updateSequence(Request $request, string $id): JsonResponse
     {
         $counter = $this->findCounter($request, $id);
 
-        $validated = $request->validate([
-            'doc_type' => ['required', 'string'],
-            'financial_year' => 'nullable|string',
-            'suffix' => 'nullable|string|max:16',
-            'serial_width' => 'nullable|integer|min:1|max:20',
-            'pad_zeros' => 'nullable|boolean',
-            'inherit_store' => 'nullable|boolean',
-        ]);
-
-        $docType = CounterSequenceService::normalizeDocType($validated['doc_type']);
-
-        if ($docType === null) {
-            return response()->json([
-                'message' => 'Unknown document series.',
-                'errors' => ['doc_type' => ['The document series must be one of: ' . implode(', ', CounterSequenceService::docTypes()) . '.']],
-            ], 422);
-        }
-
-        $sequence = $sequences->sequenceFor($counter, $docType, $validated['financial_year'] ?? null);
-
-        $numbering = !empty($validated['inherit_store'])
-            ? null
-            : CounterSequenceService::normalizeNumbering([
-                'suffix' => $validated['suffix'] ?? null,
-                'width' => $validated['serial_width'] ?? null,
-                'pad' => $validated['pad_zeros'] ?? null,
-            ]);
-
-        $old = ['numbering' => $sequence->numbering];
-        $sequence->update(['numbering' => $numbering]);
-
-        AuditLog::log('counter_numbering_updated', 'Counter', (string) $counter->id, $old, ['numbering' => $numbering], $counter->store_id);
-
-        $fresh = $sequence->fresh();
-
         return response()->json([
-            'success' => true,
-            'sequence' => $fresh,
-            'numbering' => $sequences->ruleFields($fresh),
-            'next_number' => $sequences->formatNumber($fresh, (int) $fresh->next_number),
-        ]);
+            'success' => false,
+            'error' => 'counter_series_frozen',
+            'counter_id' => (int) $counter->id,
+            'message' => "A counter's number series is frozen. The store's own series numbers every document from this counter — edit it under Settings → Document sequences.",
+        ], 410);
     }
 
     /**

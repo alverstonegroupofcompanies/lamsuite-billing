@@ -1,16 +1,54 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { inventoryService } from "./inventoryService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { INITIAL_BRANCH_STORES, storeService } from "../masters/storeService";
+
+function stubServer(body: Record<string, any>, status = 201) {
+  const calls: Array<{ url: string; init: any }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: any, init: any) => {
+      calls.push({ url: String(url), init });
+      return { ok: status < 400, status, json: async () => body };
+    }),
+  );
+  return calls;
+}
 
 describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
   beforeEach(async () => {
+    vi.spyOn(storeService, "fetchBranchesFromApi").mockResolvedValue([]);
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
+    for (const store of INITIAL_BRANCH_STORES) {
+      await sqliteStorage.insertRecord("stores", store.id, store as unknown as Record<string, unknown>);
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   describe("Stock Adjustments (STK-002)", () => {
     it("records negative stock adjustment (write-off due to damage) and logs ADJUSTMENT_OUT", async () => {
+      const calls = stubServer({
+        success: true,
+        duplicate: false,
+        id: 902,
+        document_id: "adj_inv_1",
+        document_number: "ADJ/2026-27/0002",
+        status: "posted",
+        requires_approval: false,
+        lines_count: 1,
+        total_qty: 10,
+        adjustments_posted: 1,
+        affected_batches: [
+          { product_id: "prod_syrup", batch_no: "SYR-99", stock_qty: 40, qty_delta: -10, unit_cost: 0 },
+        ],
+      });
+
       const batchId = "batch_adjust_1";
       await productsStore.upsertBatch({
         id: batchId,
@@ -29,6 +67,9 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       });
 
       expect(res.success).toBe(true);
+      expect(res.adjustmentId).toMatch(/^adj_/);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toContain("/api/stock/adjustments");
 
       const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
       expect(batch?.stock_qty).toBe(40);
@@ -45,6 +86,22 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
     });
 
     it("records positive stock adjustment (found stock) and logs ADJUSTMENT_IN", async () => {
+      stubServer({
+        success: true,
+        duplicate: false,
+        id: 903,
+        document_id: "adj_inv_2",
+        document_number: "ADJ/2026-27/0003",
+        status: "posted",
+        requires_approval: false,
+        lines_count: 1,
+        total_qty: 5,
+        adjustments_posted: 1,
+        affected_batches: [
+          { product_id: "prod_ointment", batch_no: "ONT-01", stock_qty: 30, qty_delta: 5, unit_cost: 0 },
+        ],
+      });
+
       const batchId = "batch_adjust_2";
       await productsStore.upsertBatch({
         id: batchId,
@@ -78,6 +135,22 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
 
   describe("Physical Inventory Reconciliation (STK-003)", () => {
     it("posts variance adjustments when physical count differs from system stock", async () => {
+      stubServer({
+        success: true,
+        duplicate: false,
+        id: 904,
+        document_id: "adj_rec_1",
+        document_number: "ADJ/2026-27/0004",
+        status: "posted",
+        requires_approval: false,
+        lines_count: 1,
+        total_qty: 5,
+        adjustments_posted: 1,
+        affected_batches: [
+          { product_id: "prod_a", batch_no: "B-A1", stock_qty: 95, qty_delta: -5, unit_cost: 0 },
+        ],
+      });
+
       const batchA = "batch_rec_a";
       const batchB = "batch_rec_b";
 
@@ -122,7 +195,28 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
 
   describe("Inter-Store Transfers (STK-004)", () => {
     it("dispatches transfer out and reduces source batch stock", async () => {
+      stubServer({
+        success: true,
+        id: 701,
+        transfer_id: 701,
+        transfer_no: "TRF/2026-27/0002",
+        status: "dispatched",
+        item_count: 1,
+        lines: [{ id: 9002, product_id: "prod_capsule", batch_no: "CAP-05", qty: 30 }],
+      });
+
       const batchId = "batch_transfer_1";
+      await productsStore.upsertProduct({
+        id: "prod_capsule",
+        name: "Capsule",
+        barcode: "8902001",
+        mrp: 10,
+        sel_rate: 9,
+        gst_percent: 12,
+        units_per_pack: 1,
+        current_stock: 80,
+        is_active: true,
+      });
       await productsStore.upsertBatch({
         id: batchId,
         product_id: "prod_capsule",
@@ -134,13 +228,14 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       const res = await inventoryService.dispatchInterStoreTransfer({
         transfer_no: "TR-2026-001",
         source_store_id: "store_main",
-        destination_store_id: "store_branch2",
+        destination_store_id: "store_north",
         product_id: "prod_capsule",
         batch_id: batchId,
         transfer_qty: 30,
       });
 
       expect(res.success).toBe(true);
+      expect(res.transferId).toBe("701");
 
       const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
       expect(batch?.stock_qty).toBe(50);
@@ -153,11 +248,31 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       expect(stockTxs.length).toBe(1);
       expect(stockTxs[0].event_type).toBe("TRANSFER_OUT");
       expect(stockTxs[0].qty_delta).toBe(-30);
-      expect(stockTxs[0].reference_id).toBe("TR-2026-001");
+      expect(stockTxs[0].reference_id).toBe("TRF/2026-27/0002");
     });
 
-    it("prevents transfer if transfer quantity exceeds available batch stock", async () => {
+    it("prevents transfer if the server refuses the quantity against its stock", async () => {
+      stubServer(
+        {
+          success: false,
+          error: "VALIDATION_FAILED",
+          message: "Insufficient stock for Capsule (batch CAP-06): requested 15, available 10.",
+        },
+        422
+      );
+
       const batchId = "batch_low_stock";
+      await productsStore.upsertProduct({
+        id: "prod_capsule",
+        name: "Capsule",
+        barcode: "8902001",
+        mrp: 10,
+        sel_rate: 9,
+        gst_percent: 12,
+        units_per_pack: 1,
+        current_stock: 10,
+        is_active: true,
+      });
       await productsStore.upsertBatch({
         id: batchId,
         product_id: "prod_capsule",
@@ -170,12 +285,15 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         inventoryService.dispatchInterStoreTransfer({
           transfer_no: "TR-2026-002",
           source_store_id: "store_main",
-          destination_store_id: "store_branch2",
+          destination_store_id: "store_north",
           product_id: "prod_capsule",
           batch_id: batchId,
           transfer_qty: 15, // exceeds 10
         })
       ).rejects.toThrow("Insufficient stock");
+
+      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
+      expect(batch?.stock_qty).toBe(10);
     });
   });
 

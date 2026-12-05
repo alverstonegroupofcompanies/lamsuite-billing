@@ -108,7 +108,6 @@ export interface ActiveCounter {
   financialYear: string;
 }
 
-const LOW_BLOCK_REMAINING = 10;
 
 export class CounterSequenceService {
   readonly docTypes = Object.keys(DOC_TAILS) as DocType[];
@@ -306,33 +305,6 @@ export class CounterSequenceService {
     return formattedNumber;
   }
 
-  /**
-   * A number taken while the till cannot reach the server has to be one the
-   * server reserved: an unleased series would hand out numbers the store's book
-   * may already hold, so the caller falls back to a temporary marker and the
-   * counter renumbers the document when it is pushed.
-   */
-  async takeLeasedNumber(
-    counterId: number | string,
-    counterCode: string,
-    docType: string,
-    customFy?: string
-  ): Promise<string> {
-    const canonical = canonicalDocType(docType);
-
-    if (!canonical) {
-      throw new Error(`Unknown document series: ${String(docType)}`);
-    }
-
-    const seq = await this.getSequence(counterId, canonical, customFy);
-
-    if (!seq || seq.range_start === null || seq.range_start === undefined || !seq.range_end) {
-      throw new Error(`No leased number block for counter ${counterCode} series ${String(docType)}.`);
-    }
-
-    return await this.getNextDocumentNumber(counterId, counterCode, canonical, customFy);
-  }
-
   async saveLeasedBlock(block: LeasedBlock): Promise<CounterSequence> {
     const canonical = canonicalDocType(block.doc_type);
 
@@ -406,69 +378,6 @@ export class CounterSequenceService {
     await this.primeFromManifest(manifest);
 
     return manifest;
-  }
-
-  /** Reserve the next block of this counter's series on the store server. */
-  async lease(
-    counterId: number | string,
-    docType: string,
-    blockSize = 50,
-    options: { baseUrl: string; token?: string | null; storeId?: string }
-  ): Promise<LeasedBlock> {
-    const canonical = canonicalDocType(docType);
-
-    if (!canonical) {
-      throw new Error(`Unknown document series: ${String(docType)}`);
-    }
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    };
-    if (options.storeId) headers["X-Store-Id"] = String(options.storeId);
-    if (options.token) headers["X-Device-Token"] = options.token;
-
-    // A lease reserves; it does not spend. When this till still holds a block,
-    // it reports how far it actually got so the server closes that block instead
-    // of guessing — and a second ask with nothing new spent changes nothing.
-    const body: Record<string, unknown> = { doc_type: canonical, block_size: blockSize };
-    const local = await this.getSequence(counterId, canonical);
-    if (local && local.range_end !== null && local.range_end !== undefined && local.range_start) {
-      const usedThrough = Math.min(Number(local.next_number) - 1, Number(local.range_end));
-      if (usedThrough >= Number(local.range_start)) body.used_through = usedThrough;
-    }
-
-    const res = await fetch(`${options.baseUrl}/api/counter/sequences/lease`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Counter sequence lease failed with HTTP ${res.status}`);
-    }
-
-    const block = (await res.json()) as LeasedBlock;
-    await this.saveLeasedBlock(block);
-
-    return block;
-  }
-
-  /** How much of the leased block is left — a series without one needs a lease. */
-  async leaseStatus(
-    counterId: number | string,
-    docType: string,
-    customFy?: string
-  ): Promise<{ remaining: number; isLow: boolean }> {
-    const seq = await this.getSequence(counterId, docType, customFy);
-
-    if (!seq || seq.range_end === null || seq.range_end === undefined) {
-      return { remaining: 0, isLow: true };
-    }
-
-    const remaining = Math.max(0, seq.range_end - seq.next_number + 1);
-
-    return { remaining, isLow: remaining < LOW_BLOCK_REMAINING };
   }
 
   /** The counter series this till bills from, or null while it has none. */

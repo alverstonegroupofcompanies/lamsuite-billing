@@ -687,14 +687,14 @@ paths:
         '403': { description: STORE_DISABLED }
         '409': { description: The key was reused for a different body (IDEMPOTENCY_KEY_CONFLICT) }
         '426':
-          description: APP_VERSION_UNSUPPORTED — the build is below the owner's minimum; read-only until updated
+          description: APP_VERSION_TOO_OLD — the build is below the owner's minimum; read-only until updated
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   success: { type: boolean, example: false }
-                  error: { type: string, example: APP_VERSION_UNSUPPORTED }
+                  error: { type: string, example: APP_VERSION_TOO_OLD }
                   min_version: { type: string, example: "2.4.0" }
                   message: { type: string }
 

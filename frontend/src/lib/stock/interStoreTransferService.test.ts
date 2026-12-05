@@ -1,8 +1,43 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { interStoreTransferService, type InterStoreTransfer } from "./interStoreTransferService";
 import { storeService, INITIAL_BRANCH_STORES } from "../masters/storeService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+
+type StubReply = { status?: number; body: Record<string, any> };
+
+function stubServer(replies: { dispatch?: StubReply; receive?: StubReply; cancel?: StubReply }) {
+  const calls: Array<{ url: string; init: any }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: any, init: any) => {
+      const target = String(url);
+      calls.push({ url: target, init });
+      const reply = target.includes("/receive")
+        ? replies.receive
+        : target.includes("/cancel")
+        ? replies.cancel
+        : replies.dispatch;
+      if (!reply) return { ok: false, status: 404, json: async () => ({ message: "unexpected call" }) };
+      const status = reply.status ?? 201;
+      return { ok: status < 400, status, json: async () => reply.body };
+    }),
+  );
+  return calls;
+}
+
+const dispatchReply = (overrides: Record<string, any> = {}): StubReply => ({
+  body: {
+    success: true,
+    id: 700,
+    transfer_id: 700,
+    transfer_no: "TRF/2026-27/0001",
+    status: "dispatched",
+    item_count: 1,
+    lines: [{ id: 9001, product_id: "prod_paracetamol", batch_no: "DL-101", qty: 30 }],
+    ...overrides,
+  },
+});
 
 describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)", () => {
   beforeEach(async () => {
@@ -13,6 +48,11 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       await sqliteStorage.insertRecord("stores", store.id, store as unknown as Record<string, unknown>);
     }
     await storeService.ensureStoresSeeded();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   const seedSampleCatalog = async () => {
@@ -182,8 +222,9 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
   });
 
   describe("Dispatch & Stock Deductions", () => {
-    it("deducts batch stock immediately from source on dispatch and logs TRANSFER_OUT", async () => {
+    it("deducts batch stock from source and mirrors the server's transfer number", async () => {
       await seedSampleCatalog();
+      const calls = stubServer({ dispatch: dispatchReply() });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",
@@ -197,34 +238,48 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
         ],
       });
 
-      // Verify stock before dispatch
-      let batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_dolo_1");
-      expect(batch?.stock_qty).toBe(100);
-
-      // Dispatch
       const dispatched = await interStoreTransferService.dispatchTransfer(draft.id, "Staff A");
       expect(dispatched.status).toBe("dispatched");
       expect(dispatched.dispatched_by).toBe("Staff A");
+      expect(dispatched.server_id).toBe("700");
+      expect(dispatched.transfer_no).toBe("TRF/2026-27/0001");
+      expect(dispatched.lines[0].server_item_id).toBe("9001");
 
-      // Verify source batch stock reduced
-      batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_dolo_1");
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toContain("/api/stock/transfers");
+      const sent = JSON.parse(calls[0].init.body);
+      expect(sent).toMatchObject({ from_store_id: "MAIN", to_store_id: "NORTH" });
+      expect(sent.lines).toEqual([{ product_id: "prod_paracetamol", batch_no: "DL-101", qty: 30 }]);
+
+      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_dolo_1");
       expect(batch?.stock_qty).toBe(70);
 
-      // Verify product current_stock reduced
       const product = await productsStore.getProductById("prod_paracetamol");
       expect(product?.current_stock).toBe(120);
 
-      // Verify stock ledger transaction
-      const txs = await sqliteStorage.findAll<{
-        event_type: string;
-        qty_delta: number;
-        reference_id: string;
-      }>("stock_transactions");
-      expect(txs.some((t) => t.event_type === "TRANSFER_OUT" && t.qty_delta === -30)).toBe(true);
+      const txs = await sqliteStorage.findAll<{ event_type: string; qty_delta: number; reference_id: string }>(
+        "stock_transactions"
+      );
+      expect(
+        txs.some(
+          (t) => t.event_type === "TRANSFER_OUT" && t.qty_delta === -30 && t.reference_id === "TRF/2026-27/0001"
+        )
+      ).toBe(true);
+      expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
     });
 
-    it("blocks dispatch when requested quantity exceeds available stock", async () => {
+    it("writes nothing when the server refuses the dispatch", async () => {
       await seedSampleCatalog();
+      stubServer({
+        dispatch: {
+          status: 422,
+          body: {
+            success: false,
+            error: "VALIDATION_FAILED",
+            message: "Insufficient stock for Benadryl Cough Syrup 100ml (batch BN-55): requested 50, available 40.",
+          },
+        },
+      });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",
@@ -237,13 +292,44 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
         ],
       });
 
-      await expect(interStoreTransferService.dispatchTransfer(draft.id)).rejects.toThrow("Insufficient stock");
+      await expect(interStoreTransferService.dispatchTransfer(draft.id)).rejects.toThrow(/Insufficient stock/);
+
+      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_benadryl_1");
+      expect(batch?.stock_qty).toBe(40);
+      const stored = await interStoreTransferService.getTransferById(draft.id);
+      expect(stored?.status).toBe("draft");
     });
   });
 
   describe("Destination Receiving & Variance Reconciliation", () => {
-    it("receives transfer in full and adds stock to destination inventory", async () => {
+    it("receives transfer in full by mirroring the server's resolutions", async () => {
       await seedSampleCatalog();
+      const calls = stubServer({
+        dispatch: dispatchReply({
+          lines: [{ id: 9101, product_id: "prod_syrup", batch_no: "BN-55", qty: 10 }],
+        }),
+        receive: {
+          body: {
+            success: true,
+            id: 700,
+            transfer_id: 700,
+            transfer_no: "TRF/2026-27/0001",
+            status: "received",
+            received_at: "2026-12-05 10:00:00",
+            resolutions: [
+              {
+                item_id: 9101,
+                source_product_id: "prod_syrup",
+                dest_product_id: "prod_syrup",
+                qty: 10,
+                received_qty: 10,
+                short_qty: 0,
+                batch_no: "BN-55",
+              },
+            ],
+          },
+        },
+      });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",
@@ -269,14 +355,52 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       expect(received.status).toBe("received");
       expect(received.lines[0].accepted_qty).toBe(10);
       expect(received.lines[0].short_qty).toBe(0);
+      expect(received.lines[0].dest_product_id).toBe("prod_syrup");
 
-      // Verify TRANSFER_IN recorded
+      const receiveCall = calls.find((c) => c.url.includes("/receive"))!;
+      expect(receiveCall.url).toContain("/api/stock/transfers/700/receive");
+      const sent = JSON.parse(receiveCall.init.body);
+      expect(sent.auto_create).toBe(true);
+      expect(sent.lines).toEqual([{ item_id: "9101", received_qty: 10, shortage_reason: null }]);
+
+      const destBatch = await sqliteStorage.findById<ProductBatch>(
+        "product_batches",
+        "store_north_prod_syrup_BN-55"
+      );
+      expect(destBatch?.stock_qty).toBe(10);
+
       const txs = await sqliteStorage.findAll<{ event_type: string; qty_delta: number }>("stock_transactions");
       expect(txs.some((t) => t.event_type === "TRANSFER_IN" && t.qty_delta === 10)).toBe(true);
     });
 
-    it("handles short and damaged stock during receipt with variance recording and source return", async () => {
+    it("credits only the accepted units and leaves the shortfall off both shelves", async () => {
       await seedSampleCatalog();
+      stubServer({
+        dispatch: dispatchReply({
+          lines: [{ id: 9102, product_id: "prod_syrup", batch_no: "BN-55", qty: 20 }],
+        }),
+        receive: {
+          body: {
+            success: true,
+            id: 700,
+            transfer_id: 700,
+            transfer_no: "TRF/2026-27/0001",
+            status: "received",
+            resolutions: [
+              {
+                item_id: 9102,
+                source_product_id: "prod_syrup",
+                dest_product_id: "prod_syrup",
+                qty: 20,
+                received_qty: 15,
+                short_qty: 5,
+                shortage_reason: "3 broken in carton, 2 short packed",
+                batch_no: "BN-55",
+              },
+            ],
+          },
+        },
+      });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",
@@ -291,11 +415,10 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
 
       await interStoreTransferService.dispatchTransfer(draft.id);
 
-      // Source stock went from 40 to 20
       let sourceBatch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_benadryl_1");
       expect(sourceBatch?.stock_qty).toBe(20);
 
-      // Destination receives: 17 received (15 accepted, 2 damaged), 3 short
+      // 17 arrived, 2 damaged: 15 accepted into this store's shelf.
       const received = await interStoreTransferService.receiveTransfer(draft.id, [
         {
           line_id: draft.lines[0].id,
@@ -314,21 +437,28 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       expect(line.damaged_qty).toBe(2);
       expect(line.short_qty).toBe(3);
 
-      // Short 3 units should be returned/restored to source store
+      // The server credits what arrived; the shortfall stays off both shelves.
       sourceBatch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_benadryl_1");
-      expect(sourceBatch?.stock_qty).toBe(23); // 20 + 3 restored
+      expect(sourceBatch?.stock_qty).toBe(20);
 
-      // Check stock transactions
       const txs = await sqliteStorage.findAll<{ event_type: string; qty_delta: number }>("stock_transactions");
       expect(txs.some((t) => t.event_type === "TRANSFER_IN" && t.qty_delta === 15)).toBe(true);
-      expect(txs.some((t) => t.event_type === "TRANSFER_DAMAGE_LOSS" && t.qty_delta === -2)).toBe(true);
-      expect(txs.some((t) => t.event_type === "TRANSFER_RETURN_RESTORE" && t.qty_delta === 3)).toBe(true);
+      expect(txs.some((t) => t.event_type === "TRANSFER_RETURN_RESTORE")).toBe(false);
+      expect(txs.some((t) => t.event_type === "TRANSFER_DAMAGE_LOSS")).toBe(false);
     });
   });
 
   describe("Cancellation & Stock Rollback", () => {
-    it("restores source stock when a dispatched transfer is cancelled", async () => {
+    it("restores source stock when the server cancels a dispatched transfer", async () => {
       await seedSampleCatalog();
+      const calls = stubServer({
+        dispatch: dispatchReply({
+          lines: [{ id: 9103, product_id: "prod_syrup", batch_no: "BN-55", qty: 15 }],
+        }),
+        cancel: {
+          body: { success: true, id: 700, transfer_id: 700, status: "cancelled" },
+        },
+      });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",
@@ -346,17 +476,42 @@ describe("Inter-Store Multi-Product Transfer Engine (STK-TRF-001 - STK-TRF-010)"
       let batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_benadryl_1");
       expect(batch?.stock_qty).toBe(25); // 40 - 15
 
-      // Cancel transfer
       const cancelled = await interStoreTransferService.cancelTransfer(draft.id, "Trip aborted by driver");
       expect(cancelled.status).toBe("cancelled");
 
-      // Verify stock restored
+      const cancelCall = calls.find((c) => c.url.includes("/cancel"))!;
+      expect(cancelCall.url).toContain("/api/stock/transfers/700/cancel");
+      expect(JSON.parse(cancelCall.init.body)).toMatchObject({ reason: "Trip aborted by driver" });
+
       batch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_benadryl_1");
       expect(batch?.stock_qty).toBe(40);
     });
 
     it("disallows cancelling a transfer that was already received", async () => {
       await seedSampleCatalog();
+      stubServer({
+        dispatch: dispatchReply({
+          lines: [{ id: 9104, product_id: "prod_syrup", batch_no: "BN-55", qty: 5 }],
+        }),
+        receive: {
+          body: {
+            success: true,
+            id: 700,
+            transfer_id: 700,
+            status: "received",
+            resolutions: [
+              {
+                item_id: 9104,
+                dest_product_id: "prod_syrup",
+                qty: 5,
+                received_qty: 5,
+                short_qty: 0,
+                batch_no: "BN-55",
+              },
+            ],
+          },
+        },
+      });
 
       const draft = await interStoreTransferService.createDraft({
         destination_store_id: "store_north",

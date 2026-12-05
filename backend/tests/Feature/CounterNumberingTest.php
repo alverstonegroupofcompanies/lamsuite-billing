@@ -42,6 +42,12 @@ class CounterNumberingTest extends TestCase
         ]);
     }
 
+    private function financialYearOf(Store $store): string
+    {
+        return app(\App\Services\DocumentNumbering\FinancialYearResolver::class)
+            ->resolve((int) $store->id, now()->toDateString());
+    }
+
     /** @return array{counter:Counter, token:string} */
     private function claim(Store $store, string $counterCode): array
     {
@@ -271,54 +277,54 @@ class CounterNumberingTest extends TestCase
         $this->assertSame('C01-TRF-1001/27', app(CounterSequenceService::class)->issue($claimed['counter'], 'stock_transfer'));
     }
 
-    public function test_a_padded_number_the_till_printed_offline_is_adopted_and_the_series_follows_it(): void
+    public function test_the_number_the_till_shows_is_replaced_by_the_stores_next_number(): void
     {
         $store = $this->store('NUMB06');
-        $this->numberStore($store, ['invoice' => ['width' => 5, 'pad' => true]]);
         $claimed = $this->claim($store, 'C01');
         $fixture = $this->product($store);
+        $fy = $this->financialYearOf($store);
 
+        $seriesBefore = CounterSequence::query()
+            ->where('counter_id', $claimed['counter']->id)
+            ->where('doc_type', 'invoice')
+            ->value('next_number');
+
+        // ONL-001 / DOC-001: a number the screen printed is a display, never a
+        // reservation. The book takes the store's next number and the counter's
+        // own series is left exactly where it was.
         $this->bill($store, $fixture, 'C01', [
-            'external_id' => 'offline_inv_1042',
+            'external_id' => 'shown_inv_1042',
             'invoice_number' => 'C01-INV-01042',
-        ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', 'C01-INV-01042');
+        ])->assertStatus(201)->assertJsonPath('invoice.invoice_number', "INV/{$fy}/0001");
 
-        $this->assertSame(1043, (int) CounterSequence::query()
+        $this->assertSame($seriesBefore, CounterSequence::query()
             ->where('counter_id', $claimed['counter']->id)
             ->where('doc_type', 'invoice')
             ->value('next_number'));
 
         $this->bill($store, $fixture, 'C01')
             ->assertStatus(201)
-            ->assertJsonPath('invoice.invoice_number', 'C01-INV-01043');
+            ->assertJsonPath('invoice.invoice_number', "INV/{$fy}/0002");
     }
 
-    public function test_one_serial_cannot_be_filed_twice_under_two_spellings(): void
+    public function test_a_repeated_client_number_never_duplicates_a_serial(): void
     {
         $store = $this->store('NUMB07');
-        $this->numberStore($store, ['invoice' => ['width' => 5, 'pad' => true]]);
-        $claimed = $this->claim($store, 'C01');
+        $this->claim($store, 'C01');
         $fixture = $this->product($store);
+        $fy = $this->financialYearOf($store);
 
-        // Filed before the padding rule was written, so the book holds the bare spelling.
-        $this->bill($store, $fixture, 'C01', ['external_id' => 'inv_bare_1050', 'invoice_number' => 'C01-INV-1050'])
+        $this->bill($store, $fixture, 'C01', ['external_id' => 'inv_twice_1', 'invoice_number' => 'C01-INV-1050'])
             ->assertStatus(201);
 
-        // The till lost its cursor and comes back asking for the same serial, padded this time.
-        CounterSequence::query()
-            ->where('counter_id', $claimed['counter']->id)
-            ->where('doc_type', 'invoice')
-            ->update(['next_number' => 1001]);
-
-        $second = $this->bill($store, $fixture, 'C01', ['external_id' => 'inv_padded_1050', 'invoice_number' => 'C01-INV-01050'])
+        // The till lost its screen state and sends the same spelling again.
+        $second = $this->bill($store, $fixture, 'C01', ['external_id' => 'inv_twice_2', 'invoice_number' => 'C01-INV-1050'])
             ->assertStatus(201)
             ->json('invoice.invoice_number');
 
-        $this->assertNotSame('C01-INV-01050', $second, 'padding is part of a number\'s spelling, not its value');
-        $this->assertSame('C01-INV-01001', $second);
-        $this->assertSame(1, Invoice::where('store_id', $store->id)
-            ->whereIn('invoice_number', ['C01-INV-1050', 'C01-INV-01050'])
-            ->count());
+        $this->assertSame("INV/{$fy}/0002", $second);
+        $this->assertSame(0, Invoice::where('store_id', $store->id)->where('invoice_number', 'C01-INV-1050')->count());
+        $this->assertSame(2, Invoice::query()->count());
     }
 
     public function test_the_till_receives_the_numbering_defaults_with_the_rest_of_the_settings(): void

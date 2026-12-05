@@ -5,15 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Models\AuditLog;
 use App\Models\Counter;
 use App\Models\CounterProfileException;
-use App\Models\CounterSequence;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Services\Counter\CounterPresenceService;
-use App\Services\CounterSequenceService;
 use App\Support\RequestTenant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\Rule;
 use App\Services\Counter\CounterShiftService;
 use App\Models\DeviceSession;
 use App\Models\Store;
@@ -243,12 +240,6 @@ class CounterController
             'location_name' => $validated['location_name'] ?? $counter->location_name,
         ]);
 
-        // Auto-initialize sequence series if approved. A status change never mints
-        // a token: CNT-013 makes a claimed activation code the only way onto a till.
-        if ($counter->status === 'active') {
-            app(CounterSequenceService::class)->ensureFor($counter);
-        }
-
         AuditLog::log(
             'counter_status_update',
             'Counter',
@@ -297,144 +288,6 @@ class CounterController
             'counter' => $counter,
             'message' => "Settings updated for counter {$counter->counter_code}.",
         ]);
-    }
-
-    /**
-     * CNT-014 — lease or reshape a counter\'s document series.
-     *
-     * The path parameter is a counter id or, as tills in the field have always
-     * sent it, a counter code; the code is read inside the store the request
-     * names, so one counter cannot be reached through another store.
-     */
-    public function leaseSequence(Request $request, string $id): JsonResponse
-    {
-        $counter = $this->resolveCounter($request, $id);
-
-        if (!$counter) {
-            return response()->json([
-                'success' => false,
-                'error' => 'counter_not_found',
-                'message' => "No counter {$id} in this store.",
-            ], 404);
-        }
-
-        $service = app(CounterSequenceService::class);
-
-        $validated = $request->validate([
-            'doc_type' => ['required', 'string', Rule::in(array_merge(
-                CounterSequenceService::docTypes(),
-                array_keys(CounterSequenceService::DOC_TYPE_ALIASES)
-            ))],
-            'financial_year' => 'nullable|string',
-            'prefix' => 'nullable|string',
-            'numbering' => 'nullable|array',
-            'suffix' => 'nullable|string|max:16',
-            'serial_width' => 'nullable|integer|min:1|max:20',
-            'pad_zeros' => 'nullable|boolean',
-            'range_start' => 'nullable|integer',
-            'range_end' => 'nullable|integer',
-            'next_number' => 'nullable|integer',
-            'allocate_block' => 'nullable|boolean',
-            'block_size' => 'nullable|integer|min:5|max:1000',
-        ], [
-            'doc_type.in' => 'The document series must be one of: ' . implode(', ', CounterSequenceService::docTypes()) . '.',
-        ]);
-
-        // TALLY-01: a counter may render its serial its own way. Sending no numbering field at all
-        // leaves the series inheriting the store default; sending one that normalizes to nothing
-        // clears the override back to that inheritance.
-        $numberingSent = array_key_exists('numbering', $validated)
-            || array_key_exists('suffix', $validated)
-            || array_key_exists('serial_width', $validated)
-            || array_key_exists('pad_zeros', $validated);
-
-        $numbering = $numberingSent ? CounterSequenceService::normalizeNumbering(
-            is_array($validated['numbering'] ?? null)
-                ? $validated['numbering']
-                : [
-                    'suffix' => $validated['suffix'] ?? null,
-                    'width' => $validated['serial_width'] ?? null,
-                    'pad' => $validated['pad_zeros'] ?? null,
-                ]
-        ) : null;
-
-        $fy = $validated['financial_year'] ?? $service->currentFinancialYear();
-        $docType = CounterSequenceService::normalizeDocType($validated['doc_type']);
-
-        if (!empty($validated['allocate_block'])) {
-            $block = $service->lease(
-                $counter,
-                $docType,
-                (int) ($validated['block_size'] ?? CounterSequenceService::DEFAULT_BLOCK_SIZE),
-                $fy,
-            );
-
-            $sequence = CounterSequence::where('counter_id', $counter->id)
-                ->where('doc_type', $block['doc_type'])
-                ->where('financial_year', $fy)
-                ->first();
-
-            if (!empty($validated['prefix'])) {
-                $sequence->update(['prefix' => $validated['prefix']]);
-                $block['prefix'] = $validated['prefix'];
-            }
-
-            if ($numberingSent && $sequence) {
-                $sequence->update(['numbering' => $numbering]);
-                $block = array_merge($block, $service->ruleFields($sequence->fresh()));
-            }
-
-            return response()->json([
-                'success' => true,
-                'counter_id' => (int) $counter->id,
-                'counter_code' => $counter->counter_code,
-                'doc_type' => $block['doc_type'],
-                'sequence' => $sequence,
-                'leased_block' => $block,
-                'message' => "Allocated number block {$block['range_start']}-{$block['range_end']} for {$block['prefix']}.",
-            ]);
-        }
-
-        $sequence = $service->sequenceFor($counter, $docType, $fy);
-        $sequence->update(array_filter([
-            'prefix' => $validated['prefix'] ?? null,
-            'range_start' => $validated['range_start'] ?? null,
-            'range_end' => $validated['range_end'] ?? null,
-            'next_number' => $validated['next_number'] ?? null,
-        ], fn ($v) => $v !== null));
-
-        if ($numberingSent) {
-            $sequence->update(['numbering' => $numbering]);
-        }
-
-        return response()->json([
-            'success' => true,
-            'counter_id' => (int) $counter->id,
-            'counter_code' => $counter->counter_code,
-            'doc_type' => $sequence->fresh()->doc_type,
-            'sequence' => $sequence->fresh(),
-            'leased_block' => null,
-            'message' => "Document series leased for {$counter->counter_code} ({$sequence->prefix}).",
-        ]);
-    }
-
-    /** A counter addressed by its server id or, the way tills do, by its code. */
-    private function resolveCounter(Request $request, string $key): ?Counter
-    {
-        // G1-SEC: only a counter of the authenticated store; a counter's token
-        // may only lease for itself.
-        $storeId = \App\Support\RequestTenant::requireStoreId($request);
-        $query = Counter::where('store_id', $storeId);
-        $counter = is_numeric($key)
-            ? $query->whereKey($key)->first()
-            : $query->where('counter_code', strtoupper(trim($key)))->first();
-
-        $own = \App\Support\RequestTenant::counterId($request);
-        if ($counter && $own !== null && (int) $counter->id !== $own) {
-            return null;
-        }
-
-        return $counter;
     }
 
     /**

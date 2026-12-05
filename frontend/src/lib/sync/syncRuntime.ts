@@ -2,7 +2,6 @@ import { getResolvedApiBaseUrl } from "../../config/env";
 import { APP_VERSION } from "../../config/version";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { pullAndApply, type PullClient, type PullResponse } from "./deltaPullService";
-import { QueueV2Drainer } from "./queueV2Drain";
 import { SyncOrchestrator, type SyncPhase, type SyncRunResult, type SyncTrigger } from "./syncOrchestrator";
 import { NoticeChannel, type Notice } from "./noticeChannel";
 import { SyncTriggers } from "./syncTriggers";
@@ -11,11 +10,12 @@ import { getSyncProtocol } from "./syncProtocol";
 
 /**
  * SYNC-105/110 / T6.1–T6.2: the thing that actually runs on a counter —
- * the boot pipeline (critical masters first so billing can start, then the
- * queue), the notice channel that wakes it when the server moves, and the
- * triggers that ask it to run.
+ * the boot pipeline (critical masters first so billing can start), the notice
+ * channel that wakes it when the server moves, and the triggers that ask it to
+ * run. ONL-004 / T5.0 removed the queue drain from the run: nothing on this
+ * machine is waiting to be sent.
  */
-export const PHASE_TYPES: Record<Exclude<SyncPhase, "push">, string[]> = {
+export const PHASE_TYPES: Record<SyncPhase, string[]> = {
   critical: ["product", "product_batch", "price_list", "price_list_item", "lookup"],
   masters: ["party", "salesperson"],
   documents: [],
@@ -103,10 +103,10 @@ export class BackendNoticeClient {
 export interface SyncRuntimeDeps {
   storeId: string;
   pullClient?: PullClient;
-  drainer?: Pick<QueueV2Drainer, "drain">;
   noticeFetch?: (since: Notice | null, waitSeconds: number) => Promise<Notice>;
   pullDocuments?: (trigger: SyncTrigger) => Promise<void>;
   onRun?: (result: SyncRunResult) => void;
+  onRunStart?: (trigger: SyncTrigger) => void;
   /** SYNC-111 / T6.5: pull the owner's settings document so switches apply live. */
   refreshSettings?: () => Promise<void>;
   /** How often settings are re-read on ordinary runs; boot and manual always read. */
@@ -125,19 +125,10 @@ export class SyncRuntime {
   constructor(private deps: SyncRuntimeDeps) {
     const storeId = deps.storeId;
     const pullClient = deps.pullClient ?? new BackendPullClient();
-    const drainer = deps.drainer ?? new QueueV2Drainer();
     const noticeClient = new BackendNoticeClient();
 
     this.orchestrator = new SyncOrchestrator({
       runPhase: async (phase, trigger) => {
-        if (phase === "push") {
-          const outcome = await drainer.drain();
-          if (outcome.transportError) {
-            throw new Error(outcome.transportError);
-          }
-          return;
-        }
-
         if (phase === "documents") {
           await deps.pullDocuments?.(trigger);
           return;
@@ -160,6 +151,7 @@ export class SyncRuntime {
         }
       },
       onResult: deps.onRun,
+      onRunStart: deps.onRunStart,
     });
 
     this.triggers = new SyncTriggers({ run: (trigger) => this.orchestrator.run(trigger), now: deps.now });

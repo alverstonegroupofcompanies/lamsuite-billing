@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Support\GstStateCodes;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 /**
  * G6/MST-01 one-time repair: rows written before party state validation landed
@@ -192,6 +193,7 @@ class GstStateRepairCommand extends Command
         $existing['database'] = $this->databaseIdentity();
         $existing['changes'] = array_merge($existing['changes'] ?? [], $changes);
 
+        File::ensureDirectoryExists(dirname($file));
         file_put_contents($file, json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         $this->info('Journal written to ' . $file . ' (' . count($changes) . ' changes this run)');
     }

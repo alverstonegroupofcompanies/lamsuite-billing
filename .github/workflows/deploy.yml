@@ -35,6 +35,11 @@ jobs:
           cd backend
           composer install --prefer-dist --no-progress
 
+      # storage/app is gitignored, so a fresh checkout has no write target for
+      # the repair/migration journals the suite exercises.
+      - name: Prepare backend storage
+        run: mkdir -p backend/storage/app
+
       - name: Run Backend PHPUnit Suite
         run: |
           cd backend

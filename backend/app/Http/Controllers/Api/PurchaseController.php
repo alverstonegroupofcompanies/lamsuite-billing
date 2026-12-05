@@ -79,7 +79,12 @@ class PurchaseController
 
         $validated = $request->validate([
             'store_id' => 'nullable|integer',
-            'supplier_id' => 'nullable|integer',
+            // The till's own durable id for this bill. A retry under a fresh idempotency
+            // key, or a revise, matches the row the first attempt filed.
+            'external_id' => 'nullable|string|max:64',
+            // A till names its supplier by the id it stores locally (`sup_…`), not by the
+            // server's row id; the resolver below maps either onto this store's party.
+            'supplier_id' => 'nullable',
             'supplier_name' => 'required|string|max:255',
             'supplier_gstin' => 'nullable|string|max:20',
             'invoice_number' => 'required|string|max:50',
@@ -95,6 +100,8 @@ class PurchaseController
             'is_interstate' => 'nullable|boolean',
             'is_rcm' => 'nullable|boolean',
             'itc_eligibility' => 'nullable|string',
+            'notes' => 'nullable|string|max:2000',
+            'due_date' => 'nullable|date',
             'charges' => 'nullable|array',
             'charges.*.external_id' => 'nullable|string|max:64',
             'charges.*.seq' => 'nullable|integer|min:1',
@@ -141,7 +148,28 @@ class PurchaseController
             'lines.*.total_amount' => 'nullable|numeric',
         ]);
 
-        $this->assertBelongsToStore((int) $storeId, $validated);
+        // The till's ids are its own (`sup_…`, product external ids); numeric ids name a
+        // server row. Both are resolved to this store's rows before anything is written,
+        // and a numeric id that names another store's row is refused by name.
+        $supplierId = $this->resolveSupplierId($validated, (int) $storeId);
+        $productIds = $this->resolveLineProducts($validated['lines'], (int) $storeId);
+
+        // A retry that lost its idempotency key still names the bill it meant to file:
+        // the row that carries this till id is that bill, and is answered instead of
+        // letting the duplicate-bill guard refuse the operator's own retry.
+        $externalId = isset($validated['external_id']) && trim((string) $validated['external_id']) !== ''
+            ? trim((string) $validated['external_id'])
+            : null;
+        if ($externalId !== null) {
+            $replay = Purchase::where('store_id', $storeId)->where('external_id', $externalId)->first();
+            if ($replay) {
+                return response()->json([
+                    'success' => true,
+                    'replayed' => true,
+                    'purchase' => $replay->load(['items', 'charges.allocations']),
+                ]);
+            }
+        }
 
         $storeStateCode = $store ? ($store->state_code ?: '32') : '32';
         $chargeService = app(PurchaseChargeService::class);
@@ -154,7 +182,7 @@ class PurchaseController
             $counter = null;
         }
 
-        $purchase = DB::transaction(function () use ($validated, $storeId, $storeStateCode, $chargeService, $posting, $request, $counter) {
+        $purchase = DB::transaction(function () use ($validated, $supplierId, $productIds, $externalId, $storeId, $storeStateCode, $chargeService, $posting, $request, $counter) {
             $engineLines = $chargeService->engineLines($validated['lines']);
 
             $freightCharges = round((float)($validated['freight_charges'] ?? 0), 2);
@@ -201,16 +229,28 @@ class PurchaseController
             $posting->assertUniqueBill(
                 (int) $storeId,
                 'purchase',
-                isset($validated['supplier_id']) ? (int) $validated['supplier_id'] : null,
+                isset($validated['supplier_id']) ? $supplierId : null,
                 $validated['supplier_name'],
                 $validated['invoice_number'],
             );
 
+            // DOC-001: the inward bill's own number comes from the store series,
+            // dated when the server files it. The supplier's bill number stays in
+            // `supplier_invoice_no` and never names our series.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                (int) $storeId,
+                'purchase_bill',
+                now()->toDateString(),
+                ['document_table' => 'purchases']
+            );
+
             $purchase = Purchase::create([
                 'store_id' => $storeId,
-                'supplier_id' => $validated['supplier_id'] ?? null,
+                'external_id' => $externalId,
+                'supplier_id' => $supplierId,
                 'supplier_name' => $validated['supplier_name'],
                 'supplier_gstin' => $validated['supplier_gstin'] ?? null,
+                'document_number' => $allocation->number,
                 'invoice_number' => $validated['invoice_number'],
                 'supplier_invoice_no' => $validated['invoice_number'],
                 'counter_id' => $counter?->id,
@@ -235,14 +275,19 @@ class PurchaseController
                 'grand_total' => $grandTotal,
                 'paid_amount' => 0,
                 'status' => 'received',
+                'expected_delivery_date' => $validated['due_date'] ?? null,
+                'notes' => $validated['notes'] ?? null,
             ]);
+
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'purchases', (int) $purchase->id);
 
             $itemIdsByLine = [];
             foreach ($calcResult['lines'] as $idx => $cLine) {
                 $rawLine = $validated['lines'][$idx];
                 $item = PurchaseItem::create([
                     'purchase_id' => $purchase->id,
-                    'product_id' => $rawLine['product_id'] ?? null,
+                    'product_id' => $productIds[$idx] ?? null,
                     'product_name' => $rawLine['product_name'],
                     'batch_no' => $rawLine['batch_no'] ?? null,
                     'expiry_date' => $rawLine['expiry_date'] ?? null,
@@ -341,41 +386,189 @@ class PurchaseController
     }
 
     /**
-     * A bill posts stock onto its products and a payable onto its supplier, so both must be
-     * this store's own. A foreign id is refused by name before anything is written, rather
-     * than reaching the store-scope trigger as a 500 or crediting another branch's party.
+     * A till's supplier, mapped onto this store's party. A numeric id must name a row of
+     * this store (a foreign id is refused by name rather than reaching the scope trigger);
+     * a till id is looked up by external id, then by GSTIN and finally by name. A supplier
+     * that is not on the server yet posts the bill by its name, as the queue ingest does.
      */
-    private function assertBelongsToStore(int $storeId, array $validated): void
+    private function resolveSupplierId(array $validated, int $storeId): ?int
     {
-        $errors = [];
+        $supplierId = $validated['supplier_id'] ?? null;
 
-        if (!empty($validated['supplier_id'])
-            && !Party::where('store_id', $storeId)->whereKey((int) $validated['supplier_id'])->exists()) {
-            $errors['supplier_id'] = ['This supplier does not belong to this store.'];
+        if (is_numeric($supplierId)) {
+            $local = Party::where('store_id', $storeId)->whereKey((int) $supplierId)->first();
+            if ($local) {
+                return (int) $local->id;
+            }
+
+            throw ValidationException::withMessages([
+                'supplier_id' => ['This supplier does not belong to this store.'],
+            ]);
         }
 
-        foreach ($validated['lines'] as $idx => $line) {
+        if (is_string($supplierId) && trim($supplierId) !== '') {
+            $byExternal = Party::where('store_id', $storeId)
+                ->where('external_id', trim($supplierId))
+                ->value('id');
+            if ($byExternal) {
+                return (int) $byExternal;
+            }
+        }
+
+        $gstin = trim((string) ($validated['supplier_gstin'] ?? ''));
+        if ($gstin !== '') {
+            $byGstin = Party::where('store_id', $storeId)->where('gstin', $gstin)->value('id');
+            if ($byGstin) {
+                return (int) $byGstin;
+            }
+        }
+
+        return Party::where('store_id', $storeId)
+            ->where('name', $validated['supplier_name'])
+            ->value('id');
+    }
+
+    /**
+     * The bill's product on every line, keyed by line index. A numeric id must be this
+     * store's own row; a till id is matched by external id and then by name. A line whose
+     * product is not in the master stays by name (product_id null), as the queue ingest
+     * files it — the bill is real even when its catalogue row is not.
+     *
+     * @return array<int, int|null>
+     */
+    private function resolveLineProducts(array $lines, int $storeId): array
+    {
+        $resolved = [];
+
+        foreach ($lines as $idx => $line) {
             $productId = $line['product_id'] ?? null;
-            if ($productId === null || $productId === '') {
+
+            if (is_numeric($productId)) {
+                $local = Product::where('store_id', $storeId)->whereKey((int) $productId)->first();
+                if (!$local) {
+                    throw ValidationException::withMessages([
+                        "lines.{$idx}.product_id" => [
+                            'Product "' . ($line['product_name'] ?? $productId) . '" does not belong to this store.',
+                        ],
+                    ]);
+                }
+                $resolved[$idx] = (int) $local->id;
                 continue;
             }
 
-            if (!is_numeric($productId)
-                || !Product::where('store_id', $storeId)->whereKey((int) $productId)->exists()) {
-                $errors["lines.{$idx}.product_id"] = [
-                    'Product "' . ($line['product_name'] ?? $productId) . '" does not belong to this store.',
-                ];
+            if (is_string($productId) && trim($productId) !== '') {
+                $byExternal = Product::where('store_id', $storeId)
+                    ->where('external_id', trim($productId))
+                    ->value('id');
+                if ($byExternal) {
+                    $resolved[$idx] = (int) $byExternal;
+                    continue;
+                }
             }
+
+            $resolved[$idx] = Product::where('store_id', $storeId)
+                ->where('name', $line['product_name'])
+                ->value('id');
         }
 
-        if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
-        }
+        return $resolved;
     }
 
     public function show(string $id): JsonResponse
     {
         $purchase = Purchase::with(['items', 'charges.allocations'])->findOrFail($id);
         return response()->json(['data' => $purchase]);
+    }
+
+    /**
+     * ONL-001 — revise a filed inward bill from the till. The re-post (stock deltas,
+     * charge spread, supplier balance) is the one the queue used to drive, now asked
+     * for by name while the operator is still standing at the counter. The store's
+     * document number is the server's: an edit never renumbers the bill.
+     */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $storeId = (int) RequestTenant::requireStoreId($request);
+        $existing = $this->findTillPurchase($storeId, $id);
+        if ($existing === null) {
+            abort(404, 'Purchase bill not found.');
+        }
+        if (strtolower((string) $existing->status) === 'cancelled') {
+            throw ValidationException::withMessages([
+                'status' => ['A cancelled purchase bill cannot be revised.'],
+            ]);
+        }
+
+        // The revise carries only what the operator changed; everything else keeps the
+        // value the server already filed. The document number is never part of the edit.
+        $pur = $existing->toArray();
+        unset($pur['id'], $pur['items'], $pur['charges'], $pur['allocations']);
+        $pur = array_merge($pur, $request->all());
+        unset($pur['id'], $pur['purchase_number'], $pur['document_number']);
+        $pur['external_id'] = $existing->external_id ?: $id;
+        $pur['module_key'] = $existing->module_key ?: 'purchase';
+        if (!isset($pur['items']) && isset($pur['lines'])) {
+            $pur['items'] = $pur['lines'];
+        }
+
+        $purchase = app(SyncController::class)->upsertSinglePurchase($request, $pur);
+
+        return response()->json([
+            'success' => true,
+            'purchase' => $purchase->fresh(['items', 'charges.allocations']),
+        ]);
+    }
+
+    /**
+     * ONL-001 — void a filed inward bill. The bill keeps its number; stock, charges
+     * and the supplier's balance are given back exactly once, and a revision of the
+     * same cancellation is a no-op.
+     */
+    public function cancel(Request $request, string $id): JsonResponse
+    {
+        $storeId = (int) RequestTenant::requireStoreId($request);
+        $existing = $this->findTillPurchase($storeId, $id);
+        if ($existing === null) {
+            abort(404, 'Purchase bill not found.');
+        }
+        if (strtolower((string) $existing->status) === 'cancelled') {
+            return response()->json([
+                'success' => true,
+                'purchase' => $existing->load(['items', 'charges.allocations']),
+            ]);
+        }
+
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $pur = $existing->toArray();
+        unset($pur['items'], $pur['charges'], $pur['allocations'], $pur['id']);
+        $pur['external_id'] = $existing->external_id ?: $id;
+        $pur['status'] = 'cancelled';
+        $pur['cancel_reason'] = $validated['reason'] ?? 'Cancelled at the till';
+
+        $purchase = app(SyncController::class)->upsertSinglePurchase($request, $pur);
+
+        return response()->json([
+            'success' => true,
+            'purchase' => $purchase->fresh(['items', 'charges.allocations']),
+        ]);
+    }
+
+    /**
+     * A till names a bill by its own durable id; the panel names the numeric row.
+     * Either finds this store's bill and nothing else.
+     */
+    private function findTillPurchase(int $storeId, string $id): ?Purchase
+    {
+        return Purchase::where('store_id', $storeId)
+            ->where(function ($query) use ($id) {
+                $query->where('external_id', $id);
+                if (is_numeric($id)) {
+                    $query->orWhere('id', (int) $id);
+                }
+            })
+            ->first();
     }
 }

@@ -86,7 +86,7 @@ class CounterClaimTest extends TestCase
 
         // The token authenticates the workstation from now on.
         $this->withHeaders(['X-Device-Token' => $token])
-            ->getJson('/api/staff/offline-cache')
+            ->getJson('/api/held-bills')
             ->assertOk();
     }
 

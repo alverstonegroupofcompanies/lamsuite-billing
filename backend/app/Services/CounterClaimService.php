@@ -192,7 +192,6 @@ class CounterClaimService
 
         $counter = $counter->fresh();
         $sequences = app(CounterSequenceService::class);
-        $sequences->ensureFor($counter);
 
         // PRF-001: the document the till works inside arrives with the counter,
         // so the first screen it draws is already the owner's.

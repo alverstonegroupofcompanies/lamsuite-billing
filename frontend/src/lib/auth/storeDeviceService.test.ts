@@ -132,9 +132,10 @@ describe("Workstation session security (SEC-004)", () => {
 });
 
 /**
- * IS9 — the counter's lock caches are till-local caches like the series and the
- * grace clock: when the counter stops being this machine's, the owner's idle
- * minutes and the cached unlock credential go with it.
+ * IS9 — the counter's lock caches are till-local caches like the series: when
+ * the counter stops being this machine's, the owner's idle minutes — and any
+ * unlock credential an older build cached (ONL-008 forbids keeping one) — go
+ * with it.
  */
 describe("The counter's lock caches go with the counter (IS9)", () => {
   beforeEach(async () => {
@@ -153,20 +154,15 @@ describe("The counter's lock caches go with the counter (IS9)", () => {
       locking: { idle_lock_minutes: 2, unlock: { pin_set: true, failed_attempts: 0, locked_until: null } },
     } as any);
 
-    vi.spyOn(global, "fetch").mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        counter_id: 12,
-        store_id: 1,
-        credentials: [
-          { kind: "counter_unlock", pin_set: true, algorithm: "bcrypt", hash: "$2y$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-        ],
-      }),
-    } as any);
-
-    expect(await counterLockingService.cacheUnlockHash()).toBe(true);
+    // Phase 1 caches no credential; a till upgrading from a build that did must
+    // still shed it when it loses the counter.
+    await sqliteStorage.insertRecord("counter_unlock_cache", "12", {
+      counter_id: "12",
+      store_id: "1",
+      algorithm: "bcrypt",
+      hash: "$2y$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      cached_at: Date.now(),
+    });
     expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(1);
     expect(counterLockingService.idleTimeoutMs()).toBe(2 * 60_000);
   }

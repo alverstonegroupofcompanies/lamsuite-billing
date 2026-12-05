@@ -1,6 +1,8 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
-import { syncQueueService } from "../sync/syncQueueService";
+import { round2 } from "../billing/billingCalculations";
+import { postStockAdjustment } from "./stockAdjustmentService";
+import { interStoreTransferService } from "./interStoreTransferService";
 
 export interface StockAdjustmentInput {
   product_id: string;
@@ -26,110 +28,81 @@ export interface InterStoreTransferInput {
 }
 
 export class InventoryService {
+  /** ONL-001: the adjustment door files it; the id is the server's document. */
   async recordStockAdjustment(input: StockAdjustmentInput): Promise<{ success: boolean; adjustmentId: string }> {
     const batch = await sqliteStorage.findById<ProductBatch>("product_batches", input.batch_id);
     if (!batch) throw new Error("Batch not found for stock adjustment");
 
-    const newStock = batch.stock_qty + input.adjustment_qty;
-    batch.stock_qty = newStock;
-    await productsStore.upsertBatch(batch);
+    const result = await postStockAdjustment({
+      mode: "adjustment",
+      lines: [
+        {
+          product_id: input.product_id,
+          batch_id: input.batch_id,
+          adjustment_qty: input.adjustment_qty,
+          reason: input.reason,
+          notes: input.notes,
+        },
+      ],
+    });
 
-    // Also update product current_stock
-    const product = await productsStore.getProductById(input.product_id);
-    if (product) {
-      product.current_stock = (product.current_stock || 0) + input.adjustment_qty;
-      await productsStore.upsertProduct(product);
-    }
-
-    const adjustmentId = `adj_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const now = Date.now();
-
-    // Double-entry stock transaction
-    const eventType = input.adjustment_qty >= 0 ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT";
-    const stockEvent = {
-      id: adjustmentId,
-      product_id: input.product_id,
-      batch_id: input.batch_id,
-      event_type: eventType,
-      qty_delta: input.adjustment_qty,
-      reference_type: "STOCK_ADJUSTMENT",
-      reference_id: adjustmentId,
-      notes: `${input.reason}: ${input.notes || ""}`.trim(),
-      created_at: now,
-    };
-    await sqliteStorage.insertRecord("stock_transactions", adjustmentId, stockEvent);
-
-    try {
-      await syncQueueService.enqueue("stock_adjustment", adjustmentId, "create", stockEvent);
-    } catch (_) {}
-
-    return { success: true, adjustmentId };
+    return { success: true, adjustmentId: result.document_id };
   }
 
   async recordPhysicalReconciliation(
     lines: PhysicalReconciliationLine[],
     auditReference = "PHY_AUDIT"
   ): Promise<{ success: boolean; adjustmentsPosted: number }> {
-    let adjustmentsPosted = 0;
-    const now = Date.now();
-
+    const authored: Array<{ product_id: string; batch_id: string; counted_qty: number; reason: string }> = [];
     for (const line of lines) {
       const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
       if (!batch) continue;
-
-      const systemStock = batch.stock_qty;
-      const variance = line.counted_qty - systemStock;
-
-      if (variance !== 0) {
-        batch.stock_qty = line.counted_qty;
-        await productsStore.upsertBatch(batch);
-
-        const txId = `rec_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("stock_transactions", txId, {
-          id: txId,
-          product_id: line.product_id,
-          batch_id: line.batch_id,
-          event_type: "RECONCILIATION_ADJUSTMENT",
-          qty_delta: variance,
-          reference_type: auditReference,
-          created_at: now,
-        });
-
-        adjustmentsPosted += 1;
-      }
+      if (Number(line.counted_qty) === Number(batch.stock_qty)) continue;
+      authored.push({
+        product_id: line.product_id,
+        batch_id: line.batch_id,
+        counted_qty: line.counted_qty,
+        reason: "Physical Count",
+      });
     }
 
-    return { success: true, adjustmentsPosted };
+    if (authored.length === 0) {
+      return { success: true, adjustmentsPosted: 0 };
+    }
+
+    const result = await postStockAdjustment({
+      mode: "physical_count",
+      notes: auditReference,
+      lines: authored,
+    });
+
+    return { success: true, adjustmentsPosted: result.lines_posted };
   }
 
   async dispatchInterStoreTransfer(transfer: InterStoreTransferInput): Promise<{ success: boolean; transferId: string }> {
     const batch = await sqliteStorage.findById<ProductBatch>("product_batches", transfer.batch_id);
     if (!batch) throw new Error("Batch not found for store transfer");
 
-    if (batch.stock_qty < transfer.transfer_qty) {
-      throw new Error(`Insufficient stock. Available: ${batch.stock_qty}, Requested: ${transfer.transfer_qty}`);
-    }
+    const product = await productsStore.getProductById(transfer.product_id);
+    const upp = Math.max(1, product?.units_per_pack || 1);
+    const packs = Math.floor(transfer.transfer_qty / upp);
+    const loose = round2(transfer.transfer_qty - packs * upp);
 
-    // Decrement source batch stock
-    batch.stock_qty -= transfer.transfer_qty;
-    await productsStore.upsertBatch(batch);
-
-    const transferId = `st_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const now = Date.now();
-
-    // Log stock transfer out
-    await sqliteStorage.insertRecord("stock_transactions", transferId, {
-      id: transferId,
-      product_id: transfer.product_id,
-      batch_id: transfer.batch_id,
-      event_type: "TRANSFER_OUT",
-      qty_delta: -transfer.transfer_qty,
-      reference_type: "STORE_TRANSFER",
-      reference_id: transfer.transfer_no,
-      created_at: now,
+    const draft = await interStoreTransferService.createDraft({
+      source_store_id: transfer.source_store_id,
+      destination_store_id: transfer.destination_store_id,
+      lines: [
+        {
+          product_id: transfer.product_id,
+          batch_id: transfer.batch_id,
+          transfer_packs: packs,
+          transfer_loose: loose,
+        },
+      ],
     });
 
-    return { success: true, transferId };
+    const dispatched = await interStoreTransferService.dispatchTransfer(draft.id);
+    return { success: true, transferId: dispatched.server_id ?? dispatched.id };
   }
 
   async getBatchesNearExpiry(thresholdDays = 60, referenceDate = new Date()): Promise<ProductBatch[]> {

@@ -79,21 +79,11 @@ class InvoiceController
         return Invoice::with($with)
             ->where('store_id', $storeId)
             ->where(function ($q) use ($id) {
-                $q->where('id', $id)->orWhere('invoice_number', $id);
+                // A till names a bill by the durable id it minted for it; the panel
+                // names the numeric row. Either finds this store's bill and nothing else.
+                $q->where('id', $id)->orWhere('invoice_number', $id)->orWhere('external_id', $id);
             })
             ->firstOrFail();
-    }
-
-    private function calculateFinancialYear(\DateTimeInterface|string $date = 'now'): string
-    {
-        $d = is_string($date) ? new \DateTime($date) : $date;
-        $year = (int)$d->format('Y');
-        $month = (int)$d->format('n');
-        if ($month >= 4) {
-            return $year . '-' . substr((string)($year + 1), -2);
-        } else {
-            return ($year - 1) . '-' . substr((string)$year, -2);
-        }
     }
 
     public function index(Request $request): JsonResponse
@@ -499,25 +489,18 @@ class InvoiceController
                 $counter = $billingCounter;
                 $counterCode = $counter->counter_code;
                 $counterId = $counter->id;
-                $fy = $this->calculateFinancialYear($invoiceDate);
 
-                // Document Numbering — the counter issues the number at save,
-                // so the number the cashier saw and the number in the book are
-                // one and the same. A temporary marker never becomes a book
-                // number; a number on this counter's own series that it has not
-                // already given out is kept as the number it was shown under.
-                $clientInvoiceNumber = $validated['invoice_number'] ?? null;
-                $tempMappedFrom = null;
+                // DOC-001: the server issues the number inside this transaction.
+                // Whatever number the client showed on screen is ignored; the
+                // store has one continuous series and the counter never splits it.
+                $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                    (int) $storeId,
+                    'sales_invoice',
+                    $invoiceDate,
+                    ['document_table' => 'invoices']
+                );
 
-                if (!empty($validated['is_offline_temp']) || ($clientInvoiceNumber && str_starts_with($clientInvoiceNumber, 'TEMP-'))) {
-                    $tempMappedFrom = $clientInvoiceNumber;
-                    $clientInvoiceNumber = null;
-                }
-
-                $numbering = app(\App\Services\CounterSequenceService::class)
-                    ->numberLiveDocument($counter, 'invoice', $clientInvoiceNumber, $fy);
-
-                $finalInvoiceNumber = $numbering['number'];
+                $finalInvoiceNumber = $allocation->number;
 
                 // Process Line Items & Deduct Stock Atomically
                 $calculatedSubtotal = 0.0;
@@ -873,6 +856,11 @@ class InvoiceController
                     'synced_at' => now(),
                 ]);
 
+                // The registry row now points at the bill it numbered, in the
+                // same transaction that commits the bill (DOC-002).
+                app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                    ->attach($allocation, 'invoices', (int) $invoice->id);
+
                 // APR-003..010: settle what the profile deferred. A ceiling was
                 // already refused by the gate; this redeems the grant for the
                 // thresholds, exactly once, or rolls the bill back.
@@ -1064,7 +1052,6 @@ class InvoiceController
                         'customer_name' => $invoice->customer_name,
                         'counter_code' => $counterCode,
                         'external_id' => $externalId,
-                        'temp_mapped_from' => $tempMappedFrom,
                     ],
                     'status' => 'resolved',
                 ]);
@@ -1081,11 +1068,19 @@ class InvoiceController
                 return [
                     'invoice' => $invoice->load(['items', 'payments', 'charges.allocations', 'customer']),
                     'affected_batches' => $affectedBatchStockUpdates,
-                    'temp_mapped_from' => $tempMappedFrom,
                 ];
             });
 
             $invoice = $result['invoice'];
+
+            // ONL-004: the idempotency ledger points at the bill it numbered, so
+            // a status read after a lost response finds this document.
+            $request->attributes->set('written_document', [
+                'document_table' => 'invoices',
+                'document_id' => (int) $invoice->id,
+                'document_number' => (string) $invoice->invoice_number,
+            ]);
+
             app(WebhookOutboxService::class)->enqueue(
                 'invoice.created',
                 [
@@ -1107,7 +1102,6 @@ class InvoiceController
                 'success' => true,
                 'invoice' => $result['invoice'],
                 'affected_batches' => $result['affected_batches'],
-                'temp_mapped_from' => $result['temp_mapped_from'],
                 'message' => 'Invoice created and confirmed authoritatively by server.',
             ], 201);
         } catch (BusinessRuleException $e) {
@@ -1138,6 +1132,132 @@ class InvoiceController
     }
 
     /**
+     * ONL-001 — revise a bill the till filed. The server owns the money: it re-prices
+     * the lines it is sent, moves only the stock that differs, keeps the number and the
+     * date it issued, and answers with the bill as filed.
+     */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $invoice = $this->findStoreInvoice($request, $id, ['items']);
+
+        if (strcasecmp((string) $invoice->status, 'cancelled') === 0) {
+            throw ValidationException::withMessages([
+                'status' => ['A cancelled bill cannot be revised. Raise a new bill instead.'],
+            ]);
+        }
+
+        $validated = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'nullable',
+            'items.*.product_name' => 'required|string|max:255',
+            'items.*.qty' => 'required|numeric|min:0',
+            'items.*.unit_price' => 'required|numeric|min:0',
+            'customer_name' => 'nullable|string|max:255',
+            'customer_phone' => 'nullable|string|max:30',
+            'customer_gstin' => 'nullable|string|max:20',
+            'payment_mode' => 'nullable|string|max:40',
+            'notes' => 'nullable|string|max:2000',
+            'charges' => 'nullable|array',
+            'payments' => 'nullable|array',
+            'approval_token' => 'nullable|string|max:191',
+            'pharmacist_id' => 'nullable',
+            'pharmacist_pin' => 'nullable|string|max:64',
+        ]);
+
+        $storeId = $this->resolveStoreId($request);
+        $counter = $this->resolveBillingCounter($request, $storeId, $invoice->counter_code);
+
+        // The shape is checked, but the lines that go to the pricing engine are the ones the till
+        // sent: batch, tax rate, pack split and line totals are what re-price a bill and move the
+        // right shelf, and a validated array would have dropped every field it has no rule for.
+        $lines = array_values(array_filter((array) $request->input('items', []), 'is_array'));
+        $payments = array_key_exists('payments', $validated)
+            ? array_values(array_filter((array) $request->input('payments', []), 'is_array'))
+            : null;
+        $charges = array_key_exists('charges', $validated)
+            ? array_values(array_filter((array) $request->input('charges', []), 'is_array'))
+            : null;
+
+        // PHR-004: the stamp a bill was sold under still answers for the lines it
+        // already carried. Only a restricted drug the revision newly brings onto the
+        // bill needs the pharmacist again.
+        $alreadyOnBill = $invoice->items
+            ->pluck('product_id')
+            ->filter()
+            ->map(fn ($productId): int => (int) $productId)
+            ->all();
+        $newlyRestricted = array_values(array_filter(
+            RestrictedDrugResolver::forLines($storeId, $lines),
+            fn (array $line): bool => !in_array((int) ($line['product_id'] ?? 0), $alreadyOnBill, true)
+        ));
+        $pharmacist = PharmacistGate::require(
+            $storeId,
+            (int) $counter->id,
+            $newlyRestricted,
+            $validated['pharmacist_id'] ?? null,
+            $validated['pharmacist_pin'] ?? null,
+            'revision',
+            $invoice
+        );
+
+        // PRF-003/Q9: a profile that deferred this edit is settled against the bill the
+        // grant names before the revision is applied — a spent grant is the cost of an
+        // edit that then fails, never an edit that went unapproved.
+        app(\App\Services\Counter\ApprovalService::class)->settle(
+            (array) $request->attributes->get('counter_approvals_required', []),
+            $validated['approval_token'] ?? null,
+            $storeId,
+            (int) $counter->id,
+            \App\Services\Counter\ApprovalService::DOCUMENT_INVOICE,
+            $invoice->external_id ?: (string) $invoice->id,
+            (int) $invoice->id
+        );
+
+        // Only what the operator changed travels; everything else keeps the value the
+        // server filed. The document number is never part of an edit.
+        $rev = $invoice->toArray();
+        unset($rev['id'], $rev['items'], $rev['payments'], $rev['charges'], $rev['customer']);
+        $rev = array_merge($rev, $request->all());
+        unset(
+            $rev['id'],
+            $rev['invoice_number'],
+            $rev['document_number'],
+            $rev['approval_token'],
+            $rev['pharmacist_id'],
+            $rev['pharmacist_pin']
+        );
+        $rev['external_id'] = $invoice->external_id ?: (string) $invoice->id;
+        $rev['module_key'] = $invoice->module_key ?: 'invoice';
+        $rev['items'] = $lines;
+        if ($payments !== null) {
+            $rev['payments'] = $payments;
+        }
+        if ($charges !== null) {
+            $rev['charges'] = $charges;
+        }
+
+        $revised = app(SyncController::class)->upsertSingleInvoice($request, $rev);
+
+        if ($pharmacist !== null) {
+            PharmacistGate::record(
+                $storeId,
+                (int) $counter->id,
+                PharmacistGate::DOCUMENT_SALE,
+                (string) $revised->id,
+                (string) $revised->invoice_number,
+                $pharmacist,
+                $newlyRestricted,
+                'Bill revised at the till'
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'invoice' => $revised->fresh(['items', 'payments', 'charges.allocations', 'customer']),
+        ]);
+    }
+
+    /**
      * Authoritative Invoice Cancellation:
      * - Restores batch stock and product stock atomically
      * - Records reversal in StockLedgerEntry
@@ -1145,15 +1265,18 @@ class InvoiceController
      */
     public function cancel(Request $request, string $id): JsonResponse
     {
-        $invoice = Invoice::with('items')
-            ->where('store_id', $this->resolveStoreId($request))
-            ->findOrFail($id);
+        // The till names a bill by the key it minted, the panel by the numeric row; the
+        // document comes back with the money and the ledgers on it so the till caches what
+        // the cancellation actually did.
+        $invoice = $this->findStoreInvoice($request, $id, ['items', 'payments', 'charges.allocations']);
 
         if ($invoice->status === 'cancelled') {
             return response()->json([
                 'success' => true,
                 'status' => 'cancelled',
                 'message' => 'Invoice was already cancelled.',
+                // The till renders the document it asked about, not a success with no name.
+                'invoice' => $invoice->load(['items', 'payments', 'charges.allocations']),
             ]);
         }
 
@@ -1206,6 +1329,7 @@ class InvoiceController
             'success' => true,
             'status' => 'cancelled',
             'message' => "Invoice #{$invoice->invoice_number} cancelled and batch stock restored.",
+            'invoice' => $invoice->fresh(['items', 'payments', 'charges.allocations']),
         ]);
     }
 }

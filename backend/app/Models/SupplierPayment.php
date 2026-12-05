@@ -11,6 +11,7 @@ class SupplierPayment extends Model
 
     protected $fillable = [
         'store_id',
+        'document_number',
         'supplier_id',
         'amount',
         'payment_mode',

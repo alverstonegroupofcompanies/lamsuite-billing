@@ -115,11 +115,8 @@ describe("Counter-owned document series (CNT-014)", () => {
     expect(await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY)).toBe("C01-INV-1002");
     await expect(counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY)).rejects.toThrow(/lease/i);
 
-    // Offline billing only takes numbers the server reserved. A series with no
-    // block left hands out nothing, so the till marks the bill temporary and
-    // the counter numbers it when the push lands.
-    await expect(counterSequenceService.takeLeasedNumber(12, "C01", "invoice", FY)).rejects.toThrow(/lease/i);
-
+    // A new block from the server moves the cursor again; the till never numbers
+    // past what the store's book has reserved for it.
     await counterSequenceService.saveLeasedBlock({
       counter_id: 12,
       counter_code: "C01",
@@ -131,107 +128,7 @@ describe("Counter-owned document series (CNT-014)", () => {
       block_size: 2,
       next_number: 1003,
     });
-    expect(await counterSequenceService.takeLeasedNumber(12, "C01", "invoice", FY)).toBe("C01-INV-1003");
-  });
-
-  it("refuses to number offline outside a leased block", async () => {
-    await counterSequenceService.primeFromManifest(manifest(12, "C01"));
-
-    // Nothing leased yet: the till has no reserved number to spend.
-    await expect(counterSequenceService.takeLeasedNumber(12, "C01", "invoice", FY)).rejects.toThrow(/leased .* block/i);
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({ remaining: 0, isLow: true });
-  });
-
-  it("leases from the counter series route by counter id, not by a counter code in the url", async () => {
-    await counterSequenceService.primeFromManifest(manifest(12, "C01"));
-
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        counter_id: 12,
-        counter_code: "C01",
-        doc_type: "sales_return",
-        financial_year: FY,
-        prefix: "C01-SR",
-        range_start: 2001,
-        range_end: 2050,
-        block_size: 50,
-        next_number: 2001,
-      }),
-    } as unknown as Response);
-
-    const leased = await counterSequenceService.lease(12, "return", 50, {
-      baseUrl: "https://store.internal",
-      token: "lsd_device_token_12",
-      storeId: "7",
-    });
-
-    expect(leased.doc_type).toBe("sales_return");
-    expect(leased.range_end).toBe(2050);
-
-    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://store.internal/api/counter/sequences/lease");
-    expect(init.method).toBe("POST");
-    expect((init.headers as Record<string, string>)["X-Device-Token"]).toBe("lsd_device_token_12");
-    expect(JSON.parse(String(init.body))).toEqual({ doc_type: "sales_return", block_size: 50 });
-
-    const row = await counterSequenceService.getSequence(12, "sales_return", FY);
-    expect(row?.range_start).toBe(2001);
-    expect(row?.range_end).toBe(2050);
-    expect(await counterSequenceService.getNextDocumentNumber(12, "C01", "sales_return", FY)).toBe("C01-SR-2001");
-  });
-
-  it("reports what it spent on the next lease, so a heartbeat cannot burn a fresh block", async () => {
-    await counterSequenceService.primeFromManifest(manifest(12, "C01"));
-    await counterSequenceService.saveLeasedBlock({
-      counter_id: 12,
-      counter_code: "C01",
-      doc_type: "invoice",
-      financial_year: FY,
-      prefix: "C01-INV",
-      range_start: 5001,
-      range_end: 5050,
-      block_size: 50,
-      next_number: 5001,
-    });
-
-    await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY);
-    await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY);
-    await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY);
-
-    // The server answers with the same open block, its cursor where the till left it.
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        counter_id: 12,
-        counter_code: "C01",
-        doc_type: "invoice",
-        financial_year: FY,
-        prefix: "C01-INV",
-        range_start: 5001,
-        range_end: 5050,
-        block_size: 50,
-        next_number: 5004,
-      }),
-    } as unknown as Response);
-
-    await counterSequenceService.lease(12, "invoice", 50, { baseUrl: "https://store.internal" });
-
-    const init = (vi.mocked(fetch).mock.calls[0] as [string, RequestInit])[1];
-    expect(JSON.parse(String(init.body))).toEqual({
-      doc_type: "invoice",
-      block_size: 50,
-      used_through: 5003,
-    });
-
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({
-      remaining: 47,
-      isLow: false,
-    });
+    expect(await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY)).toBe("C01-INV-1003");
   });
 
   it("never rewinds its cursor to a count the server has not caught up with", async () => {
@@ -304,38 +201,6 @@ describe("Counter-owned document series (CNT-014)", () => {
 
     await expect(counterSequenceService.pull({ baseUrl: "https://store.internal", token: "t" })).rejects.toThrow();
     expect(counterSequenceService.getActiveCounter()).toBeNull();
-  });
-
-  it("treats an unleased series as low so a reconnecting till leases before it bills", async () => {
-    await counterSequenceService.primeFromManifest(manifest(12, "C01"));
-
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({
-      remaining: 0,
-      isLow: true,
-    });
-
-    await counterSequenceService.saveLeasedBlock({
-      counter_id: 12,
-      counter_code: "C01",
-      doc_type: "invoice",
-      financial_year: FY,
-      prefix: "C01-INV",
-      range_start: 1001,
-      range_end: 1010,
-      block_size: 10,
-      next_number: 1001,
-    });
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({
-      remaining: 10,
-      isLow: false,
-    });
-
-    await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY);
-    await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY);
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({
-      remaining: 8,
-      isLow: true,
-    });
   });
 
   it("numbers two counters of one store from series that never meet", async () => {

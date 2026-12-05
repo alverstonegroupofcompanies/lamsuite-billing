@@ -16,12 +16,19 @@ class SyncIdempotencyKey extends Model
         'request_hash',
         'response',
         'status',
+        'outcome',
+        'document_table',
+        'document_id',
+        'document_number',
+        'processing_started_at',
         'expires_at',
     ];
 
     protected $casts = [
         'store_id' => 'integer',
         'response' => 'array',
+        'document_id' => 'integer',
+        'processing_started_at' => 'datetime',
         'expires_at' => 'datetime',
     ];
 }

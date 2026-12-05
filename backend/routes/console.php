@@ -20,6 +20,11 @@ Schedule::command('alerts:sweep')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 
+// ONL-004: settle writes whose worker died before answering, every minute.
+Schedule::command('writes:reap')
+    ->everyMinute()
+    ->withoutOverlapping();
+
 Schedule::command('backup:database')
     ->dailyAt(env('BACKUP_SCHEDULE', '02:00'))
     ->withoutOverlapping();

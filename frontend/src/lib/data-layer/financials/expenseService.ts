@@ -1,8 +1,11 @@
 import { sqliteStorage } from "../../db/sqliteStorage";
-import { syncQueueService } from "../../sync/syncQueueService";
+import { writeResolver, SaveInProgressError } from "../../data/writeResolver";
+import { uncertainSavesStore } from "../../data/uncertainSavesStore";
+import { masterWriteKey } from "../../data/serverMasters";
+import type { SaveOutcome, ServerDocument } from "../../data/types";
+import { parseBusinessRuleError, formatBusinessRuleError } from "../../errors/businessRuleError";
 import { storeToday } from "../../dateTimeUtils";
 import { companySettingsService } from "../../settings/companySettingsService";
-import { counterSessionService } from "../../auth/counterSessionService";
 import { storeDeviceService } from "../../auth/storeDeviceService";
 import { cashShiftService } from "../../billing/cashShiftService";
 
@@ -19,6 +22,8 @@ export interface ExpenseRecord {
   counter_id?: string;
   created_by?: string;
   created_at: number;
+  /** The server's own row id: what a void has to name. */
+  server_id?: string;
 }
 
 export interface ExpenseHeadRecord {
@@ -63,10 +68,31 @@ export class ExpenseService {
     return head;
   }
 
-  async generateExpenseNumber(): Promise<string> {
-    const expenses = await sqliteStorage.findAll<ExpenseRecord>("expenses");
-    const count = expenses.length + 1;
-    return `EXP-${String(count).padStart(5, "0")}`;
+  /** ONL-001: the expense is recorded by the server, which numbers it and owns the row. */
+  private async runExpenseCommand(key: string, payload: Record<string, unknown>): Promise<ServerDocument> {
+    let outcome: SaveOutcome;
+    try {
+      outcome = await writeResolver.run({ key, kind: "expense.create", payload });
+    } catch (error) {
+      if (error instanceof SaveInProgressError) {
+        throw new Error("This expense is already being saved. Wait for the server's answer.");
+      }
+      throw error;
+    }
+
+    if (outcome.status === "saved") return outcome.document;
+
+    if (outcome.status === "not_saved") {
+      const rule = parseBusinessRuleError(outcome.body ?? null);
+      throw new Error(
+        rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the expense.")
+      );
+    }
+
+    uncertainSavesStore.record({ key, kind: "expense.create", payload }, outcome);
+    throw new Error(
+      "The server never confirmed this expense. Do not record it again — retry it from Failed saves."
+    );
   }
 
   async recordExpense(input: {
@@ -86,30 +112,21 @@ export class ExpenseService {
       throw new Error("Expense amount must be greater than zero");
     }
 
-    const now = Date.now();
-    const id = `exp_${now}_${Math.random().toString(16).slice(2, 6)}`;
-    const expenseNumber = await this.generateExpenseNumber();
-
-    const record: ExpenseRecord = {
-      id,
-      expense_number: expenseNumber,
+    const key = masterWriteKey("expense");
+    const document = await this.runExpenseCommand(key, {
+      external_id: key,
       expense_head: input.expense_head.trim(),
       amount: Math.round((amount + Number.EPSILON) * 100) / 100,
       payment_mode: input.payment_mode || "Cash",
-      reference_no: input.reference_no?.trim() || undefined,
-      notes: input.notes?.trim() || undefined,
+      reference_no: input.reference_no?.trim() || null,
+      notes: input.notes?.trim() || null,
       expense_date: input.expense_date || storeToday(companySettingsService.getSettings()),
-      counter_id: counterSessionService.state().counterId ?? undefined,
-      created_by: input.created_by,
-      created_at: now,
-    };
+    });
 
-    await sqliteStorage.insertRecord("expenses", id, record as unknown as Record<string, unknown>);
+    const record = await this.mirrorExpense(key, document, input.created_by);
 
-    // EXP-01: money paid out of a drawer is money that drawer no longer holds.
-    // The store server re-derives the shift tally when it closes the day and
-    // ignores the till's own figures, but a counter working in the dark closes
-    // on these numbers, so the cash expense leaves the open shift here too.
+    // EXP-01: the drawer this till is standing at only pays out once the server has
+    // taken the expense, so an unanswered write never shortens the shift on its own.
     if (String(record.payment_mode).toLowerCase().includes("cash")) {
       try {
         const profile = await storeDeviceService.getDeviceProfile();
@@ -123,14 +140,36 @@ export class ExpenseService {
           );
         }
       } catch (_) {
-        // No open shift to charge: the expense itself still stands.
+        // No open shift to charge: the expense still stands on the server.
       }
     }
 
-    try {
-      await syncQueueService.enqueue("expense", id, "create", record);
-    } catch (_) {}
+    return record;
+  }
 
+  /** The expense row is the server's answer: its number, its amount, its drawer. */
+  private async mirrorExpense(
+    tillId: string,
+    document: ServerDocument,
+    createdBy?: string
+  ): Promise<ExpenseRecord> {
+    const server = (document.raw ?? {}) as Record<string, any>;
+    const record: ExpenseRecord = {
+      id: tillId,
+      server_id: String(server.id ?? document.id),
+      expense_number: document.number ?? String(server.expense_number ?? ""),
+      expense_head: String(server.expense_head ?? ""),
+      amount: Number(server.amount ?? 0),
+      payment_mode: (server.payment_mode ?? "Cash") as ExpenseRecord["payment_mode"],
+      reference_no: server.reference_no ?? undefined,
+      notes: server.notes ?? undefined,
+      expense_date: String(server.expense_date ?? ""),
+      counter_id: server.counter_id != null ? String(server.counter_id) : undefined,
+      created_by: createdBy,
+      created_at: Date.now(),
+    };
+
+    await sqliteStorage.insertRecord("expenses", tillId, record as unknown as Record<string, unknown>);
     return record;
   }
 

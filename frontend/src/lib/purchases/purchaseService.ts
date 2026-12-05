@@ -1,18 +1,8 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
-import { supplierLedgerService } from "./supplierLedgerService";
-import { purchaseOrderService } from "./purchaseOrderService";
 import { companySettingsService } from "../settings/companySettingsService";
-import { counterSequenceService } from "../auth/counterSequenceService";
+import { connectionStore } from "../data/connectionStore";
 import { round2 } from "../billing/billingCalculations";
-import {
-  formatDocumentNumber,
-  nextSerialAfter,
-  numberingFor,
-  parseSerialNumber,
-} from "../billing/documentNumberFormat";
-import { getIndianFinancialYear } from "../billing/salesReturnService";
-import { syncQueueService } from "../sync/syncQueueService";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { storeDeviceService } from "../auth/storeDeviceService";
@@ -22,14 +12,16 @@ import {
   chargePayload,
   engineLines,
   legacyFreightCharge,
-  postCharges,
   resolveCharges,
   type PurchaseChargeInput,
   type ResolvedCharge,
 } from "./chargePosting";
-import { recordReversals, reverseOnCancel } from "./chargeReversal";
 import { calculateLineMargin } from "./purchaseEntryUtils";
 import type { PurchaseChargeRecord } from "../reports/purchaseChargeRegister";
+import { writeResolver, SaveInProgressError } from "../data/writeResolver";
+import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
+import type { SaveOutcome, ServerDocument } from "../data/types";
 
 /** Document totals the purchase screens read. `engine` is the same pass in full detail. */
 export interface PurchaseDocumentTotals {
@@ -204,70 +196,12 @@ export interface PurchaseItemRecord {
 
 export class PurchaseService {
   /**
-   * Previews sequential purchase bill number from settings without advancing sequence
+   * The inward number is the server's, drawn inside the committing transaction. Until the
+   * bill saves there is no number to show, so the screen says so rather than printing a
+   * preview that the filed bill would not carry.
    */
   async previewNextPurchaseNumber(): Promise<string> {
-    // CNT-014: a till that is on a counter inwards its bills on that counter's
-    // own series; the store-wide settings series is only for tills with no counter.
-    const counterNumber = counterSequenceService.previewForActive("purchase_bill");
-    if (counterNumber) return counterNumber;
-
-    const settings = await companySettingsService.loadSettings();
-    const { prefix, searchPrefix, next, rule } = numberingFor(settings.sequences, "purchase");
-
-    const allPurchases = await sqliteStorage.findAll<any>("purchase_documents");
-    const matching = allPurchases.filter((p) => p.purchase_number?.startsWith(searchPrefix));
-    const nextNum = nextSerialAfter(next, matching.map((p) => p.purchase_number), rule);
-
-    return formatDocumentNumber({ ...rule, prefix }, nextNum);
-  }
-
-  /**
-   * Generates sequential purchase bill number following sequences in settings
-   */
-  async generateNextPurchaseNumber(): Promise<string> {
-    const counterNumber = await counterSequenceService.numberFromActiveCounter("purchase_bill", true);
-    if (counterNumber) return counterNumber;
-
-    const settings = await companySettingsService.loadSettings();
-    const { prefix, searchPrefix, next, rule } = numberingFor(settings.sequences, "purchase");
-
-    const allPurchases = await sqliteStorage.findAll<any>("purchase_documents");
-    const matching = allPurchases.filter((p) => p.purchase_number?.startsWith(searchPrefix));
-    const nextNum = nextSerialAfter(next, matching.map((p) => p.purchase_number), rule);
-
-    const docNumber = formatDocumentNumber({ ...rule, prefix }, nextNum);
-
-    await companySettingsService.saveLocalSettings(
-      {
-        sequences: {
-          ...settings.sequences,
-          purchasePrefix: prefix,
-          nextPurchaseNumber: nextNum + 1,
-        },
-      });
-
-    return docNumber;
-  }
-
-  async syncNextPurchaseSequence(purchaseNumber: string): Promise<void> {
-    if (!purchaseNumber) return;
-    await counterSequenceService.stepOverForActiveCounter(purchaseNumber);
-    const settings = await companySettingsService.loadSettings();
-    const { rule } = numberingFor(settings.sequences, "purchase");
-    const lastNum = parseSerialNumber(purchaseNumber, rule.suffix);
-    if (lastNum === null) return;
-    const currNext = settings.sequences?.nextPurchaseNumber || 201;
-    if (lastNum >= currNext) {
-      await companySettingsService.saveLocalSettings(
-        {
-          sequences: {
-            ...settings.sequences,
-            purchasePrefix: settings.sequences?.purchasePrefix || "PUR",
-            nextPurchaseNumber: lastNum + 1,
-          },
-        });
-    }
+    return "PB-NEW";
   }
 
   /**
@@ -505,222 +439,164 @@ export class PurchaseService {
       throw new Error("The charges on this bill would take the payable below zero.");
     }
 
+    // ONL-001: the server files the bill — its number, its stock, its charges and the
+    // supplier's balance. The till's local rows become a mirror of that answer, never a
+    // parallel book. The till id keys the retry so a lost answer can be asked again.
     const purchaseId = `pb_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const now = Date.now();
-    const purchaseNumber = doc.purchase_number || (await this.generateNextPurchaseNumber());
-    if (doc.purchase_number) {
-      await this.syncNextPurchaseSequence(purchaseNumber);
-    }
-    const itemRecords: PurchaseItemRecord[] = [];
-    const receivedMap: Record<string, number> = {};
+    const payload = this.buildPurchasePayload(doc, purchaseId, docCharges);
+    const document = await this.runPurchaseCommand("purchase.create", purchaseId, payload);
+    await this.mirrorPurchaseToLocalCache(document, doc, purchaseId);
 
-    for (const line of doc.lines) {
-      const calc = this.calculateLineTotals(line, isInterstate);
+    return {
+      success: true,
+      purchaseId,
+      purchaseNumber: document.number ?? String((document.raw as any)?.document_number ?? ""),
+      syncState: "synced",
+    };
+  }
 
-      // Track received quantity per product for PO fulfillment
-      receivedMap[line.product_id] = (receivedMap[line.product_id] || 0) + (line.pack_qty || line.qty || 0);
-
-      // 1. Upsert or update batch stock. Batch/expiry are optional for
-      //    non-pharmacy stores, so batchless receipts share one bucket.
-      const batchKey = line.batch_no?.trim()
-        ? line.batch_no.trim().replace(/\s+/g, "_")
-        : "NOBATCH";
-      const batchId = `batch_${line.product_id}_${batchKey}`;
-      const existingBatch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
-
-      const updatedStock = (existingBatch?.stock_qty || 0) + calc.total_stock_units;
-      const unitsPerPack = Math.max(1, line.units_per_pack || 1);
-
-      await productsStore.upsertBatch({
-        id: batchId,
-        product_id: line.product_id,
-        batch_no: line.batch_no?.trim() || "",
-        mfg_date: line.mfg_date,
-        expiry_date: line.expiry_date || "",
-        stock_qty: updatedStock,
-        mrp: line.mrp,
-        purchase_rate: line.purchase_rate,
-        selling_rate: line.selling_rate || line.mrp || undefined,
-        rack_location: line.shelf_location,
-      });
-
-      // 2. Update master product current_stock and last purchase rates
-      let prod = await productsStore.getProductById(line.product_id);
-      if (prod) {
-        prod.current_stock = (prod.current_stock || 0) + calc.total_stock_units;
-        prod.ptr = line.ptr ?? line.purchase_rate;
-        if (line.pts) prod.pts = line.pts;
-        if (line.mrp) prod.mrp = line.mrp;
-        if (line.selling_rate) prod.sel_rate = line.selling_rate;
-        await productsStore.upsertProduct(prod);
-      } else {
-        prod = {
-          id: line.product_id,
-          name: line.product_name,
-          barcode: line.product_id,
-          hsn_sac_code: line.hsn_code,
-          mrp: line.mrp || 0,
-          sel_rate: line.selling_rate || line.mrp || line.purchase_rate,
-          ptr: line.purchase_rate,
-          gst_percent: line.gst_percent,
-          units_per_pack: unitsPerPack,
-          current_stock: calc.total_stock_units,
-          is_active: true,
-        };
-        await productsStore.upsertProduct(prod);
-      }
-
-      // 3. Post double-entry stock transaction
-      const stockTxId = `stk_tx_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", stockTxId, {
-        id: stockTxId,
-        product_id: line.product_id,
-        batch_id: batchId,
-        event_type: "PURCHASE_RECEIPT",
-        qty_delta: calc.total_stock_units,
-        unit_cost: calc.effective_unit_cost,
-        reference_type: "PURCHASE_BILL",
-        reference_id: purchaseId,
-        notes: `Inward: Inv #${doc.supplier_invoice_no} (${line.batch_no || "no batch"})`,
-        created_at: now,
-      });
-
-      // 4. Save purchase item row
-      const itemId = `pbi_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-      const itemRow: PurchaseItemRecord = {
-        id: itemId,
-        purchase_id: purchaseId,
-        product_id: line.product_id,
-        product_name: line.product_name,
-        hsn_code: line.hsn_code,
-        batch_id: batchId,
-        batch_no: line.batch_no,
-        mfg_date: line.mfg_date,
-        expiry_date: line.expiry_date,
-        pack_qty: line.pack_qty ?? line.qty ?? 1,
-        loose_qty: line.loose_qty || 0,
-        gross_weight_kg: line.gross_weight_kg ?? null,
-        free_qty: line.free_qty || 0,
-        free_loose_qty: line.free_loose_qty || 0,
-        units_per_pack: unitsPerPack,
-        total_units: calc.total_stock_units,
-        purchase_rate: line.purchase_rate,
-        ptr: line.ptr ?? line.purchase_rate,
-        pts: line.pts,
-        ptss: line.ptss,
-        discount_type: line.discount_type || "percent",
-        discount_percent: line.discount_type === "amount" ? 0 : line.discount_percent || 0,
-        discount_amount: line.discount_type === "percent" ? 0 : line.discount_amount ?? calc.discount_amount,
-        effective_unit_cost: calc.effective_unit_cost,
-        taxable_amount: calc.taxable_amount,
-        mrp: line.mrp,
-        selling_rate: line.selling_rate,
-        gst_percent: line.gst_percent,
-        cgst_amount: calc.cgst_amount,
-        sgst_amount: calc.sgst_amount,
-        igst_amount: calc.igst_amount,
-        cess_amount: calc.cess_amount,
-        tax_amount: calc.total_tax,
-        total_amount: calc.total_amount,
-      };
-
-      await sqliteStorage.insertRecord("purchase_items", itemId, itemRow as unknown as Record<string, unknown>);
-      itemRecords.push(itemRow);
-    }
-
-    const purchaseRow: PurchaseDocumentRecord = {
-      id: purchaseId,
-      purchase_number: purchaseNumber,
-      module_key: doc.module_key || "purchase",
+  /** The live door's body: the server's field names, the till's durable id, no store number. */
+  private buildPurchasePayload(
+    doc: PurchaseDocumentInput,
+    externalId: string,
+    charges: ResolvedCharge[],
+  ): Record<string, unknown> {
+    return {
+      external_id: externalId,
       supplier_id: doc.supplier_id,
       supplier_name: doc.supplier_name,
       supplier_gstin: doc.supplier_gstin,
+      invoice_number: doc.supplier_invoice_no,
       supplier_invoice_no: doc.supplier_invoice_no,
-      purchase_date: doc.purchase_date,
+      invoice_date: doc.purchase_date,
       due_date: doc.due_date,
-      place_of_supply: doc.place_of_supply || "Kerala",
-      is_interstate: isInterstate ? 1 : 0,
+      place_of_supply: doc.place_of_supply,
+      is_interstate: doc.is_interstate ? 1 : 0,
       is_rcm: doc.is_rcm ? 1 : 0,
-      itc_eligibility: doc.itc_eligibility || "eligible",
-      subtotal: docTotals.subtotal,
-      discount_total: docTotals.discountTotal,
-      bill_discount_type: doc.bill_discount_type || "amount",
-      bill_discount: doc.bill_discount || 0,
-      freight_charges: docTotals.freightCharges,
-      tax_total: docTotals.taxTotal,
-      cgst_total: docTotals.cgstTotal,
-      sgst_total: docTotals.sgstTotal,
-      igst_total: docTotals.igstTotal,
-      cess_total: docTotals.cessTotal,
-      round_off: docTotals.roundOff,
-      grand_total: docTotals.grandTotal,
-      paid_amount: 0,
-      payment_status: "unpaid",
-      status: "received",
-      notes: doc.notes || "",
-      sync_state: "pending",
-      external_id: purchaseId,
-      created_at: now,
-      updated_at: now,
+      itc_eligibility: doc.itc_eligibility,
+      bill_discount_type: doc.bill_discount_type,
+      bill_discount: doc.bill_discount,
+      freight_charges: doc.freight_charges,
+      round_off: doc.round_off,
+      notes: doc.notes,
+      charges: chargePayload(charges),
+      lines: doc.lines.map((line) => this.serverLine(line)),
     };
+  }
 
-    // 5. Save purchase document header
-    await sqliteStorage.insertRecord("purchase_documents", purchaseId, purchaseRow as unknown as Record<string, unknown>);
+  private serverLine(line: PurchaseLineItemInput): Record<string, unknown> {
+    return {
+      product_id: line.product_id,
+      product_name: line.product_name,
+      hsn_code: line.hsn_code,
+      batch_no: line.batch_no,
+      mfg_date: line.mfg_date,
+      expiry_date: line.expiry_date,
+      pack_qty: line.pack_qty ?? line.qty ?? 0,
+      loose_qty: line.loose_qty || 0,
+      free_qty: line.free_qty || 0,
+      free_loose_qty: line.free_loose_qty || 0,
+      units_per_pack: line.units_per_pack,
+      qty: line.pack_qty ?? line.qty,
+      purchase_rate: line.purchase_rate,
+      ptr: line.ptr,
+      pts: line.pts,
+      ptss: line.ptss,
+      discount_type: line.discount_type || "percent",
+      discount_percent: line.discount_percent,
+      discount_amount: line.discount_amount,
+      mrp: line.mrp,
+      selling_rate: line.selling_rate,
+      gst_percent: line.gst_percent,
+      cess_percent: line.cess_percent,
+      gross_weight_kg: line.gross_weight_kg,
+    };
+  }
 
-    // 6. Post double-entry credit to Supplier Ledger
-    await supplierLedgerService.recordPurchaseCredit({
-      supplier_id: doc.supplier_id,
-      supplier_name: doc.supplier_name,
-      purchase_id: purchaseId,
-      purchase_number: purchaseNumber,
-      purchase_date: doc.purchase_date,
-      amount: docTotals.grandTotal,
-      notes: `Inward Invoice: ${doc.supplier_invoice_no}`,
-    });
-
-    // 7. Update PO fulfillment if linked
-    if (doc.po_id) {
-      await purchaseOrderService.updateReceivedQty(doc.po_id, receivedMap);
-    }
-
-    // 8. Charge rows, their spread onto these lines and the landed cost they create.
-    await postCharges({
-      purchaseId,
-      invoiceNumber: doc.supplier_invoice_no,
-      charges: docCharges,
-      result: docTotals.engine,
-      purchaseLines: doc.lines,
-      itemIdsByLine: Object.fromEntries(doc.lines.map((_, idx) => [String(idx), itemRecords[idx]?.id])),
-    });
-
-    // 9. Enqueue for cloud sync — the charge lines ride inside the bill, because the server
-    //    re-prices them there and needs the same lines the till priced offline (SYNC-007).
-    const queueId = await syncQueueService.enqueue("purchase", purchaseId, "create", {
-      ...purchaseRow,
-      items: itemRecords,
-      charges: chargePayload(docCharges),
-    });
-
-    // A bill is only "posted" once the server has taken it. While the line is up we wait for
-    // its answer, so a rejected charge or a duplicate supplier bill is reported at the counter
-    // instead of a success the owner never actually had (PUR-01/06). Offline, the local bill
-    // stands and the queue carries it when the link returns.
-    if (syncQueueService.isOnline()) {
-      const ack = await syncQueueService.syncSingleItem(queueId);
-      if (ack.success) {
-        return { success: true, purchaseId, purchaseNumber, syncState: "synced" };
+  /**
+   * One purchase command through the seam. A refusal is the server's answer and is shown;
+   * an unanswered write is recorded for the Failed saves list under the same key, so the
+   * retry asks about that bill instead of filing another.
+   */
+  private async runPurchaseCommand(
+    kind: "purchase.create" | "purchase.revise" | "purchase.cancel",
+    key: string,
+    payload: Record<string, unknown>,
+  ): Promise<ServerDocument> {
+    let outcome: SaveOutcome;
+    try {
+      outcome = await writeResolver.run({ key, kind, payload });
+    } catch (error) {
+      if (error instanceof SaveInProgressError) {
+        throw new Error("A purchase is already being saved. Wait for the server's answer.");
       }
-
-      return {
-        success: true,
-        purchaseId,
-        purchaseNumber,
-        syncState: "pending",
-        syncMessage: ack.error,
-      };
+      throw error;
     }
 
-    return { success: true, purchaseId, purchaseNumber, syncState: "pending" };
+    if (outcome.status === "saved") return outcome.document;
+
+    if (outcome.status === "not_saved") {
+      const rule = parseBusinessRuleError(outcome.body ?? null);
+      throw new Error(rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the purchase."));
+    }
+
+    uncertainSavesStore.record({ key, kind, payload }, outcome);
+    throw new Error(
+      "The server never confirmed this purchase. Do not post it again — retry it from Failed saves.",
+    );
+  }
+
+  /** The local row is the server's answer, kept for the list and the details drawer. */
+  private async mirrorPurchaseToLocalCache(
+    document: ServerDocument,
+    doc: PurchaseDocumentInput,
+    tillId: string,
+  ): Promise<void> {
+    const server = (document.raw ?? {}) as Record<string, any>;
+    const items = Array.isArray(server.items) ? server.items : [];
+    const paid = Number(server.paid_amount ?? 0);
+    const total = Number(server.grand_total ?? 0);
+
+    const record = {
+      id: tillId,
+      server_id: String(document.id),
+      purchase_number: document.number ?? String(server.document_number ?? server.invoice_number ?? ""),
+      module_key: String(server.module_key ?? "purchase"),
+      supplier_id: doc.supplier_id,
+      supplier_name: String(server.supplier_name ?? doc.supplier_name),
+      supplier_gstin: server.supplier_gstin ?? doc.supplier_gstin,
+      supplier_invoice_no: String(server.supplier_invoice_no ?? doc.supplier_invoice_no),
+      purchase_date: String(server.invoice_date ?? doc.purchase_date).slice(0, 10),
+      due_date: doc.due_date,
+      place_of_supply: server.place_of_supply ?? doc.place_of_supply,
+      is_interstate: server.is_interstate ? 1 : 0,
+      is_rcm: server.is_rcm ? 1 : 0,
+      itc_eligibility: String(server.itc_eligibility ?? "eligible"),
+      subtotal: Number(server.subtotal ?? 0),
+      discount_total: Number(server.bill_discount ?? 0),
+      bill_discount_type: server.bill_discount_type ?? "amount",
+      bill_discount: Number(server.bill_discount ?? 0),
+      freight_charges: Number(server.freight_charges ?? 0),
+      tax_total: Number(server.tax_total ?? 0),
+      cgst_total: Number(server.cgst_total ?? 0),
+      sgst_total: Number(server.sgst_total ?? 0),
+      igst_total: Number(server.igst_total ?? 0),
+      cess_total: Number(server.cess_total ?? 0),
+      round_off: Number(server.round_off ?? 0),
+      grand_total: total,
+      paid_amount: paid,
+      payment_status: paid >= total && total > 0 ? "paid" : paid > 0 ? "partial" : "unpaid",
+      status: String(server.status ?? "received"),
+      cancel_reason: server.cancel_reason ?? undefined,
+      notes: server.notes ?? doc.notes,
+      sync_state: "synced",
+      external_id: tillId,
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      lines: items,
+    } as unknown as PurchaseDocumentRecord;
+
+    await sqliteStorage.insertRecord("purchase_documents", tillId, record as unknown as Record<string, unknown>);
   }
 
   /**
@@ -731,73 +607,19 @@ export class PurchaseService {
     if (!doc) throw new Error("Purchase bill not found");
     if (doc.status === "cancelled") throw new Error("Purchase bill is already cancelled");
 
-    const allItems = await sqliteStorage.findAll<PurchaseItemRecord>("purchase_items");
-    const billItems = allItems.filter((i) => i.purchase_id === purchaseId);
-    const now = Date.now();
+    // ONL-001: the void is the server's — it gives the stock, the charges and the
+    // supplier's balance back exactly once and keeps the bill's number. The till
+    // records only that answer, never a reversal of its own.
+    const tillId = doc.external_id || doc.id;
+    const key = `pc_${tillId}_${Date.now()}`;
+    await this.runPurchaseCommand("purchase.cancel", key, { id: tillId, reason });
 
-    // 1. Verify that all batches have enough available stock to revert
-    for (const item of billItems) {
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", item.batch_id);
-      if (!batch || batch.stock_qty < item.total_units) {
-        throw new Error(
-          `Cannot cancel purchase: Stock for ${item.product_name} (Batch: ${item.batch_no}) has already been sold or consumed.`
-        );
-      }
-    }
-
-    // 2. Revert batch stocks and log stock adjustment transaction
-    for (const item of billItems) {
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", item.batch_id);
-      if (batch) {
-        batch.stock_qty = Math.max(0, batch.stock_qty - item.total_units);
-        await productsStore.upsertBatch(batch);
-      }
-
-      const prod = await productsStore.getProductById(item.product_id);
-      if (prod) {
-        prod.current_stock = Math.max(0, (prod.current_stock || 0) - item.total_units);
-        await productsStore.upsertProduct(prod);
-      }
-
-      const stockTxId = `stk_tx_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", stockTxId, {
-        id: stockTxId,
-        product_id: item.product_id,
-        batch_id: item.batch_id,
-        event_type: "PURCHASE_CANCEL",
-        qty_delta: -item.total_units,
-        unit_cost: item.effective_unit_cost,
-        reference_type: "PURCHASE_CANCEL",
-        reference_id: purchaseId,
-        notes: `Cancelled: ${reason}`,
-        created_at: now,
-      });
-    }
-
-    // 3. Reverse Supplier Ledger credit
-    await supplierLedgerService.recordReturnDebit({
-      supplier_id: doc.supplier_id,
-      return_id: purchaseId,
-      return_number: `CANC-${doc.purchase_number}`,
-      return_date: new Date().toISOString().slice(0, 10),
-      amount: doc.grand_total,
-      notes: `Purchase cancellation: ${reason}`,
+    await sqliteStorage.updateRecord("purchase_documents", purchaseId, {
+      status: "cancelled",
+      cancel_reason: reason,
+      sync_state: "synced",
+      updated_at: Date.now(),
     });
-
-    // 4. PUR-015: the goods went back, so the charges they were carrying go back too — each
-    //    charge reads as fully reversed, the expense rows it booked are withdrawn and the batch
-    //    is valued at the supplier's own rate again. The postings stay so the bill can still be
-    //    reconciled paisa for paisa against them.
-    await reverseOnCancel(purchaseId);
-
-    // 5. Update status to cancelled
-    doc.status = "cancelled";
-    doc.cancel_reason = reason;
-    doc.updated_at = now;
-    await sqliteStorage.insertRecord("purchase_documents", purchaseId, doc as unknown as Record<string, unknown>);
-
-    // 6. Enqueue sync
-    await syncQueueService.enqueue("purchase", purchaseId, "update", doc);
 
     return { success: true };
   }
@@ -815,7 +637,7 @@ export class PurchaseService {
    * typed on this device, so the purchase screen listed nothing while the book was full.
    */
   async getServerPurchases(): Promise<PurchaseDocumentRecord[]> {
-    if (!syncQueueService.isOnline()) return [];
+    if (connectionStore.serverActionsBlocked()) return [];
 
     const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
     const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
@@ -886,7 +708,7 @@ export class PurchaseService {
 
     return {
       id: String(row.external_id || row.id),
-      purchase_number: String(row.invoice_number || row.document_number || `PUR-${row.id}`),
+      purchase_number: String(row.document_number || row.invoice_number || `PUR-${row.id}`),
       module_key: row.module_key || "purchase",
       supplier_id: String(row.supplier_id ?? ""),
       supplier_name: row.supplier_name || "Supplier",
@@ -1117,10 +939,6 @@ export class PurchaseService {
       }
     }
 
-    const allItems = await sqliteStorage.findAll<PurchaseItemRecord>("purchase_items");
-    const originalItems = allItems.filter((i) => i.purchase_id === purchaseId);
-    const now = Date.now();
-
     // Same rule as the inward path: this store's heads are checked before the edit writes anything.
     const docCharges = doc.charges?.length
       ? await resolveCharges(doc.charges, doc.place_of_supply ?? null)
@@ -1138,247 +956,24 @@ export class PurchaseService {
       throw new Error("The charges on this bill would take the payable below zero.");
     }
 
-    // 1. REVERSE ORIGINAL ITEMS
-    for (const item of originalItems) {
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", item.batch_id);
-      if (batch) {
-        batch.stock_qty = Math.max(0, batch.stock_qty - item.total_units);
-        await productsStore.upsertBatch(batch);
-      }
+    // ONL-001: the revision is re-posted by the server, which moves only the difference
+    // between the lines it holds and these. The bill keeps the number it was filed under;
+    // the till sends no store number and never steps a series.
+    const tillId = originalDoc.external_id || originalDoc.id;
+    const payload = this.buildPurchasePayload(doc, tillId, docCharges);
+    payload.id = tillId;
+    payload.items = doc.lines.map((line) => this.serverLine(line));
+    payload.notes = doc.notes ? `${doc.notes} (Edited: ${reason})` : `Edited: ${reason}`;
 
-      const prod = await productsStore.getProductById(item.product_id);
-      if (prod) {
-        prod.current_stock = Math.max(0, (prod.current_stock || 0) - item.total_units);
-        await productsStore.upsertProduct(prod);
-      }
-
-      const revTxId = `stk_tx_${now}_rev_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", revTxId, {
-        id: revTxId,
-        product_id: item.product_id,
-        batch_id: item.batch_id,
-        event_type: "PURCHASE_UPDATE_REVERSE",
-        qty_delta: -item.total_units,
-        unit_cost: item.effective_unit_cost,
-        reference_type: "PURCHASE_BILL",
-        reference_id: purchaseId,
-        notes: `Reversal for edit: ${originalDoc.purchase_number}`,
-        created_at: now,
-      });
-
-      await sqliteStorage.deleteRecord("purchase_items", item.id);
-    }
-
-    // 2. REVERSE ORIGINAL SUPPLIER LEDGER IMPACT
-    await supplierLedgerService.recordReturnDebit({
-      supplier_id: originalDoc.supplier_id,
-      return_id: purchaseId,
-      return_number: `REV-${originalDoc.purchase_number}`,
-      return_date: new Date().toISOString().slice(0, 10),
-      amount: originalDoc.grand_total,
-      notes: `Reversal for bill edit: ${reason}`,
-    });
-
-    // 3. APPLY UPDATED ITEMS
-    const isInterstate = Boolean(doc.is_interstate);
-    const newItemRecords: PurchaseItemRecord[] = [];
-    const receivedMap: Record<string, number> = {};
-
-    for (const line of doc.lines) {
-      const calc = this.calculateLineTotals(line, isInterstate);
-
-      receivedMap[line.product_id] = (receivedMap[line.product_id] || 0) + (line.pack_qty || line.qty || 0);
-
-      const batchKey = line.batch_no?.trim()
-        ? line.batch_no.trim().replace(/\s+/g, "_")
-        : "NOBATCH";
-      const batchId = `batch_${line.product_id}_${batchKey}`;
-      const existingBatch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
-      const updatedStock = (existingBatch?.stock_qty || 0) + calc.total_stock_units;
-      const unitsPerPack = Math.max(1, line.units_per_pack || 1);
-
-      await productsStore.upsertBatch({
-        id: batchId,
-        product_id: line.product_id,
-        batch_no: line.batch_no?.trim() || "",
-        mfg_date: line.mfg_date,
-        expiry_date: line.expiry_date || "",
-        stock_qty: updatedStock,
-        mrp: line.mrp,
-        purchase_rate: line.purchase_rate,
-        selling_rate: line.selling_rate || line.mrp || undefined,
-        rack_location: line.shelf_location,
-      });
-
-      let prod = await productsStore.getProductById(line.product_id);
-      if (prod) {
-        prod.current_stock = (prod.current_stock || 0) + calc.total_stock_units;
-        prod.ptr = line.ptr ?? line.purchase_rate;
-        if (line.pts) prod.pts = line.pts;
-        if (line.mrp) prod.mrp = line.mrp;
-        if (line.selling_rate) prod.sel_rate = line.selling_rate;
-        await productsStore.upsertProduct(prod);
-      }
-
-      const stockTxId = `stk_tx_${now}_app_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("stock_transactions", stockTxId, {
-        id: stockTxId,
-        product_id: line.product_id,
-        batch_id: batchId,
-        event_type: "PURCHASE_RECEIPT",
-        qty_delta: calc.total_stock_units,
-        unit_cost: calc.effective_unit_cost,
-        reference_type: "PURCHASE_BILL",
-        reference_id: purchaseId,
-        notes: `Inward (Edit): Inv #${doc.supplier_invoice_no} (${line.batch_no})`,
-        created_at: now,
-      });
-
-      const itemId = `pbi_${now}_${Math.random().toString(16).slice(2, 6)}`;
-      const itemRow: PurchaseItemRecord = {
-        id: itemId,
-        purchase_id: purchaseId,
-        product_id: line.product_id,
-        product_name: line.product_name,
-        hsn_code: line.hsn_code,
-        batch_id: batchId,
-        batch_no: line.batch_no,
-        mfg_date: line.mfg_date,
-        expiry_date: line.expiry_date,
-        pack_qty: line.pack_qty ?? line.qty ?? 1,
-        loose_qty: line.loose_qty || 0,
-        gross_weight_kg: line.gross_weight_kg ?? null,
-        free_qty: line.free_qty || 0,
-        free_loose_qty: line.free_loose_qty || 0,
-        units_per_pack: unitsPerPack,
-        total_units: calc.total_stock_units,
-        purchase_rate: line.purchase_rate,
-        ptr: line.ptr ?? line.purchase_rate,
-        pts: line.pts,
-        ptss: line.ptss,
-        discount_type: line.discount_type || "percent",
-        discount_percent: line.discount_type === "amount" ? 0 : line.discount_percent || 0,
-        discount_amount: line.discount_type === "percent" ? 0 : line.discount_amount ?? calc.discount_amount,
-        effective_unit_cost: calc.effective_unit_cost,
-        taxable_amount: calc.taxable_amount,
-        mrp: line.mrp,
-        selling_rate: line.selling_rate,
-        gst_percent: line.gst_percent,
-        cgst_amount: calc.cgst_amount,
-        sgst_amount: calc.sgst_amount,
-        igst_amount: calc.igst_amount,
-        cess_amount: calc.cess_amount,
-        tax_amount: calc.total_tax,
-        total_amount: calc.total_amount,
-      };
-
-      await sqliteStorage.insertRecord("purchase_items", itemId, itemRow as unknown as Record<string, unknown>);
-      newItemRecords.push(itemRow);
-    }
-
-    // 4. UPDATE PURCHASE DOCUMENT RECORD
-    const updatedPurchaseNumber = (doc.purchase_number || "").trim() || originalDoc.purchase_number;
-    if (updatedPurchaseNumber !== originalDoc.purchase_number) {
-      await this.syncNextPurchaseSequence(updatedPurchaseNumber);
-    }
-
-    const updatedDocRow: PurchaseDocumentRecord = {
-      ...originalDoc,
-      purchase_number: updatedPurchaseNumber,
-      supplier_id: doc.supplier_id,
-      supplier_name: doc.supplier_name,
-      supplier_gstin: doc.supplier_gstin,
-      supplier_invoice_no: doc.supplier_invoice_no,
-      purchase_date: doc.purchase_date,
-      due_date: doc.due_date,
-      place_of_supply: doc.place_of_supply || "Kerala",
-      is_interstate: isInterstate ? 1 : 0,
-      is_rcm: doc.is_rcm ? 1 : 0,
-      itc_eligibility: doc.itc_eligibility || "eligible",
-      subtotal: docTotals.subtotal,
-      discount_total: docTotals.discountTotal,
-      bill_discount_type: doc.bill_discount_type || "amount",
-      bill_discount: doc.bill_discount || 0,
-      freight_charges: docTotals.freightCharges,
-      tax_total: docTotals.taxTotal,
-      cgst_total: docTotals.cgstTotal,
-      sgst_total: docTotals.sgstTotal,
-      igst_total: docTotals.igstTotal,
-      cess_total: docTotals.cessTotal,
-      round_off: docTotals.roundOff,
-      grand_total: docTotals.grandTotal,
-      is_revised: 1,
-      notes: doc.notes ? `${doc.notes} (Edited: ${reason})` : `Edited: ${reason}`,
-      updated_at: now,
-      sync_state: "pending",
-    };
-
-    await sqliteStorage.insertRecord("purchase_documents", purchaseId, updatedDocRow as unknown as Record<string, unknown>);
-
-    // 5. POST NEW SUPPLIER LEDGER CREDIT
-    await supplierLedgerService.recordPurchaseCredit({
-      supplier_id: doc.supplier_id,
-      supplier_name: doc.supplier_name,
-      purchase_id: purchaseId,
-      purchase_number: updatedPurchaseNumber,
-      purchase_date: doc.purchase_date,
-      amount: docTotals.grandTotal,
-      notes: `Inward Invoice (Revised): ${doc.supplier_invoice_no}`,
-    });
-
-    // 6. UPDATE PO FULFILLMENT IF LINKED
-    if (doc.po_id) {
-      await purchaseOrderService.updateReceivedQty(doc.po_id, receivedMap);
-    }
-
-    // 7. Re-post the charge lines: rows, spread, landed cost and expense entries. Anything
-    //    this edit no longer carries is deleted, so an edit cannot leave orphan money.
-    await postCharges({
-      purchaseId,
-      invoiceNumber: doc.supplier_invoice_no,
-      charges: docCharges,
-      result: docTotals.engine,
-      purchaseLines: doc.lines,
-      itemIdsByLine: Object.fromEntries(doc.lines.map((_, idx) => [String(idx), newItemRecords[idx]?.id])),
-    });
-
-    // 8. A re-post writes `reversed_amount: 0`, so the debit notes already filed against this
-    //    bill have to be read back into the new rows — otherwise an edit quietly gives the
-    //    supplier money it never returned (PUR-015).
-    await recordReversals(purchaseId);
-
-    // 9. ENQUEUE FOR SYNC
-    const queueId = await syncQueueService.enqueue("purchase", purchaseId, "update", {
-      ...updatedDocRow,
-      items: newItemRecords,
-      charges: chargePayload(docCharges),
-    });
-
-    if (syncQueueService.isOnline()) {
-      const ack = await syncQueueService.syncSingleItem(queueId);
-      if (ack.success) {
-        return {
-          success: true,
-          purchaseId,
-          purchaseNumber: updatedPurchaseNumber,
-          syncState: "synced",
-        };
-      }
-
-      return {
-        success: true,
-        purchaseId,
-        purchaseNumber: updatedPurchaseNumber,
-        syncState: "pending",
-        syncMessage: ack.error,
-      };
-    }
+    const key = `pe_${tillId}_${Date.now()}`;
+    const document = await this.runPurchaseCommand("purchase.revise", key, payload);
+    await this.mirrorPurchaseToLocalCache(document, doc, purchaseId);
 
     return {
       success: true,
       purchaseId,
-      purchaseNumber: updatedPurchaseNumber,
-      syncState: "pending",
+      purchaseNumber: document.number ?? originalDoc.purchase_number,
+      syncState: "synced",
     };
   }
 }

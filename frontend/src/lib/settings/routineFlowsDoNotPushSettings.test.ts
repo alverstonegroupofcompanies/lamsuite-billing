@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { companySettingsService, SettingsConflictError } from "./companySettingsService";
+import { companySettingsService, SettingsConflictError, SettingsNotSavedError } from "./companySettingsService";
 import { purchaseService } from "../purchases/purchaseService";
 import { salesReturnService } from "../billing/salesReturnService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
@@ -55,35 +55,54 @@ describe("Routine flows never push the settings document", () => {
     expect(stored.next_invoice_number).toBe(1002);
   });
 
-  it("does not publish settings while issuing a purchase number", async () => {
-    await purchaseService.generateNextPurchaseNumber();
+  it("does not publish settings while opening an inward bill", async () => {
+    // The till no longer issues the inward number — the server draws it (ONL-002) — so this
+    // preview must neither spend a local sequence nor publish anything.
+    expect(await purchaseService.previewNextPurchaseNumber()).toBe("PB-NEW");
 
     expect(settingsPushes()).toHaveLength(0);
   });
 
   it("does not publish settings while issuing a return number", async () => {
+    // The server numbers the credit note and files it (ONL-001/ONL-002), so the till must
+    // not spend or advance any local series on the way.
+    respond = () =>
+      ({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          credit_note_number: "SR/2026-27/0001",
+          return_id: 71,
+          invoice: {
+            id: 71,
+            module_key: "credit_note",
+            invoice_number: "SR/2026-27/0001",
+            invoice_date: "2026-12-04",
+            status: "issued",
+            grand_total: 30,
+            paid_amount: 30,
+            items: [],
+          },
+        }),
+      }) as Response;
+
     await salesReturnService.createSalesReturn({
-      customer_id: "c1",
+      original_invoice_number: "INV-1",
       customer_name: "Walk-in",
-      refund_mode: "cash",
-      refund_amount: 100,
+      refund_mode: "Cash",
       lines: [
         {
           product_id: "p1",
           product_name: "Item A",
+          batch_id: "",
           batch_no: "B1",
-          expiry_date: "2027-10-10",
+          sold_qty: 1,
           return_qty: 1,
-          unit_rate: 100,
+          unit_price: 30,
           gst_percent: 0,
-          taxable_amount: 100,
-          cgst_amount: 0,
-          sgst_amount: 0,
-          igst_amount: 0,
-          cess_amount: 0,
-          total_refund_amount: 100,
           reason: "damaged",
-          restock_condition: "damaged",
+          condition: "restock",
         },
       ],
     });
@@ -136,20 +155,24 @@ describe("Routine flows never push the settings document", () => {
     expect(queue.filter((q) => q.entity_type === "settings")).toHaveLength(0);
   });
 
-  it("an offline store save queues only the changed keys and the version", async () => {
-    await companySettingsService.updateLocalFromRemote({ settings_version: 9, store_id: "5" });
+  it("an unreachable server refuses the store save and keeps its own values", async () => {
+    await companySettingsService.updateLocalFromRemote({
+      settings_version: 9,
+      store_id: "5",
+      tax_mode: "inclusive",
+    });
     respond = () => {
       throw new Error("offline");
     };
 
-    await companySettingsService.saveStoreSettings({ tax_mode: "exclusive" });
+    await expect(companySettingsService.saveStoreSettings({ tax_mode: "exclusive" })).rejects.toBeInstanceOf(
+      SettingsNotSavedError
+    );
 
-    expect(companySettingsService.getSettings().tax_mode).toBe("exclusive");
+    // ONL-001: the server holds the settings, and a delta it never saw is not
+    // parked here for a queue that no longer runs.
+    expect(companySettingsService.getSettings().tax_mode).toBe("inclusive");
     const queue = await sqliteStorage.findAll<any>("sync_queue");
-    const item = queue.find((q) => q.entity_type === "settings");
-    expect(item).toBeDefined();
-    const payload = JSON.parse(item.payload_json);
-    expect(Object.keys(payload).sort()).toEqual(["settings_version", "store_id", "tax_mode"]);
-    expect(payload.settings_version).toBe(9);
+    expect(queue.filter((q) => q.entity_type === "settings")).toHaveLength(0);
   });
 });

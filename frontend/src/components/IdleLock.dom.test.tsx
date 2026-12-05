@@ -12,16 +12,15 @@ import { posCartService } from "../lib/billing/posCartService";
 import { productsStore } from "../lib/masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
 import { resetMockHandlers } from "../lib/ipc/ipcBridge";
-import { resetOfflineStaffVaultKeyCache } from "../lib/auth/offlineStaffVault";
 
 /**
  * PRF-005 / B8a — the counter's own idle lock at the till.
  *
  * The owner's idle minutes for this counter decide when the screen locks, the
- * counter PIN is what opens it again (never a staff or approver PIN), the open
- * cart survives the whole cycle, and the credential the till can check while it
- * is offline is the counter's own bcrypt hash — held encrypted in the till's
- * store, never in browser storage and never in a request body.
+ * counter PIN is what opens it again (never a staff or approver PIN), and the
+ * open cart survives the whole cycle. ONL-008: that PIN is compared only on the
+ * store server — the till caches no credential, so with no server in reach the
+ * counter stays locked and the owner's reset is the way back.
  */
 
 const COUNTER_PIN = "582913";
@@ -93,7 +92,6 @@ function enterPin(pin: string) {
 describe("The counter's idle lock at the till (PRF-005)", () => {
   beforeEach(async () => {
     resetMockHandlers();
-    resetOfflineStaffVaultKeyCache();
     sqliteStorage.registerMockIpcHandlers();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
@@ -243,7 +241,6 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
         code: "counter_unlock_pin_not_set",
         error: "This counter has no unlock PIN yet. Ask the store owner to set one in Admin Panel → Counters.",
       }),
-      route("/api/credentials/offline-cache", 200, { success: true, credentials: [] }),
     ]);
 
     counterLockingService.lock();
@@ -251,74 +248,28 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
     expect(screen.getByText(/no unlock PIN yet/i)).toBeInTheDocument();
   });
 
-  it("offline, opens on this counter's cached PIN and refuses a staff PIN", async () => {
-    installFetch([
-      route("/api/counter/context", 200, context({
-        locking: { idle_lock_minutes: 2, unlock: { pin_set: true, failed_attempts: 0, locked_until: null } },
-      })),
-      route("/api/credentials/offline-cache", 200, {
-        success: true,
-        counter_id: 12,
-        store_id: 7,
-        credentials: [
-          {
-            kind: "counter_unlock",
-            pin_set: true,
-            algorithm: "bcrypt",
-            hash: COUNTER_PIN_HASH,
-            failed_attempts: 0,
-            locked_until: null,
-          },
-          { kind: "approver_pins", pin_set: true, algorithm: "bcrypt", hash: STAFF_PIN_HASH },
-        ],
-      }),
-    ]);
-
-    await counterLockingService.refresh();
+  it("offline, stays locked: the PIN is checked by the server and by nothing else", async () => {
+    await counterLockingService.applyContext(context({
+      locking: { idle_lock_minutes: 2, unlock: { pin_set: true, failed_attempts: 0, locked_until: null } },
+    }));
     Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
 
+    const calls = installFetch([route("/api/counter/unlock", 200, { success: true })]);
+
     counterLockingService.lock();
     render(<LockOverlay />);
 
-    enterPin(STAFF_PIN);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/not this counter/i));
+    enterPin(COUNTER_PIN);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/i));
     expect(counterLockingService.state().isLocked).toBe(true);
-
-    enterPin(COUNTER_PIN);
-    await waitFor(() => expect(counterLockingService.state().isLocked).toBe(false));
-    expect(document.querySelector('[data-lock-overlay="true"]')).toBeNull();
+    expect(calls.filter((c) => c.url.includes("/api/counter/unlock"))).toHaveLength(0);
+    expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(0);
   });
 
-  it("opens on the cached PIN when the reached server judged nothing", async () => {
-    installFetch([
-      route("/api/counter/context", 200, context()),
-      route("/api/credentials/offline-cache", 200, {
-        success: true,
-        counter_id: 12,
-        store_id: 7,
-        credentials: [{ kind: "counter_unlock", pin_set: true, algorithm: "bcrypt", hash: COUNTER_PIN_HASH }],
-      }),
-      // The till has network, but what answers is not this endpoint's verdict:
-      // a build without the route, a gateway, a server belonging to something
-      // else. That is not a wrong PIN, and it must not lock the cashier out.
-      route("/api/counter/unlock", 404, {
-        success: false,
-        code: "NOT_FOUND",
-        message: "The requested resource does not exist.",
-      }),
-    ]);
-
-    await counterLockingService.refresh();
-
-    counterLockingService.lock();
-    render(<LockOverlay />);
-
-    enterPin(COUNTER_PIN);
-    await waitFor(() => expect(counterLockingService.state().isLocked).toBe(false));
-    expect(document.querySelector('[data-lock-overlay="true"]')).toBeNull();
-  });
-
-  it("says how to fix it instead of repeating the server's error, when no PIN was cached", async () => {
+  it("keeps the lock closed when the reached server judged nothing", async () => {
+    // The till has network, but what answers is not this endpoint's verdict: a
+    // build without the route, a gateway, a server belonging to something else.
+    // That says nothing about the PIN, so it opens nothing.
     installFetch([
       route("/api/counter/unlock", 404, {
         success: false,
@@ -330,25 +281,14 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
 
     counterLockingService.lock();
     render(<LockOverlay />);
-    enterPin(COUNTER_PIN);
 
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/connect it to the store server/i));
-    expect(screen.getByRole("alert").textContent).not.toMatch(/requested resource/i);
+    enterPin(COUNTER_PIN);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cannot be reached/i));
     expect(counterLockingService.state().isLocked).toBe(true);
   });
 
-  it("never leaves the PIN or its hash in browser storage", async () => {
-    installFetch([
-      route("/api/counter/context", 200, context()),
-      route("/api/credentials/offline-cache", 200, {
-        success: true,
-        counter_id: 12,
-        store_id: 7,
-        credentials: [
-          { kind: "counter_unlock", pin_set: true, algorithm: "bcrypt", hash: COUNTER_PIN_HASH },
-        ],
-      }),
-    ]);
+  it("caches no unlock credential, in storage or on disk", async () => {
+    installFetch([route("/api/counter/context", 200, context())]);
 
     await counterLockingService.refresh();
 
@@ -356,30 +296,21 @@ describe("The counter's idle lock at the till (PRF-005)", () => {
       expect(value).not.toContain(COUNTER_PIN);
       expect(value).not.toContain(COUNTER_PIN_HASH);
     }
-
-    const rows = await sqliteStorage.findAll<any>("counter_unlock_cache");
-    expect(rows).toHaveLength(1);
-    expect(rows[0].counter_id).toBe("12");
-    expect(rows[0].store_id).toBe("7");
-    expect(rows[0].hash).not.toContain(COUNTER_PIN_HASH);
-    expect(rows[0].hash).toMatch(/^vault:/);
+    expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(0);
   });
 
-  it("drops the cached PIN and the minutes when the counter is let go", async () => {
-    installFetch([
-      route("/api/counter/context", 200, context()),
-      route("/api/credentials/offline-cache", 200, {
-        success: true,
-        counter_id: 12,
-        store_id: 7,
-        credentials: [{ kind: "counter_unlock", pin_set: true, algorithm: "bcrypt", hash: COUNTER_PIN_HASH }],
-      }),
-    ]);
-
-    await counterLockingService.refresh();
-    expect(await sqliteStorage.findAll<any>("counter_unlock_cache")).toHaveLength(1);
+  it("wipes a hash an older build cached, and the minutes, when the counter is let go", async () => {
+    await counterLockingService.applyContext(context());
+    await sqliteStorage.insertRecord("counter_unlock_cache", "12", {
+      counter_id: "12",
+      store_id: "7",
+      algorithm: "bcrypt",
+      hash: COUNTER_PIN_HASH,
+      cached_at: Date.now(),
+    });
 
     await counterLockingService.clear();
+
     expect(await sqliteStorage.findAll<any>("counter_unlock_cache")).toHaveLength(0);
     expect(await sqliteStorage.findAll<any>("counter_locking")).toHaveLength(0);
     expect(counterLockingService.idleTimeoutMs()).toBe(DEFAULT_IDLE_LOCK_MINUTES * MINUTE);

@@ -19,11 +19,9 @@ export function formatAge(ms: number | null): string {
 function titleFor(status: SyncStatusSnapshot): string {
   switch (status.state) {
     case "offline":
-      return `Offline${status.unsent > 0 ? `: ${status.unsent} change(s) waiting` : ""}. They are sent when the store server is reachable again.`;
+      return "No link to the store server. Nothing is kept back to send later — bills save when the link is back.";
     case "syncing":
       return "Syncing with the store server...";
-    case "waiting":
-      return `${status.unsent} bill(s)/change(s) waiting to be sent. Click to sync now.`;
     case "stale":
       return status.lastError
         ? `Sync problem: ${status.lastError}. Click to retry.`
@@ -36,8 +34,6 @@ function titleFor(status: SyncStatusSnapshot): string {
 const TONE: Record<SyncStatusSnapshot["state"], string> = {
   offline: "bg-red-50 text-red-700 border border-red-300 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800",
   syncing: "bg-accent-soft text-accent border border-accent/30",
-  waiting:
-    "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]",
   stale:
     "bg-amber-50 text-amber-700 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800",
   synced: "bg-accent-soft text-accent border border-accent/20",
@@ -49,9 +45,9 @@ interface Props {
 }
 
 /**
- * SYNC-110 / T6.3: the badge only claims "Synced" once nothing is waiting,
- * nothing is running, nothing failed, and the last pull is fresh. Everything
- * else names the problem instead.
+ * SYNC-110 / T6.3: the badge only claims "Synced" once nothing is running,
+ * nothing failed, and the last pull is fresh. Everything else names the problem
+ * instead.
  */
 export function SyncStatusBadge({ store = syncStatusStore, onSync }: Props) {
   const [status, setStatus] = useState<SyncStatusSnapshot>(() => store.snapshot());
@@ -83,26 +79,12 @@ export function SyncStatusBadge({ store = syncStatusStore, onSync }: Props) {
         <>
           <WifiOff className="h-3.5 w-3.5 text-red-600 dark:text-red-400 shrink-0 animate-pulse" />
           <span className="whitespace-nowrap font-semibold">Offline</span>
-          {status.unsent > 0 && (
-            <span className="bg-red-200 text-red-800 dark:bg-red-900 dark:text-red-200 rounded-full px-1.5 py-0.2 text-[10px] font-bold font-mono">
-              {status.unsent}
-            </span>
-          )}
         </>
       )}
       {status.state === "syncing" && (
         <>
           <RefreshCw className="h-3.5 w-3.5 text-[var(--color-accent)] animate-spin shrink-0" />
           <span className="whitespace-nowrap font-semibold">Syncing...</span>
-        </>
-      )}
-      {status.state === "waiting" && (
-        <>
-          <RefreshCw className="h-3.5 w-3.5 text-[var(--color-warning-text)] shrink-0" />
-          <span className="whitespace-nowrap font-semibold">Waiting to send</span>
-          <span className="bg-[var(--color-warning-border)] text-[var(--color-warning-text)] rounded-full px-1.5 py-0.2 text-[10px] font-bold font-mono">
-            {status.unsent}
-          </span>
         </>
       )}
       {status.state === "stale" && (

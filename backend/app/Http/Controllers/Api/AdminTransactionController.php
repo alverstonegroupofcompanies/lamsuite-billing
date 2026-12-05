@@ -174,6 +174,7 @@ class AdminTransactionController
         }
 
         $validated = $request->validate([
+            'external_id' => 'nullable|string|max:64',
             'original_invoice_id' => 'nullable',
             'original_invoice_number' => 'nullable|string|max:50',
             'customer_phone' => 'nullable|string|max:20',
@@ -192,11 +193,35 @@ class AdminTransactionController
             'items.*.unit_price' => 'nullable|numeric|min:0',
             'items.*.gst_percent' => 'nullable|numeric|min:0',
             'items.*.reason' => 'nullable|string|max:255',
+            // A line the operator logged as damaged or quarantined never goes back on
+            // the shelf, so the note has to say so or the server restocks a discard.
+            'items.*.stock_action' => 'nullable|string|max:30',
             // GAP-02 / PHR-004: a return of a restricted bill is confirmed the
             // same way the sale was.
             'pharmacist_id' => 'nullable',
             'pharmacist_pin' => 'nullable|string|max:64',
         ]);
+
+        // ONL-001: a till keys its note by a durable id, so a retry (or one whose answer was
+        // lost) asks about that note instead of filing a second credit against the bill.
+        $externalId = trim((string) ($validated['external_id'] ?? ''));
+        if ($externalId !== '') {
+            $replay = Invoice::where('store_id', $store->id)
+                ->where('module_key', 'credit_note')
+                ->where('external_id', $externalId)
+                ->with(['items', 'charges'])
+                ->first();
+            if ($replay) {
+                return response()->json([
+                    'success' => true,
+                    'replayed' => true,
+                    'credit_note_number' => $replay->invoice_number,
+                    'return_id' => $replay->id,
+                    'refund_amount' => (float) $replay->grand_total,
+                    'invoice' => $replay,
+                ]);
+            }
+        }
 
         if (empty($validated['original_invoice_id']) && empty($validated['original_invoice_number'])) {
             return response()->json([
@@ -362,6 +387,7 @@ class AdminTransactionController
                 'units_per_pack' => $unitsPerPack,
                 'base_units' => $baseUnits,
                 'batch_no' => $batchNo,
+                'stock_action' => $item['stock_action'] ?? null,
                 'expiry_date' => $item['expiry_date'] ?? $originalItem->expiry_date,
                 'unit_price' => $rate,
                 'gst_percent' => $gstPercent,
@@ -398,7 +424,35 @@ class AdminTransactionController
             'total' => round($credits['total'], 2),
         ];
 
-        $result = DB::transaction(function () use ($store, $original, $validated, $resolved, $totals, $pharmacist, $restrictedItems) {
+        // EXP-02: the income ledgers billed on the sale come back with it, pro-rata to the
+        // value this note returns — and never below what earlier notes already gave back.
+        [$chargeLines, $chargeRows] = app(\App\Services\Sales\SalesChargeReversalService::class)
+            ->calculate((int) $store->id, $original, null, (float) $totals['taxable']);
+        foreach ($chargeRows as $row) {
+            // Rows are stored negative, so the note's positive header shrinks by what the
+            // ledger gave back.
+            $totals['taxable'] = round($totals['taxable'] - $row['taxable_amount'], 2);
+            $totals['cgst'] = round($totals['cgst'] - $row['cgst_amount'], 2);
+            $totals['sgst'] = round($totals['sgst'] - $row['sgst_amount'], 2);
+            $totals['igst'] = round($totals['igst'] - $row['igst_amount'], 2);
+            $totals['cess'] = round($totals['cess'] - $row['cess_amount'], 2);
+            $totals['tax'] = round(
+                $totals['tax'] - $row['cgst_amount'] - $row['sgst_amount'] - $row['igst_amount'] - $row['cess_amount'],
+                2
+            );
+            $totals['total'] = round($totals['total'] - $row['total_amount'], 2);
+        }
+
+        $result = DB::transaction(function () use ($store, $original, $validated, $resolved, $totals, $pharmacist, $restrictedItems, $chargeLines, $chargeRows, $externalId) {
+            // DOC-001: the credit note's own number comes from the store's sales_return
+            // series, drawn in this transaction so a rollback consumes nothing.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                (int) $store->id,
+                'sales_return',
+                Carbon::now($store->timezone ?: 'Asia/Kolkata')->toDateString(),
+                ['document_table' => 'invoices']
+            );
+
             $invoice = Invoice::create([
                 'store_id' => $store->id,
                 'counter_id' => $original->counter_id,
@@ -410,7 +464,7 @@ class AdminTransactionController
                 'pharmacist_reg_no' => $pharmacist['pharmacist_reg_no'] ?? null,
                 'pharmacist_confirmed_at' => $pharmacist['pharmacist_confirmed_at'] ?? null,
                 'module_key' => 'credit_note',
-                'invoice_number' => $this->nextCreditNoteNumber($store->id),
+                'invoice_number' => $allocation->number,
                 'invoice_date' => Carbon::now($store->timezone ?: 'Asia/Kolkata')->toDateString(),
                 'customer_id' => $original->customer_id,
                 'customer_name' => $original->customer_name,
@@ -434,11 +488,16 @@ class AdminTransactionController
                 'store_state_code' => $store->state_code ?: '32',
                 'original_invoice_id' => $original->id,
                 'original_invoice_number' => $original->invoice_number,
+                'external_id' => $externalId !== '' ? $externalId : null,
             ]);
 
-            foreach ($resolved as $line) {
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'invoices', (int) $invoice->id);
+
+            $itemIdsByLine = [];
+            foreach ($resolved as $index => $line) {
                 $credit = $line['credit'];
-                InvoiceItem::create([
+                $item = InvoiceItem::create([
                     'invoice_id' => $invoice->id,
                     'product_id' => $line['product']->id,
                     'product_name' => $line['product']->name,
@@ -448,6 +507,7 @@ class AdminTransactionController
                     'loose_qty' => $line['loose_qty'],
                     'units_per_pack' => $line['units_per_pack'],
                     'unit_price' => $line['unit_price'],
+                    'stock_action' => $line['stock_action'],
                     'mrp' => $line['product']->mrp ?? $line['unit_price'],
                     'discount_percent' => 0,
                     'discount_amount' => $credit['discount_amount'],
@@ -462,6 +522,13 @@ class AdminTransactionController
                     'total_amount' => $credit['total_amount'],
                 ]);
 
+                $itemIdsByLine[(string) $index] = (int) $item->id;
+
+                // A damaged or quarantined return never goes back on the shelf.
+                if (!$item->restocksShelf()) {
+                    continue;
+                }
+
                 $batch = ProductBatch::where('store_id', $store->id)
                     ->where('product_id', $line['product']->id)
                     ->where('batch_no', $line['batch_no'])
@@ -471,6 +538,22 @@ class AdminTransactionController
                     $batch->increment('stock_qty', $line['base_units']);
                 }
                 $line['product']->increment('current_stock', $line['base_units']);
+            }
+
+            if ($chargeLines !== []) {
+                app(\App\Services\Sales\InvoiceChargeService::class)->post(
+                    $invoice,
+                    $chargeLines,
+                    [],
+                    [
+                        'place_of_supply' => $original->place_of_supply,
+                        'lines' => [],
+                        'charges' => $chargeRows,
+                    ],
+                    $itemIdsByLine,
+                    $original->user_id ?? null,
+                    'ret-' . $invoice->id
+                );
             }
 
             // PHR-005: the confirmation is filed with the credit note it released.
@@ -486,7 +569,7 @@ class AdminTransactionController
                 );
             }
 
-            return $invoice->load('items');
+            return $invoice->load(['items', 'charges']);
         });
 
         return response()->json([
@@ -509,22 +592,6 @@ class AdminTransactionController
         return app(SalesReturnPricingService::class)->returnedBaseUnits($storeId, $invoiceNumber);
     }
 
-    private function nextCreditNoteNumber(int $storeId): string
-    {
-        $last = Invoice::where('store_id', $storeId)
-            ->where('module_key', 'credit_note')
-            ->orderByDesc('id')
-            ->first();
-        $sequence = 1;
-        if ($last && preg_match('/(\d+)$/', (string) $last->invoice_number, $matches)) {
-            $sequence = (int) $matches[1] + 1;
-        }
-        return sprintf('CN-%d-%04d', $storeId, $sequence);
-    }
-
-    /**
-     * List sales returns & credit notes.
-     */
     public function returns(Request $request): JsonResponse
     {
         $storeId = $request->get('active_store_id');
@@ -682,10 +749,19 @@ class AdminTransactionController
 
         DB::beginTransaction();
         try {
+            // DOC-001: the converted bill is a sales invoice and takes the store's
+            // next invoice number, not a number of its own making.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                (int) $quotation->store_id,
+                'sales_invoice',
+                now()->toDateString(),
+                ['document_table' => 'invoices']
+            );
+
             $invoice = Invoice::create([
                 'store_id' => $quotation->store_id,
                 'module_key' => 'invoice',
-                'invoice_number' => $this->nextInvoiceNumber((int) $quotation->store_id),
+                'invoice_number' => $allocation->number,
                 'invoice_date' => now()->toDateString(),
                 'customer_id' => $quotation->customer_id,
                 'customer_name' => $quotation->customer_name,
@@ -706,6 +782,9 @@ class AdminTransactionController
                 'payment_mode' => 'Credit',
                 'status' => 'issued',
             ]);
+
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'invoices', (int) $invoice->id);
 
             foreach ($quotation->items as $item) {
                 InvoiceItem::create([
@@ -796,70 +875,16 @@ class AdminTransactionController
             : $this->resolveTransactionStoreId($request);
 
         $this->assertStoreAccess($request, $storeId);
-        $store = Store::find($storeId);
-        $totals = $this->computeDocumentTotals($validated['items'], $store, $validated['place_of_supply'] ?? null);
 
-        $customerId = $validated['customer_id'] ?? $quotation?->customer_id;
-        $customerName = $validated['customer_name']
-            ?? ($customerId ? Party::whereKey($customerId)->value('name') : null)
-            ?? 'Walk-in Customer';
-
-        $data = [
-            'store_id' => $storeId,
-            'module_key' => 'quotation',
-            'invoice_date' => $validated['invoice_date'],
-            'due_date' => $validated['valid_until'] ?? null,
-            'customer_id' => $customerId,
-            'customer_name' => $customerName,
-            'customer_phone' => $validated['customer_phone'] ?? null,
-            'customer_gstin' => $validated['customer_gstin'] ?? null,
-            'place_of_supply' => $validated['place_of_supply'] ?? null,
-            'subtotal' => $totals['subtotal'],
-            'taxable_subtotal' => $totals['subtotal'],
-            'discount_total' => $totals['discount_total'],
-            'tax_total' => $totals['tax_total'],
-            'cgst_total' => $totals['cgst_total'],
-            'sgst_total' => $totals['sgst_total'],
-            'igst_total' => $totals['igst_total'],
-            'cess_total' => 0,
-            'round_off' => 0,
-            'grand_total' => $totals['grand_total'],
-            'paid_amount' => 0,
-            'payment_mode' => 'Quotation',
-            'status' => $validated['status'] ?? ($quotation?->status ?? 'issued'),
-        ];
-
-        DB::beginTransaction();
         try {
-            if ($quotation) {
-                $data['version'] = (int) $quotation->version + 1;
-                $quotation->update($data);
-                InvoiceItem::where('invoice_id', $quotation->id)->delete();
-                $target = $quotation;
-                $action = 'update_quotation';
-            } else {
-                $data['invoice_number'] = $this->nextQuotationNumber($storeId);
-                $target = Invoice::create($data);
-                $action = 'create_quotation';
-            }
-
-            foreach ($totals['lines'] as $line) {
-                InvoiceItem::create(array_merge($line, ['invoice_id' => $target->id]));
-            }
-
-            AuditLog::log(
-                $action,
-                'Invoice',
-                (string) $target->id,
-                null,
-                ['invoice_number' => $target->invoice_number, 'grand_total' => $target->grand_total, 'items' => count($totals['lines'])],
+            $target = app(\App\Services\Quotations\QuotationWriter::class)->save(
+                $validated,
                 $storeId,
+                Store::find($storeId),
+                $quotation,
                 $request->user()?->id
             );
-
-            DB::commit();
         } catch (\Throwable $e) {
-            DB::rollBack();
             return response()->json(['message' => 'Failed to save quotation: ' . $e->getMessage()], 500);
         }
 
@@ -1109,6 +1134,348 @@ class AdminTransactionController
     }
 
     /**
+     * A debit note posted at the server: goods go back to the supplier, his payable
+     * shrinks, and the note takes the store's next purchase_return number (DOC-001).
+     */
+    public function storePurchaseReturn(Request $request): JsonResponse
+    {
+        $storeId = \App\Support\RequestTenant::requireStoreId($request);
+        $store = Store::find($storeId);
+
+        $validated = $request->validate([
+            'external_id' => 'nullable|string|max:64',
+            'original_purchase_id' => 'nullable',
+            'original_purchase_number' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:1000',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required',
+            'items.*.product_name' => 'nullable|string|max:255',
+            'items.*.batch_no' => 'nullable|string|max:50',
+            'items.*.expiry_date' => 'nullable|string|max:30',
+            'items.*.hsn_code' => 'nullable|string|max:20',
+            'items.*.qty' => 'required|numeric|min:0.01',
+            'items.*.loose_qty' => 'nullable|numeric|min:0',
+            'items.*.units_per_pack' => 'nullable|integer|min:1',
+            'items.*.purchase_rate' => 'nullable|numeric|min:0',
+            'items.*.gst_percent' => 'nullable|numeric|min:0',
+        ]);
+
+        // ONL-001: a till keys its note by a durable id, so a retry (or one whose answer was
+        // lost) asks about that note instead of filing a second debit against the bill.
+        $externalId = trim((string) ($validated['external_id'] ?? ''));
+        if ($externalId !== '') {
+            $replay = Purchase::where('store_id', $storeId)
+                ->where('module_key', 'purchase_return')
+                ->where('external_id', $externalId)
+                ->first();
+            if ($replay) {
+                return response()->json([
+                    'success' => true,
+                    'replayed' => true,
+                    'return_number' => $replay->invoice_number,
+                    'purchase_return' => $replay->load('items'),
+                ]);
+            }
+        }
+
+        $original = $this->resolveReturnedPurchase($storeId, $validated);
+        if ($original === null) {
+            return response()->json([
+                'success' => false,
+                'error' => 'ORIGINAL_PURCHASE_NOT_FOUND',
+                'message' => 'The inward bill this return is against could not be found in this store.',
+            ], 404);
+        }
+        if (strtolower((string) $original->status) === 'cancelled') {
+            return response()->json([
+                'success' => false,
+                'error' => 'ORIGINAL_PURCHASE_CANCELLED',
+                'message' => 'A cancelled inward bill cannot be returned against.',
+            ], 422);
+        }
+
+        // Lines are resolved against the original bill so price and GST come from what the
+        // supplier actually charged, not from today's master.
+        $originalItems = PurchaseItem::where('purchase_id', $original->id)->get();
+        $resolved = [];
+        foreach ($validated['items'] as $index => $item) {
+            $lineNumber = $index + 1;
+            $product = Product::where('store_id', $storeId)
+                ->where(function ($q) use ($item) {
+                    $q->where('id', $item['product_id'])->orWhere('external_id', (string) $item['product_id']);
+                })
+                ->first();
+
+            if (!$product && !empty($item['product_name'])) {
+                $product = Product::where('store_id', $storeId)->where('name', $item['product_name'])->first();
+            }
+            if (!$product) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'PRODUCT_NOT_FOUND',
+                    'message' => "Line {$lineNumber}: product not found.",
+                    'line' => $lineNumber,
+                ], 422);
+            }
+
+            $batchNo = trim((string) ($item['batch_no'] ?? ''));
+            $originalItem = $originalItems->first(
+                fn ($oi) => (int) $oi->product_id === (int) $product->id
+                    && ($batchNo === '' || (string) $oi->batch_no === $batchNo)
+            ) ?: $originalItems->first(fn ($oi) => (int) $oi->product_id === (int) $product->id);
+
+            $upp = max(1, (int) ($item['units_per_pack'] ?? $originalItem?->units_per_pack ?? 1));
+            $baseUnits = round((float) $item['qty'] * $upp + (float) ($item['loose_qty'] ?? 0), 3);
+            if ($baseUnits <= 0) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'RETURN_QTY_REQUIRED',
+                    'message' => "Line {$lineNumber}: enter a return quantity greater than zero.",
+                    'line' => $lineNumber,
+                ], 422);
+            }
+
+            $perUnitRate = $this->perUnitPurchaseRate($originalItem, $item);
+            $gstPercent = (float) ($item['gst_percent'] ?? $originalItem?->gst_percent ?? $product->gst_percent ?? 0);
+
+            $taxable = round($baseUnits * $perUnitRate, 2);
+            $tax = round($taxable * $gstPercent / 100, 2);
+
+            $resolved[] = [
+                'product' => $product,
+                'product_name' => $product->name,
+                'batch_no' => $batchNo !== '' ? $batchNo : ($originalItem?->batch_no),
+                'expiry_date' => $item['expiry_date'] ?? $originalItem?->expiry_date,
+                'hsn_code' => $item['hsn_code'] ?? $originalItem?->hsn_code,
+                'units' => $baseUnits,
+                'purchase_rate' => $perUnitRate,
+                'gst_percent' => $gstPercent,
+                'taxable_amount' => $taxable,
+                'tax_amount' => $tax,
+                'total_amount' => round($taxable + $tax, 2),
+            ];
+        }
+
+        $isInterState = (bool) $original->is_interstate;
+        $totals = ['taxable' => 0.0, 'tax' => 0.0, 'cgst' => 0.0, 'sgst' => 0.0, 'igst' => 0.0, 'total' => 0.0];
+        foreach ($resolved as $line) {
+            $tax = $line['tax_amount'];
+            $totals['taxable'] += $line['taxable_amount'];
+            $totals['tax'] += $tax;
+            if ($isInterState) {
+                $totals['igst'] += $tax;
+            } else {
+                $cgst = round($tax / 2, 2);
+                $totals['cgst'] += $cgst;
+                $totals['sgst'] += round($tax - $cgst, 2);
+            }
+            $totals['total'] += $line['total_amount'];
+        }
+
+        $counter = \App\Http\Middleware\AuthenticateCounterProfile::counterFor($request);
+        if ($counter && (int) $counter->store_id !== (int) $storeId) {
+            $counter = null;
+        }
+
+        $userId = $request->user()?->id;
+        $notes = trim('Return against ' . $original->invoice_number
+            . (trim((string) ($validated['notes'] ?? '')) !== '' ? ' — ' . trim((string) $validated['notes']) : ''));
+
+        $return = DB::transaction(function () use ($storeId, $original, $resolved, $totals, $isInterState, $counter, $userId, $notes, $externalId) {
+            $posting = app(PurchasePostingService::class);
+
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                $storeId,
+                'purchase_return',
+                now()->toDateString(),
+                ['document_table' => 'purchases']
+            );
+
+            $return = Purchase::create([
+                'store_id' => $storeId,
+                'external_id' => $externalId !== '' ? $externalId : null,
+                'supplier_id' => $original->supplier_id,
+                'supplier_name' => $original->supplier_name,
+                'supplier_gstin' => $original->supplier_gstin,
+                'document_number' => $allocation->number,
+                'invoice_number' => $allocation->number,
+                'supplier_invoice_no' => $original->supplier_invoice_no ?? $original->invoice_number,
+                'counter_id' => $counter?->id,
+                'counter_code' => $counter?->counter_code,
+                'invoice_date' => now()->toDateString(),
+                'module_key' => 'purchase_return',
+                'subtotal' => round($totals['taxable'], 2),
+                'tax_total' => round($totals['tax'], 2),
+                'cgst_total' => round($totals['cgst'], 2),
+                'sgst_total' => round($totals['sgst'], 2),
+                'igst_total' => round($totals['igst'], 2),
+                'cess_total' => 0,
+                'is_interstate' => $isInterState,
+                'is_rcm' => (bool) $original->is_rcm,
+                'itc_eligibility' => $original->itc_eligibility ?? 'eligible',
+                'place_of_supply' => $original->place_of_supply,
+                'round_off' => 0,
+                'grand_total' => round($totals['total'], 2),
+                'paid_amount' => 0,
+                'status' => 'completed',
+                'notes' => $notes,
+            ]);
+
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'purchases', (int) $return->id);
+
+            $itemIdsByLine = [];
+            foreach ($resolved as $idx => $line) {
+                $item = PurchaseItem::create([
+                    'purchase_id' => $return->id,
+                    'product_id' => $line['product']->id,
+                    'product_name' => $line['product_name'],
+                    'batch_no' => $line['batch_no'],
+                    'expiry_date' => $line['expiry_date'],
+                    'hsn_code' => $line['hsn_code'],
+                    // A return line moves units; it never re-reads packs (the sync path's rule).
+                    'pack_qty' => $line['units'],
+                    'units_per_pack' => 1,
+                    'qty' => $line['units'],
+                    'purchase_rate' => $line['purchase_rate'],
+                    'effective_unit_cost' => $line['purchase_rate'],
+                    'taxable_amount' => $line['taxable_amount'],
+                    'gst_percent' => $line['gst_percent'],
+                    'cgst_amount' => $isInterState ? 0 : round($line['tax_amount'] / 2, 2),
+                    'sgst_amount' => $isInterState ? 0 : round($line['tax_amount'] - round($line['tax_amount'] / 2, 2), 2),
+                    'igst_amount' => $isInterState ? $line['tax_amount'] : 0,
+                    'cess_amount' => 0,
+                    'tax_amount' => $line['tax_amount'],
+                    'total_amount' => $line['total_amount'],
+                ]);
+                $itemIdsByLine[(string) $idx] = $item->id;
+            }
+
+            $posting->postReturn(
+                $return,
+                [],
+                PurchaseItem::where('purchase_id', $return->id)->get(),
+                0.0,
+                null,
+                $counter,
+                $userId
+            );
+
+            // A debit note gives back its share of the original bill's charges (PUR-015).
+            $reversal = app(\App\Services\Purchase\PurchaseChargeReversalService::class);
+            $reversal->linkReturnLines($return, $storeId, $original);
+            $engineCharges = $reversal->reversalCharges($return, $original);
+
+            if ($engineCharges !== []) {
+                $engineRows = PurchaseItem::where('purchase_id', $return->id)->get()
+                    ->map(fn ($item) => [
+                        'product_id' => $item->product_id,
+                        'product_name' => $item->product_name,
+                        'hsn_code' => $item->hsn_code,
+                        'qty' => (float) $item->qty,
+                        'loose_qty' => 0,
+                        'units_per_pack' => 1,
+                        'purchase_rate' => (float) $item->purchase_rate,
+                        'gst_percent' => (float) $item->gst_percent,
+                    ])
+                    ->all();
+
+                $chargeService = app(\App\Services\Purchase\PurchaseChargeService::class);
+                $engineLines = $chargeService->engineLines($engineRows);
+                $calc = \App\Services\Tax\TaxEngine::calculateDocumentTaxes([
+                    'store_state' => $store?->state_code ?: '32',
+                    'customer_gstin' => $original->supplier_gstin,
+                    'place_of_supply' => $original->place_of_supply,
+                    'default_tax_mode' => 'exclusive',
+                    'lines' => $engineLines,
+                    'bill_discount' => ['type' => 'amount', 'value' => 0],
+                    'charges' => $engineCharges,
+                    'separately_paid_in_payable' => $chargeService->separatelyPaidInPayable($storeId),
+                    'auto_round_off' => false,
+                ]);
+
+                $chargeService->post($return, $engineCharges, $engineLines, $calc, $itemIdsByLine, $userId, 'ret-' . $return->id);
+            }
+
+            $reversal->recordReversals($original);
+
+            $posting->stampBillKey($return);
+
+            AuditLog::log(
+                'purchase_return_posted',
+                'Purchase',
+                (string) $return->id,
+                null,
+                [
+                    'status' => $return->status,
+                    'grand_total' => (float) $return->grand_total,
+                    'document_number' => $return->document_number,
+                    'original_invoice_number' => $original->invoice_number,
+                    'counter_code' => $return->counter_code,
+                ],
+                $storeId,
+                $userId
+            );
+
+            return $return;
+        });
+
+        return response()->json([
+            'success' => true,
+            'return_number' => $return->invoice_number,
+            'purchase_return' => $return->load('items'),
+        ], 201);
+    }
+
+    /** The inward bill a debit note is written against, by id, external id or number. */
+    private function resolveReturnedPurchase(int $storeId, array $validated): ?Purchase
+    {
+        $base = fn () => Purchase::where('store_id', $storeId)
+            ->whereNotIn('module_key', PurchasePostingService::RETURN_MODULES);
+
+        $id = $validated['original_purchase_id'] ?? null;
+        if ($id !== null && $id !== '') {
+            $found = $base()->where(function ($q) use ($id) {
+                $q->where('id', $id)->orWhere('external_id', (string) $id);
+            })->first();
+            if ($found) {
+                return $found;
+            }
+        }
+
+        $number = trim((string) ($validated['original_purchase_number'] ?? ''));
+        if ($number !== '') {
+            return $base()->where(function ($q) use ($number) {
+                $q->where('invoice_number', $number)
+                  ->orWhere('supplier_invoice_no', $number)
+                  ->orWhere('document_number', $number);
+            })->first();
+        }
+
+        return null;
+    }
+
+    /**
+     * The price per single unit the supplier charged on the original line. A return is
+     * valued at what was paid, never at today's rate.
+     */
+    private function perUnitPurchaseRate(?PurchaseItem $originalItem, array $line): float
+    {
+        if (isset($line['purchase_rate']) && (float) $line['purchase_rate'] > 0) {
+            return (float) $line['purchase_rate'];
+        }
+
+        if (!$originalItem) {
+            return 0.0;
+        }
+
+        $originalUpp = max(1, (int) ($originalItem->units_per_pack ?: 1));
+
+        // The original line's rate is per pack; a unit is that over the pack size.
+        return round((float) $originalItem->purchase_rate / $originalUpp, 4);
+    }
+
+    /**
      * Purchase Orders.
      */
     public function purchaseOrders(Request $request): JsonResponse
@@ -1199,7 +1566,15 @@ class AdminTransactionController
 
         DB::beginTransaction();
         try {
-            $goodsReceiptNumber = $this->nextGoodsReceiptNumber((int) $order->store_id);
+            // DOC-001: a receipt is an inward bill in the book, so its own number comes
+            // from the store's purchase_bill series; the supplier's stays separate.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                (int) $order->store_id,
+                'purchase_bill',
+                now()->toDateString(),
+                ['document_table' => 'purchases']
+            );
+            $goodsReceiptNumber = $allocation->number;
             $posting = app(PurchasePostingService::class);
 
             // A receipt against an order is still a supplier bill, so the same bill number
@@ -1237,6 +1612,9 @@ class AdminTransactionController
                 'status' => 'received',
                 'notes' => $validated['notes'] ?? "Goods receipt against {$order->invoice_number}",
             ]);
+
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'purchases', (int) $purchase->id);
 
             foreach ($pending as $item) {
                 $qty = round((float) $item->qty - (float) $item->received_qty, 2);
@@ -1680,9 +2058,11 @@ class AdminTransactionController
 
     public function storeCustomerPayment(Request $request): JsonResponse
     {
-        $storeId = $request->input('store_id') ?: $request->get('active_store_id');
+        // G1-SEC: the receipt is filed to the store the caller is authorised for,
+        // never to whichever id the body names.
+        $storeId = \App\Support\RequestTenant::requireStoreId($request);
         $validated = $request->validate([
-            'store_id' => 'required|exists:stores,id',
+            'store_id' => 'nullable|integer',
             'customer_id' => 'required|exists:parties,id',
             'amount' => 'required|numeric|min:0.01',
             'payment_mode' => 'required|string|max:50',
@@ -1693,6 +2073,7 @@ class AdminTransactionController
             'allocations.*.invoice_id' => 'nullable|integer',
             'allocations.*.amount' => 'nullable|numeric|min:0.01',
         ]);
+        $validated['store_id'] = $storeId;
 
         $validated['payment_date'] = $validated['payment_date'] ?? now()->toDateString();
         $validated['created_by'] = $request->user() ? $request->user()->id : null;
@@ -1703,7 +2084,17 @@ class AdminTransactionController
         try {
             $customer = Party::where('store_id', $validated['store_id'])
                 ->findOrFail($validated['customer_id']);
+            // DOC-001: a receipt is a numbered document in the book's receipt series.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                $storeId,
+                'customer_receipt',
+                now()->toDateString(),
+                ['document_table' => 'customer_payments']
+            );
+            $validated['document_number'] = $allocation->number;
             $payment = CustomerPayment::create($validated);
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'customer_payments', (int) $payment->id);
             $allocationResult = app(PaymentAllocationService::class)->allocateCustomerPayment(
                 (int) $payment->id,
                 (int) $validated['store_id'],
@@ -1724,6 +2115,18 @@ class AdminTransactionController
             );
 
             DB::commit();
+
+            // ONL-004: the ledger points at the receipt it numbered, so a status read
+            // after a lost answer finds the document. The till's mirror reads the
+            // settled balance and the bills this money actually reached off this answer.
+            $request->attributes->set('written_document', [
+                'document_table' => 'customer_payments',
+                'document_id' => (int) $payment->id,
+                'document_number' => (string) $payment->document_number,
+            ]);
+            $payment->setAttribute('new_balance', (float) $customer->current_balance);
+            $payment->setAttribute('allocations', $allocationResult['allocations']);
+            $payment->setAttribute('unallocated_amount', $allocationResult['unallocated']);
 
             app(WebhookOutboxService::class)->enqueue(
                 'payment.received',
@@ -1786,9 +2189,10 @@ class AdminTransactionController
 
     public function storeSupplierPayment(Request $request): JsonResponse
     {
-        $storeId = $request->input('store_id') ?: $request->get('active_store_id');
+        // G1-SEC: the payment is filed to the store the caller is authorised for.
+        $storeId = \App\Support\RequestTenant::requireStoreId($request);
         $validated = $request->validate([
-            'store_id' => 'required|exists:stores,id',
+            'store_id' => 'nullable|integer',
             'supplier_id' => 'required|exists:parties,id',
             'amount' => 'required|numeric|min:0.01',
             'payment_mode' => 'required|string|max:50',
@@ -1799,6 +2203,7 @@ class AdminTransactionController
             'allocations.*.purchase_id' => 'nullable|integer',
             'allocations.*.amount' => 'nullable|numeric|min:0.01',
         ]);
+        $validated['store_id'] = $storeId;
 
         $validated['payment_date'] = $validated['payment_date'] ?? now()->toDateString();
         $validated['created_by'] = $request->user() ? $request->user()->id : null;
@@ -1809,7 +2214,17 @@ class AdminTransactionController
         try {
             $supplier = Party::where('store_id', $validated['store_id'])
                 ->findOrFail($validated['supplier_id']);
+            // DOC-001: an outgoing payment is a numbered document in its own series.
+            $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
+                $storeId,
+                'supplier_payment',
+                now()->toDateString(),
+                ['document_table' => 'supplier_payments']
+            );
+            $validated['document_number'] = $allocation->number;
             $payment = SupplierPayment::create($validated);
+            app(\App\Services\DocumentNumbering\NumberAllocator::class)
+                ->attach($allocation, 'supplier_payments', (int) $payment->id);
             $allocationResult = app(PaymentAllocationService::class)->allocateSupplierPayment(
                 (int) $payment->id,
                 (int) $validated['store_id'],
@@ -1830,6 +2245,18 @@ class AdminTransactionController
             );
 
             DB::commit();
+
+            // ONL-004: name the payment the key filed, and carry the settled balance
+            // and allocations so the till mirrors what the server actually applied.
+            $request->attributes->set('written_document', [
+                'document_table' => 'supplier_payments',
+                'document_id' => (int) $payment->id,
+                'document_number' => (string) $payment->document_number,
+            ]);
+            $payment->setAttribute('new_balance', (float) $supplier->current_balance);
+            $payment->setAttribute('allocations', $allocationResult['allocations']);
+            $payment->setAttribute('unallocated_amount', $allocationResult['unallocated']);
+
             return response()->json([
                 'success' => true,
                 'payment' => $payment->load(['supplier:id,name,phone,gstin', 'creator:id,name']),
@@ -2044,115 +2471,9 @@ class AdminTransactionController
         }
     }
 
-    /**
-     * Line-level GST split used by admin-authored quotations.
-     * Intra-state supply splits CGST/SGST evenly, inter-state becomes IGST.
-     */
-    private function computeDocumentTotals(array $items, ?Store $store, ?string $placeOfSupply): array
-    {
-        $interState = $store && $store->state_code && $placeOfSupply
-            ? $placeOfSupply !== $store->state_code
-            : false;
-
-        $lines = [];
-        $subtotal = 0.0;
-        $discountTotal = 0.0;
-        $taxTotal = 0.0;
-        $cgstTotal = 0.0;
-        $sgstTotal = 0.0;
-        $igstTotal = 0.0;
-
-        foreach ($items as $raw) {
-            $qty = (float) $raw['qty'];
-            $price = (float) $raw['unit_price'];
-            $discPercent = (float) ($raw['discount_percent'] ?? 0);
-            $gross = round($qty * $price, 2);
-            $discount = isset($raw['discount_amount'])
-                ? round((float) $raw['discount_amount'], 2)
-                : round($gross * $discPercent / 100, 2);
-            $taxable = round(max(0, $gross - $discount), 2);
-            $gst = (float) ($raw['gst_percent'] ?? 0);
-            $tax = round($taxable * $gst / 100, 2);
-
-            $cgst = $interState ? 0.0 : round($tax / 2, 2);
-            $sgst = $interState ? 0.0 : round($tax - $cgst, 2);
-            $igst = $interState ? $tax : 0.0;
-
-            $subtotal += $taxable;
-            $discountTotal += $discount;
-            $taxTotal += $tax;
-            $cgstTotal += $cgst;
-            $sgstTotal += $sgst;
-            $igstTotal += $igst;
-
-            $lines[] = [
-                'product_id' => is_numeric($raw['product_id'] ?? null) ? (int) $raw['product_id'] : null,
-                'product_name' => $raw['product_name'],
-                'batch_no' => null,
-                'qty' => $qty,
-                'unit_price' => $price,
-                'discount_percent' => $discPercent,
-                'discount_amount' => $discount,
-                'taxable_amount' => $taxable,
-                'gst_percent' => $gst,
-                'cgst_amount' => $cgst,
-                'sgst_amount' => $sgst,
-                'igst_amount' => $igst,
-                'cess_amount' => 0,
-                'tax_amount' => $tax,
-                'total_amount' => round($taxable + $tax, 2),
-            ];
-        }
-
-        return [
-            'lines' => $lines,
-            'subtotal' => round($subtotal, 2),
-            'discount_total' => round($discountTotal, 2),
-            'tax_total' => round($taxTotal, 2),
-            'cgst_total' => round($cgstTotal, 2),
-            'sgst_total' => round($sgstTotal, 2),
-            'igst_total' => round($igstTotal, 2),
-            'grand_total' => round($subtotal + $taxTotal, 2),
-        ];
-    }
-
-    private function nextQuotationNumber(int $storeId): string
-    {
-        $prefix = 'QUO-' . now()->format('Ym') . '-';
-        $last = Invoice::where('store_id', $storeId)
-            ->where('module_key', 'quotation')
-            ->where('invoice_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->value('invoice_number');
-
-        return $prefix . $this->nextSequence($last, $prefix);
-    }
-
-    private function nextInvoiceNumber(int $storeId): string
-    {
-        $prefix = (Store::whereKey($storeId)->value('invoice_prefix') ?: 'INV') . '-' . now()->format('Ymd') . '-';
-        $last = Invoice::where('store_id', $storeId)
-            ->where('invoice_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->value('invoice_number');
-
-        return $prefix . $this->nextSequence($last, $prefix);
-    }
-
     private function nextPurchaseOrderNumber(int $storeId, string $moduleKey): string
     {
         $prefix = ($moduleKey === 'order' ? 'PR' : 'PO') . '-' . $this->indianFinancialYear() . '-';
-        $last = Purchase::where('store_id', $storeId)
-            ->where('invoice_number', 'like', $prefix . '%')
-            ->orderByDesc('id')
-            ->value('invoice_number');
-
-        return $prefix . $this->nextSequence($last, $prefix);
-    }
-
-    private function nextGoodsReceiptNumber(int $storeId): string
-    {
-        $prefix = 'GRN-' . $storeId . '-' . now()->format('Ymd') . '-';
         $last = Purchase::where('store_id', $storeId)
             ->where('invoice_number', 'like', $prefix . '%')
             ->orderByDesc('id')

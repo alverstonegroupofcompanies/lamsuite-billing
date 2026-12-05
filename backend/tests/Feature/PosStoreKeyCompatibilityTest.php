@@ -187,36 +187,6 @@ class PosStoreKeyCompatibilityTest extends TestCase
         $this->assertSame((string) $this->store->id, $res->json('store_id'));
     }
 
-    public function test_offline_cache_tolerates_local_registry_key_header(): void
-    {
-        $res = $this->withHeaders([
-            'X-Device-Token' => $this->deviceToken,
-            'X-Device-UUID' => $this->device->device_uuid,
-            'X-Store-Id' => 'store_main',
-        ])->getJson('/api/staff/offline-cache');
-
-        $res->assertStatus(200)->assertJson(['success' => true]);
-    }
-
-    public function test_offline_cache_lists_global_admins_without_credentials(): void
-    {
-        $res = $this->withHeaders($this->deviceHeaders())
-            ->getJson('/api/staff/offline-cache');
-
-        $res->assertStatus(200);
-
-        $staffNames = collect($res->json('staff'))->pluck('username');
-        $this->assertTrue($staffNames->contains('compat_cashier'));
-        $this->assertFalse($staffNames->contains('global_super'));
-
-        $globalAdmins = collect($res->json('global_admins'));
-        $super = $globalAdmins->firstWhere('username', 'global_super');
-        $this->assertNotNull($super);
-        $this->assertTrue($super['online_only']);
-        $this->assertArrayNotHasKey('password_hash', $super);
-        $this->assertArrayNotHasKey('pin_hash', $super);
-    }
-
     public function test_staff_creation_defaults_to_callers_store_when_store_id_omitted(): void
     {
         Sanctum::actingAs($this->owner);

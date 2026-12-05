@@ -1,12 +1,66 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { posCartService } from "./posCartService";
 import { productsStore } from "../masters/productsStore";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService } from "../sync/onlineTransactionService";
 
 describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-001, SYNC-001)", () => {
+  let issued = 0;
+
+  /**
+   * The one live door a phase-1 till bills through: the server answers with the
+   * canonical invoice (its own number, the lines it priced) and the till mirrors
+   * that answer. Nothing is filed locally before the server says so.
+   */
+  const server = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/api/invoices") && (init?.method ?? "GET").toUpperCase() === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      issued += 1;
+      const invoice = {
+        id: 9000 + issued,
+        invoice_number: `INV/2026-27/${String(issued).padStart(4, "0")}`,
+        store_id: body.store_id,
+        counter_id: body.counter_id,
+        external_id: body.external_id,
+        customer_id: body.customer_id,
+        customer_name: body.customer_name,
+        customer_phone: body.customer_phone,
+        customer_gstin: body.customer_gstin,
+        place_of_supply: body.place_of_supply,
+        payment_mode: body.payment_mode,
+        customer_id_gstin: body.customer_gstin,
+        items: (body.items ?? []).map((item: any, index: number) => ({
+          ...item,
+          line_number: index + 1,
+          total_amount:
+            Number(item.qty || 0) * Number(item.unit_price || 0) -
+            Number(item.discount_amount || 0) +
+            Number(item.tax_amount || 0),
+        })),
+        payments: body.payments,
+        subtotal: body.subtotal,
+        discount_total: body.discount_total,
+        tax_total: body.tax_total,
+        round_off: body.round_off,
+        grand_total: body.grand_total,
+        status: "issued",
+      };
+      return new Response(JSON.stringify({ success: true, invoice, affected_batches: [] }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ status: "not_saved", reason: "unexpected call" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
   beforeEach(async () => {
-    (onlineTransactionService as any).connectionState = "offline";
+    issued = 0;
+    vi.stubGlobal("fetch", server);
+    (onlineTransactionService as any).connectionState = "online";
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     posCartService.clearCart();
@@ -81,10 +135,10 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
     const result = await posCartService.finalizeInvoice("INV-2026-9001", "Cash");
     expect(result.success).toBe(true);
 
-    // Verify invoice saved in SQLite
+    // Verify invoice saved in SQLite under the server's canonical reply
     const invoice = await sqliteStorage.findById("invoices", result.invoiceId);
     expect(invoice).not.toBeNull();
-    expect(invoice?.invoice_number).toBe("INV-2026-9001");
+    expect(invoice?.invoice_number).toBe("INV/2026-27/0001");
     expect(invoice?.customer_name).toBe("Suresh Kumar");
 
     // Verify line item saved
@@ -98,11 +152,10 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
     expect(stockTx[0].qty_delta).toBe(-10);
     expect(stockTx[0].event_type).toBe("SALE");
 
-    // Verify enqueued into sync queue (settings sync may enqueue concurrently)
+    // ONL-001: nothing is queued for a later push — the bill was filed by the
+    // server before the till wrote anything.
     const queue = await sqliteStorage.findAll<any>("sync_queue");
-    const invoiceQueue = queue.filter((row) => row.entity_type === "invoice");
-    expect(invoiceQueue.length).toBe(1);
-    expect(invoiceQueue[0].entity_id).toBe(result.invoiceId);
+    expect(queue.filter((row) => row.entity_type === "invoice")).toHaveLength(0);
 
     // Verify cart was cleared
     expect(posCartService.getLines().length).toBe(0);
@@ -131,7 +184,7 @@ describe("POS Cart Service & Checkout Pipeline (POS-001, POS-002, POS-007, STK-0
     // Verify invoice saved correctly with UPI payment mode
     const invoice = await sqliteStorage.findById("invoices", res.invoiceId);
     expect(invoice?.payment_mode).toBe("UPI");
-    expect(invoice?.invoice_number).toBe("INV-2026-SNAPSHOT");
+    expect(invoice?.invoice_number).toMatch(/^INV\/2026-27\//);
 
     // 3. Clear cart after print completes
     posCartService.clearCart();
@@ -413,7 +466,13 @@ describe("POS line product & batch swap (Alt+E change product)", () => {
     expect(upsertProduct).not.toHaveBeenCalled();
     expect(upsertBatch).not.toHaveBeenCalled();
 
+    // Saving to the master is a server write; the cache mirrors its answer.
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: "prod_vitamin_c" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+
     await posCartService.swapLineProductAndBatch(lineId, altProduct as any, altBatch as any, true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/products/prod_vitamin_c");
     expect(upsertProduct).toHaveBeenCalledTimes(1);
     expect(upsertBatch).toHaveBeenCalledTimes(1);
 

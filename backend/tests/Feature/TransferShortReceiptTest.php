@@ -88,7 +88,7 @@ class TransferShortReceiptTest extends TestCase
             ])
             ->assertCreated();
 
-        return StockTransfer::where('transfer_number', 'TRF-SHORT-1')->firstOrFail();
+        return StockTransfer::orderByDesc('id')->firstOrFail();
     }
 
     private function receive(StockTransfer $transfer, array $body): \Illuminate\Testing\TestResponse

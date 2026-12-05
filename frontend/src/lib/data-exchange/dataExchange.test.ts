@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeEach } from "vitest";
 import { universalDataParser } from "./engine/parser";
 import { columnMapper } from "./engine/columnMapper";
@@ -235,49 +236,10 @@ describe("LamSuite Data Exchange (Import & Export Engine)", () => {
     });
   });
 
-  describe("5. Transactional Batch Importer & Rollback Undo", () => {
+  describe("5. Bulk import is the server's write (ONL-001)", () => {
     const itemsDef = entityRegistry.require("items");
 
-    it("imports a batch of items and rolls back cleanly with undo", async () => {
-      const testBarcode = `TEST_${Date.now()}`;
-      const rows = [
-        {
-          barcode: testBarcode,
-          name: "Rollback Test Product",
-          hsn_sac_code: "30049099",
-          mrp: 50.0,
-          sel_rate: 45.0,
-          gst_percent: 12,
-        },
-      ];
-
-      // 1. Execute Import
-      const importRes = await transactionalImporter.executeImport({
-        entityDef: itemsDef,
-        fileName: "test_import.csv",
-        rows,
-      });
-
-      expect(importRes.success).toBe(true);
-      expect(importRes.createdCount).toBe(1);
-
-      // Verify record is in database
-      const inserted = await sqliteStorage.findByField<any>("products", "barcode", testBarcode);
-      expect(inserted).toBeDefined();
-      expect(inserted?.name).toBe("Rollback Test Product");
-
-      // 2. Execute Rollback Undo
-      const rollbackRes = await transactionalImporter.rollbackImport(importRes.batchId);
-      expect(rollbackRes.success).toBe(true);
-      expect(rollbackRes.revertedCount).toBe(1);
-
-      // Verify record was deleted/reverted from database
-      const afterRollback = await sqliteStorage.findByField<any>("products", "barcode", testBarcode);
-      expect(afterRollback).toBeNull();
-    });
-
-    it("auto-creates missing masters (groups, brands, units) during import so re-importing the same file shows no missing master warnings", async () => {
-      const itemsDef = entityRegistry.require("items");
+    it("reports the masters a file is missing without writing them", async () => {
       const groupsDef = entityRegistry.require("groups");
       const brandsDef = entityRegistry.require("brands");
       const unitsDef = entityRegistry.require("units");
@@ -309,8 +271,7 @@ describe("LamSuite Data Exchange (Import & Export Engine)", () => {
         },
       ];
 
-      // 1. First dry run: masters do not exist yet, so missingMasters should report groups, brands, units
-      const firstDryRun = dataValidator.performDryRun(
+      const dryRun = dataValidator.performDryRun(
         sampleRows,
         itemsDef,
         {
@@ -324,50 +285,46 @@ describe("LamSuite Data Exchange (Import & Export Engine)", () => {
         "create_missing_masters"
       );
 
-      expect(firstDryRun.summary.missingMasters.length).toBe(3);
+      // The wizard still tells the operator what the file needs; only the write moved.
+      expect(dryRun.summary.missingMasters.length).toBe(3);
+    });
 
-      // 2. Execute Import with actionPolicy = "create_missing_masters"
-      const importRes = await transactionalImporter.executeImport({
-        entityDef: itemsDef,
-        fileName: "items_template.xlsx",
-        rows: firstDryRun.previewRows.map((r) => r.data),
-        actionPolicy: "create_missing_masters",
-      });
-
-      expect(importRes.success).toBe(true);
-      expect(importRes.createdCount).toBe(2);
-
-      // 3. Re-run Dry Run on the exact same spreadsheet rows
-      const secondDryRun = dataValidator.performDryRun(
-        sampleRows,
-        itemsDef,
+    it("refuses the import instead of filing rows and masters the server has never seen", async () => {
+      const barcode = `TEST_${Date.now()}`;
+      const rows = [
         {
-          existingRecords: await sqliteStorage.findAll("products"),
-          foreignKeysCache: {
-            groups: await groupsDef.exportQuery!(),
-            brands: await brandsDef.exportQuery!(),
-            units: await unitsDef.exportQuery!(),
-          },
+          barcode,
+          name: "Unfiled Import Product",
+          hsn_sac_code: "30049099",
+          category_name: "Unfiled Group",
+          mrp: 50.0,
+          sel_rate: 45.0,
+          gst_percent: 12,
         },
-        "create_missing_masters"
-      );
+      ];
 
-      // Missing masters must now be 0 (Analgesics, Antibiotics, Calpol, Mox, STRIP were created!)
-      expect(secondDryRun.summary.missingMasters).toHaveLength(0);
-      expect(secondDryRun.summary.warningRowsCount).toBe(0);
-      expect(secondDryRun.summary.toUpdateCount).toBe(2);
-      expect(secondDryRun.summary.toCreateCount).toBe(0);
+      await expect(
+        transactionalImporter.executeImport({
+          entityDef: itemsDef,
+          fileName: "refused.csv",
+          rows,
+          actionPolicy: "create_missing_masters",
+        })
+      ).rejects.toThrow(/store server/i);
 
-      // 4. Re-executing import updates the 2 existing items instead of duplicating
-      const secondImportRes = await transactionalImporter.executeImport({
-        entityDef: itemsDef,
-        fileName: "items_template.xlsx",
-        rows: secondDryRun.previewRows.map((r) => r.data),
-        actionPolicy: "create_missing_masters",
-      });
+      // A refusal leaves nothing behind: no row, no auto-created master, no queue, no history.
+      expect(await sqliteStorage.findByField("products", "barcode", barcode)).toBeNull();
+      expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+      expect(await sqliteStorage.findAll("offline_durable_queue")).toHaveLength(0);
+      expect(await sqliteStorage.findAll("import_history")).toHaveLength(0);
+    });
 
-      expect(secondImportRes.updatedCount).toBe(2);
-      expect(secondImportRes.createdCount).toBe(0);
+    it("the wizard on screen is the review, not a run button", () => {
+      const wizard = readFileSync(new URL("./ui/ImportWizardModal.tsx", import.meta.url), "utf-8");
+
+      // The operator is told where the batch runs, and nothing on this till calls the importer.
+      expect(wizard).toContain("BULK_IMPORT_REFUSAL");
+      expect(wizard).not.toMatch(/executeImport\s*\(/);
     });
   });
 

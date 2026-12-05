@@ -91,40 +91,12 @@ class DeviceAuthHardeningTest extends TestCase
         ];
     }
 
-    public function test_offline_cache_requires_a_device_token(): void
-    {
-        $this->getJson("/api/staff/offline-cache?store_id={$this->store->id}")
-            ->assertStatus(401)
-            ->assertJson(['error' => 'DEVICE_AUTH_FAILED']);
-    }
-
-    public function test_offline_cache_rejects_a_token_for_another_store(): void
-    {
-        $this->withHeaders($this->headers(null, $this->otherStore->id))
-            ->getJson("/api/staff/offline-cache?store_id={$this->otherStore->id}")
-            ->assertStatus(403)
-            ->assertJson(['error' => 'DEVICE_AUTH_FAILED']);
-    }
-
-    public function test_offline_cache_is_scoped_to_the_device_store_and_excludes_global_admins(): void
-    {
-        $res = $this->withHeaders($this->headers())
-            ->getJson("/api/staff/offline-cache?store_id={$this->store->id}");
-
-        $res->assertStatus(200)->assertJson(['success' => true]);
-
-        $usernames = collect($res->json('staff'))->pluck('username');
-        $this->assertTrue($usernames->contains('alice'));
-        $this->assertFalse($usernames->contains('super'));
-        $this->assertFalse($usernames->contains('branch_user'));
-    }
-
     public function test_revoked_device_is_rejected_everywhere(): void
     {
         $this->device->update(['status' => 'revoked']);
 
         $this->withHeaders($this->headers())
-            ->getJson("/api/staff/offline-cache?store_id={$this->store->id}")
+            ->getJson('/api/held-bills')
             ->assertStatus(403)
             ->assertJson(['error' => 'DEVICE_AUTH_FAILED']);
 

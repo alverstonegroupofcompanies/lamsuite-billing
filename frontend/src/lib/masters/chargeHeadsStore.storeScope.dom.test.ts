@@ -223,7 +223,7 @@ describe("chargeHeadsStore store scoping, reset and delete guard (R12)", () => {
     expect(count).toBe(DEFAULT_CHARGE_HEADS.length);
   });
 
-  it("queues a charge_head sync item carrying the server-shaped config", async () => {
+  it("keeps charge-head edits in this store's register and queues nothing", async () => {
     const head = await chargeHeadsStore.upsertHead({
       name: "Cold Chain",
       code: "COLD",
@@ -232,27 +232,17 @@ describe("chargeHeadsStore store scoping, reset and delete guard (R12)", () => {
       allowed_sign: "both",
     });
 
-    const queued = (await sqliteStorage.findAll<any>("sync_queue")).filter(
-      (i: any) => i.entity_type === "charge_head" && i.entity_id === head.id
-    );
-    expect(queued.length).toBe(1);
+    const stored = (await sqliteStorage.findAll<any>("master_lookups")).find((h: any) => h.id === head.id);
+    expect(stored?.code).toBe("COLD");
+    expect(stored?.store_id).toBe("store_A");
 
-    const payload = JSON.parse(queued[0].payload_json);
-    expect(payload.type).toBe("charge_head");
-    expect(payload.store_id).toBe("store_A");
-    expect(payload.config).toMatchObject({
-      sac_code: "996799",
-      default_treatment: "expense",
-      default_spread_method: "value",
-      default_itc_eligibility: "eligible",
-      allowed_sign: "both",
-      seeded: false,
-    });
+    // No offline queue: there is no charge-head push path any more.
+    const queued = (await sqliteStorage.findAll<any>("sync_queue")).filter(
+      (i: any) => i.entity_type === "charge_head"
+    );
+    expect(queued).toHaveLength(0);
 
     await chargeHeadsStore.deleteHead(head.id);
-    const deletion = (await sqliteStorage.findAll<any>("sync_queue")).filter(
-      (i: any) => i.entity_type === "charge_head" && i.entity_id === head.id
-    );
-    expect(deletion.map((i: any) => i.action)).toContain("delete");
+    expect((await sqliteStorage.findAll<any>("master_lookups")).some((h: any) => h.id === head.id)).toBe(false);
   });
 });

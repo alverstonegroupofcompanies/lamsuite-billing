@@ -3,7 +3,6 @@ import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { counterSequenceService } from "../auth/counterSequenceService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
-import { syncQueueService, type SyncApiClient } from "../sync/syncQueueService";
 import { storeDeviceService } from "../auth/storeDeviceService";
 
 describe("Remote Counter Offline Sync, Concurrent Batch Billing & Security Simulation", () => {

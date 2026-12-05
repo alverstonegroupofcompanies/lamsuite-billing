@@ -146,22 +146,24 @@ describe("Approval gate (APR-003..010)", () => {
   it("holds the bill for an approver rather than saving it", async () => {
     await posCartService.scanBarcodeAndAddToCart("8902222");
 
-    vi.spyOn(onlineTransactionService, "submitAuthoritativeInvoice").mockResolvedValue({
-      success: false,
-      isOnline: true,
-      invoice: null,
-      error: "This bill needs an approver's grant before it can be saved.",
-      businessRule: {
-        code: "approval_required",
-        rule: null,
-        line: null,
-        field: null,
-        message: "This bill needs an approver's grant before it can be saved.",
-        fix: null,
-        actions: ["pos.discount"],
-        reasons: { "pos.discount": "A discount above 10% needs an approver's grant." },
-      },
-    });
+    // The server refuses the save and names the actions a grant must cover;
+    // nothing is written, and the same refusal body drives the hold.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          {
+            success: false,
+            error: "This bill needs an approver's grant before it can be saved.",
+            code: "approval_required",
+            message: "This bill needs an approver's grant before it can be saved.",
+            actions: ["pos.discount"],
+            reasons: { "pos.discount": "A discount above 10% needs an approver's grant." },
+          },
+          422,
+        ),
+      ),
+    );
 
     let caught: unknown;
     await posCartService
@@ -182,11 +184,22 @@ describe("Approval gate (APR-003..010)", () => {
   it("retries the held bill with its grant and the identity the grant names", async () => {
     await posCartService.scanBarcodeAndAddToCart("8902222");
 
-    const submit = vi.spyOn(onlineTransactionService, "submitAuthoritativeInvoice").mockResolvedValue({
-      success: true,
-      isOnline: true,
-      invoice: { id: "42", invoice_number: "INV-APR-2" },
-    });
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          success: true,
+          invoice: {
+            id: 42,
+            invoice_number: "INV/2026-27/0042",
+            items: [],
+            payments: [],
+            status: "issued",
+          },
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(cashShiftService, "recordSaleTenders").mockResolvedValue(undefined as never);
 
     const result = await posCartService.finalizeInvoice("INV-APR-2", "Cash", {
@@ -197,9 +210,10 @@ describe("Approval gate (APR-003..010)", () => {
 
     expect(result.success).toBe(true);
 
-    const payload = submit.mock.calls[0][0];
+    const payload = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(payload.external_id).toBe("ext_held_bill");
     expect(payload.idempotency_key).toBe("ext_held_bill");
     expect(payload.approval_token).toBe("grant_tok_1");
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "X-Idempotency-Key": "ext_held_bill" });
   });
 });

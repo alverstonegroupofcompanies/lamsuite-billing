@@ -160,7 +160,7 @@ export class CloudDeltaSyncService {
           credit_limit: party.credit_limit !== undefined ? Number(party.credit_limit) : undefined,
           outstanding_balance: party.outstanding_balance !== undefined ? Number(party.outstanding_balance) : undefined,
         };
-        await partiesStore.upsertParty(normalizedParty, false);
+        await partiesStore.upsertParty(normalizedParty);
         appliedParties += 1;
       }
     }

@@ -7,6 +7,39 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 abstract class TestCase extends BaseTestCase
 {
     /**
+     * ONL-001: a phase-1 till stamps every write with one command id. Tests
+     * speak for that till, so a write that does not name its own key gets a
+     * fresh one — exactly as the client would. Tests about the refusal itself
+     * set this to false.
+     */
+    protected bool $autoIdempotencyKey = true;
+
+    public function json($method, $uri, array $data = [], array $headers = [], $options = 0)
+    {
+        if ($this->autoIdempotencyKey && !in_array(strtoupper($method), ['GET', 'HEAD', 'OPTIONS'], true)) {
+            $named = collect(array_keys($headers))->contains(
+                fn ($key) => strtolower((string) $key) === 'x-idempotency-key'
+            );
+            if (!$named && !$this->headerNamesInclude('x-idempotency-key')) {
+                $headers['X-Idempotency-Key'] = (string) \Illuminate\Support\Str::uuid();
+            }
+        }
+
+        return parent::json($method, $uri, $data, $headers, $options);
+    }
+
+    private function headerNamesInclude(string $name): bool
+    {
+        foreach (array_keys($this->defaultHeaders) as $key) {
+            if (strtolower((string) $key) === $name) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * G1-SEC: treat till requests in this test as coming from a claimed counter
      * of the store they name (see Tests\Support\FakeCounterGuard). Use this in
      * tests that are not about authentication; it replaces the old

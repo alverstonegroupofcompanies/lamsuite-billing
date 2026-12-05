@@ -71,6 +71,15 @@ describe("the counter is the account at the till (SEC-001)", () => {
 
   it("nothing at the till reads a signed-in person", () => {
     expect(grep(/staffAuthService\.getCurrentSession\(\)/)).toEqual([]);
+    expect(grep(/staffAuthService\.onSessionChange\(/)).toEqual([]);
+
+    // Whatever a service still holds internally, no screen or lib outside the
+    // auth module may take its identity from a person session.
+    const readers = files
+      .map((f) => relative(SRC, f))
+      .filter((rel) => !rel.startsWith("lib/auth/"))
+      .filter((rel) => readFileSync(join(SRC, rel), "utf8").includes(".getCurrentSession()"));
+    expect(readers).toEqual([]);
   });
 
   it("no credential material is kept in browser storage", () => {

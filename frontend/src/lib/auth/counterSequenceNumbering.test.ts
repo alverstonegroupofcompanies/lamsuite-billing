@@ -117,9 +117,8 @@ describe("counter series numbering rules (TALLY-01)", () => {
       pad_zeros: true,
     });
 
-    expect(await counterSequenceService.takeLeasedNumber(12, "C01", "invoice", FY)).toBe("C01-INV-0001-27");
-    expect(await counterSequenceService.leaseStatus(12, "invoice", FY)).toEqual({ remaining: 0, isLow: true });
-    await expect(counterSequenceService.takeLeasedNumber(12, "C01", "invoice", FY)).rejects.toThrow(/lease/i);
+    expect(await counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY)).toBe("C01-INV-0001-27");
+    await expect(counterSequenceService.getNextDocumentNumber(12, "C01", "invoice", FY)).rejects.toThrow(/lease/i);
   });
 
   it("inherits a block it is told about in plain terms, and keeps the store default the series already had", async () => {

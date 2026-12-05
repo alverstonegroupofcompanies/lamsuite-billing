@@ -196,22 +196,6 @@ class IamAndDeviceRegistrationTest extends TestCase
         $afterUnlockRes->assertStatus(200);
     }
 
-    public function test_staff_offline_cache_provides_salted_hashes(): void
-    {
-        $res = $this->withHeaders($this->deviceHeaders())->getJson("/api/staff/offline-cache?store_id={$this->store->id}");
-        $res->assertStatus(200)
-            ->assertJson(['success' => true]);
-
-        $staffList = $res->json('staff');
-        $this->assertNotEmpty($staffList);
-
-        $alice = collect($staffList)->firstWhere('username', 'alice');
-        $this->assertNotNull($alice);
-        $this->assertNotEmpty($alice['pin_hash']);
-        $this->assertNotEmpty($alice['password_hash']);
-        $this->assertTrue(Hash::check('4321', $alice['pin_hash']));
-    }
-
     public function test_owner_multi_store_switch(): void
     {
         $branchStore = Store::create([

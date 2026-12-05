@@ -36,6 +36,7 @@ import {
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { purchaseDraftService, type PurchaseDraftItem } from "../../lib/purchases/purchaseDraftService";
 import { productsStore, type ProductItem, type ProductBatch } from "../../lib/masters/productsStore";
+import { saveProduct, masterWriteKey } from "../../lib/data/serverMasters";
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
@@ -1609,8 +1610,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             <input
               type="text"
               aria-label="Inward Entry No"
-              value={entryNumber}
-              onChange={(e) => setEntryNumber(e.target.value)}
+              title="The server assigns this number when the bill saves"
+              value={entryNumber === "PB-NEW" ? "Assigned on save" : entryNumber}
+              readOnly
               className="w-full font-mono font-bold text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[var(--color-accent)] focus:border-[var(--color-accent)] focus:outline-none"
             />
           </div>
@@ -2455,6 +2457,10 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               try {
                 const existing = await productsStore.getProductById(lineId);
                 if (existing) {
+                  await saveProduct(
+                    { units_per_pack: unitsPerPack },
+                    { id: existing.id, key: masterWriteKey("product") }
+                  );
                   await productsStore.upsertProduct({
                     ...existing,
                     units_per_pack: unitsPerPack,

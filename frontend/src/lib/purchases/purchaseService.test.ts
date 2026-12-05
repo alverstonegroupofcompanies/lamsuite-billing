@@ -113,38 +113,102 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
 
   describe("Duplicate Invoice Detection", () => {
     it("detects when the same supplier invoice number is recorded", async () => {
-      await purchaseService.recordInwardPurchaseBill({
-        purchase_number: "PB-2026-001",
+      await sqliteStorage.insertRecord("purchase_documents", "pb_dup", {
+        id: "pb_dup",
+        external_id: "pb_dup",
+        purchase_number: "PUR/2026-27/0007",
+        module_key: "purchase",
         supplier_id: "sup_1",
         supplier_name: "Distributor A",
         supplier_invoice_no: "INV-9901",
         purchase_date: "2026-10-01",
-        lines: [
-          {
-            product_id: "p1",
-            product_name: "Paracetamol",
-            batch_no: "B1",
-            expiry_date: "2027-10-31",
-            pack_qty: 1,
-            purchase_rate: 50,
-            gst_percent: 5,
-          },
-        ],
+        status: "received",
       });
 
       const dup = await purchaseService.checkDuplicateInvoice("sup_1", "inv-9901");
       expect(dup).not.toBeNull();
-      expect(dup?.purchase_number).toBe("PB-2026-001");
+      expect(dup?.purchase_number).toBe("PUR/2026-27/0007");
 
       const notDup = await purchaseService.checkDuplicateInvoice("sup_2", "inv-9901");
       expect(notDup).toBeNull();
     });
   });
 
-  describe("Atomic Inward Posting & Ledger Credit", () => {
-    it("records inward purchase bill, updates batch stock, posts to supplier ledger and sync queue", async () => {
+  describe("Server-first inward posting (ONL-001)", () => {
+    const purchaseReply = (body: any, overrides: Record<string, unknown> = {}) => {
+      const items = (body.lines ?? []).map((line: any, idx: number) => ({
+        id: 900 + idx,
+        ...line,
+        pack_qty: line.pack_qty ?? line.qty ?? 0,
+      }));
+
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          purchase: {
+            id: 501,
+            external_id: body.external_id,
+            document_number: "PUR/2026-27/0001",
+            invoice_number: body.invoice_number,
+            supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
+            supplier_name: body.supplier_name,
+            supplier_id: 44,
+            invoice_date: body.invoice_date,
+            place_of_supply: body.place_of_supply ?? "Kerala",
+            is_interstate: false,
+            is_rcm: false,
+            itc_eligibility: "eligible",
+            subtotal: 100,
+            bill_discount: 0,
+            freight_charges: 0,
+            tax_total: 5,
+            cgst_total: 2.5,
+            sgst_total: 2.5,
+            igst_total: 0,
+            cess_total: 0,
+            round_off: 0,
+            grand_total: 105,
+            paid_amount: 0,
+            status: "received",
+            items,
+            ...overrides,
+          },
+        }),
+      } as any;
+    };
+
+    let server: ReturnType<typeof vi.fn>;
+
+    const stubServer = () => {
+      server = vi.fn(async (input: any, init: any) => {
+        const url = String(input);
+        if (url.includes("/cancel")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              purchase: { id: 501, document_number: "PUR/2026-27/0001", status: "cancelled" },
+            }),
+          } as any;
+        }
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        return purchaseReply(body);
+      });
+      vi.stubGlobal("fetch", server);
+      return server;
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("files the bill on the server and mirrors the number the server assigned", async () => {
+      stubServer();
+
       const res = await purchaseService.recordInwardPurchaseBill({
-        purchase_number: "PB-2026-002",
         supplier_id: "sup_apex",
         supplier_name: "Apex Healthcare",
         supplier_invoice_no: "SUP-INV-9902",
@@ -166,65 +230,36 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
       });
 
       expect(res.success).toBe(true);
+      expect(res.syncState).toBe("synced");
+      expect(res.purchaseNumber).toBe("PUR/2026-27/0001");
 
-      // 1. Verify batch stock was credited (5 packs * 10 units = 50 units)
+      const [, init] = server.mock.calls[0] as any[];
+      const sent = JSON.parse(String(init.body));
+      // The supplier's bill is the supplier's; the store's number is the server's.
+      expect(sent.invoice_number).toBe("SUP-INV-9902");
+      expect(sent.purchase_number).toBeUndefined();
+      expect(sent.external_id).toBe(res.purchaseId);
+      expect(sent.lines).toHaveLength(1);
+      expect(sent.lines[0].purchase_rate).toBe(20);
+      expect(init.headers["X-Idempotency-Key"]).toBe(res.purchaseId);
+
+      // The local row is the server's answer, not a second book.
+      const local = await sqliteStorage.findById<any>("purchase_documents", res.purchaseId);
+      expect(local?.purchase_number).toBe("PUR/2026-27/0001");
+      expect(local?.sync_state).toBe("synced");
+      expect(local?.server_id).toBe("501");
+
+      // Stock and the supplier's balance were moved by the server, not by this till.
       const batches = await productsStore.getBatchesForProduct("prod_paracetamol", false);
-      expect(batches.length).toBe(1);
-      expect(batches[0].batch_no).toBe("PB-02");
-      expect(batches[0].stock_qty).toBe(50);
-      expect(batches[0].purchase_rate).toBe(20);
-
-      // 2. Verify master product updated
-      const prod = await productsStore.getProductById("prod_paracetamol");
-      expect(prod?.current_stock).toBe(50);
-      expect(prod?.ptr).toBe(20);
-
-      // 3. Verify stock transaction was posted
+      expect(batches).toHaveLength(0);
       const stockTx = await sqliteStorage.findAll<any>("stock_transactions");
-      expect(stockTx.length).toBe(1);
-      expect(stockTx[0].event_type).toBe("PURCHASE_RECEIPT");
-      expect(stockTx[0].qty_delta).toBe(50);
-
-      // 4. Verify supplier ledger entry was credited
-      const stmt = await supplierLedgerService.getSupplierStatement("sup_apex");
-      expect(stmt.summary.totalPurchases).toBe(105); // 100 taxable + 5% tax = 105
-      expect(stmt.summary.closingBalance).toBe(105);
+      expect(stockTx).toHaveLength(0);
     });
 
-    it("posts a batchless receipt into the shared NOBATCH bucket (item 23)", async () => {
+    it("passes batchless lines and their extended fields through to the server", async () => {
+      stubServer();
+
       const res = await purchaseService.recordInwardPurchaseBill({
-        purchase_number: "PB-NOBATCH-1",
-        supplier_id: "sup_retail",
-        supplier_name: "Retail Supplier",
-        supplier_invoice_no: "RT-001",
-        purchase_date: "2026-11-01",
-        lines: [
-          {
-            product_id: "prod_retail",
-            product_name: "Retail Widget",
-            batch_no: "",
-            pack_qty: 2,
-            units_per_pack: 1,
-            purchase_rate: 40,
-            gst_percent: 18,
-          },
-        ],
-      });
-
-      const batches = await productsStore.getBatchesForProduct("prod_retail", false);
-      expect(batches.length).toBe(1);
-      expect(batches[0].batch_no).toBe("");
-      expect(batches[0].stock_qty).toBe(2);
-
-      const items = await sqliteStorage.findAll<any>("purchase_items");
-      const item = items.find((i) => i.purchase_id === res.purchaseId);
-      expect(item?.batch_no).toBe("");
-      expect(item?.batch_id).toContain("NOBATCH");
-    });
-
-    it("persists extended purchase line fields (items 21, 24, 25, 26)", async () => {
-      const res = await purchaseService.recordInwardPurchaseBill({
-        purchase_number: "PB-EXT-1",
         supplier_id: "sup_ext",
         supplier_name: "Ext Supplier",
         supplier_invoice_no: "EXT-001",
@@ -233,7 +268,7 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
           {
             product_id: "prod_ext",
             product_name: "Extended Item",
-            batch_no: "EXT-B1",
+            batch_no: "",
             mfg_date: "2026-02-01",
             expiry_date: "2028-02-28",
             pack_qty: 1,
@@ -246,7 +281,7 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
             ptr: 98,
             pts: 95,
             ptss: 93,
-            selling_rate: 14,
+            selling_rate: 140,
             discount_type: "amount",
             discount_percent: 0,
             discount_amount: 5,
@@ -255,25 +290,27 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
         ],
       });
 
-      const items = await sqliteStorage.findAll<any>("purchase_items");
-      const item = items.find((i) => i.purchase_id === res.purchaseId);
-      expect(item?.mfg_date).toBe("2026-02-01");
-      expect(item?.free_loose_qty).toBe(3);
-      expect(item?.hsn_code).toBe("30049099");
-      expect(item?.ptr).toBe(98);
-      expect(item?.pts).toBe(95);
-      expect(item?.ptss).toBe(93);
-      expect(item?.discount_type).toBe("amount");
-      expect(item?.discount_amount).toBe(5);
-      expect(item?.discount_percent).toBe(0);
-
-      const batches = await productsStore.getBatchesForProduct("prod_ext", false);
-      expect(batches[0].stock_qty).toBe(23); // 10 billed + 10 free packs + 3 free loose
+      const [, init] = server.mock.calls[0] as any[];
+      const sent = JSON.parse(String(init.body));
+      expect(sent.lines[0]).toMatchObject({
+        batch_no: "",
+        mfg_date: "2026-02-01",
+        free_loose_qty: 3,
+        hsn_code: "30049099",
+        ptr: 98,
+        pts: 95,
+        ptss: 93,
+        discount_type: "amount",
+        discount_amount: 5,
+        discount_percent: 0,
+      });
+      expect(res.success).toBe(true);
     });
 
-    it("cancels purchase bill, reverts stock and posts debit ledger adjustment", async () => {
+    it("voids through the server and records the answer, keeping the number", async () => {
+      stubServer();
+
       const res = await purchaseService.recordInwardPurchaseBill({
-        purchase_number: "PB-2026-003",
         supplier_id: "sup_cancel",
         supplier_name: "Cancel Supplier",
         supplier_invoice_no: "CAN-001",
@@ -295,13 +332,51 @@ describe("Purchase Service & Inward Stock Receipts (PUR-001, PUR-002, PUR-003, S
       const cancelRes = await purchaseService.cancelPurchaseBill(res.purchaseId, "Wrong shipment received");
       expect(cancelRes.success).toBe(true);
 
-      // Verify batch stock reverted to 0
-      const batches = await productsStore.getBatchesForProduct("p_cancel", false);
-      expect(batches[0].stock_qty).toBe(0);
+      const cancelCall = server.mock.calls.find(([url]) => String(url).includes("/cancel")) as any[];
+      expect(String(cancelCall[0])).toContain(`/api/purchases/${encodeURIComponent(res.purchaseId)}/cancel`);
+      expect(JSON.parse(String(cancelCall[1].body))).toMatchObject({ reason: "Wrong shipment received" });
 
-      // Verify supplier ledger adjusted
-      const stmt = await supplierLedgerService.getSupplierStatement("sup_cancel");
-      expect(stmt.summary.closingBalance).toBe(0);
+      const local = await sqliteStorage.findById<any>("purchase_documents", res.purchaseId);
+      expect(local?.status).toBe("cancelled");
+      expect(local?.purchase_number).toBe("PUR/2026-27/0001");
+
+      await expect(purchaseService.cancelPurchaseBill(res.purchaseId, "again")).rejects.toThrow(
+        "Purchase bill is already cancelled"
+      );
+    });
+
+    it("refuses to report success when the server says no", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({
+          ok: false,
+          status: 422,
+          json: async () => ({
+            message: "Supplier invoice #SUP-INV-9902 is already recorded",
+            errors: {},
+          }),
+        })) as any
+      );
+
+      await expect(
+        purchaseService.recordInwardPurchaseBill({
+          supplier_id: "sup_apex",
+          supplier_name: "Apex Healthcare",
+          supplier_invoice_no: "SUP-INV-9902",
+          purchase_date: "2026-10-02",
+          lines: [
+            {
+              product_id: "prod_paracetamol",
+              product_name: "Paracetamol 500mg",
+              batch_no: "PB-02",
+              expiry_date: "2027-10-31",
+              pack_qty: 5,
+              purchase_rate: 20,
+              gst_percent: 5,
+            },
+          ],
+        })
+      ).rejects.toThrow(/already recorded/);
     });
   });
 

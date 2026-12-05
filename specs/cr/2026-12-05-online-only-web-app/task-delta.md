@@ -1,0 +1,122 @@
+# Task Delta — Online-only, web-app model
+
+**CR:** 2026-12-05 · **Status:** DRAFT, awaiting approval
+**Siblings:** [impact-analysis.md](impact-analysis.md) · [removal-inventory.md](removal-inventory.md) ·
+[spec-delta.md](spec-delta.md) · [plan-delta.md](plan-delta.md)
+
+Rules: test first (red → green) per task; one task = one commit on `cr/online-only-web`; backend run with
+`php -d memory_limit=2G vendor/bin/phpunit`; MySQL suite with `MYSQL=1`. The order follows the CR
+(inventory → behaviour → numbering → server/admin → migration → verification), with removals done only
+after the replacement is green. 12-04 tasks already present in the WIP are marked **(WIP: verify)** —
+the task is re-reviewing and finishing them, not rewriting.
+
+## W0 — Safety net
+
+| ID | Task | Test / evidence |
+|---|---|---|
+| T0.1 | Tag `pre-online-only` on `a9fe690`; commit WIP checkpoint; run full vitest + phpunit + admin/mcp tests and record the baseline | `test-reports/online-only/baseline.md` |
+| T0.2 | Production DB dump + restore drill on staging; move repo-root `lamsuite_desktop.sqlite`, `stores/` out of the repo (backup kept) | restore log |
+| T0.3 | MySQL CI job (concurrency) **(WIP: verify `phpunit.mysql.xml`)** | CI green |
+| T0.4 | Fix `phpunit` memory (set `memory_limit` in `phpunit.xml` `<ini>`) | suite runs with default command |
+| T0.5 | Write `specs/phase2-offline.md` (complete, IDs + reasons) **before** any removal | doc review: every ID in spec-delta §2.1 present |
+
+## W1 — Server: writes, numbering, notices
+
+| ID | Task | Test |
+|---|---|---|
+| T1.1 | Numbering core review & finish: allocator, formatter, FY, back-date rule **(WIP: verify)** | `Numbering/*`, `NumberRollbackTest`, `FinancialYearRolloverTest` |
+| T1.2 | Every door numbers via the allocator; remove remaining `CounterSequenceService` uses (6 files) except the migration reader | `ServerDoorCoverageTest`, `NoCounterSeriesScanTest` |
+| T1.3 | Missing live doors: sales return, purchase return, customer/supplier payment (till auth, idempotent, canonical reply); re-assert rules from the deleted sync ingest tests (charges, identifiers, credit-note stock, edit/cancel) | `ReturnDoorTest`, `PurchaseReturnDoorTest`, `PaymentDoorTest`, `*ParityTest` |
+| T1.4 | Reverb notices: `BroadcastsStoreNotice` after commit; channel auth by device token; compose/Traefik `wss` | `StoreNoticeBroadcastTest`, `ChannelAuthTest` |
+| T1.5 | `AppVersionGate` on every counter route; counter revoked/locked; store suspended **(WIP: verify)** | `VersionGateTest`, `CounterStatusGateTest`, `SuspensionGateTest` |
+| T1.6 | `write_idempotency_keys` rename + outcome columns; `GET /writes/{key}`; reaper **(WIP: verify)** | `WriteStatusTest`, `LedgerReaperTest`, `IdempotencyEveryDoorTest` |
+| T1.7 | Search endpoint + indexes; `Server-Timing` | `SearchLatencyTest` (`PERF=1`), `SearchShapeTest` |
+| T1.8 | Till report endpoints for the 31 reports (reuse admin report services, counter-scoped) | `TillReportParityTest` (one per report family) |
+| T1.9 | `GET /dashboard`, `GET /numbering/series` | feature tests |
+
+## W2 — Desktop: seam, platform, connection
+
+| ID | Task | Test |
+|---|---|---|
+| T2.1 | `platform/` interface + Tauri and browser adapters; lint rule forbidding direct `invoke`/storage outside `platform/` and `lib/prefs` | `platformBoundary.test.ts`, eslint |
+| T2.2 | `lib/prefs` (only persistent store) + rename keys to `lamsuite_pref_*` | `localStoreInventory.test.ts` |
+| T2.3 | `memoryCache` with TTL and invalidation; `liveNotices` Reverb client | `memoryCache.test.ts`, `liveNotices.test.ts` |
+| T2.4 | Connection indicator + banner copy exactly "No connection. Your bill is kept on screen. Reconnecting..." **(WIP: verify)** | `connectionBanner.test.tsx`, `offlineBlocksOnlyServerActions.test.tsx` |
+| T2.5 | Write resolver + uncertain saves panel **(WIP: verify)**; kill-mid-save | `writeResolver.test.ts`, `uncertainSaves.test.tsx`, `killMidSave` (browser e2e) |
+| T2.6 | Drafts autosave/recovery; held bills server-only with scope **(WIP: verify)** | `draftAutosave/Reload`, `heldBillCrossCounter` |
+| T2.7 | Server-only staff sign-in & unlock; remove local branches from `staffAuthService`, `counterLockingService` | `signinServerOnly.test.ts`, `unlockServerOnly.test.ts` |
+
+## W3 — Desktop: read-model rewrite (screen by screen)
+
+Each task: switch the module to `lib/data`, delete its `sqliteStorage` calls, DOM test against a mocked server.
+
+| ID | Module | Files (see inventory A2) |
+|---|---|---|
+| T3.1 | Masters + search + batch picker | `lib/masters/*`, `BatchCombobox`, `MastersPage` |
+| T3.2 | POS billing, settlement, tender, charges, shift | `lib/billing/{billingTender,posCart,invoiceCharges,cashShift}`, `PosBillingPage` |
+| T3.3 | Bills list, invoice management, sales return, debit note | `BillsPage`, `invoiceManagement`, `posSalesReturn`, `salesReturn`, `customerDebitNote` |
+| T3.4 | Purchases, purchase return, PO, supplier ledger, charges | `lib/purchases/*`, `PurchaseOrderModal`, `PurchasesPage`, `PurchaseReturnPage` |
+| T3.5 | Stock: inventory, adjustments, transfers, ledger | `lib/stock/*`, `StockLedgerPage`, `InterStoreTransferPage` |
+| T3.6 | Dashboard, financials, tax reconciliation | `lib/dashboard`, `lib/data-layer/financials`, `taxReconciliationService` |
+| T3.7 | Reports (31) + report engine | `reports/**`, `lib/reports/reportEngine` |
+| T3.8 | Settings, printing settings, company settings (business → server, rest → prefs) | `SettingsPage`, `companySettingsService`, `printerManagerService`, `autoUpdateService` |
+| T3.9 | Till import/export → server data-exchange (Q8) | `lib/data-exchange/**` |
+| T3.10 | Multi-store switch without per-store DB (Q9) | `storeRegistryService`, `storeDeviceService` |
+
+## W4 — Removal (only after W3 is green)
+
+| ID | Task | Test |
+|---|---|---|
+| T4.1 | Delete `lib/sync/*` (keep nothing; `noticeChannel` replaced by T2.3), `lib/lan/*` (move `windows7PrereqService`), `lib/backup/*`, `SyncCentrePage`, `StoreGatewayPage`, `SyncStatusBadge`, boot wiring | `noOfflineModules.test.ts` (strict) |
+| T4.2 | Delete `lib/db/*`; remove `rusqlite` and DB commands from the shell; shell builds on Windows 7 target | `cargo build`, `tsc` |
+| T4.3 | Backend: delete pull/notice/checksum/stream routes, `SyncPullController`, change-feed services and trait, `AdminSyncController`, `AdminCounterSyncController`, resync routes, commands `sync:*`, `data:sync-actual`, `audit:g4-numbering`; schedules | `NoOfflinePathsScanTest` (strict), route-list snapshot |
+| T4.4 | Reversible migrations: drop feed tables, `sync_events`, `counter_sync_commands`, offline columns, `users.offline_hash`, offline settings rows; move merge aliases (Q3) | `MigrationRoundTripTest` (up/down/up on MySQL) |
+| T4.5 | Delete obsolete tests (inventory M) after their rules are re-asserted (T1.3) | suite green |
+
+## W5 — Admin panel and MCP
+
+| ID | Task | Test |
+|---|---|---|
+| T5.1 | Counters page: connected/disconnected, latency, last bill, last salesperson, last error; remove offline/unsynced/grace | `CountersPage.dom.test.tsx` |
+| T5.2 | Saves & Connection Health page (replaces Sync Center); permission module rename | `SavesHealthPage.dom.test.tsx`, `AdminUncertainSavesTest`, `AdminCounterHealthTest` |
+| T5.3 | Numbering page: settings + preview + 16-char guard, series lock/audit, gaps, void with reason | `NumberingPage.dom.test.tsx`, `SeriesLockTest` |
+| T5.4 | Devices, Features, Settings, Dashboard, Notifications, AuditLogs, types, i18n: remove offline items; `ConflictModal` → `StaleEditModal` | dom tests + scan |
+| T5.5 | Upgrade status view (counters not on 3.0.0 / unsent items) | `UpgradeStatusTest` |
+| T5.6 | MCP: counters/dashboard/device tools to connection health; rename `OfflineError` | `mcp-server/tests` |
+
+## W6 — Jobs
+
+| ID | Task | Test |
+|---|---|---|
+| T6.1 | `numbering:gaps` daily + owner alert, likely-cause classification **(WIP: verify)** | `GapDetectionTest`, `VoidNumberAuditTest` |
+| T6.2 | `reconcile:daily` (documents ↔ stock ledger ↔ party ledgers ↔ reports ↔ tax) + alert | `DailyReconciliationTest` |
+| T6.3 | Heartbeat → `counter_connection_events`, pruning | `CounterHeartbeatTest` |
+
+## W7 — Migration of existing installs
+
+| ID | Task | Test |
+|---|---|---|
+| T7.1 | `numbering:dry-run` / `migrate --prove` **(WIP: verify)** on a production copy | `NumberingMigrateTest`, proof report |
+| T7.2 | Shell `upgrade/` reader: old DB read-only, queued items with original keys | Rust unit tests on fixture DBs |
+| T7.3 | Upgrade screen: flush, report, block on failure, export for support | `upgradeFlush.test.tsx` (queued items / empty queue / failure mid-flush) |
+| T7.4 | Secure wipe + keep prefs/token; server records completion | `upgradeWipe.test.ts`, disk inspection on fixture |
+| T7.5 | Cutover kit: minimum-version switch, 426 copy, 3.0.1 removal list | `VersionRolloutTest` |
+
+## W8 — Verification
+
+| ID | Task | Evidence |
+|---|---|---|
+| T8.1 | Strict repository scan in CI (`no-offline-scan`: code, settings, strings, routes, tables, docs) | CI job fails on a planted string |
+| T8.2 | Numbering: 20 counters × 1,000 invoices (MySQL) consecutive, no gaps/dupes; forced rollbacks; cancellation; FY rollover; two stores; drafts/held bills consume none | `SequenceConcurrencyTest` report |
+| T8.3 | Behaviour per module with network blocked mid-use; reconnect; no loss/duplicate; two counters at once | browser e2e report |
+| T8.4 | Disk inspection after every module: only prefs + token | listing in report |
+| T8.5 | Performance: targets recorded; load test 20 counters | `test-reports/perf/3.0.0.md` |
+| T8.6 | Browser run of the same front end with fallbacks | e2e report |
+| T8.7 | Docs: constitution, DEV/SYN/SET, build prompt, plan, data model, API, traceability, change log of IDs | doc diff |
+| T8.8 | Verification report | `specs/cr/2026-12-05-online-only-web-app/verification.md` |
+
+## Definition of done
+
+All suites green (SQLite + MySQL + front end + admin + MCP); strict scan clean; disk inspection clean;
+targets met and recorded; browser run passes; every ID in spec-delta §2 has a traceability row and a
+guarding test; 3.0.1 removal list empty.

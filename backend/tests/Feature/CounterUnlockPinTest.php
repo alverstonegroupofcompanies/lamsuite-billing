@@ -15,9 +15,8 @@ use Tests\TestCase;
  *
  * The owner sets it from the admin panel (admin-only reset), the server keeps only
  * a bcrypt hash, the till verifies it to lift its idle lock, five wrong attempts
- * lock it until the owner resets, and the hash reaches tills through exactly one
- * counter-scoped endpoint. No response anywhere carries the PIN or its hash to a
- * screen that displays it.
+ * lock it until the owner resets, and the hash never leaves the server (T4.3).
+ * No response anywhere carries the PIN or its hash to a screen that displays it.
  */
 class CounterUnlockPinTest extends TestCase
 {
@@ -249,7 +248,7 @@ class CounterUnlockPinTest extends TestCase
         $this->assertStringNotContainsString('$2y$', $res->getContent(), 'a hash is not boot metadata');
     }
 
-    public function test_the_credential_manifest_points_the_till_at_the_cache_that_ships(): void
+    public function test_the_credential_manifest_ships_no_cache_in_phase_1(): void
     {
         $claimed = $this->claimCounter();
         $this->setPin($claimed['counter'], '582913');
@@ -260,46 +259,9 @@ class CounterUnlockPinTest extends TestCase
 
         $entry = collect($manifest)->firstWhere('kind', 'counter_unlock');
         $this->assertNotNull($entry, 'the till is told which credential caches exist');
-        $this->assertTrue($entry['available']);
-        $this->assertSame('/api/credentials/offline-cache', $entry['url']);
-        $this->assertSame('bcrypt_hash', $entry['offline_verification']);
-    }
-
-    public function test_the_offline_cache_hands_this_counter_its_own_hash_and_nothing_else(): void
-    {
-        $mine = $this->claimCounter('C01');
-        $this->setPin($mine['counter'], '582913');
-
-        $res = $this->getJson('/api/credentials/offline-cache', ['X-Device-Token' => $mine['token']])
-            ->assertOk();
-
-        $entry = collect($res->json('credentials'))->firstWhere('kind', 'counter_unlock');
-        $this->assertTrue($entry['pin_set']);
-        $this->assertSame('bcrypt', $entry['algorithm']);
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('582913', $entry['hash']));
-        $this->assertNotSame('582913', $entry['hash']);
-        $this->assertStringNotContainsString('582913', $res->getContent());
-
-        // IS1: no counter id in the request moves the answer off the token.
-        $other = $this->claimCounter('C02');
-        $foreign = $this->getJson(
-            '/api/credentials/offline-cache?counter_id='.$mine['counter']->id,
-            ['X-Device-Token' => $other['token']]
-        )->assertOk();
-
-        $this->assertSame($other['counter']->id, $foreign->json('counter_id'));
-        $this->assertNotSame(
-            $entry['hash'],
-            collect($foreign->json('credentials'))->firstWhere('kind', 'counter_unlock')['hash']
-        );
-        $this->assertFalse(
-            collect($foreign->json('credentials'))->firstWhere('kind', 'counter_unlock')['pin_set'],
-            'a counter with no PIN is answered plainly, not with someone else hash'
-        );
-
-        $this->getJson('/api/credentials/offline-cache')->assertUnauthorized();
-        $this->getJson('/api/credentials/offline-cache', ['X-Device-Token' => 'lsd_not_a_token'])
-            ->assertUnauthorized();
+        $this->assertFalse($entry['available']);
+        $this->assertNull($entry['url']);
+        $this->assertSame('not_shipped', $entry['offline_verification']);
     }
 
     public function test_the_unlock_endpoint_belongs_to_the_counter_token_alone(): void

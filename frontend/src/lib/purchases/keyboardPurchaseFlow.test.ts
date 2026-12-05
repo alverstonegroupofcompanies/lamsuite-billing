@@ -1,36 +1,93 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import {
   purchaseService,
   type PurchaseLineItemInput,
   type PurchaseDocumentInput,
-  type PurchaseDocumentRecord,
 } from "./purchaseService";
 import { supplierLedgerService, type SupplierMaster } from "./supplierLedgerService";
-import { productsStore, type ProductItem, type ProductBatch } from "../masters/productsStore";
+import { productsStore } from "../masters/productsStore";
 
-describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation", () => {
-  const dummySupplier: SupplierMaster = {
-    id: "sup_apex",
-    name: "Apex Healthcare Pvt Ltd",
-    phone: "9876543210",
-    gstin: "32ABCDE1234F1Z5",
-    place_of_supply: "32-Kerala",
-    credit_period_days: 30,
-    opening_balance: 0,
-    outstanding_balance: 0,
-    is_active: true,
-  };
+/**
+ * Keyboard-first inward entry after ONL-001. The operator still builds ten lines, deletes
+ * one and undoes it, keys free goods and discounts — but the single save is one request to
+ * the server, and the shelf, the supplier's balance and the bill's number are the server's
+ * answer. The till keeps a mirror row so the entry can be reopened and edited.
+ */
 
+const dummySupplier: SupplierMaster = {
+  id: "sup_apex",
+  name: "Apex Healthcare Pvt Ltd",
+  phone: "9876543210",
+  gstin: "32ABCDE1234F1Z5",
+  place_of_supply: "32-Kerala",
+  credit_period_days: 30,
+  opening_balance: 0,
+  outstanding_balance: 0,
+  is_active: true,
+};
+
+function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    status: 201,
+    json: async () => ({
+      success: true,
+      purchase: {
+        id: 811,
+        external_id: body.external_id,
+        document_number: "PUR/2026-27/0011",
+        invoice_number: body.invoice_number,
+        supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
+        supplier_name: body.supplier_name,
+        invoice_date: body.invoice_date,
+        subtotal: 500,
+        tax_total: 60,
+        cgst_total: 30,
+        sgst_total: 30,
+        igst_total: 0,
+        grand_total: 560,
+        status: "received",
+        items: (body.lines ?? body.items ?? []).map((line: any, idx: number) => ({
+          id: 960 + idx,
+          product_name: line.product_name,
+          batch_no: line.batch_no,
+          qty: line.qty ?? line.pack_qty ?? 0,
+          pack_qty: line.pack_qty ?? line.qty ?? 0,
+          units_per_pack: line.units_per_pack ?? 1,
+          purchase_rate: line.purchase_rate,
+          gst_percent: line.gst_percent,
+        })),
+        ...overrides,
+      },
+    }),
+  } as any;
+}
+
+let server: ReturnType<typeof vi.fn>;
+
+function stubServer(overrides: Record<string, unknown> = {}) {
+  server = vi.fn(async (_input: any, init: any) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    return purchaseReply(body, overrides);
+  });
+  vi.stubGlobal("fetch", server);
+  return server;
+}
+
+describe("Keyboard-first inward entry through the server (ONL-001)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     await supplierLedgerService.upsertSupplier(dummySupplier);
   });
 
-  it("1. Performs 10-line inward bill flow with new & existing batches, free qty, discount, delete & undo", async () => {
-    // Seed an existing batch with negative stock (-5 units from earlier out-of-stock sales)
-    const negProduct: ProductItem = {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("1. sends the ten-line bill once, with free goods, loose units and the restored line", async () => {
+    await productsStore.upsertProduct({
       id: "prod_amox",
       name: "Amoxicillin 500mg Capsule",
       barcode: "8901001",
@@ -42,35 +99,20 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
       units_per_pack: 10,
       current_stock: -5,
       is_active: true,
-    };
-    await productsStore.upsertProduct(negProduct);
-
-    const existingBatchId = "batch_prod_amox_AMX-EX1";
-    await productsStore.upsertBatch({
-      id: existingBatchId,
-      product_id: "prod_amox",
-      batch_no: "AMX-EX1",
-      expiry_date: "2028-12-31",
-      stock_qty: -5, // Negative stock from emergency dispensing
-      purchase_rate: 80,
-      selling_rate: 12,
     });
 
-    // Create 10 line items representing a rapid counter inward receipt
     const lines: PurchaseLineItemInput[] = [
-      // Line 1: Existing batch with negative stock offset (-5 + 100 = 95 units)
       {
         product_id: "prod_amox",
         product_name: "Amoxicillin 500mg Capsule",
         hsn_code: "300490",
         batch_no: "AMX-EX1",
         expiry_date: "2028-12-31",
-        pack_qty: 10, // 10 packs * 10 units = 100 units
+        pack_qty: 10,
         units_per_pack: 10,
         purchase_rate: 80,
         gst_percent: 12,
       },
-      // Line 2: Scanned barcode item with new batch
       {
         product_id: "prod_dolo",
         product_name: "Dolo 650mg Tablet",
@@ -82,7 +124,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         purchase_rate: 22,
         gst_percent: 12,
       },
-      // Line 3: Free quantity scheme (10 billed + 2 free packs)
       {
         product_id: "prod_pan",
         product_name: "Pantoprazole 40mg",
@@ -95,7 +136,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         purchase_rate: 60,
         gst_percent: 12,
       },
-      // Line 4: Trade discount (5% discount)
       {
         product_id: "prod_azith",
         product_name: "Azithromycin 500mg",
@@ -108,7 +148,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         discount_percent: 5,
         gst_percent: 12,
       },
-      // Line 5: Pack + loose units (3 packs + 4 loose tablets)
       {
         product_id: "prod_cough",
         product_name: "Cough Syrup 100ml",
@@ -121,7 +160,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         purchase_rate: 45,
         gst_percent: 12,
       },
-      // Line 6: Item with high margin
       {
         product_id: "prod_vitc",
         product_name: "Vitamin C Chewable",
@@ -134,7 +172,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         selling_rate: 3,
         gst_percent: 12,
       },
-      // Line 7: Item created inline in popover (Ctrl+N)
       {
         product_id: "prod_new_inline",
         product_name: "Electrolyte ORS Powder 21g",
@@ -148,7 +185,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         selling_rate: 22,
         gst_percent: 12,
       },
-      // Line 8: Anti-allergy tablet
       {
         product_id: "prod_cet",
         product_name: "Cetirizine 10mg",
@@ -160,7 +196,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         purchase_rate: 12,
         gst_percent: 12,
       },
-      // Line 9: Pain relief gel
       {
         product_id: "prod_gel",
         product_name: "Diclofenac Gel 30g",
@@ -172,7 +207,6 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
         purchase_rate: 55,
         gst_percent: 12,
       },
-      // Line 10: Multivitamin syrup
       {
         product_id: "prod_multi",
         product_name: "Multivitamin Tonic 200ml",
@@ -186,14 +220,10 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
       },
     ];
 
-    // Simulate deleting Line 10 (multivitamin) and undoing it with Ctrl+Z
+    // Delete line 10, then undo with Ctrl+Z: the save must carry all ten.
     const deletedLine = lines.pop()!;
-    expect(lines.length).toBe(9);
-    // Undo:
     lines.push(deletedLine);
-    expect(lines.length).toBe(10);
 
-    // Save inward bill
     const purchaseInput: PurchaseDocumentInput = {
       supplier_id: dummySupplier.id,
       supplier_name: dummySupplier.name,
@@ -206,72 +236,97 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
       lines,
     };
 
+    stubServer();
     const result = await purchaseService.recordInwardPurchaseBill(purchaseInput);
+
     expect(result.success).toBe(true);
-    expect(result.purchaseNumber).toBeDefined();
+    expect(result.purchaseNumber).toBe("PUR/2026-27/0011");
+    expect(server).toHaveBeenCalledTimes(1);
 
-    // Verify Negative Stock Offset on Line 1:
-    // Initial was -5 units. Added 10 packs * 10 units = 100 units. New stock must be exactly 95 units!
-    const batchAmox = await sqliteStorage.findById<ProductBatch>("product_batches", existingBatchId);
-    expect(batchAmox).toBeDefined();
-    expect(batchAmox?.stock_qty).toBe(95);
+    const [, init] = server.mock.calls[0] as any[];
+    const sent = JSON.parse(String(init.body));
+    expect(sent.lines).toHaveLength(10);
+    expect(sent.lines[2]).toMatchObject({ batch_no: "PAN-B2", free_qty: 2, units_per_pack: 10 });
+    expect(sent.lines[3]).toMatchObject({ batch_no: "AZI-01", discount_percent: 5 });
+    expect(sent.lines[4]).toMatchObject({ batch_no: "CS-05", loose_qty: 4 });
+    expect(sent.lines[9]).toMatchObject({ batch_no: "MUL-77", product_name: "Multivitamin Tonic 200ml" });
 
-    const prodAmox = await productsStore.getProductById("prod_amox");
-    expect(prodAmox?.current_stock).toBe(95);
-
-    // Verify Line 3 Free Goods:
-    // 10 billed + 2 free = 12 packs * 10 units = 120 total stock units credited
-    const batchPan = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_prod_pan_PAN-B2");
-    expect(batchPan?.stock_qty).toBe(120);
-
-    // Verify Line 4 Trade Discount:
-    // 5 packs @ 100 = 500 gross. 5% disc = 25. Taxable = 475. 12% GST = 57. Total = 532.
+    // Trade discount maths stays a pure calculation on the entry screen.
     const calcAzith = purchaseService.calculateLineTotals(lines[3]);
     expect(calcAzith.discount_amount).toBe(25);
     expect(calcAzith.taxable_amount).toBe(475);
     expect(calcAzith.total_amount).toBe(532);
 
-    // Verify Supplier Ledger Credit:
-    // Supplier balance must increase by grand total
-    const updatedSup = await supplierLedgerService.getSupplierById(dummySupplier.id);
-    expect(updatedSup).toBeDefined();
-    expect(updatedSup?.outstanding_balance).toBeGreaterThan(0);
+    // No second shelf, no second ledger: the server moved the stock and the payable.
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("product_batches")).toHaveLength(0);
+    const supplier = await supplierLedgerService.getSupplierById(dummySupplier.id);
+    expect(supplier?.outstanding_balance).toBe(0);
 
-    // Verify Last Purchase Rate Cache:
-    const lastRate = await purchaseService.getLastPurchaseForItem("prod_dolo", dummySupplier.id);
-    expect(lastRate).toBeDefined();
-    expect(lastRate?.rate).toBe(22);
+    // The mirror row is the server's answer, holding its lines.
+    const mirror = await sqliteStorage.findById<any>("purchase_documents", result.purchaseId);
+    expect(mirror.purchase_number).toBe("PUR/2026-27/0011");
+    expect(mirror.server_id).toBe("811");
+    expect(mirror.lines).toHaveLength(10);
   });
 
-  it("2. Blocks duplicate vendor bill number for same supplier in financial year", async () => {
-    const docInput: PurchaseDocumentInput = {
+  it("2. a duplicate vendor bill is refused by the server, not re-filed by the till", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          message: "Supplier invoice #DUP-BILL-001 is already recorded",
+          errors: {},
+        }),
+      })) as any
+    );
+
+    await expect(
+      purchaseService.recordInwardPurchaseBill({
+        supplier_id: dummySupplier.id,
+        supplier_name: dummySupplier.name,
+        supplier_invoice_no: "DUP-BILL-001",
+        purchase_date: "2026-10-31",
+        lines: [
+          {
+            product_id: "prod_test",
+            product_name: "Test Paracetamol",
+            batch_no: "B-01",
+            expiry_date: "2028-12-31",
+            pack_qty: 5,
+            purchase_rate: 20,
+            gst_percent: 12,
+          },
+        ],
+      })
+    ).rejects.toThrow(/already recorded/);
+
+    // Nothing was filed locally when the server refused.
+    expect(await sqliteStorage.findAll("purchase_documents")).toHaveLength(0);
+  });
+
+  it("2b. the duplicate check still reads the till's own mirrors", async () => {
+    await sqliteStorage.insertRecord("purchase_documents", "pb_dup_key", {
+      id: "pb_dup_key",
+      external_id: "pb_dup_key",
+      purchase_number: "PUR/2026-27/0009",
+      module_key: "purchase",
       supplier_id: dummySupplier.id,
       supplier_name: dummySupplier.name,
       supplier_invoice_no: "DUP-BILL-001",
       purchase_date: "2026-10-31",
-      lines: [
-        {
-          product_id: "prod_test",
-          product_name: "Test Paracetamol",
-          batch_no: "B-01",
-          expiry_date: "2028-12-31",
-          pack_qty: 5,
-          purchase_rate: 20,
-          gst_percent: 12,
-        },
-      ],
-    };
+      status: "received",
+      grand_total: 560,
+      created_at: Date.now(),
+    });
 
-    await purchaseService.recordInwardPurchaseBill(docInput);
-
-    // Duplicate check must find the bill
     const dup = await purchaseService.checkDuplicateInvoice(dummySupplier.id, "DUP-BILL-001");
-    expect(dup).not.toBeNull();
     expect(dup?.supplier_invoice_no).toBe("DUP-BILL-001");
   });
 
-  it("3. Atomic Edit & Reversal: reverses old stock & ledger effects and applies revised lines cleanly", async () => {
-    // 1. Create original purchase with 10 units @ ₹50 = ₹500 + 12% = ₹560
+  it("3. an edit revises the same bill on the server and keeps its number", async () => {
     const originalInput: PurchaseDocumentInput = {
       supplier_id: dummySupplier.id,
       supplier_name: dummySupplier.name,
@@ -291,52 +346,30 @@ describe("Keyboard-First Purchase Inward Workflow & Stock/Ledger Reconciliation"
       ],
     };
 
+    stubServer({ grand_total: 560, tax_total: 60 });
     const originalResult = await purchaseService.recordInwardPurchaseBill(originalInput);
-    const originalBatch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_prod_rev_REV-B1");
-    expect(originalBatch?.stock_qty).toBe(10);
 
-    const supAfterCreate = await supplierLedgerService.getSupplierById(dummySupplier.id);
-    const balanceAfterCreate = supAfterCreate?.outstanding_balance || 0;
-    expect(balanceAfterCreate).toBe(560);
-
-    // 2. Edit bill: change quantity from 10 to 15 packs @ ₹50 = ₹750 + 12% = ₹840
-    const revisedInput: PurchaseDocumentInput = {
-      supplier_id: dummySupplier.id,
-      supplier_name: dummySupplier.name,
-      supplier_invoice_no: "REV-TEST-001",
-      purchase_date: "2026-10-31",
-      lines: [
-        {
-          product_id: "prod_rev",
-          product_name: "Revision Test Item",
-          batch_no: "REV-B1",
-          expiry_date: "2028-10-31",
-          pack_qty: 15,
-          units_per_pack: 1,
-          purchase_rate: 50,
-          gst_percent: 12,
-        },
-      ],
-    };
-
+    stubServer({ grand_total: 840, tax_total: 90, subtotal: 750 });
     const updateResult = await purchaseService.updatePurchaseBill(
       originalResult.purchaseId,
-      revisedInput,
+      {
+        ...originalInput,
+        lines: [{ ...originalInput.lines[0], pack_qty: 15 }],
+      },
       "Quantity adjusted from 10 to 15"
     );
     expect(updateResult.success).toBe(true);
 
-    // Batch stock should now be exactly 15 (10 reversed, 15 applied)
-    const revisedBatch = await sqliteStorage.findById<ProductBatch>("product_batches", "batch_prod_rev_REV-B1");
-    expect(revisedBatch?.stock_qty).toBe(15);
+    const [url, init] = server.mock.calls[0] as any[];
+    expect(String(url)).toContain(`/api/purchases/${encodeURIComponent(originalResult.purchaseId)}`);
+    expect(init.method).toBe("PUT");
+    const sent = JSON.parse(String(init.body));
+    expect(sent.items[0]).toMatchObject({ pack_qty: 15, qty: 15 });
 
-    // Supplier balance should now be exactly 840 (560 credited, 560 reversed, 840 credited)
-    const supAfterUpdate = await supplierLedgerService.getSupplierById(dummySupplier.id);
-    expect(supAfterUpdate?.outstanding_balance).toBe(840);
-
-    // Verify document record marked revised
-    const updatedDoc = await sqliteStorage.findById<PurchaseDocumentRecord>("purchase_documents", originalResult.purchaseId);
-    expect(updatedDoc?.is_revised).toBe(1);
+    // The revise never renumbers: the mirror keeps the server's number and takes its new totals.
+    const updatedDoc = await sqliteStorage.findById<any>("purchase_documents", originalResult.purchaseId);
+    expect(updatedDoc?.purchase_number).toBe("PUR/2026-27/0011");
     expect(updatedDoc?.grand_total).toBe(840);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 });

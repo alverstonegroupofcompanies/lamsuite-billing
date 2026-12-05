@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { DEFAULT_STOCK_ADJUSTMENT_POLICY, type StockAdjustmentPolicyConfig } from "../settings/companySettingsService";
@@ -57,12 +57,47 @@ async function seed(): Promise<void> {
   await productsStore.upsertBatch(batch({ id: "b2", product_id: "p2", batch_no: "D-02", stock_qty: 40 }));
 }
 
+const postedReply = (overrides: Record<string, any> = {}) => ({
+  success: true,
+  duplicate: false,
+  id: 901,
+  document_id: "adj_test_1",
+  document_number: "ADJ/2026-27/0001",
+  status: "posted",
+  requires_approval: false,
+  lines_count: 2,
+  total_qty: 9,
+  adjustments_posted: 2,
+  affected_batches: [
+    { product_id: "p1", batch_no: "B-01", stock_qty: 95, qty_delta: -5, unit_cost: 10 },
+    { product_id: "p2", batch_no: "D-02", stock_qty: 44, qty_delta: 4, unit_cost: 10 },
+  ],
+  ...overrides,
+});
+
+function stubServer(body: Record<string, any>, status = 201) {
+  const calls: Array<{ url: string; init: any }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: any, init: any) => {
+      calls.push({ url: String(url), init });
+      return { ok: status < 400, status, json: async () => body };
+    }),
+  );
+  return calls;
+}
+
 describe("Stock adjustment documents (items 27-28)", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
     await seed();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("computes physical-count deltas and keeps explicit adjustment deltas", () => {
@@ -210,6 +245,8 @@ describe("Stock adjustment documents (items 27-28)", () => {
   });
 
   it("posts one stock ledger row per line and updates batch and product stock", async () => {
+    const calls = stubServer(postedReply());
+
     const result = await postStockAdjustment(
       {
         document_id: "adj_test_1",
@@ -223,10 +260,22 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(result).toMatchObject({
       success: true,
       document_id: "adj_test_1",
+      document_number: "ADJ/2026-27/0001",
       status: "posted",
       lines_posted: 2,
       total_qty: 9,
     });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/stock/adjustments");
+    const sent = JSON.parse(calls[0].init.body);
+    expect(sent).toMatchObject({
+      document_id: "adj_test_1",
+      mode: "adjustment",
+      notes: "Cycle count",
+    });
+    expect(sent.lines).toHaveLength(2);
+    expect(sent.lines[0]).toMatchObject({ product_id: "p1", batch_no: "B-01", adjustment_qty: -5, reason: "Damaged" });
 
     const b1 = await sqliteStorage.findById<ProductBatch>("product_batches", "b1");
     const b2 = await sqliteStorage.findById<ProductBatch>("product_batches", "b2");
@@ -246,28 +295,28 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(txs.map((t) => t.event_type).sort()).toEqual(["ADJUSTMENT_IN", "ADJUSTMENT_OUT"]);
     expect(txs.reduce((sum, t) => sum + Number(t.qty_delta), 0)).toBe(-1);
 
-    const documents = await sqliteStorage.findAll<{ document_id: string; status: string; lines_json: string }>(
-      "stock_adjustment_documents"
-    );
+    const documents = await sqliteStorage.findAll<{
+      document_id: string;
+      server_id: string;
+      document_number: string;
+      status: string;
+      lines_json: string;
+    }>("stock_adjustment_documents");
     expect(documents).toHaveLength(1);
     expect(documents[0].document_id).toBe("adj_test_1");
+    expect(documents[0].server_id).toBe("901");
+    expect(documents[0].document_number).toBe("ADJ/2026-27/0001");
     expect(documents[0].status).toBe("posted");
 
     const audit = await sqliteStorage.findAll<{ event_type: string }>("security_audit_logs");
     expect(audit.some((a) => a.event_type === "STOCK_ADJUSTMENT_POSTED")).toBe(true);
 
-    const queue = await sqliteStorage.findAll<{ entity_type: string; entity_id: string; payload_json: string }>(
-      "sync_queue"
-    );
-    const events = queue.filter((q) => q.entity_type === "stock_adjustment");
-    expect(events).toHaveLength(1);
-    expect(events[0].entity_id).toBe("adj_test_1");
-    const payload = JSON.parse(events[0].payload_json);
-    expect(payload.document_id).toBe("adj_test_1");
-    expect(payload.lines).toHaveLength(2);
+    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
   });
 
   it("posts physical-count lines using counted minus system stock", async () => {
+    stubServer(postedReply());
+
     const result = await postStockAdjustment(
       {
         mode: "physical_count",
@@ -287,7 +336,19 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(txs.map((t) => Number(t.qty_delta)).sort((a, b) => a - b)).toEqual([-5, 4]);
   });
 
-  it("holds stock unchanged when the document needs approval", async () => {
+  it("holds stock unchanged when the server says the document needs approval", async () => {
+    stubServer(
+      postedReply({
+        document_id: "adj_pending_1",
+        document_number: null,
+        status: "pending_approval",
+        requires_approval: true,
+        adjustments_posted: 0,
+        affected_batches: [],
+      }),
+      200,
+    );
+
     const result = await postStockAdjustment(
       {
         document_id: "adj_pending_1",
@@ -313,6 +374,22 @@ describe("Stock adjustment documents (items 27-28)", () => {
 
     const audit = await sqliteStorage.findAll<{ event_type: string }>("security_audit_logs");
     expect(audit.some((a) => a.event_type === "STOCK_ADJUSTMENT_SUBMITTED")).toBe(true);
+  });
+
+  it("writes nothing when the server refuses the adjustment", async () => {
+    stubServer({ success: false, error: "VALIDATION_FAILED", message: "Negative stock is blocked for this store." }, 422);
+
+    await expect(
+      postStockAdjustment(
+        { document_id: "adj_refused_1", mode: "adjustment", lines: [line({ adjustment_qty: -5 })] },
+        { policy: policy() }
+      )
+    ).rejects.toThrow(/Negative stock is blocked/);
+
+    expect(await sqliteStorage.findAll("stock_adjustment_documents")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    const b1 = await sqliteStorage.findById<ProductBatch>("product_batches", "b1");
+    expect(b1?.stock_qty).toBe(100);
   });
 
   it("throws a policy error with per-line messages instead of posting partially", async () => {
