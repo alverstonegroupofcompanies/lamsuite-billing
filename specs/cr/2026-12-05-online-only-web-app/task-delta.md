@@ -140,6 +140,7 @@ Approved with defaults on 2026-12-05. Branch `cr/online-only-web`; baseline tag 
 | 2026-12-05 | T1.4 live notices (StoreNotice on `private-store.{id}`, after commit; device channel auth; context `realtime`) | `ea2aa93` | done |
 | 2026-12-05 | T1.7 search: in-stock batch count, limit 20, server budget 50 ms (SQLite p95 45.3 ms) | `f3dcd56` | done — re-measure on MySQL |
 | 2026-12-05 | T1.8 all 32 counter reports on `GET /api/till-reports/{key}` | see git log | server done (SQLite only); screens switch in T3.7 |
+| 2026-12-05 | T2.1 `lib/platform` seam (print, tokens, files, scanner, updater, window) + browser fallbacks; `platformBoundary.test.ts` and `eslint src` both read `frontend/platformLedger.json` (24 shell + 30 storage files of recorded debt, each with the task that clears it) | `dff4077` | done — adapters built, no consumer rewired yet; `npm run lint` added (eslint 9 + typescript-eslint, boundary rules only) |
 | 2026-12-05 | T0.3 MySQL concurrency gate | — | **blocked**: local Homebrew `mysqld` fails to load `libprotobuf-lite.28.2.0` (needs `brew reinstall mysql` or a CI/staging MySQL) |
 | — | T1.6 rename `sync_idempotency_keys` → `write_idempotency_keys` | — | deferred to W4 so the legacy intake keeps working through the flush window |
 
