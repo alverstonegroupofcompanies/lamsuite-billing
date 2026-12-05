@@ -225,6 +225,9 @@ final class CounterActionRegistry
         'POST coupons/redeem' => ['action' => 'loyalty.use'],
         'GET gift-cards/lookup' => ['action' => 'pos.tender'],
         'GET payments/upi-intent' => ['action' => 'pos.tender'],
+        // T3.2: asking whether an instrument's reference is already taken is part of
+        // tendering, so it answers to the same screen that tenders.
+        'GET payments/reference-usage' => ['action' => 'pos.tender'],
 
         // --- stock ----------------------------------------------------------
         'POST stock/adjustments' => ['action' => 'stock.adjust', 'qty' => true],

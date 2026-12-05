@@ -1,4 +1,5 @@
 import { apiRequest, type ApiRequestOptions } from "./transport";
+import { newCommandKey } from "./commands";
 
 /**
  * T4.1/T4.2 — holds are server records. The counter that holds a cart is the
@@ -13,6 +14,7 @@ export interface HeldBill {
   customer_name: string | null;
   items_count: number;
   grand_total: number;
+  held_at: number | null;
   cart_payload: Record<string, unknown>;
   status: string;
   recall_scope: "store" | "counter";
@@ -43,6 +45,7 @@ function fromWire(row: Record<string, unknown>): HeldBill {
     customer_name: (row.customer_name as string | undefined) ?? null,
     items_count: Number(row.items_count ?? 0),
     grand_total: Number(row.grand_total ?? 0),
+    held_at: row.held_at === null || row.held_at === undefined ? null : Number(row.held_at),
     cart_payload: (row.cart_payload as Record<string, unknown> | undefined) ?? {},
     status: String(row.status ?? "held"),
     recall_scope: (row.recall_scope as "store" | "counter" | undefined) ?? "store",
@@ -72,7 +75,7 @@ export async function holdBill(
     method: "POST",
     path: "/api/held-bills",
     body: request,
-    idempotencyKey: deps.key,
+    idempotencyKey: deps.key ?? newCommandKey(),
     fetchFn: deps.fetchFn,
     identity: deps.identity,
     timeoutMs: deps.timeoutMs,
@@ -86,10 +89,14 @@ export async function holdBill(
  * a 409 already-claimed race surfaces as a `ServerRefusal`; the screen explains
  * it and the cart stays where it is.
  */
-export async function claimHeldBill(id: string, deps: HeldBillDeps = {}): Promise<HeldBill> {
+export async function claimHeldBill(
+  id: string,
+  deps: HeldBillDeps & { key?: string } = {},
+): Promise<HeldBill> {
   const response = await apiRequest<Record<string, unknown>>({
     method: "POST",
     path: `/api/held-bills/${encodeURIComponent(id)}/claim`,
+    idempotencyKey: deps.key ?? newCommandKey(),
     fetchFn: deps.fetchFn,
     identity: deps.identity,
     timeoutMs: deps.timeoutMs,
@@ -98,10 +105,14 @@ export async function claimHeldBill(id: string, deps: HeldBillDeps = {}): Promis
   return fromWire((response.body?.held_bill as Record<string, unknown> | undefined) ?? {});
 }
 
-export async function releaseHeldBill(id: string, deps: HeldBillDeps = {}): Promise<void> {
+export async function releaseHeldBill(
+  id: string,
+  deps: HeldBillDeps & { key?: string } = {},
+): Promise<void> {
   await apiRequest({
     method: "DELETE",
     path: `/api/held-bills/${encodeURIComponent(id)}`,
+    idempotencyKey: deps.key ?? newCommandKey(),
     fetchFn: deps.fetchFn,
     identity: deps.identity,
     timeoutMs: deps.timeoutMs,

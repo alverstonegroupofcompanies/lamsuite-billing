@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { onlineTransactionService, type OnlineInvoicePayload } from "./onlineTransactionService";
 import { counterSequenceService } from "../auth/counterSequenceService";
-import { distributedHeldBillService } from "../billing/distributedHeldBillService";
 import { documentLockService } from "../billing/documentLockService";
 
 describe("LamSuite Billing Online-First Architecture & Resilient Offline Fallback", () => {
@@ -13,7 +12,6 @@ describe("LamSuite Billing Online-First Architecture & Resilient Offline Fallbac
     await sqliteStorage.clearTable("invoices");
     await sqliteStorage.clearTable("invoice_items");
     await sqliteStorage.clearTable("stock_transactions");
-    await sqliteStorage.clearTable("distributed_held_bills");
     await sqliteStorage.clearTable("document_locks");
 
     onlineTransactionService.setBaseUrl("http://localhost:8000");

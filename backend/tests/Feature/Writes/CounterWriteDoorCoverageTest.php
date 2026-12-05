@@ -56,14 +56,12 @@ class CounterWriteDoorCoverageTest extends TestCase
      */
     private const KEY_AFTER_TILL_REWRITE = [
         'DELETE drafts/{id}', 'PUT drafts/{id}',
-        'DELETE held-bills/{id}', 'POST held-bills', 'POST held-bills/{id}/claim',
         'DELETE till/staff/{id}', 'POST till/staff', 'PUT till/staff/{id}',
         'POST till/staff/{id}/reset-pin', 'POST till/staff/{id}/unlock',
         'POST approvals/grant',
         'POST coupons/redeem', 'POST loyalty/earn', 'POST loyalty/redeem',
         'POST data-exchange/commit',
         'POST settings', 'PUT settings', 'PUT store',
-        'POST stores/day-close',
         'POST whatsapp/send-invoice',
         'POST till/migrations/bundle', 'POST till/migrations/precheck', 'POST till/migrations/start',
         'POST till/migrations/{uuid}/reconcile', 'POST till/migrations/{uuid}/rollback',

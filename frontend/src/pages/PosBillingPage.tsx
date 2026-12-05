@@ -114,7 +114,14 @@ import {
   type InvoiceChargeDraft,
 } from "../lib/billing/invoiceCharges";
 import { saveParty, masterWriteKey } from "../lib/data/serverMasters";
+import { newCommandKey } from "../lib/data/commands";
 import { readInvoiceCharges } from "../lib/data/serverInvoice";
+import {
+  claimHeldBill,
+  holdBill as holdBillOnServer,
+  listHeldBills as fetchHeldBills,
+  type HeldBill,
+} from "../lib/data/serverHeldBills";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
@@ -468,7 +475,7 @@ export const PosBillingPage: React.FC = () => {
   const [isRecallModalOpen, setIsRecallModalOpen] = useState(false);
   const [recallIndex, setRecallIndex] = useState(0);
   const recallListRef = useRef<HTMLDivElement>(null);
-  const [heldBillsCount, setHeldBillsCount] = useState(billingTenderService.listHeldBills().length);
+  const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
   interface NotificationAction {
     label: string;
     icon?: "open" | "folder";
@@ -1035,7 +1042,6 @@ export const PosBillingPage: React.FC = () => {
     setLines(posCartService.getLines());
     setTotals(posCartService.getTotals());
     setSalesChargeRows(posCartService.getChargeDrafts());
-    setHeldBillsCount(billingTenderService.listHeldBills().length);
   };
 
   const handleSaveLineConversion = async (
@@ -2138,7 +2144,7 @@ export const PosBillingPage: React.FC = () => {
       return true;
     },
     recallBill: () => {
-      setIsRecallModalOpen(true);
+      openRecallModal();
       return true;
     },
     checkout: () => {
@@ -3060,7 +3066,25 @@ export const PosBillingPage: React.FC = () => {
     refreshCartState();
   };
 
-  const handleHoldBill = () => {
+  /** The carts waiting at this store, as the server holds them. */
+  const refreshHeldBills = async () => {
+    try {
+      setHeldBills(await fetchHeldBills());
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "Held bills could not be read.", "error");
+    }
+  };
+
+  const openRecallModal = () => {
+    setIsRecallModalOpen(true);
+    void refreshHeldBills();
+  };
+
+  useEffect(() => {
+    void refreshHeldBills();
+  }, []);
+
+  const handleHoldBill = async () => {
     if (addLineMode === "after_enter" && draftLine) {
       commitEntryRow();
     }
@@ -3070,29 +3094,45 @@ export const PosBillingPage: React.FC = () => {
       return;
     }
 
-    const holdRef = billingTenderService.holdBill(
-      {
-        lines: currentLines,
-        customerPhone,
-        customerGstin,
-        selectedCustomer,
-        sourceQuotation,
-        chargeDrafts: posCartService.getChargeDrafts(),
-      },
-      currentLines.length,
-      totals.grand_total,
-      customerName
-    );
+    try {
+      const held = await holdBillOnServer(
+        {
+          customer_name: customerName || "Walk-in Customer",
+          items_count: currentLines.length,
+          grand_total: totals.grand_total,
+          cart_payload: {
+            lines: currentLines,
+            customerPhone,
+            customerGstin,
+            selectedCustomer,
+            sourceQuotation,
+            chargeDrafts: posCartService.getChargeDrafts(),
+          },
+        },
+        { key: newCommandKey() }
+      );
+      setHeldBills((rows) => [held, ...rows.filter((row) => row.id !== held.id)]);
+    } catch (err) {
+      showNotification(
+        err instanceof Error ? err.message : "This cart could not be put on hold.",
+        "error"
+      );
+      return;
+    }
 
     posCartService.clearCart();
     refreshCartState();
-    showNotification(`Bill held successfully (${holdRef})`);
+    showNotification("Bill placed on hold for any counter at this store.");
   };
 
-  const handleRecallBill = (holdId: string) => {
-    const recalled = billingTenderService.recallBill(holdId);
-    if (!recalled) {
-      showNotification("Failed to recall held bill", "error");
+  const handleRecallBill = async (holdId: string) => {
+    let recalled: HeldBill;
+    try {
+      recalled = await claimHeldBill(holdId);
+    } catch (err) {
+      // Another counter won the hold, or it was held privately: this cart stays put.
+      showNotification(err instanceof Error ? err.message : "This bill could not be recalled.", "error");
+      void refreshHeldBills();
       return;
     }
 
@@ -3135,6 +3175,7 @@ export const PosBillingPage: React.FC = () => {
 
     setIsRecallModalOpen(false);
     refreshCartState();
+    setHeldBills((rows) => rows.filter((row) => row.id !== holdId));
     showNotification(`Recalled bill for ${recalledName}`);
   };
 
@@ -4149,14 +4190,14 @@ export const PosBillingPage: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setIsRecallModalOpen(true)}
+            onClick={openRecallModal}
             className="relative flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent-soft)] border border-[var(--color-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:opacity-90 cursor-pointer"
           >
             <PlayCircle className="h-3.5 w-3.5" />
             <span>Recall ({shortcutLabel("recallBill", "pos")})</span>
-            {heldBillsCount > 0 && (
+            {heldBills.length > 0 && (
               <span className="ml-1 rounded-full bg-[var(--color-accent)] px-1.5 py-0.2 text-[10px] font-bold font-mono text-white">
-                {heldBillsCount}
+                {heldBills.length}
               </span>
             )}
           </button>
@@ -4794,7 +4835,7 @@ export const PosBillingPage: React.FC = () => {
           onFocusSearch={handleFocusSearch}
           onCheckout={openTenderModal}
           onHold={handleHoldBill}
-          onRecall={() => setIsRecallModalOpen(true)}
+          onRecall={openRecallModal}
           onNewBill={cancelEditingMode}
           onColumnsConfig={() => setIsColumnsModalOpen(true)}
         />
@@ -5853,7 +5894,6 @@ export const PosBillingPage: React.FC = () => {
             </button>
           </div>
           {(() => {
-            const heldBills = billingTenderService.listHeldBills();
             return (
               <div
                 ref={recallListRef}
@@ -5900,7 +5940,7 @@ export const PosBillingPage: React.FC = () => {
                       <div>
                         <p className="font-semibold text-text-main">{b.customer_name}</p>
                         <p className="text-[11px] text-text-muted">
-                          {b.items_count} items | Held: {new Date(b.held_at).toLocaleTimeString()}
+                          {b.items_count} items | Held: {b.held_at ? new Date(b.held_at).toLocaleTimeString() : "—"}
                         </p>
                       </div>
                       <span className="rounded-btn bg-accent-soft px-2.5 py-1 text-[11px] font-bold text-accent">

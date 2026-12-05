@@ -3,7 +3,7 @@ import { sqliteStorage } from "../db/sqliteStorage";
 import { counterSequenceService } from "../auth/counterSequenceService";
 import { multiCounterStockService } from "../stock/multiCounterStockService";
 import { documentLockService } from "./documentLockService";
-import { distributedHeldBillService } from "./distributedHeldBillService";
+import { claimHeldBill } from "../data/serverHeldBills";
 import { cashShiftService } from "./cashShiftService";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 
@@ -13,7 +13,6 @@ describe("Multi-Counter Concurrent Billing & Synchronization Simulation", () => 
     await sqliteStorage.clearTable("counter_sequences");
     await sqliteStorage.clearTable("stock_transactions");
     await sqliteStorage.clearTable("document_locks");
-    await sqliteStorage.clearTable("distributed_held_bills");
     await sqliteStorage.clearTable("cash_shifts");
     await sqliteStorage.clearTable("store_day_closes");
   });
@@ -211,28 +210,46 @@ describe("Multi-Counter Concurrent Billing & Synchronization Simulation", () => 
   });
 
   it("handles race conditions when recalling the same held bill on two counters", async () => {
-    // Hold bill from Counter 01
-    const holdId = await distributedHeldBillService.holdBill(
-      "cntr_01",
-      "Counter 01",
-      "Ananya Nair",
-      { customer: "Walk-in", items: [{ name: "Dolo 650", qty: 2 }] },
-      1,
-      70,
-      "Walk-in Customer"
-    );
+    // The hold is a server record and the claim is one guarded update, so a
+    // counter that races in after the winner is told plainly and gets no cart.
+    let status = "held";
+    let holder = "";
 
-    expect(holdId).toBeDefined();
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const claimed = status !== "held";
+      if (!claimed) {
+        status = "claimed";
+        holder = "C01";
+      }
 
-    // Counter 01 recalls the bill -> succeeds
-    const claim1 = await distributedHeldBillService.claimHeldBill(holdId, "cntr_01");
-    expect(claim1.success).toBe(true);
-    expect(claim1.bill?.status).toBe("claimed");
+      return new Response(
+        JSON.stringify(
+          claimed
+            ? { success: false, message: `This bill has already been claimed by counter ${holder}.` }
+            : {
+                success: true,
+                held_bill: {
+                  id: "hold_1",
+                  status: "claimed",
+                  claimed_by_counter_id: holder,
+                  customer_name: "Walk-in Customer",
+                  items_count: 1,
+                  grand_total: 70,
+                  cart_payload: { lines: [] },
+                },
+              }
+        ),
+        { status: claimed ? 409 : 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
 
-    // Counter 02 attempts to recall the exact same bill -> fails with clear race conflict message
-    const claim2 = await distributedHeldBillService.claimHeldBill(holdId, "cntr_02");
-    expect(claim2.success).toBe(false);
-    expect(claim2.error).toContain("already been recalled");
+    const identity = { headers: { "X-Device-Token": "device-multi-counter" } };
+    const first = await claimHeldBill("hold_1", { fetchFn, identity });
+    expect(first).toMatchObject({ status: "claimed", claimed_by_counter_id: "C01" });
+
+    await expect(claimHeldBill("hold_1", { fetchFn, identity })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   /**

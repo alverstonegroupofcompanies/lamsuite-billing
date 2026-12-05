@@ -1,5 +1,15 @@
-import { sqliteStorage } from "../db/sqliteStorage";
+import { readPaymentReferenceUsage, type PaymentReferenceUsage } from "../data/serverTender";
+import { TransportError } from "../data/transport";
 import type { PaymentSettingsConfig, PaymentModeConfig } from "../settings/companySettingsService";
+
+/**
+ * T3.2 — the till's tender maths and the rules a settlement must satisfy.
+ *
+ * What a reference is worth is the store's fact, not this machine's: whether a
+ * cheque or UTR is already in the book is asked of the server, which sees every
+ * counter's takings. The bill itself, its tender lines and any hold are filed by
+ * that server, never written down here.
+ */
 
 export interface PaymentTenderLine {
   id?: string;
@@ -48,16 +58,6 @@ export interface InvoicePaymentRecord {
   updated_at: number;
 }
 
-export interface HeldBill {
-  id: string;
-  sequence: number;
-  customer_name?: string;
-  items_count: number;
-  grand_total: number;
-  held_at: number;
-  cart_payload: Record<string, unknown>;
-}
-
 export interface TenderCalculationResult {
   totalPaid: number;
   totalTendered: number;
@@ -94,6 +94,10 @@ export interface SettledTenders {
   hasNonCashOverpayment: boolean;
 }
 
+export interface TenderValidationDeps {
+  referenceUsage?: (reference: string) => Promise<PaymentReferenceUsage>;
+}
+
 const money = (value: unknown): number =>
   Math.round(((Number(value) || 0) + Number.EPSILON) * 100) / 100;
 
@@ -104,10 +108,7 @@ const isCashMode = (mode: string): boolean => modeKey(mode) === "CASH";
 const isCreditMode = (mode: string): boolean =>
   modeKey(mode) === "CREDIT" || modeKey(mode) === "UDHARI";
 
-let holdCounter = 0;
-
 export class BillingTenderService {
-  private heldBills = new Map<string, HeldBill>();
 
   /**
    * Precise tender calculation adhering to Indian Retail & Cash Drawer Rules:
@@ -347,8 +348,26 @@ export class BillingTenderService {
     return tenders;
   }
 
+  /** The store's answer about one reference, or null when the store is unreachable. */
+  private async referenceUsage(
+    reference: string,
+    deps: TenderValidationDeps
+  ): Promise<PaymentReferenceUsage | null> {
+    try {
+      return await (deps.referenceUsage ?? ((ref) => readPaymentReferenceUsage(ref))) (reference);
+    } catch (error) {
+      if (error instanceof TransportError) return null;
+      throw error;
+    }
+  }
+
   /**
    * Validate payment lines before final checkout.
+   *
+   * `deps.referenceUsage` stands in for the store's answer about a reference, so
+   * a test can hand it a bill taken in at another counter. When the store cannot
+   * be reached the settlement still validates: the pre-check only warns early,
+   * and the server itself refuses a reused reference when the bill is filed.
    */
   async validatePaymentLines(
     grandTotal: number,
@@ -360,7 +379,8 @@ export class BillingTenderService {
       current_balance?: number;
       outstanding_balance?: number;
     } | null,
-    settings?: PaymentSettingsConfig
+    settings?: PaymentSettingsConfig,
+    deps: TenderValidationDeps = {}
   ): Promise<{
     valid: boolean;
     error?: string;
@@ -488,14 +508,12 @@ export class BillingTenderService {
               }
             }
 
-            // Duplicate check
+            // Duplicate check — the store's book, not this till's copy of it.
             if (cfg.duplicateCheck && cfg.duplicateCheck !== "off") {
-              const allExistingPayments = await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => []);
-              const dup = allExistingPayments.find(
-                (ep) => ep.reference_no && ep.reference_no.trim() === ref && ep.status !== "refunded"
-              );
-              if (dup) {
-                const dupMsg = `Duplicate reference '${ref}' was already used on invoice payment #${dup.invoice_id}.`;
+              const usage = await this.referenceUsage(ref, deps);
+              const taken = usage?.used_by[0];
+              if (usage?.used && taken) {
+                const dupMsg = `Reference '${ref}' was already taken in on ${taken.invoice_number} (${taken.status}).`;
                 if (cfg.duplicateCheck === "block") {
                   return { valid: false, error: dupMsg, focusIndex: i, focusField: "reference_no" };
                 } else if (cfg.duplicateCheck === "warn") {
@@ -509,92 +527,6 @@ export class BillingTenderService {
     }
 
     return { valid: true, warning };
-  }
-
-  /**
-   * Migrate existing legacy invoices into separate invoice_payments records.
-   * Preserves historical totals to the paisa and sets derived payment_status.
-   */
-  async migrateLegacyInvoices(): Promise<{ migratedCount: number }> {
-    const allInvoices = await sqliteStorage.findAll<any>("invoices").catch(() => []);
-    const existingPayments = await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => []);
-
-    const existingPaymentInvoiceIds = new Set(existingPayments.map((p) => p.invoice_id));
-    let migratedCount = 0;
-
-    for (const inv of allInvoices) {
-      if (!existingPaymentInvoiceIds.has(inv.id)) {
-        const grandTotal = Number(inv.grand_total) || 0;
-        const paidAmount = inv.paid_amount !== undefined && inv.paid_amount !== null ? Number(inv.paid_amount) : grandTotal;
-        const mode = inv.payment_mode || "Cash";
-
-        let status: "paid" | "partially_paid" | "unpaid" = "paid";
-        if (paidAmount <= 0.001) {
-          status = "unpaid";
-        } else if (paidAmount < grandTotal - 0.01) {
-          status = "partially_paid";
-        }
-
-        // Update invoice payment_status
-        await sqliteStorage.insertRecord("invoices", inv.id, {
-          ...inv,
-          payment_status: status,
-        });
-
-        if (paidAmount > 0) {
-          const paymentId = `mig_pay_${inv.id}_${Date.now()}`;
-          const paymentRec: InvoicePaymentRecord = {
-            id: paymentId,
-            invoice_id: inv.id,
-            payment_mode: mode,
-            amount: paidAmount,
-            status: "received",
-            notes: "Migrated from legacy single-mode invoice record",
-            received_by: "Migration Engine",
-            created_at: inv.created_at || Date.now(),
-            updated_at: inv.updated_at || Date.now(),
-          };
-          await sqliteStorage.insertRecord("invoice_payments", paymentId, paymentRec as unknown as Record<string, unknown>);
-          migratedCount++;
-        }
-      }
-    }
-
-    return { migratedCount };
-  }
-
-  // --- Held Bills Feature ---
-  holdBill(cartPayload: Record<string, unknown>, itemsCount: number, grandTotal: number, customerName?: string): string {
-    holdCounter += 1;
-    const holdId = `hold_${Date.now()}_${holdCounter}_${Math.random().toString(16).slice(2, 6)}`;
-    const heldBill: HeldBill = {
-      id: holdId,
-      sequence: holdCounter,
-      customer_name: customerName || "Walk-in Customer",
-      items_count: itemsCount,
-      grand_total: grandTotal,
-      held_at: Date.now(),
-      cart_payload: { ...cartPayload },
-    };
-    this.heldBills.set(holdId, heldBill);
-    return holdId;
-  }
-
-  listHeldBills(): HeldBill[] {
-    return Array.from(this.heldBills.values()).sort((a, b) => b.sequence - a.sequence);
-  }
-
-  recallBill(holdId: string): HeldBill | null {
-    const bill = this.heldBills.get(holdId);
-    if (bill) {
-      this.heldBills.delete(holdId);
-      return bill;
-    }
-    return null;
-  }
-
-  clearHeldBills(): void {
-    this.heldBills.clear();
   }
 }
 

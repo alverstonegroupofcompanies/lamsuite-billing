@@ -1,6 +1,6 @@
 import { sqliteStorage } from "../db/sqliteStorage";
 import { companySettingsService } from "../settings/companySettingsService";
-import { billingTenderService } from "../billing/billingTenderService";
+import { listHeldBills as listServerHeldBills } from "../data/serverHeldBills";
 import { dedupeDocuments } from "../billing/documentIdentity";
 import {
   DEFAULT_STORE_TIMEZONE,
@@ -75,7 +75,8 @@ export interface DashboardMetricsResult {
     totalTaxAccrued: number;
   };
   recentDocuments: RecentDocumentItem[];
-  heldBillsCount: number;
+  /** Carts the store holds; null when the store could not be asked. */
+  heldBillsCount: number | null;
   syncStatus: {
     isOnline: boolean;
     lastSyncedText: string;
@@ -322,8 +323,13 @@ export class DashboardMetricsService {
       };
     });
 
-    // 6. Held bills count
-    const heldBillsCount = billingTenderService.listHeldBills().length;
+    // 6. Held bills count — the store's holds, which no longer live on this machine.
+    let heldBillsCount: number | null = null;
+    try {
+      heldBillsCount = (await listServerHeldBills()).length;
+    } catch {
+      // No answer from the store: the card shows nothing rather than a guessed zero.
+    }
 
     // 7. The link to the store server. ONL-004 / T5.0: nothing queues on this
     // machine, so the card only says how fresh its copy of the book is.

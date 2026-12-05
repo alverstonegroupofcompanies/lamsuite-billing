@@ -1,10 +1,22 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { billingTenderService, type PaymentTenderLine } from "./billingTenderService";
+import { TransportError } from "../data/transport";
 import type { PaymentSettingsConfig } from "../settings/companySettingsService";
 
-describe("Billing Tender & Held Bills (POS-005, POS-006, Split Payments)", () => {
+describe("Billing Tender (POS-005, POS-006, Split Payments)", () => {
+  // Nothing in this module may reach a machine or a network of its own; a test
+  // that wants the store's answer injects it as `referenceUsage`.
   beforeEach(() => {
-    billingTenderService.clearHeldBills();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      })
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe("Split Tender Payments & Live Totals", () => {
@@ -322,22 +334,98 @@ describe("Billing Tender & Held Bills (POS-005, POS-006, Split Payments)", () =>
     });
   });
 
-  describe("Hold & Recall Bills", () => {
-    it("holds multiple draft bills and recalls them successfully", () => {
-      const holdId1 = billingTenderService.holdBill({ items: ["prod_1"] }, 1, 150, "Customer A");
-      const holdId2 = billingTenderService.holdBill({ items: ["prod_2", "prod_3"] }, 2, 450, "Customer B");
+  /**
+   * T3.2: a reference is checked against the store's book, not the bills sitting on
+   * this machine, and a cart held at this counter is the server's record (see
+   * `lib/data/serverHeldBills`), so this module keeps no list of its own.
+   */
+  describe("Tender references come from the store", () => {
+    const chequeSettings: PaymentSettingsConfig = {
+      enableDynamicUpiQr: false,
+      enableQuickDenominations: true,
+      creditPolicy: "block",
+      modes: [
+        {
+          id: "cheque",
+          name: "Cheque",
+          enabled: true,
+          referenceRequirement: "required",
+          referenceLabel: "Cheque no.",
+          duplicateCheck: "block",
+        },
+      ],
+    };
 
-      const heldList = billingTenderService.listHeldBills();
-      expect(heldList.length).toBe(2);
-      expect(heldList[0].id).toBe(holdId2); // Most recent first
+    const warnSettings: PaymentSettingsConfig = {
+      ...chequeSettings,
+      modes: [{ ...chequeSettings.modes[0], duplicateCheck: "warn" }],
+    };
 
-      // Recall Customer A
-      const recalled = billingTenderService.recallBill(holdId1);
-      expect(recalled?.customer_name).toBe("Customer A");
-      expect(recalled?.grand_total).toBe(150);
+    const chequeTender: PaymentTenderLine[] = [{ mode: "Cheque", amount: 500, reference_no: "CHQ-90091" }];
 
-      // Remaining held bills
-      expect(billingTenderService.listHeldBills().length).toBe(1);
+    it("refuses a reference the store already took in", async () => {
+      const asked: string[] = [];
+      const res = await billingTenderService.validatePaymentLines(500, chequeTender, null, chequeSettings, {
+        referenceUsage: async (reference) => {
+          asked.push(reference);
+          return {
+            used: true,
+            used_by: [
+              {
+                reference_no: reference,
+                status: "received",
+                invoice_number: "INV/2627/000012",
+                invoice_date: "2026-12-05",
+                amount: 500,
+              },
+            ],
+          };
+        },
+      });
+
+      expect(asked).toEqual(["CHQ-90091"]);
+      expect(res.valid).toBe(false);
+      expect(res.error).toContain("INV/2627/000012");
+      expect(res.focusField).toBe("reference_no");
+    });
+
+    it("warns but settles when the policy only warns", async () => {
+      const res = await billingTenderService.validatePaymentLines(500, chequeTender, null, warnSettings, {
+        referenceUsage: async () => ({
+          used: true,
+          used_by: [
+            {
+              reference_no: "CHQ-90091",
+              status: "cleared",
+              invoice_number: "INV/2627/000009",
+              invoice_date: "2026-12-04",
+              amount: 500,
+            },
+          ],
+        }),
+      });
+
+      expect(res.valid).toBe(true);
+      expect(res.warning).toContain("INV/2627/000009");
+    });
+
+    it("settles on its own rules when the store cannot be reached", async () => {
+      const res = await billingTenderService.validatePaymentLines(500, chequeTender, null, chequeSettings, {
+        referenceUsage: async () => {
+          throw new TransportError("The server could not be reached.");
+        },
+      });
+
+      expect(res).toEqual({ valid: true, warning: undefined });
+    });
+
+    it("keeps no list of held carts of its own", async () => {
+      const mod = await import("./billingTenderService");
+      const service = mod.billingTenderService as unknown as Record<string, unknown>;
+
+      for (const name of ["holdBill", "listHeldBills", "recallBill", "clearHeldBills", "migrateLegacyInvoices"]) {
+        expect(service[name]).toBeUndefined();
+      }
     });
   });
 

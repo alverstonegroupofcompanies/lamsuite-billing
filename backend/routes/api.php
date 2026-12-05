@@ -35,6 +35,7 @@ use App\Http\Controllers\Api\AdminPortalController;
 use App\Http\Controllers\Api\AdminPurchaseChargeController;
 use App\Http\Controllers\Api\PortalController;
 use App\Http\Controllers\Api\PaymentIntentController;
+use App\Http\Controllers\Api\PaymentReferenceController;
 use App\Http\Controllers\Api\AdminAuditController;
 use App\Http\Controllers\Api\AdminNotificationController;
 use App\Http\Controllers\Api\StoreController;
@@ -264,11 +265,16 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::get('/whatsapp/sessions', [WhatsAppController::class, 'sessions']);
     Route::get('/whatsapp/config', [WhatsAppController::class, 'getConfig']);
 
-    // Distributed Live Held Bills across all counters
+    // Distributed Live Held Bills across all counters. R3: a hold, a claim and a
+    // drop are writes, so each carries the till's command id — a cashier who
+    // pressed Hold twice gets one cart, not two.
     Route::get('/held-bills', [HeldBillController::class, 'index']);
-    Route::post('/held-bills', [HeldBillController::class, 'store'])->middleware('billing.allowed');
-    Route::post('/held-bills/{id}/claim', [HeldBillController::class, 'claim'])->middleware('billing.allowed');
-    Route::delete('/held-bills/{id}', [HeldBillController::class, 'destroy'])->middleware('billing.allowed');
+    Route::post('/held-bills', [HeldBillController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/held-bills/{id}/claim', [HeldBillController::class, 'claim'])->middleware(['billing.allowed', 'idempotency']);
+    Route::delete('/held-bills/{id}', [HeldBillController::class, 'destroy'])->middleware(['billing.allowed', 'idempotency']);
+
+    // T3.2: whether an instrument's reference was already taken in is the store's fact.
+    Route::get('/payments/reference-usage', [PaymentReferenceController::class, 'usage']);
 
     // Sibling branches for the till's store switcher and transfers (was public: listed every store's GSTIN, phone, licences).
     Route::get('/branches', [AuthController::class, 'branches']);
@@ -276,7 +282,7 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     // Counters of this store the till's switcher lists. The series lease that used
     // to hang off this group is retired with the offline counter (ONL-001).
     Route::get('/counters', [CounterController::class, 'index']);
-    Route::post('/stores/day-close', [CounterController::class, 'closeStoreDay'])->middleware('billing.allowed');
+    Route::post('/stores/day-close', [CounterController::class, 'closeStoreDay'])->middleware(['billing.allowed', 'idempotency']);
 
     Route::get('/inventory/negative-stock-report', [SyncController::class, 'getNegativeStockReport']);
 });
