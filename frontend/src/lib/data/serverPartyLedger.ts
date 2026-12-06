@@ -26,10 +26,24 @@ export interface PartyLedgerRow {
   runningBalance: number;
 }
 
+/** The account header the store sends beside its rows — the party as this store keeps it. */
+export interface PartyLedgerParty {
+  id: number | null;
+  external_id: string | null;
+  name: string;
+  type: string;
+  phone: string | null;
+  gstin: string | null;
+  opening_balance: number;
+  current_balance: number;
+  credit_period_days: number | null;
+}
+
 export interface PartyLedgerStatement {
   openingBalance: number;
   closingBalance: number;
   rows: PartyLedgerRow[];
+  party: PartyLedgerParty | null;
 }
 
 const money = (value: unknown): number => Math.round((Number(value) || 0) * 100) / 100;
@@ -52,6 +66,7 @@ export async function readPartyLedger(
 
   const body = response.body ?? {};
   const rows = Array.isArray(body.rows) ? (body.rows as Record<string, unknown>[]) : [];
+  const named = body.party && typeof body.party === "object" ? (body.party as Record<string, unknown>) : null;
 
   return {
     openingBalance: money(body.opening_balance),
@@ -64,5 +79,22 @@ export async function readPartyLedger(
       credit: money(row.credit),
       runningBalance: money(row.running_balance),
     })),
+    party: named
+      ? {
+          id: named.id === undefined || named.id === null ? null : Number(named.id),
+          external_id:
+            named.external_id === undefined || named.external_id === null ? null : String(named.external_id),
+          name: String(named.name ?? ""),
+          type: String(named.type ?? ""),
+          phone: named.phone === undefined || named.phone === null ? null : String(named.phone),
+          gstin: named.gstin === undefined || named.gstin === null ? null : String(named.gstin),
+          opening_balance: money(named.opening_balance),
+          current_balance: money(named.current_balance),
+          credit_period_days:
+            named.credit_period_days === undefined || named.credit_period_days === null
+              ? null
+              : Number(named.credit_period_days),
+        }
+      : null,
   };
 }

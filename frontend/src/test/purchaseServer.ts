@@ -10,7 +10,11 @@ import { vi } from "vitest";
  * second time, a revision that cannot touch a cancelled bill, the last inward price of a
  * product read off the store's own book, a debit note that finds the store's bill, takes the
  * supplier and the rate from that bill rather than from the note and draws its own `DN/…` number,
- * and an order book the store numbers from its own `PO-…`/`PRQ-…` series.
+ * and an order book the store numbers from its own `PO-…`/`PRQ-…` series. Because a supplier's
+ * account is only ever read alongside those bills, the party doors come with them: the directory of
+ * `parties` rows the test names, a party the store authors and answers with its own id, and the
+ * statement `PartyStatementService` runs off those bills and the store's `supplier_payments` — so a
+ * payment the till files shows on the ledger the next read returns.
  *
  * Every call is recorded, because what a purchase test usually has to prove is not that a figure
  * appeared but that the till *asked the store* for it — and that a write carried an idempotency key.
@@ -31,8 +35,15 @@ export interface PurchaseServerOptions {
   purchases?: PurchaseRow[];
   /** The store's product rows, so a till key resolves the way `resolveLineProducts` does. */
   products?: PurchaseRow[];
-  /** The store's supplier rows, for the same reason. */
+  /**
+   * The store's supplier rows, for the same reason. A row that names no `type` is a supplier: this
+   * fake answers purchase doors, and the directory is served from the same rows.
+   */
   parties?: PurchaseRow[];
+  /** The store's `supplier_payments` rows, which the statement and the ageing read beside the bills. */
+  supplierPayments?: PurchaseRow[];
+  /** The prefix the store's own series draws supplier payments under. */
+  paySeries?: string;
   /** The prefix the store's own series draws inward numbers under. */
   series?: string;
   /** The prefix the store's own series draws debit notes under. */
@@ -55,6 +66,9 @@ export interface PurchaseServer {
   calls: RecordedCall[];
   /** The store's inward book as it now stands, newest filed first. */
   purchases: PurchaseRow[];
+  /** The store's party directory, and the payments it holds against it. */
+  parties: PurchaseRow[];
+  payments: PurchaseRow[];
   find(ref: string | number): PurchaseRow | undefined;
   /** The store filed a bill for the till's payload, exactly as the door would answer it. */
   add(row: PurchaseRow): PurchaseRow;
@@ -149,6 +163,106 @@ function resolveParty(parties: PurchaseRow[], key: string): PurchaseRow | undefi
   return parties.find((row) => String(row.external_id ?? "") === key);
 }
 
+/** A directory row as the store keeps it. A purchase fixture that names no kind is a supplier. */
+function partyRow(row: PurchaseRow): PurchaseRow {
+  return { type: "supplier", is_active: true, opening_balance: 0, current_balance: 0, ...row };
+}
+
+/** One `supplier_payments` row, with the allocations the store applied to it. */
+function paymentRow(row: PurchaseRow): PurchaseRow {
+  return {
+    supplier_id: 4,
+    amount: 0,
+    payment_mode: "Cash",
+    payment_date: "2026-11-20",
+    ...row,
+    allocations: Array.isArray(row.allocations) ? (row.allocations as PurchaseRow[]) : [],
+  };
+}
+
+/**
+ * `PartyStatementService::statement` for a supplier — the store's own book, not one the till builds.
+ * Live bills credit, receipts and debit notes debit, and every running balance carries the balance
+ * the party was opened with. A bill's "paid at purchase" is only what no filed payment explains, so a
+ * payment is never counted twice.
+ */
+function supplierStatement(party: PurchaseRow, bills: PurchaseRow[], payments: PurchaseRow[]): PurchaseRow[] {
+  const entries: { date: string; order: number; id: number; type: string; doc: string; debit: number; credit: number }[] = [];
+
+  const allocatedTo = (billId: unknown): number =>
+    round2(
+      payments.reduce(
+        (sum, p) =>
+          sum +
+          (p.allocations as PurchaseRow[])
+            .filter((line) => String(line.purchase_id ?? line.document_id ?? "") === String(billId))
+            .reduce((total, line) => total + money(line.amount), 0),
+        0
+      )
+    );
+
+  for (const bill of bills) {
+    // The statement's book is `ReportSql::livePurchases`: every module but an order, no cancelled bill.
+    if (ORDER_KEYS.includes(String(bill.module_key ?? ""))) continue;
+    if (String(bill.status) === "cancelled") continue;
+    if (String(bill.supplier_id ?? "") !== String(party.id)) continue;
+
+    const date = String(bill.invoice_date ?? "").slice(0, 10);
+    const number = String(bill.document_number ?? bill.invoice_number ?? "");
+    const grand = round2(money(bill.grand_total));
+    const isReturn = RETURN_KEYS.includes(String(bill.module_key ?? "purchase"));
+
+    entries.push(
+      isReturn
+        ? { date, order: 0, id: money(bill.id), type: "Debit Note", doc: number, debit: grand, credit: 0 }
+        : {
+            date,
+            order: 0,
+            id: money(bill.id),
+            type: "Purchase Bill",
+            doc: String(bill.supplier_invoice_no ?? "") || number,
+            debit: 0,
+            credit: grand,
+          }
+    );
+
+    const paidAtBill = round2(money(bill.paid_amount) - allocatedTo(bill.id));
+    if (!isReturn && paidAtBill > 0.005) {
+      entries.push({ date, order: 1, id: money(bill.id), type: "Payment", doc: `PAY-${number}`, debit: paidAtBill, credit: 0 });
+    }
+  }
+
+  for (const p of payments) {
+    if (String(p.supplier_id ?? "") !== String(party.id)) continue;
+    entries.push({
+      date: String(p.payment_date ?? "").slice(0, 10),
+      order: 2,
+      id: money(p.id),
+      type: "Payment",
+      doc: String(p.document_number ?? "") || `PAY-${p.id}`,
+      debit: round2(money(p.amount)),
+      credit: 0,
+    });
+  }
+
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order || a.id - b.id);
+
+  let running = round2(money(party.opening_balance));
+
+  return entries.map((e) => {
+    running = round2(running + e.credit - e.debit);
+
+    return {
+      date: e.date,
+      type: e.type,
+      doc_number: e.doc,
+      debit: e.debit,
+      credit: e.credit,
+      running_balance: running,
+    };
+  });
+}
+
 /** One supplier bill, so a test names its figures instead of typing a row. */
 export function purchaseRow(overrides: PurchaseRow = {}): PurchaseRow {
   const grand = money(overrides.grand_total, 105);
@@ -236,16 +350,19 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
   // The store's rows are numbered as they are handed over; a test may still name one itself.
   const held: PurchaseRow[] = (options.purchases ?? []).map((row, idx) => purchaseRow({ id: idx + 1, ...row }));
   const products = options.products ?? [];
-  const parties = options.parties ?? [];
+  const parties: PurchaseRow[] = (options.parties ?? []).map(partyRow);
+  const payments: PurchaseRow[] = (options.supplierPayments ?? []).map(paymentRow);
   const series = options.series ?? "PB-";
   const dnSeries = options.dnSeries ?? "DN-";
   const poSeries = options.poSeries ?? "PO-";
   const prSeries = options.prSeries ?? "PRQ-";
+  const paySeries = options.paySeries ?? "PAY/2026-27-";
   const calls: RecordedCall[] = [];
   let drawn = 0;
   let dnDrawn = 0;
   let poDrawn = 0;
   let prDrawn = 0;
+  let payDrawn = 0;
 
   const find = (ref: string | number): PurchaseRow | undefined =>
     held.find((row) => String(row.id) === String(ref) || (row.external_id != null && String(row.external_id) === String(ref)));
@@ -701,6 +818,184 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
       return json({ success: true, message: "Purchase order filed.", purchase_order: presentOrder(row) }, 201);
     }
 
+    // GET /api/till/masters/parties — `TillMasterController::parties`: the store's party book by
+    // kind, narrowed on a prefix of the columns a cashier types, answered ordered by name.
+    if (path === "/api/till/masters/parties" && method === "GET") {
+      let rows = [...parties];
+      if (query.type) rows = rows.filter((row) => String(row.type) === query.type);
+      if (query.q) {
+        const needle = query.q.toLowerCase();
+        rows = rows.filter((row) =>
+          ["name", "phone", "gstin", "reg_no"].some((column) => String(row[column] ?? "").toLowerCase().startsWith(needle)),
+        );
+      }
+      rows.sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")));
+
+      const pageSize = Number(query.page_size ?? 1000) || 1000;
+      const page = Number(query.page ?? 1) || 1;
+
+      return json({
+        success: true,
+        parties: rows.slice((page - 1) * pageSize, page * pageSize),
+        total_count: rows.length,
+        page,
+        page_size: pageSize,
+        took_ms: 1,
+      });
+    }
+
+    // POST /api/till/masters/parties — the store authors the row and answers with its own id; a
+    // party opens on the balance the panel was given.
+    if (path === "/api/till/masters/parties" && method === "POST") {
+      const payload = body ?? {};
+      const row = partyRow({
+        ...payload,
+        id: nextId(parties),
+        current_balance: round2(money(payload.opening_balance)),
+        version: 1,
+      });
+      parties.push(row);
+
+      return json(row, 201);
+    }
+
+    // The party's edit and withdrawal: the store deactivates a row documents still name rather than
+    // deleting the account out from under its bills.
+    const partyEdit = path.match(/^\/api\/till\/masters\/parties\/([^/]+)$/);
+    if (partyEdit && (method === "PUT" || method === "DELETE")) {
+      const existing = resolveParty(parties, decodeURIComponent(partyEdit[1]));
+      if (!existing) return json({ message: "No query results for model [Party]." }, 404);
+
+      const row =
+        method === "DELETE"
+          ? { ...existing, is_active: false }
+          : { ...existing, ...(body ?? {}), id: existing.id, version: money(existing.version, 0) + 1 };
+      parties.splice(parties.indexOf(existing), 1, row);
+
+      return json(row);
+    }
+
+    // GET /api/till/masters/parties/{key}/ledger — `TillMasterController::partyLedger`: the party is
+    // named by its row id or by the external key the till's directory holds, and the credit period
+    // the panel set in `meta` travels with the header.
+    const ledgerDoor = path.match(/^\/api\/till\/masters\/parties\/([^/]+)\/ledger$/);
+    if (ledgerDoor && method === "GET") {
+      const key = decodeURIComponent(ledgerDoor[1]);
+      const party = resolveParty(parties, key);
+      if (!party) {
+        return json(
+          { success: false, error: "PARTY_NOT_FOUND", message: `This store has no party "${key}" to keep a ledger for.` },
+          404,
+        );
+      }
+
+      const meta = (party.meta ?? {}) as PurchaseRow;
+      const creditDays = meta.credit_period_days;
+      const rows = supplierStatement(party, held, payments);
+      const opening = round2(money(party.opening_balance));
+
+      return json({
+        success: true,
+        party: {
+          id: Number(party.id),
+          external_id: party.external_id ?? null,
+          name: party.name,
+          type: party.type ?? "supplier",
+          phone: party.phone ?? null,
+          gstin: party.gstin ?? null,
+          opening_balance: opening,
+          current_balance: round2(money(party.current_balance)),
+          credit_period_days:
+            creditDays === undefined || creditDays === null ? null : Number(creditDays),
+        },
+        opening_balance: opening,
+        closing_balance: rows.length ? Number(rows[rows.length - 1].running_balance) : opening,
+        rows,
+      });
+    }
+
+    // POST /api/payments/supplier — `AdminTransactionController::storeSupplierPayment`: the store
+    // numbers the receipt, settles the bills it names, and moves the supplier's own balance. An
+    // allocation bigger than what still stands on a bill fails the whole payment.
+    if (path === "/api/payments/supplier" && method === "POST") {
+      const payload = body ?? {};
+      const party = resolveParty(parties, String(payload.supplier_id ?? ""));
+      if (!party) {
+        return json(
+          { message: "The given data was invalid.", errors: { supplier_id: ["The selected supplier is not a party of this store."] } },
+          422,
+        );
+      }
+
+      const replay = payload.external_id
+        ? payments.find((row) => String(row.external_id ?? "") === String(payload.external_id))
+        : undefined;
+      if (replay) {
+        return json({ success: true, replayed: true, payment: replay, new_balance: money(party.current_balance) });
+      }
+
+      const amount = round2(money(payload.amount));
+      const applied: PurchaseRow[] = [];
+      let remaining = amount;
+      for (const line of (payload.allocations as PurchaseRow[] | undefined) ?? []) {
+        const bill = held.find((row) => String(row.id) === String(line.purchase_id ?? line.document_id ?? ""));
+        if (!bill) {
+          return json({ success: false, message: "The purchase being allocated to does not exist in this store." }, 422);
+        }
+
+        const wanted = round2(money(line.amount));
+        const outstanding = round2(Math.max(0, money(bill.grand_total) - money(bill.paid_amount)));
+        if (wanted > outstanding + 0.005) {
+          return json(
+            {
+              success: false,
+              message: `Allocation of ₹${wanted.toFixed(2)} exceeds the ₹${outstanding.toFixed(2)} still open on ${
+                bill.invoice_number ?? `document #${bill.id}`
+              }.`,
+            },
+            422,
+          );
+        }
+
+        const settled = round2(Math.min(wanted, outstanding, remaining));
+        if (settled <= 0) continue;
+        bill.paid_amount = round2(money(bill.paid_amount) + settled);
+        applied.push({
+          id: 900 + applied.length,
+          document_type: "purchase",
+          document_id: Number(bill.id),
+          document_number: bill.invoice_number,
+          amount: settled,
+        });
+        remaining = round2(remaining - settled);
+      }
+
+      const payment = paymentRow({
+        ...payload,
+        id: nextId(payments),
+        supplier_id: Number(party.id),
+        amount,
+        payment_date: String(payload.payment_date ?? today()).slice(0, 10),
+        document_number: `${paySeries}${String(++payDrawn).padStart(4, "0")}`,
+        allocations: applied,
+      });
+      party.current_balance = round2(money(party.current_balance) - amount);
+      payment.new_balance = party.current_balance;
+      payments.push(payment);
+
+      return json(
+        {
+          success: true,
+          payment,
+          new_balance: party.current_balance,
+          allocations: applied,
+          allocated_amount: round2(applied.reduce((sum, row) => sum + money(row.amount), 0)),
+          unallocated_amount: remaining,
+        },
+        201
+      );
+    }
+
     // GET /api/till/purchases/last-inward — the newest inward line the store has for a product.
     if (path === "/api/till/purchases/last-inward" && method === "GET") {
       const none = json({ success: true, last: null });
@@ -821,6 +1116,8 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
     fetch: fetchMock as unknown as PurchaseServer["fetch"],
     calls,
     purchases: held,
+    parties,
+    payments,
     find,
     add,
     sent(method, pathLike) {

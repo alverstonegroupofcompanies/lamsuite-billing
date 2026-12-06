@@ -129,7 +129,8 @@ describe("the party ledger is the store's statement", () => {
   it("does not ask the store about an account it keeps no ledger of", async () => {
     const statement = await getPartyLedgerStatement(held({ id: "43", type: "doctor", name: "Dr. Rao" }));
 
-    expect(statement).toEqual({ openingBalance: 0, closingBalance: 0, rows: [] });
+    // The header travels with the statement, so an account with no statement has no header either.
+    expect(statement).toEqual({ party: null, openingBalance: 0, closingBalance: 0, rows: [] });
     expect(server.calls.filter((call) => call.path.endsWith("/ledger"))).toHaveLength(0);
   });
 

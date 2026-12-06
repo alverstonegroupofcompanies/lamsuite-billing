@@ -1,9 +1,22 @@
-import { sqliteStorage } from "../db/sqliteStorage";
+import { partiesStore, type PartyMaster } from "../masters/partiesStore";
+import { masterWriteKey, saveParty } from "../data/serverMasters";
+import { readPartyLedger } from "../data/serverPartyLedger";
+import { listStorePurchases, readStorePurchase } from "../data/serverPurchases";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import { round2 } from "../billing/billingCalculations";
+
+/**
+ * T3.4 / ONL-001 — what the store owes a supplier is the store's book.
+ *
+ * The directory, the statement, the ageing and the receipt all used to be read out of this
+ * machine's copies of those rows, so a supplier added at the other counter was missing here, a
+ * payment settled a bill this till had never seen, and every counter printed its own balance for
+ * one account. Each of those four answers now comes from the door that owns it, and a store that
+ * will not answer is an error the screen shows rather than an empty book.
+ */
 
 export interface SupplierMaster {
   id: string;
@@ -37,22 +50,6 @@ export interface SupplierLedgerEntry {
   created_at: number;
 }
 
-export interface SupplierPaymentRecord {
-  id: string;
-  server_id?: string;
-  payment_number: string;
-  supplier_id: string;
-  supplier_name: string;
-  payment_date: string;
-  amount: number;
-  payment_mode: "Cash" | "Bank Transfer" | "Cheque" | "UPI";
-  reference_no?: string;
-  purchase_id?: string;
-  notes?: string;
-  sync_state?: string;
-  created_at: number;
-}
-
 export interface SupplierAgeingSummary {
   supplier_id: string;
   supplier_name: string;
@@ -67,111 +64,98 @@ export interface SupplierAgeingSummary {
   days_90_plus: number; // >90 days past due
 }
 
+/** The directory's supplier row, read as the purchase screens bill with it. */
+function asSupplier(party: PartyMaster): SupplierMaster {
+  return {
+    id: party.id,
+    name: party.name,
+    phone: party.phone,
+    gstin: party.gstin,
+    address: party.address,
+    state_code: party.state_code,
+    place_of_supply: party.place_of_supply,
+    credit_period_days: party.credit_period_days,
+    opening_balance: party.opening_balance,
+    outstanding_balance: party.outstanding_balance,
+    is_active: party.is_active !== false,
+  };
+}
+
+/** The statement door labels the voucher the way a printed statement reads. */
+const VOUCHER_KIND: Record<string, SupplierLedgerEntry["reference_type"]> = {
+  "Purchase Bill": "PURCHASE_BILL",
+  "Debit Note": "PURCHASE_RETURN",
+  Payment: "SUPPLIER_PAYMENT",
+};
+
 export class SupplierLedgerService {
+  /**
+   * The supplier directory is the store's party book. A store that will not answer throws: a picker
+   * that answered "no suppliers" would send the cashier to quick-add a party the store already has.
+   */
   async getAllSuppliers(): Promise<SupplierMaster[]> {
-    const records = await sqliteStorage.findAll<SupplierMaster>("suppliers");
-    return records.filter((s) => s.is_active !== false).sort((a, b) => a.name.localeCompare(b.name));
+    const parties = await partiesStore.getPartiesByType("supplier");
+
+    return parties
+      .filter((party) => party.is_active !== false)
+      .map(asSupplier)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async getSupplierById(id: string): Promise<SupplierMaster | null> {
-    return await sqliteStorage.findById<SupplierMaster>("suppliers", id);
-  }
+    if (!id) return null;
+    const wanted = String(id);
 
-  async upsertSupplier(supplier: SupplierMaster): Promise<void> {
-    const now = Date.now();
-    const existing = await this.getSupplierById(supplier.id);
-    const updated: SupplierMaster = {
-      ...supplier,
-      is_active: supplier.is_active !== undefined ? supplier.is_active : true,
-      created_at: existing?.created_at || supplier.created_at || now,
-      updated_at: now,
-    };
-    await sqliteStorage.insertRecord("suppliers", supplier.id, updated as unknown as Record<string, unknown>);
-  }
-
-  async recordPurchaseCredit(entry: {
-    supplier_id: string;
-    supplier_name: string;
-    purchase_id: string;
-    purchase_number: string;
-    purchase_date: string;
-    amount: number;
-    notes?: string;
-  }): Promise<SupplierLedgerEntry> {
-    const now = Date.now();
-    const entryId = `ledg_${now}_${Math.random().toString(16).slice(2, 6)}`;
-
-    // 1. Get current supplier
-    const supplier = await this.getSupplierById(entry.supplier_id);
-    const prevBalance = supplier?.outstanding_balance || 0;
-    const newBalance = round2(prevBalance + entry.amount);
-
-    if (supplier) {
-      supplier.outstanding_balance = newBalance;
-      await this.upsertSupplier(supplier);
-    }
-
-    const ledgerRow: SupplierLedgerEntry = {
-      id: entryId,
-      party_id: entry.supplier_id,
-      party_type: "supplier",
-      entry_date: entry.purchase_date,
-      reference_type: "PURCHASE_BILL",
-      reference_id: entry.purchase_id,
-      reference_number: entry.purchase_number,
-      debit_amount: 0,
-      credit_amount: round2(entry.amount),
-      running_balance: newBalance,
-      notes: entry.notes || `Purchase Bill: ${entry.purchase_number}`,
-      created_at: now,
-    };
-
-    await sqliteStorage.insertRecord("party_ledger_entries", entryId, ledgerRow as unknown as Record<string, unknown>);
-    return ledgerRow;
-  }
-
-  async recordReturnDebit(entry: {
-    supplier_id: string;
-    return_id: string;
-    return_number: string;
-    return_date: string;
-    amount: number;
-    notes?: string;
-  }): Promise<SupplierLedgerEntry> {
-    const now = Date.now();
-    const entryId = `ledg_${now}_${Math.random().toString(16).slice(2, 6)}`;
-
-    const supplier = await this.getSupplierById(entry.supplier_id);
-    const prevBalance = supplier?.outstanding_balance || 0;
-    const newBalance = round2(prevBalance - entry.amount);
-
-    if (supplier) {
-      supplier.outstanding_balance = newBalance;
-      await this.upsertSupplier(supplier);
-    }
-
-    const ledgerRow: SupplierLedgerEntry = {
-      id: entryId,
-      party_id: entry.supplier_id,
-      party_type: "supplier",
-      entry_date: entry.return_date,
-      reference_type: "PURCHASE_RETURN",
-      reference_id: entry.return_id,
-      reference_number: entry.return_number,
-      debit_amount: round2(entry.amount),
-      credit_amount: 0,
-      running_balance: newBalance,
-      notes: entry.notes || `Debit Note / Return: ${entry.return_number}`,
-      created_at: now,
-    };
-
-    await sqliteStorage.insertRecord("party_ledger_entries", entryId, ledgerRow as unknown as Record<string, unknown>);
-    return ledgerRow;
+    return (await this.getAllSuppliers()).find((s) => s.id === wanted) ?? null;
   }
 
   /**
-   * ONL-001: the server files the payment — its number, the supplier's balance and
-   * the bills it settles. The till keeps only a mirror of that answer.
+   * A supplier raised at the counter is filed with the store, which answers with its own row — the
+   * id every later bill carries. The device's copy is only the cache the picker reads next.
+   */
+  async upsertSupplier(supplier: SupplierMaster): Promise<SupplierMaster> {
+    const reply = await saveParty(
+      {
+        type: "supplier",
+        name: supplier.name.trim(),
+        phone: supplier.phone?.trim() || undefined,
+        gstin: supplier.gstin?.trim().toUpperCase() || undefined,
+        address: supplier.address?.trim() || undefined,
+        state_code: supplier.state_code || undefined,
+        opening_balance: supplier.opening_balance ?? 0,
+        is_active: supplier.is_active ?? true,
+        meta: { credit_period_days: supplier.credit_period_days ?? 30 },
+      },
+      // Only the store's own row id edits anything; a key this till invented is a new party.
+      { id: /^\d+$/.test(String(supplier.id)) ? supplier.id : undefined, key: masterWriteKey("party") }
+    );
+
+    const server = (reply.raw ?? {}) as Record<string, unknown>;
+    const saved: SupplierMaster = {
+      ...supplier,
+      id: String(reply.id),
+      name: typeof server.name === "string" ? server.name : supplier.name,
+      phone: typeof server.phone === "string" ? server.phone : supplier.phone,
+      gstin: typeof server.gstin === "string" ? server.gstin : supplier.gstin,
+      address: typeof server.address === "string" ? server.address : supplier.address,
+      state_code: typeof server.state_code === "string" ? server.state_code : supplier.state_code,
+      outstanding_balance:
+        server.current_balance === undefined || server.current_balance === null
+          ? supplier.outstanding_balance
+          : round2(Number(server.current_balance)),
+      is_active: server.is_active !== false,
+      created_at: supplier.created_at ?? Date.now(),
+      updated_at: Date.now(),
+    };
+
+    await partiesStore.upsertParty({ ...saved, type: "supplier" });
+
+    return saved;
+  }
+
+  /**
+   * ONL-001: the server files the payment — its number, the supplier's balance and the bills it
+   * settles. The till keeps no ledger of its own to fold the answer back into.
    */
   async recordSupplierPayment(input: {
     supplier_id: string;
@@ -182,11 +166,10 @@ export class SupplierLedgerService {
     reference_no?: string;
     purchase_id?: string;
     notes?: string;
-  }): Promise<{ success: boolean; paymentId: string; ledgerEntryId: string }> {
+  }): Promise<{ success: boolean; paymentId: string; paymentNumber: string; outstandingBalance: number | null }> {
     if (input.amount <= 0) throw new Error("Payment amount must be greater than 0");
 
-    const now = Date.now();
-    const paymentId = `spay_${now}_${Math.random().toString(16).slice(2, 6)}`;
+    const paymentId = `spay_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
     const allocation = await this.resolvePurchaseAllocation(input.purchase_id, input.amount);
 
     const payload: Record<string, unknown> = {
@@ -201,35 +184,42 @@ export class SupplierLedgerService {
     };
 
     const document = await this.runPaymentCommand("payment.supplier", paymentId, payload);
-    const ledgerEntryId = await this.mirrorSupplierPayment(document, paymentId, input);
+    const server = (document.raw ?? {}) as Record<string, any>;
+    const serverBalance = Number(server.new_balance);
 
-    return { success: true, paymentId, ledgerEntryId };
+    return {
+      success: true,
+      paymentId,
+      paymentNumber: document.number ?? String(server.document_number ?? ""),
+      outstandingBalance: Number.isFinite(serverBalance) ? round2(serverBalance) : null,
+    };
   }
 
-  /** The bill the server allocates against is its own row, not the till's key. */
+  /**
+   * The bill the store allocates against is its own row, so the amount that still stands on it is
+   * read there. The store refuses an allocation above what the bill owes, so the remainder of the
+   * payment goes on account rather than being guessed at here.
+   */
   private async resolvePurchaseAllocation(
     purchaseId: string | undefined,
-    amount: number,
+    amount: number
   ): Promise<{ purchase_id: number; amount: number } | null> {
     if (!purchaseId) return null;
-    const doc = await sqliteStorage.findById<any>("purchase_documents", purchaseId);
-    const rawId = doc?.server_id ?? (/^\d+$/.test(purchaseId) ? purchaseId : null);
-    const serverId = rawId != null ? Number(rawId) : NaN;
+
+    const bill = await readStorePurchase(purchaseId);
+    const serverId = Number(bill?.id);
     if (!Number.isFinite(serverId) || serverId <= 0) return null;
 
-    // The server refuses an allocation above what the bill still owes; the remainder
-    // of the payment stands on account instead.
-    const outstanding = round2(
-      Math.max(0, Number(doc?.grand_total ?? 0) - Number(doc?.paid_amount ?? 0)),
-    );
+    const outstanding = round2(Math.max(0, Number(bill?.grand_total ?? 0) - Number(bill?.paid_amount ?? 0)));
     const applied = Math.min(round2(amount), outstanding);
+
     return applied > 0 ? { purchase_id: serverId, amount: applied } : null;
   }
 
   private async runPaymentCommand(
     kind: "payment.supplier",
     key: string,
-    payload: Record<string, unknown>,
+    payload: Record<string, unknown>
   ): Promise<ServerDocument> {
     let outcome: SaveOutcome;
     try {
@@ -246,102 +236,21 @@ export class SupplierLedgerService {
     if (outcome.status === "not_saved") {
       const rule = parseBusinessRuleError(outcome.body ?? null);
       throw new Error(
-        rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the payment."),
+        rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the payment.")
       );
     }
 
     uncertainSavesStore.record({ key, kind, payload }, outcome);
     throw new Error(
-      "The server never confirmed this payment. Do not post it again — retry it from Failed saves.",
+      "The server never confirmed this payment. Do not post it again — retry it from Failed saves."
     );
   }
 
-  /** The local rows are the server's answer, kept for the statement and the ageing list. */
-  private async mirrorSupplierPayment(
-    document: ServerDocument,
-    tillId: string,
-    input: { supplier_id: string; supplier_name: string; payment_date: string; amount: number; payment_mode: string; reference_no?: string; purchase_id?: string; notes?: string },
-  ): Promise<string> {
-    const server = (document.raw ?? {}) as Record<string, any>;
-    const now = Date.now();
-    const amount = round2(Number(server.amount ?? input.amount));
-    const number = document.number ?? String(server.document_number ?? "");
-    const supplierId = String(server.supplier_id ?? input.supplier_id);
-
-    const supplier = await this.getSupplierById(supplierId);
-    const serverBalance = Number(server.new_balance);
-    const balance = Number.isFinite(serverBalance)
-      ? round2(serverBalance)
-      : round2(Number(supplier?.outstanding_balance || 0) - amount);
-
-    const paymentRecord: SupplierPaymentRecord = {
-      id: tillId,
-      server_id: String(server.id ?? document.id),
-      payment_number: number,
-      supplier_id: supplierId,
-      supplier_name: server.supplier?.name ?? input.supplier_name,
-      payment_date: String(server.payment_date ?? input.payment_date).slice(0, 10),
-      amount,
-      payment_mode: (server.payment_mode ?? input.payment_mode) as SupplierPaymentRecord["payment_mode"],
-      reference_no: server.reference_no ?? input.reference_no,
-      purchase_id: input.purchase_id,
-      notes: server.notes ?? input.notes,
-      sync_state: "synced",
-      created_at: now,
-    };
-    await sqliteStorage.insertRecord("supplier_payments", tillId, paymentRecord as unknown as Record<string, unknown>);
-
-    if (supplier) {
-      supplier.outstanding_balance = balance;
-      await this.upsertSupplier(supplier);
-    }
-
-    const ledgerEntryId = `ledg_${now}_${Math.random().toString(16).slice(2, 6)}`;
-    const ledgerRow: SupplierLedgerEntry = {
-      id: ledgerEntryId,
-      party_id: supplierId,
-      party_type: "supplier",
-      entry_date: paymentRecord.payment_date,
-      reference_type: "SUPPLIER_PAYMENT",
-      reference_id: tillId,
-      reference_number: number,
-      debit_amount: amount,
-      credit_amount: 0,
-      running_balance: balance,
-      payment_mode: paymentRecord.payment_mode,
-      notes: paymentRecord.notes || `Payment made via ${paymentRecord.payment_mode}${paymentRecord.reference_no ? ` (${paymentRecord.reference_no})` : ""}`,
-      created_at: now,
-    };
-    await sqliteStorage.insertRecord("party_ledger_entries", ledgerEntryId, ledgerRow as unknown as Record<string, unknown>);
-
-    await this.applyPurchaseAllocations(server.allocations);
-    return ledgerEntryId;
-  }
-
-  /** The bills the server actually settled, matched back to this till's mirror rows. */
-  private async applyPurchaseAllocations(allocations: unknown): Promise<void> {
-    if (!Array.isArray(allocations) || allocations.length === 0) return;
-    const docs = await sqliteStorage.findAll<any>("purchase_documents");
-
-    for (const row of allocations) {
-      const serverId = Number((row as any)?.document_id);
-      if (!Number.isFinite(serverId)) continue;
-
-      const doc = docs.find(
-        (d) => Number(d.server_id) === serverId || (/^\d+$/.test(String(d.id)) && Number(d.id) === serverId),
-      );
-      if (!doc) continue;
-
-      const paid = round2(Number(doc.paid_amount || 0) + Number((row as any).amount || 0));
-      await sqliteStorage.insertRecord("purchase_documents", doc.id, {
-        ...doc,
-        paid_amount: paid,
-        payment_status: paid >= Number(doc.grand_total || 0) ? "paid" : paid > 0 ? "partial" : "unpaid",
-        updated_at: Date.now(),
-      });
-    }
-  }
-
+  /**
+   * The statement is the store's book, run from the balance the party was opened with. The till's
+   * window only hides rows: the running balance the store sends already carries everything before
+   * them, so a window that starts mid-month still opens on the right figure.
+   */
   async getSupplierStatement(
     supplierId: string,
     startDate?: string,
@@ -357,69 +266,105 @@ export class SupplierLedgerService {
       closingBalance: number;
     };
   }> {
-    const supplier = await this.getSupplierById(supplierId);
-    const allEntries = await sqliteStorage.findAll<SupplierLedgerEntry>("party_ledger_entries");
+    const statement = await readPartyLedger(supplierId);
+    const party = statement.party;
 
-    const supplierEntries = allEntries
-      .filter((e) => e.party_id === supplierId)
-      .sort((a, b) => {
-        const dateDiff = a.entry_date.localeCompare(b.entry_date);
-        return dateDiff !== 0 ? dateDiff : a.created_at - b.created_at;
-      });
+    const supplier: SupplierMaster | null = party
+      ? {
+          id: party.id !== null ? String(party.id) : String(party.external_id ?? supplierId),
+          name: party.name,
+          phone: party.phone ?? undefined,
+          gstin: party.gstin ?? undefined,
+          credit_period_days: party.credit_period_days ?? undefined,
+          opening_balance: party.opening_balance,
+          outstanding_balance: party.current_balance,
+          is_active: true,
+        }
+      : null;
 
-    let running = supplier?.opening_balance || 0;
-    let openingForPeriod = running;
+    const entries: SupplierLedgerEntry[] = [];
+    let openingForPeriod = statement.openingBalance;
     let totalPurchases = 0;
     let totalPayments = 0;
     let totalReturns = 0;
 
-    const computedEntries: SupplierLedgerEntry[] = [];
+    statement.rows.forEach((row, index) => {
+      const referenceType = VOUCHER_KIND[row.type] ?? "JOURNAL";
+      const debit = round2(row.debit);
+      const credit = round2(row.credit);
+      const running = round2(row.runningBalance);
 
-    for (const entry of supplierEntries) {
-      if (entry.reference_type === "PURCHASE_BILL") {
-        running = round2(running + entry.credit_amount);
-      } else {
-        running = round2(running - entry.debit_amount);
-      }
-      const entryWithBal = { ...entry, running_balance: running };
+      if (endDate && row.date > endDate) return;
 
-      const isBeforeStart = startDate && entry.entry_date < startDate;
-      const isAfterEnd = endDate && entry.entry_date > endDate;
-
-      if (isBeforeStart) {
+      if (startDate && row.date < startDate) {
         openingForPeriod = running;
-      } else if (!isAfterEnd) {
-        if (entry.reference_type === "PURCHASE_BILL") totalPurchases += entry.credit_amount;
-        if (entry.reference_type === "SUPPLIER_PAYMENT") totalPayments += entry.debit_amount;
-        if (entry.reference_type === "PURCHASE_RETURN") totalReturns += entry.debit_amount;
-        computedEntries.push(entryWithBal);
+        return;
       }
-    }
+
+      if (referenceType === "PURCHASE_BILL") totalPurchases = round2(totalPurchases + credit);
+      if (referenceType === "SUPPLIER_PAYMENT") totalPayments = round2(totalPayments + debit);
+      if (referenceType === "PURCHASE_RETURN") totalReturns = round2(totalReturns + debit);
+
+      entries.push({
+        id: `stmt_${supplierId}_${index}`,
+        party_id: String(supplierId),
+        party_type: "supplier",
+        entry_date: row.date,
+        reference_type: referenceType,
+        reference_id: row.docNumber,
+        reference_number: row.docNumber,
+        debit_amount: debit,
+        credit_amount: credit,
+        running_balance: running,
+        notes: row.type,
+        created_at: Date.parse(`${row.date}T00:00:00`) || 0,
+      });
+    });
 
     return {
       supplier,
-      entries: computedEntries,
+      entries,
       summary: {
         openingBalance: round2(openingForPeriod),
         totalPurchases: round2(totalPurchases),
         totalPayments: round2(totalPayments),
         totalReturns: round2(totalReturns),
-        closingBalance: round2(running),
+        closingBalance: entries.length > 0 ? entries[entries.length - 1].running_balance : round2(openingForPeriod),
       },
     };
   }
 
+  /**
+   * What is still owed, by age, from the store's inward register: the bill's grand total less what
+   * the store says has been paid on it. A store that will not answer throws — an ageing list built
+   * from nothing would tell the cashier the shop owes nobody.
+   */
   async getSupplierAgeingAnalysis(asOfDate?: string): Promise<SupplierAgeingSummary[]> {
     const targetDate = asOfDate || new Date().toISOString().slice(0, 10);
-    const suppliers = await this.getAllSuppliers();
-    const purchases = await sqliteStorage.findAll<any>("purchase_documents");
+    const [suppliers, bills] = await Promise.all([
+      this.getAllSuppliers(),
+      listStorePurchases({ module: "purchases" }),
+    ]);
 
+    const bySupplier = new Map<string, Record<string, any>[]>();
+    for (const bill of bills) {
+      if (String(bill.status ?? "").toLowerCase() === "cancelled") continue;
+
+      const unpaid = round2(Math.max(0, Number(bill.grand_total ?? 0) - Number(bill.paid_amount ?? 0)));
+      if (unpaid <= 0) continue;
+
+      const key = String(bill.supplier_id ?? bill.supplier_name ?? "");
+      const bucket = bySupplier.get(key);
+      if (bucket) bucket.push(bill);
+      else bySupplier.set(key, [bill]);
+    }
+
+    const named = new Map(suppliers.map((s) => [s.id, s]));
     const result: SupplierAgeingSummary[] = [];
 
-    for (const sup of suppliers) {
-      const supPurchases = purchases.filter(
-        (p) => p.supplier_id === sup.id && p.status !== "cancelled" && (p.payment_status !== "paid" || (p.grand_total || 0) > (p.paid_amount || 0))
-      );
+    for (const [key, rows] of bySupplier) {
+      const supplier = named.get(key);
+      const creditDays = supplier?.credit_period_days || 30;
 
       let current = 0;
       let days1_30 = 0;
@@ -427,40 +372,28 @@ export class SupplierLedgerService {
       let days61_90 = 0;
       let days90Plus = 0;
 
-      const creditDays = sup.credit_period_days || 30;
+      for (const bill of rows) {
+        const unpaid = round2(Math.max(0, Number(bill.grand_total ?? 0) - Number(bill.paid_amount ?? 0)));
+        const billDate = String(bill.invoice_date ?? bill.purchase_date ?? "").slice(0, 10);
+        const ageInDays = Math.floor(
+          (Date.parse(`${targetDate}T00:00:00`) - Date.parse(`${billDate}T00:00:00`)) / 86_400_000
+        );
+        const overdueDays = Number.isFinite(ageInDays) ? ageInDays - creditDays : 0;
 
-      for (const p of supPurchases) {
-        const unpaid = Math.max(0, (p.grand_total || 0) - (p.paid_amount || 0));
-        if (unpaid <= 0) continue;
-
-        // Calculate days overdue
-        const invDate = new Date(p.purchase_date);
-        const refDate = new Date(targetDate);
-        const ageInDays = Math.floor((refDate.getTime() - invDate.getTime()) / (1000 * 60 * 60 * 24));
-        const overdueDays = ageInDays - creditDays;
-
-        if (overdueDays <= 0) {
-          current += unpaid;
-        } else if (overdueDays <= 30) {
-          days1_30 += unpaid;
-        } else if (overdueDays <= 60) {
-          days31_60 += unpaid;
-        } else if (overdueDays <= 90) {
-          days61_90 += unpaid;
-        } else {
-          days90Plus += unpaid;
-        }
+        if (overdueDays <= 0) current = round2(current + unpaid);
+        else if (overdueDays <= 30) days1_30 = round2(days1_30 + unpaid);
+        else if (overdueDays <= 60) days31_60 = round2(days31_60 + unpaid);
+        else if (overdueDays <= 90) days61_90 = round2(days61_90 + unpaid);
+        else days90Plus = round2(days90Plus + unpaid);
       }
 
-      const totalOut = round2(current + days1_30 + days31_60 + days61_90 + days90Plus);
-
       result.push({
-        supplier_id: sup.id,
-        supplier_name: sup.name,
-        phone: sup.phone,
-        gstin: sup.gstin,
+        supplier_id: key,
+        supplier_name: supplier?.name ?? String(rows[rows.length - 1]?.supplier_name ?? "Supplier"),
+        phone: supplier?.phone,
+        gstin: supplier?.gstin,
         credit_period_days: creditDays,
-        total_outstanding: totalOut || round2(sup.outstanding_balance || 0),
+        total_outstanding: round2(current + days1_30 + days31_60 + days61_90 + days90Plus),
         current: round2(current),
         days_1_30: round2(days1_30),
         days_31_60: round2(days31_60),
@@ -469,7 +402,9 @@ export class SupplierLedgerService {
       });
     }
 
-    return result.sort((a, b) => b.total_outstanding - a.total_outstanding);
+    return result
+      .filter((row) => row.total_outstanding > 0)
+      .sort((a, b) => b.total_outstanding - a.total_outstanding);
   }
 }
 

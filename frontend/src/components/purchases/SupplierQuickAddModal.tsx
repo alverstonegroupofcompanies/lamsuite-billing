@@ -118,8 +118,10 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
         updated_at: Date.now(),
       };
 
-      await supplierLedgerService.upsertSupplier(newSupplier);
-      onSupplierCreated(newSupplier);
+      // The bill about to be filed names the party by the id the store authored, not by the
+      // placeholder this form drafted with.
+      const saved = await supplierLedgerService.upsertSupplier(newSupplier);
+      onSupplierCreated(saved);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create supplier");

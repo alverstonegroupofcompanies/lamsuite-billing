@@ -83,6 +83,10 @@ export const PurchasesPage: React.FC = () => {
     summary: { openingBalance: number; totalPurchases: number; totalPayments: number; totalReturns: number; closingBalance: number };
   } | null>(null);
   const [ageingList, setAgeingList] = useState<SupplierAgeingSummary[]>([]);
+  // A supplier book the store refused, stated instead of an empty picker over a blank statement.
+  const [suppliersError, setSuppliersError] = useState<string | null>(null);
+  const [ageingError, setAgeingError] = useState<string | null>(null);
+  const [statementError, setStatementError] = useState<string | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isQuickAddSupplierOpen, setIsQuickAddSupplierOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -152,10 +156,19 @@ export const PurchasesPage: React.FC = () => {
       setListError(err instanceof Error ? err.message : "The store did not answer");
     }
 
-    const sups = await supplierLedgerService.getAllSuppliers();
-    setSuppliers(sups);
-    if (sups.length > 0 && !selectedLedgerSupplierId) {
-      setSelectedLedgerSupplierId(sups[0].id);
+    // The supplier book is the store's party directory. An empty picker would send the cashier to
+    // quick-add a supplier the store already has, so a refusal is said and the picker stays empty on
+    // purpose, under the sentence that explains it.
+    try {
+      const sups = await supplierLedgerService.getAllSuppliers();
+      setSuppliers(sups);
+      setSuppliersError(null);
+      if (sups.length > 0 && !selectedLedgerSupplierId) {
+        setSelectedLedgerSupplierId(sups[0].id);
+      }
+    } catch (err) {
+      setSuppliers([]);
+      setSuppliersError(err instanceof Error ? err.message : "The store did not answer");
     }
 
     // The order book is the store's too — a store that will not answer is shown as a failed read,
@@ -168,13 +181,25 @@ export const PurchasesPage: React.FC = () => {
       setOrdersError(err instanceof Error ? err.message : "The store did not answer");
     }
 
-    const ageing = await supplierLedgerService.getSupplierAgeingAnalysis();
-    setAgeingList(ageing);
+    // The payables ageing is worked out of the store's inward register; a register it will not show
+    // is not a shop that owes nobody.
+    try {
+      setAgeingList(await supplierLedgerService.getSupplierAgeingAnalysis());
+      setAgeingError(null);
+    } catch (err) {
+      setAgeingList([]);
+      setAgeingError(err instanceof Error ? err.message : "The store did not answer");
+    }
   };
 
   const loadStatement = async (supId: string) => {
-    const res = await supplierLedgerService.getSupplierStatement(supId);
-    setSupplierStatement(res);
+    try {
+      setSupplierStatement(await supplierLedgerService.getSupplierStatement(supId));
+      setStatementError(null);
+    } catch (err) {
+      setSupplierStatement(null);
+      setStatementError(err instanceof Error ? err.message : "The store did not answer");
+    }
   };
 
   const showNotification = (message: string, type: "success" | "error" = "success") => {
@@ -762,11 +787,27 @@ export const PurchasesPage: React.FC = () => {
                 </button>
               </div>
 
+              {suppliersError && (
+                <div className="rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
+                  <strong>Could not read the supplier book from the store.</strong> {suppliersError}. The picker is
+                  empty because the store did not answer, not because the shop has no suppliers.
+                  <button
+                    onClick={() => loadAllData()}
+                    className="ml-2 font-bold underline hover:no-underline cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               <select
                 value={selectedLedgerSupplierId}
                 onChange={(e) => setSelectedLedgerSupplierId(e.target.value)}
                 className="w-full rounded-[10px] border border-[var(--color-border)] p-2 text-xs font-medium bg-[var(--color-surface)] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
               >
+                {suppliers.length === 0 && (
+                  <option value="">{suppliersError ? "No suppliers read" : "No suppliers on the store"}</option>
+                )}
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} (Bal: ₹{Number(s.outstanding_balance || 0).toFixed(2)})
@@ -779,7 +820,13 @@ export const PurchasesPage: React.FC = () => {
                   <div className="font-bold text-[var(--color-text)] text-sm">{supplierStatement.supplier.name}</div>
                   {supplierStatement.supplier.phone && <div>Phone: {supplierStatement.supplier.phone}</div>}
                   {supplierStatement.supplier.gstin && <div className="font-mono">GSTIN: {supplierStatement.supplier.gstin}</div>}
-                  <div>Credit Period: {supplierStatement.supplier.credit_period_days || 30} Days</div>
+                  <div>
+                    Credit Period:{" "}
+                    {supplierStatement.supplier.credit_period_days === undefined ||
+                    supplierStatement.supplier.credit_period_days === null
+                      ? "not set on the account"
+                      : `${supplierStatement.supplier.credit_period_days} Days`}
+                  </div>
                   <div className="border-t border-[var(--color-border)] pt-2 flex justify-between font-black text-sm">
                     <span>Closing Balance:</span>
                     <span className="text-[var(--color-accent)] font-mono tabular-nums">₹ {supplierStatement.summary.closingBalance.toFixed(2)}</span>
@@ -807,6 +854,24 @@ export const PurchasesPage: React.FC = () => {
                 </span>
               </div>
 
+              {statementError && (
+                <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-rose-500 shrink-0" />
+                    <span>
+                      <strong>Could not read this account from the store.</strong> {statementError}. No statement is
+                      shown until the store answers.
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => selectedLedgerSupplierId && loadStatement(selectedLedgerSupplierId)}
+                    className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               <div className="flex-1 overflow-x-auto max-h-80 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)] sticky top-0">
@@ -819,14 +884,26 @@ export const PurchasesPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--color-border)]">
-                    {supplierStatement?.entries.length === 0 ? (
+                    {statementError ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-rose-700 dark:text-rose-300">
+                          The statement could not be read, so nothing is listed.
+                        </td>
+                      </tr>
+                    ) : !supplierStatement ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-[var(--color-text-muted)]">
+                          Select a supplier to read its statement from the store.
+                        </td>
+                      </tr>
+                    ) : supplierStatement.entries.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-8 text-center text-[var(--color-text-muted)]">
                           No transactions recorded for this supplier
                         </td>
                       </tr>
                     ) : (
-                      supplierStatement?.entries.map((e, idx) => (
+                      supplierStatement.entries.map((e, idx) => (
                         <tr key={idx} className="hover:bg-[var(--color-surface-hover)] transition-colors">
                           <td className="px-3 py-2 text-[var(--color-text-muted)] font-mono">{e.entry_date}</td>
                           <td className="px-3 py-2">
@@ -871,6 +948,20 @@ export const PurchasesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--color-border)]">
+                  {ageingError && (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-rose-700 dark:text-rose-300">
+                        <strong>Could not read the payables from the store.</strong> {ageingError}. An empty list here
+                        does not mean nothing is owed.
+                        <button
+                          onClick={() => loadAllData()}
+                          className="ml-2 font-bold underline hover:no-underline cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      </td>
+                    </tr>
+                  )}
                   {ageingList.map((a, idx) => (
                     <tr key={idx} className="hover:bg-[var(--color-surface-hover)] transition-colors">
                       <td className="px-3 py-2 font-bold text-[var(--color-text)]">{a.supplier_name}</td>

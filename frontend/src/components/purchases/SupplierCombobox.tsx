@@ -74,6 +74,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState(value || "");
   const [allSuppliers, setAllSuppliers] = useState<SupplierMaster[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SupplierMaster[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
@@ -94,8 +95,12 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
     try {
       const sups = await supplierLedgerService.getAllSuppliers();
       setAllSuppliers(sups.filter((s) => s.is_active !== false));
-    } catch {
-      // ignore
+      setLoadError(null);
+    } catch (err) {
+      // A directory the store refused is not a shop with no suppliers. The box says which, and keeps the
+      // quick-add invitation off until the store answers, so a party the store already has is not raised twice.
+      setAllSuppliers([]);
+      setLoadError(err instanceof Error ? err.message : "The supplier book could not be read");
     }
   };
 
@@ -183,7 +188,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
   const exactMatchExists = searchResults.some(
     (s) => s.name.toLowerCase() === trimmed.toLowerCase()
   );
-  const showQuickAddOption = trimmed.length > 0 && !exactMatchExists;
+  const showQuickAddOption = trimmed.length > 0 && !exactMatchExists && !loadError;
   const totalOptionsCount = searchResults.length + (showQuickAddOption ? 1 : 0);
 
   // Auto-scroll highlighted option into view
@@ -325,7 +330,9 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
             </span>
           </span>
           <span>•</span>
-          <span>{selectedSupplier.credit_period_days || 30}d credit</span>
+          <span>
+            {selectedSupplier.credit_period_days ? `${selectedSupplier.credit_period_days}d credit` : "credit period not set"}
+          </span>
           {selectedSupplier.gstin && (
             <>
               <span>•</span>
@@ -353,10 +360,30 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
             className="max-h-72 overflow-y-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-dropdown divide-y divide-[var(--color-border-subtle)] text-xs animate-in fade-in duration-75"
           >
             {searchResults.length === 0 && !showQuickAddOption ? (
-              <div className="p-4 text-center text-xs text-[var(--color-text-muted)]">
-                <Search className="mx-auto h-5 w-5 opacity-40 mb-1" />
-                No suppliers found. Press Enter to add.
-              </div>
+              loadError ? (
+                <div className="flex items-start gap-2 p-3.5 text-xs text-[var(--color-danger-text)]">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">The supplier book could not be read from the store.</p>
+                    <p className="mt-0.5 font-mono text-[10px]">{loadError}</p>
+                    <p className="mt-0.5 text-[var(--color-text-muted)]">
+                      No supplier list is shown, and a new party cannot be raised until the store answers.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={loadSuppliers}
+                      className="mt-1.5 rounded-[8px] border border-[var(--color-danger-border)] px-2 py-0.5 font-bold text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 text-center text-xs text-[var(--color-text-muted)]">
+                  <Search className="mx-auto h-5 w-5 opacity-40 mb-1" />
+                  No suppliers found. Press Enter to add.
+                </div>
+              )
             ) : (
               searchResults.map((sup, idx) => {
                 const isSelected = highlightedIndex === idx;
@@ -399,7 +426,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
                         Bal: ₹{Number(sup.outstanding_balance || 0).toFixed(2)}
                       </p>
                       <p className="text-[10px] text-[var(--color-text-muted)]">
-                        Credit: {sup.credit_period_days || 30} days
+                        Credit: {sup.credit_period_days ? `${sup.credit_period_days} days` : "not set on the account"}
                       </p>
                     </div>
                   </div>

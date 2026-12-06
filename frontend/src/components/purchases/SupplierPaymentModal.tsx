@@ -30,6 +30,7 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
   const [referenceNo, setReferenceNo] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -41,10 +42,17 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
   }, [isOpen, defaultSupplierId, defaultAmount]);
 
   const loadSuppliers = async () => {
-    const list = await supplierLedgerService.getAllSuppliers();
-    setSuppliers(list);
-    if (!supplierId && list.length > 0) {
-      setSupplierId(list[0].id);
+    try {
+      const list = await supplierLedgerService.getAllSuppliers();
+      setSuppliers(list);
+      setLoadError(null);
+      if (!supplierId && list.length > 0) {
+        setSupplierId(list[0].id);
+      }
+    } catch (err) {
+      // A directory the store refused is not a shop with no suppliers — the picker says which.
+      setSuppliers([]);
+      setLoadError(err instanceof Error ? err.message : "The supplier book could not be read");
     }
   };
 
@@ -101,6 +109,24 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
+          {loadError && (
+            <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-2.5 text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <span>
+                  <strong>Could not read the supplier book from the store.</strong> {loadError}. The picker is empty
+                  because nothing was read — it is not a supplier list from this machine.
+                </span>
+                <button
+                  type="button"
+                  onClick={loadSuppliers}
+                  className="ml-2 font-bold underline cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          )}
           {error && (
             <div className="flex items-center gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-2.5 text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -109,12 +135,16 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
           )}
 
           <div>
-            <label className="font-semibold text-[var(--color-text)] block mb-1">Supplier *</label>
+            <label htmlFor="supplier-payment-supplier" className="font-semibold text-[var(--color-text)] block mb-1">Supplier *</label>
             <select
+              id="supplier-payment-supplier"
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
               className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
             >
+              {suppliers.length === 0 && (
+                <option value="">{loadError ? "No suppliers read" : "No suppliers on the store"}</option>
+              )}
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} (Balance: ₹ {Number(s.outstanding_balance || 0).toFixed(2)})
@@ -135,8 +165,9 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Amount (₹) *</label>
+              <label htmlFor="supplier-payment-amount" className="font-semibold text-[var(--color-text)] block mb-1">Amount (₹) *</label>
               <input
+                id="supplier-payment-amount"
                 type="number"
                 step="0.01"
                 min="0.01"

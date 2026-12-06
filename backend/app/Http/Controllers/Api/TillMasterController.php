@@ -154,6 +154,11 @@ class TillMasterController
                 'gstin' => $party->gstin,
                 'opening_balance' => $statement['opening_balance'],
                 'current_balance' => round((float) $party->current_balance, 2),
+                // The counter's ageing and statement screens show the party's own credit period,
+                // which the panel keeps in `meta` — unset stays unset rather than defaulting here.
+                'credit_period_days' => isset($party->meta['credit_period_days'])
+                    ? (int) $party->meta['credit_period_days']
+                    : null,
             ],
             'opening_balance' => $statement['opening_balance'],
             'closing_balance' => $statement['closing_balance'],

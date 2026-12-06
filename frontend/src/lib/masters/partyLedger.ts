@@ -13,7 +13,7 @@ export type { PartyLedgerRow, PartyLedgerStatement };
  */
 export async function getPartyLedgerStatement(party: PartyMaster): Promise<PartyLedgerStatement> {
   if (party.type !== "customer" && party.type !== "supplier") {
-    return { openingBalance: 0, closingBalance: 0, rows: [] };
+    return { openingBalance: 0, closingBalance: 0, rows: [], party: null };
   }
 
   return readPartyLedger(party.id);

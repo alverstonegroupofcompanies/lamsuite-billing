@@ -36,6 +36,8 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
     },
   ]);
   const [error, setError] = useState<string | null>(null);
+  const [suppliersError, setSuppliersError] = useState<string | null>(null);
+  const [catalogueError, setCatalogueError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -45,12 +47,28 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   }, [isOpen]);
 
   const loadData = async () => {
-    const sups = await supplierLedgerService.getAllSuppliers();
-    setSuppliers(sups);
-    if (sups.length > 0 && !supplierId) setSupplierId(sups[0].id);
+    try {
+      const sups = await supplierLedgerService.getAllSuppliers();
+      setSuppliers(sups);
+      setSuppliersError(null);
+      if (sups.length > 0 && !supplierId) setSupplierId(sups[0].id);
+    } catch (err) {
+      // The order must be filed against a supplier the store names, so a directory it refused is said
+      // out loud here rather than left as a picker with nothing in it.
+      setSuppliers([]);
+      setSuppliersError(err instanceof Error ? err.message : "The supplier book could not be read");
+    }
 
-    const prods = await productsStore.getAllProducts();
-    setAllProducts(prods);
+    try {
+      const prods = await productsStore.getAllProducts();
+      setAllProducts(prods);
+      setCatalogueError(null);
+    } catch (err) {
+      // The order line picks a product the store sells, so a refused catalogue is said here too rather
+      // than left as a picker with nothing to choose.
+      setAllProducts([]);
+      setCatalogueError(err instanceof Error ? err.message : "The product catalogue could not be read");
+    }
   };
 
   if (!isOpen) return null;
@@ -171,18 +189,30 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Supplier *</label>
+              <label htmlFor="purchase-order-supplier" className="font-semibold text-[var(--color-text)] block mb-1">Supplier *</label>
               <select
+                id="purchase-order-supplier"
                 value={supplierId}
                 onChange={(e) => setSupplierId(e.target.value)}
                 className="w-full rounded-[10px] border border-[var(--color-border)] px-2.5 py-1.5 text-xs bg-[var(--color-surface)] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
               >
+                {suppliers.length === 0 && (
+                  <option value="">{suppliersError ? "No suppliers read" : "No suppliers on the store"}</option>
+                )}
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
               </select>
+              {suppliersError && (
+                <p className="mt-1 text-[10px] text-[var(--color-danger-text)]">
+                  <span className="font-bold">The supplier book could not be read from the store.</span> {suppliersError}{" "}
+                  <button type="button" onClick={loadData} className="font-bold underline cursor-pointer">
+                    Retry
+                  </button>
+                </p>
+              )}
             </div>
 
             <div>
@@ -207,6 +237,15 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
           </div>
 
           {/* Grid */}
+          {catalogueError && (
+            <p className="text-[10px] text-[var(--color-danger-text)]">
+              <span className="font-bold">The product catalogue could not be read from the store.</span>{" "}
+              {catalogueError} No products are listed, and none of them are read from this machine.{" "}
+              <button type="button" onClick={loadData} className="font-bold underline cursor-pointer">
+                Retry
+              </button>
+            </p>
+          )}
           <div className="rounded-[10px] border border-[var(--color-border)] overflow-hidden">
             <table className="w-full text-left text-xs">
               <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)]">

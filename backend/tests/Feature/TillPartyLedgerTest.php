@@ -185,6 +185,9 @@ class TillPartyLedgerTest extends TestCase
             'document_number' => 'PAY-1',
         ]);
 
+        $supplier = Party::where('store_id', $this->storeA->id)->where('name', 'Coastal Suppliers')->firstOrFail();
+        $supplier->update(['meta' => ['credit_period_days' => 45]]);
+
         $res = $this->ledger((string) $this->supplierId())->assertOk();
 
         $this->assertSame(1000.0, (float) $res->json('opening_balance'));
@@ -198,6 +201,9 @@ class TillPartyLedgerTest extends TestCase
             $this->shape($res->json('rows'))
         );
         $this->assertSame(2500.0, (float) $res->json('closing_balance'));
+        // The credit period the panel set on the party travels with its statement, so the screen's
+        // "Credit Period" line answers from the store instead of this till's copy of the supplier.
+        $this->assertSame(45, $res->json('party.credit_period_days'));
     }
 
     public function test_the_till_names_the_party_by_the_key_it_holds(): void
@@ -221,6 +227,8 @@ class TillPartyLedgerTest extends TestCase
         $quiet = $this->ledger((string) $this->coastal->id)->assertOk();
         $this->assertSame([], $quiet->json('rows'));
         $this->assertSame(0.0, (float) $quiet->json('closing_balance'));
+        // A party the panel never set credit days for is answered as unknown, not as thirty days.
+        $this->assertNull($quiet->json('party.credit_period_days'));
     }
 
     public function test_a_party_this_store_does_not_have_has_no_statement(): void

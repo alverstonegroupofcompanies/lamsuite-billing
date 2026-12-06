@@ -249,6 +249,8 @@ export function mastersServer(rows: MastersRows = {}): MastersServer {
       const statement = held.ledgers?.[String(party.id)];
       const rows = statement?.rows ?? [];
       const opening = Number(statement?.opening_balance ?? party.opening_balance ?? 0) || 0;
+      // The panel keeps a supplier's credit period in the party's own `meta`; unset stays unset.
+      const creditDays = (party.meta as Record<string, unknown> | undefined)?.credit_period_days;
 
       return json({
         success: true,
@@ -261,6 +263,7 @@ export function mastersServer(rows: MastersRows = {}): MastersServer {
           gstin: party.gstin ?? null,
           opening_balance: opening,
           current_balance: Number(statement?.current_balance ?? party.current_balance ?? 0) || 0,
+          credit_period_days: creditDays === undefined || creditDays === null ? null : Number(creditDays),
         },
         opening_balance: opening,
         closing_balance: rows.length ? Number(rows[rows.length - 1].running_balance) : opening,

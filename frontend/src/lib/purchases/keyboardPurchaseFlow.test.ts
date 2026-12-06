@@ -7,6 +7,7 @@ import {
 } from "./purchaseService";
 import { supplierLedgerService, type SupplierMaster } from "./supplierLedgerService";
 import { productsStore } from "../masters/productsStore";
+import { memoryCache } from "../data/memoryCache";
 import { purchaseServer, type PurchaseServer, type PurchaseServerOptions } from "../../test/purchaseServer";
 
 /**
@@ -18,7 +19,7 @@ import { purchaseServer, type PurchaseServer, type PurchaseServerOptions } from 
  */
 
 const dummySupplier: SupplierMaster = {
-  id: "sup_apex",
+  id: "7",
   name: "Apex Healthcare Pvt Ltd",
   phone: "9876543210",
   gstin: "32ABCDE1234F1Z5",
@@ -29,8 +30,23 @@ const dummySupplier: SupplierMaster = {
   is_active: true,
 };
 
-/** The store this till files with: one supplier, and the bills each test names. */
-const FLOW_PARTIES = [{ id: 7, external_id: "sup_apex", name: "Apex Healthcare Pvt Ltd" }];
+/**
+ * The store this till files with: one supplier, and the bills each test names. The supplier is the
+ * store's own row — the id the bill carries is the id the directory answers with, and its balance is
+ * the store's figure rather than one this machine ran up.
+ */
+const FLOW_PARTIES = [
+  {
+    id: 7,
+    external_id: "sup_apex",
+    type: "supplier",
+    name: "Apex Healthcare Pvt Ltd",
+    opening_balance: 0,
+    current_balance: 0,
+    meta: { credit_period_days: 30 },
+    is_active: true,
+  },
+];
 
 function stubServer(options: PurchaseServerOptions = {}): PurchaseServer {
   const store = purchaseServer({ parties: FLOW_PARTIES, series: "PUR/2026-27-", ...options });
@@ -41,9 +57,9 @@ function stubServer(options: PurchaseServerOptions = {}): PurchaseServer {
 
 describe("Keyboard-first inward entry through the server (ONL-001)", () => {
   beforeEach(async () => {
+    memoryCache.clear();
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    await supplierLedgerService.upsertSupplier(dummySupplier);
   });
 
   afterEach(() => {
@@ -224,8 +240,10 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
     // No second shelf, no second ledger: the server moved the stock and the payable.
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     expect(await sqliteStorage.findAll("product_batches")).toHaveLength(0);
+    // The supplier on screen is the store's directory row; filing a bill here wrote no copy of it.
     const supplier = await supplierLedgerService.getSupplierById(dummySupplier.id);
-    expect(supplier?.outstanding_balance).toBe(0);
+    expect(supplier).toMatchObject({ name: "Apex Healthcare Pvt Ltd", credit_period_days: 30, outstanding_balance: 0 });
+    expect(await sqliteStorage.findAll("suppliers")).toHaveLength(0);
 
     // The bill lives in the store's book, holding its lines — this machine filed no copy of it.
     const filed = store.find(result.purchaseId);

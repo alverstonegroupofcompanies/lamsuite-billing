@@ -345,10 +345,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           setBillDiscountType(existing.document.bill_discount_type || "amount");
           setBillDiscountValue(existing.document.bill_discount || 0);
 
-          // Find supplier
-          const sups = await supplierLedgerService.getAllSuppliers();
-          const sup = sups.find((s) => s.id === existing.document.supplier_id) || null;
-          setSelectedSupplier(sup);
+          // The supplier on a recalled bill is the store's directory row. A directory that will not
+          // answer must not take the bill's lines down with it — the read of the bill already stands.
+          try {
+            const sups = await supplierLedgerService.getAllSuppliers();
+            setSelectedSupplier(sups.find((s) => s.id === existing.document.supplier_id) || null);
+          } catch (err) {
+            setSelectedSupplier(null);
+            showNotification(err instanceof Error ? err.message : "The supplier book could not be read", "error");
+          }
 
           // Lines
           const mappedLines: PurchaseLineItemInput[] = existing.items.map((it) => ({
@@ -382,9 +387,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       // If converting from PO
       if (initialPoData) {
         if (initialPoData.supplier_id) {
-          const sups = await supplierLedgerService.getAllSuppliers();
-          const sup = sups.find((s) => s.id === initialPoData.supplier_id) || null;
-          if (sup) handleSupplierSelection(sup, false);
+          // The order was filed against the store's party, so the converted bill is named by that row.
+          // A directory which cannot produce it is said, rather than silently opening an unaddressed bill.
+          try {
+            const sups = await supplierLedgerService.getAllSuppliers();
+            const sup = sups.find((s) => s.id === initialPoData.supplier_id) || null;
+            if (sup) handleSupplierSelection(sup, false);
+            else showNotification("The supplier on that order is not in the store's book.", "error");
+          } catch (err) {
+            showNotification(err instanceof Error ? err.message : "The supplier book could not be read", "error");
+          }
         }
         setLines(initialPoData.lines || []);
       }
