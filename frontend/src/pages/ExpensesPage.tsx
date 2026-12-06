@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { PlusCircle, ReceiptText, Search } from "lucide-react";
+import { AlertCircle, PlusCircle, ReceiptText, Search } from "lucide-react";
 import { expenseService, type ExpenseRecord } from "../lib/data-layer/financials/expenseService";
 import {
   companySettingsService,
@@ -23,6 +23,7 @@ export const ExpensesPage: React.FC = () => {
   const [toDate, setToDate] = useState(() => storeToday(companySettingsService.getSettings()));
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [form, setForm] = useState({
@@ -41,10 +42,15 @@ export const ExpensesPage: React.FC = () => {
     ]);
     setExpenses(rows);
     setHeads(headsList.map((head) => head.name));
+    setReadError(null);
   }, [fromDate, toDate]);
 
   useEffect(() => {
-    load().catch(() => setExpenses([]));
+    // A book the store would not hand over says so, instead of claiming the range was empty.
+    load().catch((error) => {
+      setExpenses([]);
+      setReadError(error instanceof Error ? error.message : "The store did not answer.");
+    });
   }, [load]);
 
   useEffect(() => {
@@ -134,7 +140,7 @@ export const ExpensesPage: React.FC = () => {
         reference_no: "",
         notes: "",
       }));
-      setNotice({ type: "success", text: "Expense recorded and queued for sync." });
+      setNotice({ type: "success", text: "Expense recorded at the store." });
       await load();
     } catch (error) {
       setNotice({
@@ -182,6 +188,23 @@ export const ExpensesPage: React.FC = () => {
           }`}
         >
           {notice.text}
+        </div>
+      )}
+
+      {readError && (
+        <div className="flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
+            <span>
+              <strong>Could not read the expense book from the store.</strong> {readError} No expenses are listed until the store answers.
+            </span>
+          </div>
+          <button
+            onClick={() => load().catch((error) => setReadError(error instanceof Error ? error.message : "The store did not answer."))}
+            className="ml-2 cursor-pointer text-[11px] font-bold underline hover:no-underline"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -233,7 +256,9 @@ export const ExpensesPage: React.FC = () => {
                 {visible.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-[var(--color-text-muted)]">
-                      No expenses in this range.
+                      {readError
+                        ? "The store did not answer, so no expenses are shown."
+                        : "No expenses in this range."}
                     </td>
                   </tr>
                 )}

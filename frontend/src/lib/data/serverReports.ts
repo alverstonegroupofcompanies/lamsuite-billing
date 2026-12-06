@@ -45,6 +45,47 @@ export interface ServerTaxReconciliation {
   anomalies: ServerTaxAnomaly[];
 }
 
+export interface ServerExpenseRow {
+  expenseId: string | null;
+  date: string;
+  head: string;
+  amount: number;
+  paymentMode: string;
+  referenceNo: string;
+  notes: string;
+}
+
+/**
+ * The store's own expenditure book for a window: manual expenses it booked, as the
+ * expense register lists them. A purchase bill's expense-treated charge is not a
+ * manual expense and stays out of the till's book.
+ */
+export async function readExpenseRegister(
+  window: { startDate?: string; endDate?: string },
+  deps: ReportReadDeps = {}
+): Promise<ServerExpenseRow[]> {
+  const response = await apiRequest<Record<string, any>>({
+    method: "GET",
+    path: "/api/reports/expense-register",
+    query: { start_date: window.startDate, end_date: window.endDate, source: "manual" },
+    fetchFn: deps.fetchFn,
+    identity: deps.identity,
+    timeoutMs: deps.timeoutMs,
+  });
+
+  const rows = Array.isArray(response.body?.rows) ? (response.body.rows as Record<string, any>[]) : [];
+
+  return rows.map((row) => ({
+    expenseId: row.expense_id === null || row.expense_id === undefined ? null : String(row.expense_id),
+    date: String(row.date ?? ""),
+    head: String(row.head ?? ""),
+    amount: Number(row.amount ?? 0) || 0,
+    paymentMode: String(row.payment_mode ?? "Cash"),
+    referenceNo: String(row.reference_no ?? ""),
+    notes: String(row.note ?? ""),
+  }));
+}
+
 export async function readTaxReconciliation(
   window: { startDate: string; endDate: string },
   storeStateCode: string,

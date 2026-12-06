@@ -1,4 +1,3 @@
-import { sqliteStorage } from "../../db/sqliteStorage";
 import { partiesStore } from "../../masters/partiesStore";
 import { writeResolver, SaveInProgressError } from "../../data/writeResolver";
 import { uncertainSavesStore } from "../../data/uncertainSavesStore";
@@ -19,14 +18,14 @@ export interface CustomerPaymentRecord {
   reference_no?: string;
   notes?: string;
   payment_date: string;
-  sync_state?: string;
   created_at: number;
 }
 
 export class CustomerCreditService {
   /**
    * ONL-001: the server files the receipt — its number, the customer's balance and
-   * the bills it settles. The till keeps only a mirror of that answer.
+   * the bills it settles. The till keeps no copy of the receipt or of the settled
+   * bills; it only takes the server's answer back onto the party it holds.
    */
   async recordCustomerPayment(input: {
     customer_id: string;
@@ -55,7 +54,7 @@ export class CustomerCreditService {
     };
 
     const document = await this.runPaymentCommand("payment.customer", id, payload);
-    return this.mirrorCustomerReceipt(document, id, input);
+    return this.recordFromAnswer(document, id, input);
   }
 
   private async runPaymentCommand(
@@ -88,8 +87,8 @@ export class CustomerCreditService {
     );
   }
 
-  /** The local rows are the server's answer, kept for the party ledger and the list. */
-  private async mirrorCustomerReceipt(
+  /** T3.6: the receipt is the server's answer; the till keeps it in memory only. */
+  private async recordFromAnswer(
     document: ServerDocument,
     tillId: string,
     input: { customer_id: string; customer_name: string; amount: number; payment_mode?: string; reference_no?: string; notes?: string; payment_date?: string },
@@ -110,11 +109,11 @@ export class CustomerCreditService {
       reference_no: server.reference_no ?? input.reference_no,
       notes: server.notes ?? input.notes,
       payment_date: String(server.payment_date ?? input.payment_date ?? "").slice(0, 10),
-      sync_state: "synced",
       created_at: now,
     };
-    await sqliteStorage.insertRecord("customer_payments", tillId, record as unknown as Record<string, unknown>);
 
+    // The party's balance is the store's answer; the till folds it onto its copy
+    // so the next credit sale checks the same number the store holds.
     const serverBalance = Number(server.new_balance);
     try {
       const cust = await partiesStore.getCustomerById(customerId);
@@ -126,38 +125,7 @@ export class CustomerCreditService {
       }
     } catch (_) {}
 
-    await this.applyInvoiceAllocations(server.allocations);
     return record;
-  }
-
-  /** The bills the server actually settled, matched back to this till's mirror rows. */
-  private async applyInvoiceAllocations(allocations: unknown): Promise<void> {
-    if (!Array.isArray(allocations) || allocations.length === 0) return;
-    const invoices = await sqliteStorage.findAll<any>("invoices");
-
-    for (const row of allocations) {
-      const serverId = Number((row as any)?.document_id);
-      if (!Number.isFinite(serverId)) continue;
-
-      const inv = invoices.find(
-        (i) => Number(i.server_id) === serverId || (/^\d+$/.test(String(i.id)) && Number(i.id) === serverId),
-      );
-      if (!inv) continue;
-
-      const paid = round2(Number(inv.paid_amount || 0) + Number((row as any).amount || 0));
-      await sqliteStorage.insertRecord("invoices", inv.id, {
-        ...inv,
-        paid_amount: paid,
-        payment_status: paid >= Number(inv.grand_total || 0) ? "paid" : paid > 0 ? "partially_paid" : "unpaid",
-      });
-    }
-  }
-
-  async getCustomerPayments(customerId?: string): Promise<CustomerPaymentRecord[]> {
-    const all = await sqliteStorage.findAll<CustomerPaymentRecord>("customer_payments");
-    return all
-      .filter((p) => !customerId || p.customer_id === customerId)
-      .sort((a, b) => b.created_at - a.created_at);
   }
 }
 

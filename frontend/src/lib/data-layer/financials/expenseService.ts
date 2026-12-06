@@ -1,7 +1,7 @@
-import { sqliteStorage } from "../../db/sqliteStorage";
 import { writeResolver, SaveInProgressError } from "../../data/writeResolver";
 import { uncertainSavesStore } from "../../data/uncertainSavesStore";
 import { masterWriteKey } from "../../data/serverMasters";
+import { readExpenseRegister } from "../../data/serverReports";
 import type { SaveOutcome, ServerDocument } from "../../data/types";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../../errors/businessRuleError";
 import { storeToday } from "../../dateTimeUtils";
@@ -32,6 +32,11 @@ export interface ExpenseHeadRecord {
 }
 
 export class ExpenseService {
+  /**
+   * T3.6 / ONL-001: the suggestions offered in the form are a fixed list, not a
+   * table this machine keeps — the head is typed on the expense itself and the
+   * store books it. Nothing here reads or writes the device database.
+   */
   private defaultHeads: ExpenseHeadRecord[] = [
     { id: "eh_rent", name: "Shop Rent", category: "operational", is_active: true },
     { id: "eh_elec", name: "Electricity & Power", category: "utilities", is_active: true },
@@ -44,26 +49,7 @@ export class ExpenseService {
   ];
 
   async getExpenseHeads(): Promise<ExpenseHeadRecord[]> {
-    const existing = await sqliteStorage.findAll<ExpenseHeadRecord>("expense_heads");
-    if (existing.length === 0) {
-      for (const h of this.defaultHeads) {
-        await sqliteStorage.insertRecord("expense_heads", h.id, h as unknown as Record<string, unknown>);
-      }
-      return [...this.defaultHeads];
-    }
-    return existing.filter((h) => h.is_active);
-  }
-
-  async createExpenseHead(name: string, category = "operational"): Promise<ExpenseHeadRecord> {
-    const id = `eh_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-    const head: ExpenseHeadRecord = {
-      id,
-      name: name.trim(),
-      category: category.trim(),
-      is_active: true,
-    };
-    await sqliteStorage.insertRecord("expense_heads", id, head as unknown as Record<string, unknown>);
-    return head;
+    return [...this.defaultHeads];
   }
 
   /** ONL-001: the expense is recorded by the server, which numbers it and owns the row. */
@@ -121,23 +107,21 @@ export class ExpenseService {
       expense_date: input.expense_date || storeToday(companySettingsService.getSettings()),
     });
 
-    const record = await this.mirrorExpense(key, document, input.created_by);
-
     // EXP-01/T3.2: the expense row the server just took IS the drawer movement.
     // Its shift close deducts every cash expense booked at this counter, so the
-    // till does not shorten the drawer a second time.
-
-    return record;
+    // till does not shorten the drawer a second time and keeps no copy of its own.
+    return this.expenseFromDocument(key, document, input.created_by);
   }
 
   /** The expense row is the server's answer: its number, its amount, its drawer. */
-  private async mirrorExpense(
+  private expenseFromDocument(
     tillId: string,
     document: ServerDocument,
     createdBy?: string
-  ): Promise<ExpenseRecord> {
+  ): ExpenseRecord {
     const server = (document.raw ?? {}) as Record<string, any>;
-    const record: ExpenseRecord = {
+
+    return {
       id: tillId,
       server_id: String(server.id ?? document.id),
       expense_number: document.number ?? String(server.expense_number ?? ""),
@@ -151,19 +135,25 @@ export class ExpenseService {
       created_by: createdBy,
       created_at: Date.now(),
     };
-
-    await sqliteStorage.insertRecord("expenses", tillId, record as unknown as Record<string, unknown>);
-    return record;
   }
 
+  /** T3.6: the window's manual expenses, read from the store's expense register. */
   async getAllExpenses(startDate?: string, endDate?: string): Promise<ExpenseRecord[]> {
-    const all = await sqliteStorage.findAll<ExpenseRecord>("expenses");
-    return all
-      .filter((e) => {
-        if (startDate && e.expense_date < startDate) return false;
-        if (endDate && e.expense_date > endDate) return false;
-        return true;
-      })
+    const rows = await readExpenseRegister({ startDate, endDate });
+
+    return rows
+      .map((row) => ({
+        id: row.expenseId ? `expense_${row.expenseId}` : `expense_${row.date}_${row.head}_${row.amount}`,
+        server_id: row.expenseId ?? undefined,
+        expense_number: "",
+        expense_head: row.head,
+        amount: row.amount,
+        payment_mode: row.paymentMode as ExpenseRecord["payment_mode"],
+        reference_no: row.referenceNo || undefined,
+        notes: row.notes || undefined,
+        expense_date: row.date,
+        created_at: Date.parse(row.date) || 0,
+      }))
       .sort((a, b) => b.created_at - a.created_at);
   }
 
