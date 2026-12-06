@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import { X, Plus, Trash2, CheckCircle, FileText, Building2, ShoppingBag } from "lucide-react";
 import { purchaseOrderService, type POLineItemInput } from "../../lib/purchases/purchaseOrderService";
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
-import { sqliteStorage } from "../../lib/db/sqliteStorage";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 
