@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { companySettingsService, DEFAULT_SETTINGS, SettingsNotSavedError } from "./companySettingsService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { staffAuthService } from "../auth/staffAuthService";
-import { reversalPolicy } from "../purchases/chargeReversal";
 
 describe("Store Settings DB Synchronization & Cross-Device Parity", () => {
   const originalFetch = global.fetch;
@@ -159,9 +158,9 @@ describe("Store Settings DB Synchronization & Cross-Device Parity", () => {
     });
 
     it("lands the server's charge return policy on the till as its own (PUR-016)", async () => {
-      // The server keeps the policy inside its `billing` blob; the till must read it back into
-      // the shape `reversalPolicy()` uses, or an offline counter would reverse what a sunk store
-      // has decided to keep.
+      // The server keeps the policy inside its `billing` blob; the till must read it back onto
+      // its settings, where the settings screen shows it and the server's own return pricing
+      // follows it.
       await companySettingsService.updateLocalFromRemote({
         store_id: "store_chain_01",
         billing: { purchase_charges: { reverse_on_return: "sunk" } },
@@ -172,16 +171,16 @@ describe("Store Settings DB Synchronization & Cross-Device Parity", () => {
         reverse_on_return: "sunk",
         separately_paid_in_payable: false,
       });
-      expect(await reversalPolicy()).toBe("sunk");
+      expect(companySettingsService.getSettings().purchase_charges?.reverse_on_return).toBe("sunk");
 
       // A payload that says nothing about charges leaves the store's own rule alone.
       await companySettingsService.updateLocalFromRemote({ store_id: "store_chain_01" });
-      expect(await reversalPolicy()).toBe("sunk");
+      expect(companySettingsService.getSettings().purchase_charges?.reverse_on_return).toBe("sunk");
 
       await companySettingsService.updateLocalFromRemote({
         settings: { purchase_charges: { reverse_on_return: "proportional" } },
       });
-      expect(await reversalPolicy()).toBe("proportional");
+      expect(companySettingsService.getSettings().purchase_charges?.reverse_on_return).toBe("proportional");
     });
 
     it("applies store settings from server when staff logs into terminal", async () => {

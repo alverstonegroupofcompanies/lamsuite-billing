@@ -22,9 +22,9 @@ import type { GstSlabRow } from "./gst/gst-slab-report";
  * `purchase_charge_allocations` and `expenses` tables, which the till populated when it posted
  * a bill itself. Since ONL-001 the server prices and posts the bill, and the till's save leaves
  * only a mirror of the answered document — the posting engine these fixtures relied on
- * (`postCharges`) now has no production caller. Re-enable this suite once the registers are fed
- * by the server's canonical charge rows (pull/backfill) or are served from the server outright;
- * its assertions and fixture bill remain the reference for that work.
+ * (`postCharges`) is gone with the till's local charge book. Re-enable this suite once the registers
+ * are fed by the server's canonical charge rows (pull/backfill) or are served from the server
+ * outright; its assertions and fixture bill remain the reference for that work.
  *
  * The bill: goods 10,000 @12 = 1,200, then FREIGHT 200 @18 on the bill, PACKING 100 @18 on the bill
  * blocked under 17(5) and expensed, LOADING 50 @18 on the bill under reverse charge, and INSURANCE

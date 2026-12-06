@@ -108,6 +108,25 @@ describe("the duplicate guard on the vendor bill number", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks the store once for a number being typed, not once per keystroke", async () => {
+    const check = vi.spyOn(purchaseService, "checkDuplicateInvoice").mockResolvedValue(null);
+
+    setup();
+    const input = (await screen.findByPlaceholderText("INV-001")) as HTMLInputElement;
+
+    // The bill number arrives one character at a time; each one used to be a read of the store.
+    for (const value of ["D", "DP", "DP-", "DP-9", "DP-90", "DP-900"]) {
+      fireEvent.change(input, { target: { value } });
+    }
+
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(check.mock.calls[0][1]).toBe("DP-900");
+
+    // The pause after the last character is the one ask; nothing follows it.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
   it("says the guard did not run when the store could not be asked", async () => {
     const check = vi
       .spyOn(purchaseService, "checkDuplicateInvoice")

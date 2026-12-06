@@ -412,35 +412,45 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     }
   };
 
-  // Check duplicate vendor invoice when supplier or bill no changes
+  // Check duplicate vendor invoice when supplier or bill no changes. The number arrives a
+  // character at a time and every ask is now a read of the store, so it is asked once the
+  // operator pauses — and a late answer for a number that has since changed is discarded.
   useEffect(() => {
-    const checkDup = async () => {
-      if (selectedSupplier && supplierInvoiceNo.trim()) {
-        try {
-          const dup = await purchaseService.checkDuplicateInvoice(
-            selectedSupplier.id,
-            supplierInvoiceNo.trim(),
-            editPurchaseId || undefined
-          );
-          if (dup) {
-            setDuplicateWarning(
-              `Invoice #${supplierInvoiceNo} was already recorded as ${dup.purchase_number} on ${dup.purchase_date}!`
-            );
-          } else {
-            setDuplicateWarning(null);
-          }
-        } catch (err) {
-          // A guard that could not ask must not read as a bill that is not a duplicate.
-          const reason = err instanceof Error ? err.message : "the store did not answer";
+    if (!selectedSupplier || !supplierInvoiceNo.trim()) {
+      setDuplicateWarning(null);
+      return;
+    }
+
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const dup = await purchaseService.checkDuplicateInvoice(
+          selectedSupplier.id,
+          supplierInvoiceNo.trim(),
+          editPurchaseId || undefined
+        );
+        if (stale) return;
+        if (dup) {
           setDuplicateWarning(
-            `Invoice #${supplierInvoiceNo.trim()} could not be checked against the store: ${reason}. The duplicate guard did not run.`
+            `Invoice #${supplierInvoiceNo} was already recorded as ${dup.purchase_number} on ${dup.purchase_date}!`
           );
+        } else {
+          setDuplicateWarning(null);
         }
-      } else {
-        setDuplicateWarning(null);
+      } catch (err) {
+        if (stale) return;
+        // A guard that could not ask must not read as a bill that is not a duplicate.
+        const reason = err instanceof Error ? err.message : "the store did not answer";
+        setDuplicateWarning(
+          `Invoice #${supplierInvoiceNo.trim()} could not be checked against the store: ${reason}. The duplicate guard did not run.`
+        );
       }
+    }, 350);
+
+    return () => {
+      stale = true;
+      clearTimeout(timer);
     };
-    checkDup();
   }, [selectedSupplier, supplierInvoiceNo, editPurchaseId]);
 
   // Handle supplier change with auto-tax and credit days calculation
