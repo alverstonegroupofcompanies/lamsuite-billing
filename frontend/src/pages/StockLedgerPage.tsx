@@ -18,7 +18,7 @@ import {
   type InterStoreTransferInput,
 } from "../lib/stock/inventoryService";
 import { productsStore, formatExpiryDisplay, type ProductBatch, type ProductItem } from "../lib/masters/productsStore";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
+import { listStockLedger } from "../lib/data/serverStock";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import { BatchCombobox } from "../components/BatchCombobox";
 import { StockAdjustmentDocumentModal } from "../components/StockAdjustmentDocumentModal";
@@ -30,6 +30,7 @@ export const StockLedgerPage: React.FC = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"ledger" | "adjustments" | "expiry" | "low_stock" | "negative_stock">("ledger");
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
   const [nearExpiryBatches, setNearExpiryBatches] = useState<ProductBatch[]>([]);
   const [lowStockProducts, setLowStockProducts] = useState<ProductItem[]>([]);
   const [negativeStockBatches, setNegativeStockBatches] = useState<ProductBatch[]>([]);
@@ -71,8 +72,15 @@ export const StockLedgerPage: React.FC = () => {
   }, [isAdjustmentModalOpen, isTransferModalOpen]);
 
   const loadData = async () => {
-    const txs = await sqliteStorage.findAll<any>("stock_transactions");
-    setTransactions(txs.sort((a, b) => (b.created_at || 0) - (a.created_at || 0)));
+    // T3.5: the movement book is the store's; a read it refuses says so.
+    try {
+      const entries = await listStockLedger();
+      setTransactions(entries);
+      setLedgerError(null);
+    } catch (err) {
+      setTransactions([]);
+      setLedgerError(err instanceof Error ? err.message : "The store did not answer.");
+    }
 
     const prods = await productsStore.getAllProducts();
     const pMap: Record<string, ProductItem> = {};
@@ -81,7 +89,7 @@ export const StockLedgerPage: React.FC = () => {
     }
     setProductsMap(pMap);
 
-    const batches = await sqliteStorage.findAll<ProductBatch>("product_batches");
+    const batches = await productsStore.getAllBatches();
     setAllBatches(batches);
 
     const near = await inventoryService.getBatchesNearExpiry(60);
@@ -187,6 +195,24 @@ export const StockLedgerPage: React.FC = () => {
         </div>
       </div>
 
+      {/* A book the store refused to answer says so, instead of claiming nothing moved. */}
+      {ledgerError && (
+        <div className="flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+            <span>
+              <strong>Could not read the stock ledger from the store.</strong> {ledgerError}. No movements are listed until the store answers.
+            </span>
+          </div>
+          <button
+            onClick={() => loadData()}
+            className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Tab Navigation */}
       <div className="flex border-b border-border-main gap-2">
         <button
@@ -243,10 +269,10 @@ export const StockLedgerPage: React.FC = () => {
                 <tr>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Event Type</th>
-                  <th className="px-4 py-3">Batch</th>
+                  <th className="px-4 py-3">Product</th>
                   <th className="px-4 py-3">Reference</th>
                   <th className="px-4 py-3 text-right">Delta Units</th>
-                  <th className="px-4 py-3">Notes</th>
+                  <th className="px-4 py-3 text-right">Balance After</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-main">
@@ -254,7 +280,9 @@ export const StockLedgerPage: React.FC = () => {
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-text-muted">
                       <Package className="mx-auto h-8 w-8 text-text-muted/40 mb-1" />
-                      <p className="font-medium">No stock transactions recorded yet</p>
+                      <p className="font-medium">
+                        {ledgerError ? "The ledger is not listed until the store answers." : "No stock transactions recorded yet"}
+                      </p>
                     </td>
                   </tr>
                 ) : (
@@ -275,8 +303,7 @@ export const StockLedgerPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-text-main">{productsMap[tx.product_id]?.name || "-"}</div>
-                        <div className="font-mono text-text-muted text-[10px]">{tx.batch_id || "-"}</div>
+                        <div className="font-semibold text-text-main">{tx.product_name || "-"}</div>
                       </td>
                       <td className="px-4 py-3 text-text-main font-medium">{tx.reference_id || tx.reference_type || "-"}</td>
                       <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
@@ -284,7 +311,9 @@ export const StockLedgerPage: React.FC = () => {
                           {tx.qty_delta >= 0 ? `+${tx.qty_delta}` : tx.qty_delta}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-text-muted text-[11px]">{tx.notes || "-"}</td>
+                      <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">
+                        {Number(tx.balance_after ?? 0)}
+                      </td>
                     </tr>
                   ))
                 )}

@@ -29,3 +29,29 @@ export async function listStockTransfers(deps: StockReadDeps = {}): Promise<Serv
   const rows = response.body?.data;
   return Array.isArray(rows) ? (rows as ServerStockTransferRow[]) : [];
 }
+
+/** One movement in the store's stock ledger (T3.5). */
+export interface StockLedgerEntry {
+  id: number | string;
+  created_at?: string | null;
+  product_name?: string;
+  event_type: string;
+  qty_delta: number;
+  balance_after?: number | null;
+  reference_type?: string | null;
+  reference_id?: string | number | null;
+}
+
+export async function listStockLedger(deps: StockReadDeps = {}): Promise<StockLedgerEntry[]> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: "/api/reports/stock-ledger",
+    query: { limit: 200 },
+    fetchFn: deps.fetchFn,
+    identity: deps.identity,
+    timeoutMs: deps.timeoutMs,
+  });
+
+  const entries = response.body?.entries;
+  return Array.isArray(entries) ? (entries as StockLedgerEntry[]) : [];
+}
