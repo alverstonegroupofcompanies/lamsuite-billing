@@ -348,6 +348,8 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::post('/till/masters/parties', [TillMasterController::class, 'storeParty'])->middleware(['billing.allowed', 'idempotency']);
     Route::put('/till/masters/parties/{id}', [TillMasterController::class, 'updateParty'])->middleware(['billing.allowed', 'idempotency']);
     Route::delete('/till/masters/parties/{id}', [TillMasterController::class, 'deleteParty'])->middleware(['billing.allowed', 'idempotency']);
+    // T3.3: the party ledger the counter opens is the store's statement, not a book the till keeps.
+    Route::get('/till/masters/parties/{id}/ledger', [TillMasterController::class, 'partyLedger']);
     Route::get('/till/masters/batches', [TillMasterController::class, 'batches']);
     Route::get('/till/masters/salespeople', [TillMasterController::class, 'salespeople']);
     Route::get('/till/masters/lookups', [TillMasterController::class, 'lookups']);

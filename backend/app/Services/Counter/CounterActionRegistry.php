@@ -172,6 +172,8 @@ final class CounterActionRegistry
         // unit behind the price, so each read answers to the screen that shows it.
         'GET till/masters/products' => ['action' => 'catalog.view'],
         'GET till/masters/parties' => ['action' => 'customer.view'],
+        // The ledger of one party is a read of the directory the till already holds.
+        'GET till/masters/parties/{id}/ledger' => ['action' => 'customer.view'],
         // The directory the till keeps is the server's, so a party written at a
         // counter is a POS-module write like the customer door it replaces.
         'POST till/masters/parties' => ['action' => 'customer.manage'],

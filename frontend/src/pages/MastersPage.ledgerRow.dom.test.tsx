@@ -1,73 +1,75 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MastersPage } from "./MastersPage";
-import { getMockDatabase, sqliteStorage } from "../lib/db/sqliteStorage";
+import { mastersServer, type MastersServer } from "../test/mastersServer";
+import { memoryCache } from "../lib/data/memoryCache";
 
 /**
- * The till's party list opens the same statement the books are built from:
- * clicking a customer row reads its invoices and receipts out of the local store.
+ * T3.3 (LEDG-01) — clicking a party row opens the store's statement.
+ *
+ * The row used to add up the invoices, receipts and inward bills sitting on this machine, so the same
+ * customer could be printed at two balances by two counters. Nothing here installs a device database:
+ * the click names the party on the store's ledger door and the screen prints the rows it answers with.
  */
 
-beforeEach(async () => {
-  getMockDatabase().reset();
-  await sqliteStorage.initDatabase();
+const SITA = {
+  id: 51,
+  external_id: "cust_sita",
+  type: "customer",
+  name: "Sita Traders",
+  phone: "9847000001",
+  opening_balance: 0,
+  current_balance: 450,
+  is_active: true,
+};
 
-  await sqliteStorage.insertRecord("products", "prod_1", {
-    id: "prod_1",
-    name: "Paracetamol 500",
-    barcode: "100000000001",
-    mrp: 10,
-    sel_rate: 12,
-    gst_percent: 12,
-    units_per_pack: 1,
-    current_stock: 0,
-    is_active: true,
-  });
+let server: MastersServer;
 
-  await sqliteStorage.insertRecord("customers", "cust_sita", {
-    id: "cust_sita",
-    name: "Sita Traders",
-    phone: "9847000001",
-    opening_balance: 0,
-    outstanding_balance: 450,
-    is_active: true,
+beforeEach(() => {
+  memoryCache.clear();
+  server = mastersServer({
+    parties: [SITA],
+    ledgers: {
+      "51": {
+        opening_balance: 0,
+        current_balance: 450,
+        rows: [
+          { date: "2026-11-01", type: "Invoice", doc_number: "INV-101", debit: 750, credit: 0, running_balance: 750 },
+          { date: "2026-11-01", type: "Payment", doc_number: "RCPT-INV-101", debit: 0, credit: 300, running_balance: 450 },
+        ],
+      },
+    },
   });
+  vi.stubGlobal("fetch", server.fetch);
+});
 
-  await sqliteStorage.insertRecord("invoices", "till_inv_1", {
-    id: "till_inv_1",
-    module_key: "invoice",
-    invoice_number: "INV-101",
-    invoice_date: "2026-11-01",
-    customer_id: "cust_sita",
-    customer_name: "Sita Traders",
-    grand_total: 750,
-    paid_amount: 300,
-    status: "issued",
-    created_at: Date.UTC(2026, 10, 1),
-  });
-
-  await sqliteStorage.insertRecord("invoice_payments", "till_pay_1", {
-    id: "till_pay_1",
-    invoice_id: "till_inv_1",
-    payment_mode: "UPI",
-    amount: 300,
-    status: "received",
-    created_at: Date.UTC(2026, 10, 1, 12),
-  });
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("MastersPage — party ledger from the row (LEDG-01)", () => {
-  it("opens the local statement when a customer row is clicked", async () => {
+  it("opens the store's statement when a customer row is clicked", async () => {
     render(<MastersPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: /Parties \(1\)/ }));
     await userEvent.click(await screen.findByText("Sita Traders"));
 
     expect(await screen.findByText(/Sita Traders — Ledger Statement/)).toBeTruthy();
-    await waitFor(() => {
-      expect(screen.getAllByText("INV-101").length).toBeGreaterThan(0);
+    const billRow = await waitFor(() => {
+      const cell = screen.getByText("INV-101");
+      const row = cell.closest("tr");
+      if (!row?.textContent?.includes("750.00")) throw new Error("the store has not answered yet");
+
+      return row;
     });
-    expect(screen.getByText("Closing Balance")).toBeTruthy();
+    expect(billRow.textContent).toContain("750.00");
+    expect(screen.getByText("Closing Balance").parentElement?.textContent).toContain("450.00");
+
+    const asks = server.calls.filter((call) => call.path.endsWith("/ledger"));
+    expect(asks).toHaveLength(1);
+    expect(asks[0].path).toBe("/api/till/masters/parties/51/ledger");
+    // The counter's token is the store (R12): the ask names a party, never a branch.
+    expect(asks[0].query.store_id).toBeUndefined();
   });
 });

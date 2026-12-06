@@ -18,12 +18,34 @@ import { vi } from "vitest";
 
 export type ListEntity = "products" | "batches" | "parties" | "salespeople" | "lookups";
 
+/** The ledger door's answer for one party: the statement the store keeps, not one the till builds. */
+export interface PartyLedgerFixture {
+  opening_balance?: number;
+  current_balance?: number;
+  rows?: {
+    date: string;
+    type: string;
+    doc_number: string;
+    debit: number | string;
+    credit: number | string;
+    running_balance: number | string;
+  }[];
+}
+
 export interface MastersRows {
   products?: Record<string, unknown>[];
   batches?: Record<string, unknown>[];
   parties?: Record<string, unknown>[];
   salespeople?: Record<string, unknown>[];
   lookups?: Record<string, unknown>[];
+  /**
+   * A party's statement as the store's own ledger door runs it, keyed by the party's row id. The
+   * figures are written here rather than derived so a test proves the till renders the store's book
+   * instead of working a balance out for itself.
+   */
+  ledgers?: Record<string, PartyLedgerFixture>;
+  /** The store will not say what a party's account looks like right now. */
+  refuseLedger?: { message: string; status?: number };
   /** What the delete guard answers with: the rows that block it and the replacements. */
   references?: { references: unknown[]; candidates: unknown[] };
   /** How many rows the server says it moved onto the replacement unit. */
@@ -82,12 +104,16 @@ function nextId(rows: { id?: unknown }[]): number {
 }
 
 export function mastersServer(rows: MastersRows = {}): MastersServer {
+  // The rules a test names (a refusal, a delete guard, a reset summary) travel with the rows: the
+  // doors below read them off `held`, so an option dropped here would silently never apply.
   const held: MastersRows = {
+    ...rows,
     products: rows.products ?? [],
     batches: rows.batches ?? [],
     parties: rows.parties ?? [],
     salespeople: rows.salespeople ?? [],
     lookups: rows.lookups ?? [],
+    ledgers: rows.ledgers ?? {},
   };
   const calls: RecordedCall[] = [];
 
@@ -201,6 +227,45 @@ export function mastersServer(rows: MastersRows = {}): MastersServer {
       const row = { ...(body ?? {}), id: nextId(held.parties ?? []) };
       held.parties = [...(held.parties ?? []), row];
       return json(row, 201);
+    }
+
+    // The party's statement, as the store's own ledger door answers it: the party is named by the id
+    // or the external key the till holds, and a party the store does not have has no ledger.
+    const partyLedger = path.match(/^\/api\/till\/masters\/parties\/([^/]+)\/ledger$/);
+    if (partyLedger && method === "GET") {
+      if (held.refuseLedger) {
+        return json({ success: false, message: held.refuseLedger.message }, held.refuseLedger.status ?? 503);
+      }
+      const key = decodeURIComponent(partyLedger[1]);
+      const party = (held.parties ?? []).find(
+        (row) => String(row.id) === key || String(row.external_id ?? "") === key,
+      );
+      if (!party) {
+        return json(
+          { success: false, error: "PARTY_NOT_FOUND", message: `This store has no party "${key}" to keep a ledger for.` },
+          404,
+        );
+      }
+      const statement = held.ledgers?.[String(party.id)];
+      const rows = statement?.rows ?? [];
+      const opening = Number(statement?.opening_balance ?? party.opening_balance ?? 0) || 0;
+
+      return json({
+        success: true,
+        party: {
+          id: Number(party.id),
+          external_id: party.external_id ?? null,
+          name: party.name,
+          type: party.type ?? "customer",
+          phone: party.phone ?? null,
+          gstin: party.gstin ?? null,
+          opening_balance: opening,
+          current_balance: Number(statement?.current_balance ?? party.current_balance ?? 0) || 0,
+        },
+        opening_balance: opening,
+        closing_balance: rows.length ? Number(rows[rows.length - 1].running_balance) : opening,
+        rows,
+      });
     }
 
     const partyEdit = path.match(/^\/api\/till\/masters\/parties\/([^/]+)$/);

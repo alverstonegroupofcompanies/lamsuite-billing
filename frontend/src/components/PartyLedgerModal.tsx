@@ -21,7 +21,7 @@ export const PartyLedgerModal: React.FC<PartyLedgerModalProps> = ({ party, onClo
   useModalEscape(true, onClose);
   const [statement, setStatement] = useState<PartyLedgerStatement | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ headline: string; detail: string | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +34,14 @@ export const PartyLedgerModal: React.FC<PartyLedgerModalProps> = ({ party, onClo
       })
       .catch((err) => {
         console.error("Failed to load party ledger:", err);
-        if (!cancelled) setError("Could not read the ledger for this party.");
+        if (!cancelled) {
+          // The statement is the store's book, so a store that will not answer has no fallback here:
+          // an empty ledger would read as a party who owes nothing.
+          setError({
+            headline: "The party ledger could not be read",
+            detail: err instanceof Error && err.message ? err.message : null,
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -100,8 +107,9 @@ export const PartyLedgerModal: React.FC<PartyLedgerModalProps> = ({ party, onClo
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center font-sans text-danger">
-                    {error}
+                  <td colSpan={6} className="px-4 py-8 text-center font-sans">
+                    <p className="text-xs font-semibold text-danger">{error.headline}</p>
+                    {error.detail && <p className="mt-1 text-[11px] text-text-muted">{error.detail}</p>}
                   </td>
                 </tr>
               ) : !statement?.rows.length ? (

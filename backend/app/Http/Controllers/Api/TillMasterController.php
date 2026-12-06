@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\MasterLookup;
+use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
 use App\Services\Masters\ChargeHeadDefaultsService;
 use App\Services\Masters\UnitDefaultsService;
+use App\Services\Parties\PartyStatementService;
 use App\Support\RequestTenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,7 +66,7 @@ class TillMasterController
 
         $started = hrtime(true);
 
-        $builder = \App\Models\Party::where('store_id', $storeId);
+        $builder = Party::where('store_id', $storeId);
         if ($type !== '') {
             $builder->where('type', $type);
         } else {
@@ -113,6 +115,50 @@ class TillMasterController
     public function deleteParty(Request $request, string $id, AdminMasterController $masters): JsonResponse
     {
         return $masters->deleteParty($this->bound($request), $id);
+    }
+
+    /**
+     * T3.3 / ONL-001 — one party's statement, from the store's own book.
+     *
+     * The till used to assemble this from its copies of the bills, receipts and purchases, so each
+     * counter printed the part of the account it happened to hold and ran its own balance. The party
+     * is named by the key the till's directory holds — the store's id or the external key — and a
+     * party of another branch has no ledger here.
+     */
+    public function partyLedger(Request $request, string $id, PartyStatementService $statements): JsonResponse
+    {
+        $storeId = RequestTenant::requireStoreId($request);
+
+        $party = ctype_digit($id)
+            ? Party::where('store_id', $storeId)->where('id', (int) $id)->first()
+            : Party::where('store_id', $storeId)->where('external_id', $id)->first();
+
+        if (!$party) {
+            return response()->json([
+                'success' => false,
+                'error' => 'PARTY_NOT_FOUND',
+                'message' => "This store has no party \"{$id}\" to keep a ledger for.",
+            ], 404);
+        }
+
+        $statement = $statements->statement($party);
+
+        return response()->json([
+            'success' => true,
+            'party' => [
+                'id' => (int) $party->id,
+                'external_id' => $party->external_id,
+                'name' => $party->name,
+                'type' => $party->type,
+                'phone' => $party->phone,
+                'gstin' => $party->gstin,
+                'opening_balance' => $statement['opening_balance'],
+                'current_balance' => round((float) $party->current_balance, 2),
+            ],
+            'opening_balance' => $statement['opening_balance'],
+            'closing_balance' => $statement['closing_balance'],
+            'rows' => $statement['rows'],
+        ]);
     }
 
     public function batches(Request $request): JsonResponse

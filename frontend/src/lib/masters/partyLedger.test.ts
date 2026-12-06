@@ -1,212 +1,174 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ServerRefusal } from "../data/transport";
 import { getPartyLedgerStatement } from "./partyLedger";
+import { mastersServer, type MastersServer } from "../../test/mastersServer";
 import type { PartyMaster } from "./partiesStore";
 
-const baseParty = (overrides: Partial<PartyMaster>): PartyMaster => ({
-  id: "party_1",
+/**
+ * T3.3 / ONL-001 — the ledger a counter opens is the store's statement.
+ *
+ * The screen used to work this book out itself from the bills, receipts, inward bills and ledger
+ * entries sitting on the machine, so two counters printed two balances for one account and a bill
+ * sold next door was missing. Every figure below arrives from the store's own ledger door — including
+ * the running balance, which the till no longer adds up — and a store that will not answer is a
+ * failure the counter sees, never an empty book.
+ */
+
+const CITY = {
+  id: 41,
+  external_id: "cust_city_medicals",
   type: "customer",
-  name: "Test Party",
+  name: "City Medicals",
+  phone: "9876543210",
+  gstin: "32AAACB5678K1Z9",
+  opening_balance: 500,
+  current_balance: 830,
   is_active: true,
-  ...overrides,
+};
+
+const COASTAL = {
+  id: 42,
+  type: "supplier",
+  name: "Coastal Suppliers",
+  phone: "9876500042",
+  opening_balance: 1000,
+  current_balance: 2500,
+  is_active: true,
+};
+
+const RAO = { id: 43, type: "doctor", name: "Dr. Rao", reg_no: "KMC-1", is_active: true };
+
+/** The statement as the store's ledger door filed it, keyed by the party's row id. */
+const BOOKS: Record<string, unknown> = {
+  "41": {
+    opening_balance: 500,
+    current_balance: 830,
+    rows: [
+      { date: "2026-11-01", type: "Invoice", doc_number: "INV-A", debit: "1000.00", credit: 0, running_balance: 1500 },
+      { date: "2026-11-01", type: "Payment", doc_number: "RCPT-INV-A", debit: 0, credit: "400.00", running_balance: 1100 },
+      { date: "2026-11-10", type: "Payment", doc_number: "RCT-1", debit: 0, credit: 200, running_balance: 900 },
+      { date: "2026-11-15", type: "Credit Note", doc_number: "CN-1", debit: 0, credit: 118, running_balance: 782 },
+    ],
+  },
+  "42": {
+    opening_balance: 1000,
+    current_balance: 2500,
+    rows: [
+      { date: "2026-10-05", type: "Purchase Bill", doc_number: "SUP-77", debit: 0, credit: 5000, running_balance: 6000 },
+      { date: "2026-11-20", type: "Payment", doc_number: "PAY-1", debit: 2000, credit: 0, running_balance: 4000 },
+    ],
+  },
+};
+
+function servedStore(): MastersServer {
+  return mastersServer({
+    parties: [CITY, COASTAL, RAO],
+    ledgers: BOOKS as MastersServer["rows"]["ledgers"],
+  });
+}
+
+const held = (over: Partial<PartyMaster>): PartyMaster => ({
+  id: "41",
+  type: "customer",
+  name: "City Medicals",
+  is_active: true,
+  ...over,
 });
 
-describe("party ledger statement", () => {
-  beforeEach(async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
+describe("the party ledger is the store's statement", () => {
+  let server: MastersServer;
+
+  beforeEach(() => {
+    server = servedStore();
+    vi.stubGlobal("fetch", server.fetch);
   });
 
-  it("builds a customer statement from invoices, tenders and receipts", async () => {
-    const party = baseParty({ id: "cust_ravi", type: "customer", name: "Ravi", opening_balance: 100 });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    await sqliteStorage.insertRecord("invoices", "inv_1", {
-      id: "inv_1",
-      invoice_number: "INV-001",
-      invoice_date: "2026-04-01",
-      customer_id: "cust_ravi",
-      module_key: "invoice",
-      grand_total: 1000,
-      paid_amount: 0,
-      status: "issued",
-    });
-    await sqliteStorage.insertRecord("invoices", "inv_2", {
-      id: "inv_2",
-      invoice_number: "INV-002",
-      invoice_date: "2026-04-02",
-      customer_id: "cust_ravi",
-      module_key: "invoice",
-      grand_total: 500,
-      paid_amount: 500,
-      status: "issued",
-    });
-    await sqliteStorage.insertRecord("invoices", "inv_cn", {
-      id: "inv_cn",
-      invoice_number: "CN-001",
-      invoice_date: "2026-04-03",
-      customer_id: "cust_ravi",
-      module_key: "credit_note",
-      grand_total: 200,
-      paid_amount: 0,
-      status: "issued",
-    });
-    await sqliteStorage.insertRecord("invoice_payments", "pay_1", {
-      id: "pay_1",
-      invoice_id: "inv_1",
-      payment_mode: "UPI",
-      amount: 300,
-      status: "received",
-      created_at: Date.UTC(2026, 3, 5, 9, 30),
-    });
-    await sqliteStorage.insertRecord("customer_payments", "rcp_1", {
-      id: "rcp_1",
-      payment_number: "RCP-CUST-00001",
-      customer_id: "cust_ravi",
-      customer_name: "Ravi",
-      amount: 150,
-      payment_mode: "Cash",
-      payment_date: "2026-04-06",
-      created_at: Date.UTC(2026, 3, 6),
-    });
+  it("renders the rows the store ran, with the balance it opened the account with", async () => {
+    const statement = await getPartyLedgerStatement(held({}));
 
-    const statement = await getPartyLedgerStatement(party);
-
-    expect(statement.openingBalance).toBe(100);
-    expect(statement.rows).toHaveLength(6);
-    expect(statement.rows.map((row) => row.type)).toEqual([
-      "Invoice",
-      "Invoice",
-      "Payment",
-      "Credit Note",
-      "Payment",
-      "Payment Receipt",
+    expect(statement.openingBalance).toBe(500);
+    expect(statement.closingBalance).toBe(782);
+    expect(statement.rows).toEqual([
+      { date: "2026-11-01", type: "Invoice", docNumber: "INV-A", debit: 1000, credit: 0, runningBalance: 1500 },
+      { date: "2026-11-01", type: "Payment", docNumber: "RCPT-INV-A", debit: 0, credit: 400, runningBalance: 1100 },
+      { date: "2026-11-10", type: "Payment", docNumber: "RCT-1", debit: 0, credit: 200, runningBalance: 900 },
+      { date: "2026-11-15", type: "Credit Note", docNumber: "CN-1", debit: 0, credit: 118, runningBalance: 782 },
     ]);
-    expect(statement.rows[0]).toMatchObject({ debit: 1000, credit: 0, runningBalance: 1100 });
-    expect(statement.rows[2]).toMatchObject({ debit: 0, credit: 500, runningBalance: 1100 });
-    expect(statement.rows[3]).toMatchObject({ debit: 0, credit: 200, runningBalance: 900 });
-    expect(statement.rows[4]).toMatchObject({ debit: 0, credit: 300, runningBalance: 600 });
-    expect(statement.closingBalance).toBe(450);
-    expect(statement.rows[5]).toMatchObject({ type: "Payment Receipt", credit: 150, runningBalance: 450 });
+
+    // One ask, on the store's own door, naming no store: the counter's token is the store (R12).
+    const asks = server.calls.filter((call) => call.method === "GET" && call.path.endsWith("/ledger"));
+    expect(asks).toHaveLength(1);
+    expect(asks[0].path).toBe("/api/till/masters/parties/41/ledger");
+    expect(asks[0].query.store_id).toBeUndefined();
+    expect(asks[0].body).toBeNull();
   });
 
-  it("uses an imported opening entry once and ignores payment tenders that were refunded", async () => {
-    const party = baseParty({ id: "cust_meera", type: "customer", name: "Meera", opening_balance: 0 });
+  it("asks the same door for a supplier, whose money runs the other way", async () => {
+    const statement = await getPartyLedgerStatement(
+      held({ id: "42", type: "supplier", name: "Coastal Suppliers" })
+    );
 
-    await sqliteStorage.insertRecord("party_ledger_entries", "op_1", {
-      id: "op_1",
-      party_id: "cust_meera",
-      party_type: "customer",
-      entry_date: "2026-04-01",
-      reference_type: "opening_balance",
-      reference_number: "OPENING-BAL",
-      debit_amount: 2500,
-      credit_amount: 0,
-      created_at: Date.now(),
-    });
-    await sqliteStorage.insertRecord("invoices", "inv_ref", {
-      id: "inv_ref",
-      invoice_number: "INV-009",
-      invoice_date: "2026-04-02",
-      customer_id: "cust_meera",
-      module_key: "invoice",
-      grand_total: 800,
-      paid_amount: 0,
-      status: "issued",
-    });
-    await sqliteStorage.insertRecord("invoice_payments", "pay_ref", {
-      id: "pay_ref",
-      invoice_id: "inv_ref",
-      amount: 800,
-      status: "refunded",
-      created_at: Date.UTC(2026, 3, 3),
-    });
-
-    const statement = await getPartyLedgerStatement(party);
-
-    expect(statement.openingBalance).toBe(2500);
-    expect(statement.rows).toHaveLength(1);
-    expect(statement.closingBalance).toBe(3300);
+    // The store decides the direction of the balance; the till only prints what it is told.
+    expect(statement.openingBalance).toBe(1000);
+    expect(statement.closingBalance).toBe(4000);
+    expect(statement.rows.map((row) => [row.type, row.docNumber, row.debit, row.credit, row.runningBalance])).toEqual([
+      ["Purchase Bill", "SUP-77", 0, 5000, 6000],
+      ["Payment", "PAY-1", 2000, 0, 4000],
+    ]);
+    expect(server.calls.filter((call) => call.path.endsWith("/ledger")).map((call) => call.path)).toEqual([
+      "/api/till/masters/parties/42/ledger",
+    ]);
   });
 
-  it("builds a supplier statement from ledger entries without double-counting the opening", async () => {
-    const party = baseParty({ id: "sup_1", type: "supplier", name: "Apex", opening_balance: 1000 });
+  it("does not ask the store about an account it keeps no ledger of", async () => {
+    const statement = await getPartyLedgerStatement(held({ id: "43", type: "doctor", name: "Dr. Rao" }));
 
-    const entries = [
-      {
-        id: "op_sup",
-        party_id: "sup_1",
-        party_type: "supplier",
-        entry_date: "2026-04-01",
-        reference_type: "opening_balance",
-        reference_number: "OPENING-PAYABLE",
-        debit_amount: 0,
-        credit_amount: 1000,
-        created_at: 1,
-      },
-      {
-        id: "bill_1",
-        party_id: "sup_1",
-        party_type: "supplier",
-        entry_date: "2026-10-01",
-        reference_type: "PURCHASE_BILL",
-        reference_number: "PB-01",
-        debit_amount: 0,
-        credit_amount: 5000,
-        created_at: 2,
-      },
-      {
-        id: "pay_sup",
-        party_id: "sup_1",
-        party_type: "supplier",
-        entry_date: "2026-10-02",
-        reference_type: "SUPPLIER_PAYMENT",
-        reference_number: "PAY-SUP-000001",
-        debit_amount: 2000,
-        credit_amount: 0,
-        created_at: 3,
-      },
-    ];
-    for (const entry of entries) {
-      await sqliteStorage.insertRecord("party_ledger_entries", entry.id, entry);
+    expect(statement).toEqual({ openingBalance: 0, closingBalance: 0, rows: [] });
+    expect(server.calls.filter((call) => call.path.endsWith("/ledger"))).toHaveLength(0);
+  });
+
+  it("fails when the store will not say, instead of showing a party an empty book", async () => {
+    const silent = mastersServer({
+      parties: [CITY],
+      ledgers: BOOKS as MastersServer["rows"]["ledgers"],
+      refuseLedger: { message: "The ledger is closed for a stock take." },
+    });
+    vi.stubGlobal("fetch", silent.fetch);
+
+    const error = await getPartyLedgerStatement(held({})).catch((err) => err);
+    expect(error).toBeInstanceOf(ServerRefusal);
+    expect((error as ServerRefusal).message).toContain("The ledger is closed for a stock take.");
+    expect(silent.calls.filter((call) => call.path.endsWith("/ledger"))).toHaveLength(1);
+  });
+
+  it("says a party this store has no account for is not this store's", async () => {
+    const error = await getPartyLedgerStatement(held({ id: "cust_nobody" })).catch((err) => err);
+
+    expect(error).toBeInstanceOf(ServerRefusal);
+    expect((error as ServerRefusal).status).toBe(404);
+    expect((error as ServerRefusal).code).toBe("PARTY_NOT_FOUND");
+  });
+
+  it("reads no book of its own", () => {
+    const sources = ["src/lib/masters/partyLedger.ts", "src/lib/data/serverPartyLedger.ts"].map((file) =>
+      readFileSync(join(process.cwd(), file), "utf8")
+    );
+
+    for (const source of sources) {
+      expect(source).not.toContain("sqliteStorage");
+      expect(source).not.toContain("legacyMirror");
     }
 
-    const statement = await getPartyLedgerStatement(party);
-
-    expect(statement.openingBalance).toBe(1000);
-    expect(statement.rows.map((row) => row.type)).toEqual(["Purchase Bill", "Payment"]);
-    expect(statement.closingBalance).toBe(4000);
-  });
-
-  it("falls back to purchase documents for suppliers that predate the ledger", async () => {
-    const party = baseParty({ id: "sup_legacy", type: "supplier", name: "Legacy Vendor", opening_balance: 0 });
-
-    await sqliteStorage.insertRecord("purchase_documents", "pd_1", {
-      id: "pd_1",
-      purchase_number: "PB-L1",
-      module_key: "purchase",
-      supplier_id: "sup_legacy",
-      supplier_name: "Legacy Vendor",
-      supplier_invoice_no: "V-881",
-      purchase_date: "2026-09-10",
-      grand_total: 3000,
-      status: "received",
-    });
-    await sqliteStorage.insertRecord("supplier_payments", "sp_1", {
-      id: "sp_1",
-      payment_number: "PAY-SUP-000002",
-      supplier_id: "sup_legacy",
-      supplier_name: "Legacy Vendor",
-      payment_date: "2026-09-20",
-      amount: 1200,
-      payment_mode: "Cash",
-      created_at: Date.now(),
-    });
-
-    const statement = await getPartyLedgerStatement(party);
-
-    expect(statement.rows).toHaveLength(2);
-    expect(statement.rows[0]).toMatchObject({ type: "Purchase Bill", docNumber: "V-881", credit: 3000 });
-    expect(statement.rows[1]).toMatchObject({ type: "Payment", debit: 1200 });
-    expect(statement.closingBalance).toBe(1800);
+    // The tables the statement used to add up are gone with the arithmetic.
+    const module = readFileSync(join(process.cwd(), "src/lib/masters/partyLedger.ts"), "utf8");
+    for (const table of ["party_ledger_entries", "invoice_payments", "customer_payments", "purchase_documents", "supplier_payments"]) {
+      expect(module).not.toContain(table);
+    }
   });
 });
