@@ -865,6 +865,7 @@ class ReportController
             'gross_sales' => $grossSales,
             'total_returns' => $totalReturns,
             'bills_count' => $billsCount,
+            'returns_count' => $service->returnsCount(),
             'average_ticket' => $avgTicket,
             'payments' => [
                 'cash' => Money::round2(max(0, $tenders['cash'])),

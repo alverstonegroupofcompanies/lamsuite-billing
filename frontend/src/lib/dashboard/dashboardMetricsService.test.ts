@@ -1,334 +1,229 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dashboardMetricsService } from "./dashboardMetricsService";
 import { sqliteStorage } from "../db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../billing/invoiceManagementService";
-import type { ProductBatch } from "../masters/productsStore";
+import { memoryCache } from "../data/memoryCache";
+import { mastersServer } from "../../test/mastersServer";
 
-describe("DashboardMetricsService", () => {
-  beforeEach(async () => {
-    await sqliteStorage.clearTable("invoices");
-    await sqliteStorage.clearTable("invoice_items");
-    await sqliteStorage.clearTable("product_batches");
-    await sqliteStorage.clearTable("sync_queue");
-  });
+/**
+ * T3.6 / ONL-001 — the dashboard is the store's figures.
+ *
+ * Sales, tenders and GST come from the store's metrics door for the window; the latest
+ * documents from its bills register; the near-expiry count from its batch register. The
+ * till computes nothing from copies of those tables, so a bill rung up at another
+ * counter is in the day's totals and an unreadable book is a failed read, not zeros.
+ */
 
-  it("returns zero metrics on a fresh / empty database", async () => {
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
-    expect(res.netSales).toBe(0);
-    expect(res.grossSales).toBe(0);
-    expect(res.totalReturns).toBe(0);
-    expect(res.billsIssuedCount).toBe(0);
-    expect(res.averageTicket).toBe(0);
-    expect(res.salesDeltaPercent).toBeNull();
-    expect(res.payments.cash).toBe(0);
-    expect(res.payments.upi).toBe(0);
-    expect(res.payments.digitalPercent).toBe(0);
-    expect(res.nearExpiry.count).toBe(0);
-    expect(res.gst.slabs).toHaveLength(0);
-    expect(res.gst.totalTaxAccrued).toBe(0);
-    expect(res.recentDocuments).toHaveLength(0);
-  });
+const DAY = "2026-12-07";
 
-  it("computes accurate sales, payment split, and GST on a retail cash sale", async () => {
-    const todayStr = dashboardMetricsService.formatLocalDate(new Date());
+const ZERO_SLAB = { cgst_amount: 0, sgst_amount: 0, igst_amount: 0, total_tax: 0, taxable_value: 0 };
 
-    const inv: InvoiceRecord = {
-      id: "inv_001",
-      module_key: "invoice",
-      invoice_number: "INV-26-27-0001",
-      invoice_date: todayStr,
-      subtotal: 476.19,
-      discount_total: 0,
-      tax_total: 23.81,
-      round_off: 0,
-      grand_total: 500.0,
-      paid_amount: 500.0,
-      payment_mode: "Cash",
-      status: "issued",
-      created_at: Date.now(),
-      updated_at: Date.now(),
-    };
+function serverMetrics(overrides: Record<string, any> = {}) {
+  return {
+    date_range: { start_date: DAY, end_date: DAY },
+    timezone: "Asia/Kolkata",
+    net_sales: 800,
+    gross_sales: 1000,
+    total_returns: 200,
+    bills_count: 1,
+    returns_count: 1,
+    average_ticket: 1000,
+    payments: {
+      cash: 0,
+      upi: 800,
+      card: 0,
+      bank_transfer: 0,
+      credit: 0,
+      other: 0,
+      digital_total: 800,
+      digital_percent: 100,
+      total_collected: 800,
+    },
+    gst: {
+      slabs: [
+        { rate: 0, ...ZERO_SLAB },
+        { rate: 5, taxable_value: 952.38, cgst_amount: 23.81, sgst_amount: 23.81, igst_amount: 0, total_tax: 47.62 },
+        { rate: 12, ...ZERO_SLAB },
+        { rate: 18, ...ZERO_SLAB },
+        { rate: 28, ...ZERO_SLAB },
+      ],
+      total_taxable: 952.38,
+      total_cgst: 23.81,
+      total_sgst: 23.81,
+      total_igst: 0,
+      total_round_off: 0,
+      total_tax_accrued: 47.62,
+    },
+    ...overrides,
+  };
+}
 
-    const item: InvoiceItemRecord = {
-      id: "item_001",
-      invoice_id: "inv_001",
-      product_id: "prod_01",
-      product_name: "Paracetamol 500mg",
-      batch_no: "BATCH-01",
-      expiry_date: "2027-12-31",
-      qty: 10,
-      unit_price: 50,
-      gst_percent: 5,
-      cgst_amount: 11.9,
-      sgst_amount: 11.91,
-      igst_amount: 0,
-      total_amount: 500.0,
-    };
+function billRow(overrides: Record<string, any> = {}) {
+  return {
+    id: 51,
+    module_key: "invoice",
+    invoice_number: "INV-26-27-0001",
+    invoice_date: `${DAY} 00:00:00`,
+    customer_name: "Walk-in Customer",
+    grand_total: 1000,
+    paid_amount: 1000,
+    payment_mode: "Cash",
+    status: "issued",
+    created_at: `${DAY}T09:00:00`,
+    counter_code: "A",
+    ...overrides,
+  };
+}
 
-    await sqliteStorage.insertRecord("invoices", inv.id, inv);
-    await sqliteStorage.insertRecord("invoice_items", item.id, item);
+function stubStore(
+  options: {
+    metrics?: Record<string, any>;
+    metricsStatus?: number;
+    metricsMessage?: string;
+    bills?: Record<string, any>[];
+    batches?: Record<string, any>[];
+  } = {}
+) {
+  const masters = mastersServer({ batches: options.batches ?? [] });
+  const calls: Array<{ path: string; query: Record<string, string> }> = [];
 
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: any, init: any = {}) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(url, "http://localhost");
+      const method = String(init?.method ?? "GET").toUpperCase();
+      const reply = (body: Record<string, unknown>, status = 200) => ({
+        ok: status < 400,
+        status,
+        json: async () => body,
+      });
 
-    expect(res.netSales).toBe(500);
-    expect(res.grossSales).toBe(500);
-    expect(res.totalReturns).toBe(0);
-    expect(res.billsIssuedCount).toBe(1);
-    expect(res.averageTicket).toBe(500);
-    expect(res.payments.cash).toBe(500);
-    expect(res.payments.digitalPercent).toBe(0);
-    expect(res.gst.slabs).toHaveLength(1);
-    expect(res.gst.slabs[0].rate).toBe(5);
-    expect(res.gst.totalTaxAccrued).toBe(23.81);
-    expect(res.recentDocuments).toHaveLength(1);
-    expect(res.recentDocuments[0].amount).toBe(500);
-    expect(res.recentDocuments[0].documentType).toBe("invoice");
-  });
+      if (parsed.pathname === "/api/dashboard/metrics") {
+        calls.push({ path: parsed.pathname, query: Object.fromEntries(parsed.searchParams.entries()) });
+        const status = options.metricsStatus ?? 200;
+        if (status >= 400) return reply({ message: options.metricsMessage ?? "Refused." }, status);
+        return reply(options.metrics ?? serverMetrics());
+      }
 
-  it("handles sales returns correctly with negative amounts and reduced net sales", async () => {
-    const todayStr = dashboardMetricsService.formatLocalDate(new Date());
+      if (parsed.pathname === "/api/invoices" && method === "GET") {
+        calls.push({ path: parsed.pathname, query: Object.fromEntries(parsed.searchParams.entries()) });
+        const rows = options.bills ?? [];
+        return reply({ success: true, data: rows, total: rows.length, last_page: 1, total_store_invoices: rows.length });
+      }
 
-    const inv: InvoiceRecord = {
-      id: "inv_001",
-      module_key: "invoice",
-      invoice_number: "INV-26-27-0001",
-      invoice_date: todayStr,
-      subtotal: 952.38,
-      discount_total: 0,
-      tax_total: 47.62,
-      round_off: 0,
-      grand_total: 1000.0,
-      paid_amount: 1000.0,
-      payment_mode: "UPI",
-      status: "issued",
-      created_at: Date.now() - 5000,
-      updated_at: Date.now() - 5000,
-    };
+      if (parsed.pathname === "/api/held-bills" && method === "GET") {
+        return reply({ success: true, held_bills: [] });
+      }
 
-    const ret: InvoiceRecord = {
-      id: "ret_001",
-      module_key: "sales_return",
-      invoice_number: "SR-26-27-0001",
-      invoice_date: todayStr,
-      subtotal: 190.48,
-      discount_total: 0,
-      tax_total: 9.52,
-      round_off: 0,
-      grand_total: 200.0,
-      paid_amount: 200.0,
-      payment_mode: "UPI",
-      status: "issued",
-      created_at: Date.now(),
-      updated_at: Date.now(),
-    };
+      return masters.fetch(input, init);
+    })
+  );
 
-    await sqliteStorage.insertRecord("invoices", inv.id, inv);
-    await sqliteStorage.insertRecord("invoices", ret.id, ret);
+  return { calls };
+}
 
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
+beforeEach(() => {
+  memoryCache.clear();
+  vi.spyOn(sqliteStorage, "findAll").mockResolvedValue([]);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("DashboardMetricsService reads the store", () => {
+  it("shows the store's sales, tenders and GST for the window and reads no bill table", async () => {
+    const find = vi.spyOn(sqliteStorage, "findAll").mockResolvedValue([]);
+    const { calls } = stubStore();
+
+    const res = await dashboardMetricsService.getDashboardMetrics("custom", DAY, DAY);
 
     expect(res.grossSales).toBe(1000);
     expect(res.totalReturns).toBe(200);
     expect(res.netSales).toBe(800);
-    expect(res.billsIssuedCount).toBe(1); // 1 sale bill
-    expect(res.payments.upi).toBe(800); // 1000 - 200 refund
+    expect(res.billsIssuedCount).toBe(1);
+    expect(res.averageTicket).toBe(1000);
+    expect(res.payments.upi).toBe(800);
     expect(res.payments.digitalPercent).toBe(100);
+    // The store's zero slabs stay out of quick view; the slab that collected tax is shown.
+    expect(res.gst.slabs).toHaveLength(1);
+    expect(res.gst.slabs[0]).toMatchObject({ rate: 5, taxableValue: 952.38, totalTax: 47.62 });
+    expect(res.gst.totalTaxAccrued).toBe(47.62);
+
+    const metricsCall = calls.find((call) => call.path === "/api/dashboard/metrics");
+    expect(metricsCall?.query).toMatchObject({ start_date: DAY, end_date: DAY });
+    // The day's figures are the store's rows, never this machine's copies of them.
+    expect(find).not.toHaveBeenCalledWith("invoices");
+    expect(find).not.toHaveBeenCalledWith("invoice_items");
+    expect(find).not.toHaveBeenCalledWith("product_batches");
+  });
+
+  it("lists the store's latest documents with returns signed negative", async () => {
+    stubStore({
+      bills: [
+        billRow(),
+        billRow({
+          id: 52,
+          module_key: "credit_note",
+          invoice_number: "SR-26-27-0042",
+          grand_total: 200,
+          paid_amount: 200,
+          payment_mode: "UPI",
+          created_at: `${DAY}T10:00:00`,
+        }),
+      ],
+    });
+
+    const res = await dashboardMetricsService.getDashboardMetrics("custom", DAY, DAY);
 
     expect(res.recentDocuments).toHaveLength(2);
-    expect(res.recentDocuments[0].documentNumber).toBe("SR-26-27-0001");
-    expect(res.recentDocuments[0].amount).toBe(-200);
-    expect(res.recentDocuments[0].documentType).toBe("sales_return");
+    expect(res.recentDocuments[0]).toMatchObject({
+      documentNumber: "SR-26-27-0042",
+      documentType: "credit_note",
+      amount: -200,
+      paymentStatus: "paid",
+    });
+    expect(res.recentDocuments[1]).toMatchObject({
+      documentNumber: "INV-26-27-0001",
+      documentType: "invoice",
+      amount: 1000,
+    });
   });
 
-  it("excludes cancelled bills from revenue and counts", async () => {
-    const todayStr = dashboardMetricsService.formatLocalDate(new Date());
+  it("counts near-expiry batches from the store's own batch register", async () => {
+    const soon = dashboardMetricsService.formatLocalDate(new Date(Date.now() + 40 * 24 * 60 * 60 * 1000));
+    const far = dashboardMetricsService.formatLocalDate(new Date(Date.now() + 90 * 24 * 60 * 60 * 1000));
+    stubStore({
+      batches: [
+        { id: 9001, product_id: 1, batch_no: "BN-01", expiry_date: soon, stock_qty: 15, mrp: 100, selling_rate: 90 },
+        { id: 9002, product_id: 2, batch_no: "BN-02", expiry_date: far, stock_qty: 20, mrp: 120, selling_rate: 110 },
+        { id: 9003, product_id: 3, batch_no: "BN-03", expiry_date: soon, stock_qty: 0, mrp: 50, selling_rate: 45 },
+      ],
+    });
 
-    const inv: InvoiceRecord = {
-      id: "inv_cancelled",
-      module_key: "invoice",
-      invoice_number: "INV-CAN-01",
-      invoice_date: todayStr,
-      subtotal: 300,
-      discount_total: 0,
-      tax_total: 0,
-      round_off: 0,
-      grand_total: 300,
-      paid_amount: 300,
-      payment_mode: "Cash",
-      status: "cancelled",
-      created_at: Date.now(),
-      updated_at: Date.now(),
-    };
+    const res = await dashboardMetricsService.getDashboardMetrics("custom", DAY, DAY);
 
-    await sqliteStorage.insertRecord("invoices", inv.id, inv);
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
-
-    expect(res.netSales).toBe(0);
-    expect(res.billsIssuedCount).toBe(0);
-    expect(res.payments.cash).toBe(0);
-    expect(res.recentDocuments[0].paymentStatus).toBe("cancelled");
+    expect(res.nearExpiry).toMatchObject({ thresholdDays: 60, count: 1 });
   });
 
-  it("collapses the local + server copies of one bill into a single recent document", async () => {
-    const todayStr = dashboardMetricsService.formatLocalDate(new Date());
+  it("fails the read when the store will not answer instead of showing zeros", async () => {
+    stubStore({ metricsStatus: 503, metricsMessage: "The store is not answering." });
 
-    const base = {
-      module_key: "invoice" as const,
-      invoice_number: "INV-26-27-0042",
-      invoice_date: todayStr,
-      subtotal: 476.19,
-      discount_total: 0,
-      tax_total: 23.81,
-      round_off: 0,
-      grand_total: 500,
-      paid_amount: 500,
-      payment_mode: "Cash",
-      status: "issued" as const,
-    };
-
-    // Same bill cached under its local id (pending) and again under the
-    // server id after the push completed.
-    await sqliteStorage.insertRecord("invoices", "local_inv_42", {
-      ...base,
-      id: "local_inv_42",
-      external_id: "ext-42",
-      sync_state: "pending",
-      created_at: 1000,
-      updated_at: 1000,
-    } as InvoiceRecord);
-    await sqliteStorage.insertRecord("invoices", "901", {
-      ...base,
-      id: "901",
-      server_id: 901,
-      external_id: "ext-42",
-      sync_state: "synced",
-      created_at: 2000,
-      updated_at: 2000,
-    } as InvoiceRecord);
-
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
-    expect(res.recentDocuments).toHaveLength(1);
-    expect(res.grossSales).toBe(500);
-    expect(res.billsIssuedCount).toBe(1);
+    await expect(dashboardMetricsService.getDashboardMetrics("custom", DAY, DAY)).rejects.toThrow(
+      /store is not answering/i
+    );
   });
 
-  it("keeps GST quick view populated for header-only bills with no item rows", async () => {
-    const todayStr = dashboardMetricsService.formatLocalDate(new Date());
-
-    const inv: InvoiceRecord = {
-      id: "inv_header_only",
-      module_key: "invoice",
-      invoice_number: "INV-26-27-0099",
-      invoice_date: todayStr,
-      subtotal: 1000,
-      taxable_subtotal: 1000,
-      discount_total: 0,
-      tax_total: 180,
-      cgst_total: 90,
-      sgst_total: 90,
-      igst_total: 0,
-      round_off: 0,
-      grand_total: 1180,
-      paid_amount: 1180,
-      payment_mode: "Card",
-      status: "issued",
-      created_at: Date.now(),
-      updated_at: Date.now(),
-    };
-
-    await sqliteStorage.insertRecord("invoices", inv.id, inv);
-
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
-    expect(res.gst.slabs).toHaveLength(1);
-    expect(res.gst.slabs[0].rate).toBe(18);
-    expect(res.gst.slabs[0].taxableValue).toBe(1000);
-    expect(res.gst.totalTaxAccrued).toBe(180);
-    expect(res.gst.totalTaxable).toBe(1000);
-  });
-
-  it("dates late-night bills on the store calendar day, not the UTC day", async () => {
-    // 00:30 IST on 2026-11-15 is still 2026-11-14 in UTC.
+  it("dates the day on the store calendar, not the UTC one", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-14T19:00:00Z"));
     try {
       const range = dashboardMetricsService.getDateRange("today");
       expect(range.startDate).toBe("2026-11-15");
       expect(range.endDate).toBe("2026-11-15");
-
-      const inv: InvoiceRecord = {
-        id: "inv_late_night",
-        module_key: "invoice",
-        invoice_number: "INV-26-27-0100",
-        invoice_date: "2026-11-15",
-        subtotal: 100,
-        discount_total: 0,
-        tax_total: 0,
-        round_off: 0,
-        grand_total: 100,
-        paid_amount: 100,
-        payment_mode: "Cash",
-        status: "issued",
-        created_at: Date.now(),
-        updated_at: Date.now(),
-      };
-      await sqliteStorage.insertRecord("invoices", inv.id, inv);
-
-      const res = await dashboardMetricsService.getDashboardMetrics("today");
-      expect(res.period.startDate).toBe("2026-11-15");
-      expect(res.netSales).toBe(100);
-      expect(res.recentDocuments).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("filters near expiry batches within threshold (e.g. 60 days) and ignores far dates", async () => {
-    const today = new Date();
-
-    const in40Days = new Date(today);
-    in40Days.setDate(in40Days.getDate() + 40);
-
-    const in90Days = new Date(today);
-    in90Days.setDate(in90Days.getDate() + 90);
-
-    const batch1: ProductBatch = {
-      id: "batch_near",
-      product_id: "p1",
-      batch_no: "BN-01",
-      expiry_date: dashboardMetricsService.formatLocalDate(in40Days),
-      stock_qty: 15,
-      mrp: 100,
-      selling_rate: 90,
-      purchase_rate: 70,
-    };
-
-    const batch2: ProductBatch = {
-      id: "batch_far",
-      product_id: "p2",
-      batch_no: "BN-02",
-      expiry_date: dashboardMetricsService.formatLocalDate(in90Days),
-      stock_qty: 20,
-      mrp: 120,
-      selling_rate: 110,
-      purchase_rate: 80,
-    };
-
-    const batchZeroStock: ProductBatch = {
-      id: "batch_zero",
-      product_id: "p3",
-      batch_no: "BN-03",
-      expiry_date: dashboardMetricsService.formatLocalDate(in40Days),
-      stock_qty: 0,
-      mrp: 50,
-      selling_rate: 45,
-      purchase_rate: 30,
-    };
-
-    await sqliteStorage.insertRecord("product_batches", batch1.id, batch1);
-    await sqliteStorage.insertRecord("product_batches", batch2.id, batch2);
-    await sqliteStorage.insertRecord("product_batches", batchZeroStock.id, batchZeroStock);
-
-    const res = await dashboardMetricsService.getDashboardMetrics("today");
-    expect(res.nearExpiry.count).toBe(1); // only batch1 (stock > 0 and <= 60d)
   });
 });

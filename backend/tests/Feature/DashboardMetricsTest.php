@@ -117,6 +117,7 @@ class DashboardMetricsTest extends TestCase
         $this->assertEquals(200, $data['total_returns']);
         $this->assertEquals(800, $data['net_sales']);
         $this->assertSame(1, $data['bills_count']);
+        $this->assertSame(2, $data['returns_count']);
     }
 
     public function test_header_only_invoice_still_produces_a_gst_slab(): void

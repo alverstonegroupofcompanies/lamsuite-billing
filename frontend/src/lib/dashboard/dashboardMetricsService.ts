@@ -1,19 +1,17 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { companySettingsService } from "../settings/companySettingsService";
 import { listHeldBills as listServerHeldBills } from "../data/serverHeldBills";
-import { dedupeDocuments } from "../billing/documentIdentity";
+import { listBills } from "../data/serverInvoice";
+import { readDashboardMetrics } from "../data/serverDashboard";
+import { productsStore } from "../masters/productsStore";
 import {
   DEFAULT_STORE_TIMEZONE,
   addDaysToDateString,
   formatInStoreTZ,
   getPeriodRange,
   getStoreTimezone,
-  todayInStoreTZ,
   toStoreDateString,
 } from "../dateTimeUtils";
-import { salesMetricsService } from "../data-layer/financials/salesMetrics";
-import type { InvoiceRecord, InvoiceItemRecord } from "../billing/invoiceManagementService";
-import type { ProductBatch } from "../masters/productsStore";
+import type { InvoiceRecord } from "../billing/invoiceManagementService";
 import { syncStatusStore } from "../sync/syncStatusStore";
 
 export interface GstSlabBreakdown {
@@ -161,7 +159,7 @@ export class DashboardMetricsService {
   }
 
   /**
-   * Compute comprehensive dashboard metrics directly from SQLite database
+   * Compute comprehensive dashboard metrics from the store's own book
    */
   async getDashboardMetrics(
     periodType: "today" | "yesterday" | "this_week" | "this_month" | "custom" = "today",
@@ -169,71 +167,25 @@ export class DashboardMetricsService {
     customEnd?: string
   ): Promise<DashboardMetricsResult> {
     const range = this.getDateRange(periodType, customStart, customEnd);
-    const settings = await companySettingsService.loadSettings();
     const nearExpiryThresholdDays = 60; // Standard FEFO alert window
-
-    // 1. Fetch Invoices & Invoice Items from SQLite
     const tz = this.storeTimezone();
-    const allInvoices = dedupeDocuments(await sqliteStorage.findAll<InvoiceRecord>("invoices")).map((inv) => ({
-      ...inv,
-      invoice_date: toStoreDateString(inv.invoice_date, tz),
-    }));
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
 
-    // Build items map by invoice ID
-    const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
-    for (const item of allItems) {
-      if (!itemsByInvoice.has(item.invoice_id)) {
-        itemsByInvoice.set(item.invoice_id, []);
-      }
-      itemsByInvoice.get(item.invoice_id)!.push(item);
-    }
-
-    // Filter current period active invoices
-    const currentInvoices = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= range.startDate &&
-        inv.invoice_date <= range.endDate
-    );
-
-    // Filter previous period active invoices for accurate comparison
-    const previousInvoices = range.prevStartDate
-      ? allInvoices.filter(
-          (inv) =>
-            inv.status !== "cancelled" &&
-            inv.invoice_date >= range.prevStartDate &&
-            inv.invoice_date <= range.prevEndDate
-        )
-      : [];
-
-    // 2. Calculate Gross Sales, Returns, Net Sales & Bills count via unified data layer
-    const metrics = await salesMetricsService.calculateFinancialMetrics({
-      startDate: range.startDate,
-      endDate: range.endDate,
-    });
+    // 1. Sales, tenders and GST for the window are the store's figures. The same
+    // door answers the reports, so the two cannot drift apart by a paisa.
+    const metrics = await readDashboardMetrics({ startDate: range.startDate, endDate: range.endDate });
 
     const grossSales = metrics.grossSales;
     const totalReturns = metrics.totalReturns;
     const netSales = metrics.netSales;
-    const billsIssuedCount = metrics.billsIssuedCount;
+    const billsIssuedCount = metrics.billsCount;
     const averageTicket = metrics.averageTicket;
-
-    const cashAmount = metrics.byTender.cash;
-    const upiAmount = metrics.byTender.upi;
-    const cardAmount = metrics.byTender.card;
-    const bankTransferAmount = metrics.byTender.bankTransfer;
-    const creditAmount = metrics.byTender.credit;
-    const otherAmount = metrics.byTender.other;
 
     // Previous period sales for delta calculation
     let previousPeriodSales = 0;
     if (range.prevStartDate) {
-      const prevMetrics = await salesMetricsService.calculateFinancialMetrics({
-        startDate: range.prevStartDate,
-        endDate: range.prevEndDate,
-      });
-      previousPeriodSales = prevMetrics.netSales;
+      previousPeriodSales = (
+        await readDashboardMetrics({ startDate: range.prevStartDate, endDate: range.prevEndDate })
+      ).netSales;
     }
 
     let salesDeltaPercent: number | null = null;
@@ -241,12 +193,8 @@ export class DashboardMetricsService {
       salesDeltaPercent = Math.round(((netSales - previousPeriodSales) / previousPeriodSales) * 100);
     }
 
-    // Digital percentage calculation
-    const digitalTotal = metrics.byTender.digitalTotal;
-    const digitalPercent = metrics.byTender.digitalPercent;
-
-    // 3. Batches near expiry
-    const allBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
+    // 2. Batches near expiry, from the store's batch register
+    const allBatches = await productsStore.getAllBatches();
     const thresholdDate = new Date();
     thresholdDate.setDate(thresholdDate.getDate() + nearExpiryThresholdDays);
     const thresholdDateStr = this.formatLocalDate(thresholdDate);
@@ -258,20 +206,22 @@ export class DashboardMetricsService {
         (Number(b.stock_qty) || 0) > 0
     ).length;
 
-    // 4. GST Slabs from unified metrics
-    const slabs: GstSlabBreakdown[] = metrics.gstSlabs.map((s) => ({
-      rate: s.rate,
-      taxableValue: s.taxableValue,
-      cgstAmount: s.cgstAmount,
-      sgstAmount: s.sgstAmount,
-      igstAmount: s.igstAmount,
-      totalTax: s.totalTax,
-    }));
+    // 3. GST Slabs from the store's metrics
+    const slabs: GstSlabBreakdown[] = metrics.gst.slabs
+      .filter((s) => Math.abs(s.taxableValue) > 0.001 || Math.abs(s.totalTax) > 0.001)
+      .map((s) => ({
+        rate: s.rate,
+        taxableValue: s.taxableValue,
+        cgstAmount: s.cgstAmount,
+        sgstAmount: s.sgstAmount,
+        igstAmount: s.igstAmount,
+        totalTax: s.totalTax,
+      }))
+      .sort((a, b) => a.rate - b.rate);
 
-    const totalTaxAccrued = metrics.taxes.totalTax;
-
-    // 5. Recent completed invoices list
-    const sortedAll = [...allInvoices].sort((a, b) => {
+    // 4. Recent documents: one page of the store's own bills register
+    const recentBills = await listBills({ perPage: 15, timeZone: tz });
+    const sortedAll = [...recentBills.bills].sort((a, b) => {
       const timeA = a.created_at || new Date(a.invoice_date).getTime();
       const timeB = b.created_at || new Date(b.invoice_date).getTime();
       return timeB - timeA;
@@ -323,7 +273,7 @@ export class DashboardMetricsService {
       };
     });
 
-    // 6. Held bills count — the store's holds, which no longer live on this machine.
+    // 5. Held bills count — the store's holds, which no longer live on this machine.
     let heldBillsCount: number | null = null;
     try {
       heldBillsCount = (await listServerHeldBills()).length;
@@ -331,7 +281,7 @@ export class DashboardMetricsService {
       // No answer from the store: the card shows nothing rather than a guessed zero.
     }
 
-    // 7. The link to the store server. ONL-004 / T5.0: nothing queues on this
+    // 6. The link to the store server. ONL-004 / T5.0: nothing queues on this
     // machine, so the card only says how fresh its copy of the book is.
     const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
     const lastSyncedText = syncStatusStore.snapshot().label;
@@ -351,14 +301,14 @@ export class DashboardMetricsService {
       billsIssuedCount,
       averageTicket,
       payments: {
-        cash: Math.max(0, cashAmount),
-        upi: Math.max(0, upiAmount),
-        card: Math.max(0, cardAmount),
-        bankTransfer: Math.max(0, bankTransferAmount),
-        credit: Math.max(0, creditAmount),
-        other: Math.max(0, otherAmount),
-        digitalTotal,
-        digitalPercent,
+        cash: Math.max(0, metrics.payments.cash),
+        upi: Math.max(0, metrics.payments.upi),
+        card: Math.max(0, metrics.payments.card),
+        bankTransfer: Math.max(0, metrics.payments.bankTransfer),
+        credit: Math.max(0, metrics.payments.credit),
+        other: Math.max(0, metrics.payments.other),
+        digitalTotal: metrics.payments.digitalTotal,
+        digitalPercent: metrics.payments.digitalPercent,
       },
       nearExpiry: {
         thresholdDays: nearExpiryThresholdDays,
@@ -366,11 +316,11 @@ export class DashboardMetricsService {
       },
       gst: {
         slabs,
-        totalTaxable: Math.max(0, metrics.taxes.totalTaxable),
-        totalCgst: Math.max(0, metrics.taxes.totalCgst),
-        totalSgst: Math.max(0, metrics.taxes.totalSgst),
-        totalIgst: Math.max(0, metrics.taxes.totalIgst),
-        totalTaxAccrued: metrics.taxes.totalTax,
+        totalTaxable: Math.max(0, metrics.gst.totalTaxable),
+        totalCgst: Math.max(0, metrics.gst.totalCgst),
+        totalSgst: Math.max(0, metrics.gst.totalSgst),
+        totalIgst: Math.max(0, metrics.gst.totalIgst),
+        totalTaxAccrued: metrics.gst.totalTaxAccrued,
       },
       recentDocuments,
       heldBillsCount,

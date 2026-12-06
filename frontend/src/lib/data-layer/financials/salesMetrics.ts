@@ -2,7 +2,7 @@ import { sqliteStorage } from "../../db/sqliteStorage";
 import { dedupeDocuments } from "../../billing/documentIdentity";
 import { toStoreDateString } from "../../dateTimeUtils";
 import type { InvoiceRecord, InvoiceItemRecord } from "../../billing/invoiceManagementService";
-import type { InvoicePaymentRecord } from "../../billing/billingTenderService";
+import { readDashboardMetrics } from "../../data/serverDashboard";
 
 export interface DateRangeFilter {
   startDate: string; // YYYY-MM-DD
@@ -141,209 +141,49 @@ export class SalesMetricsService {
 
   /**
    * Unified calculation of sales & financial metrics.
-   * Guaranteed to tie out to the paisa between Dashboard and Reports.
+   * T3.6 / ONL-001: the figures are the store's for the window, so the Dashboard and
+   * every report that asks here tie out to the server's book to the paisa.
    */
   async calculateFinancialMetrics(filter: DateRangeFilter): Promise<FinancialMetricsSummary> {
-    const allInvoices = dedupeDocuments(await sqliteStorage.findAll<InvoiceRecord>("invoices")).map((inv) => ({
-      ...inv,
-      invoice_date: toStoreDateString(inv.invoice_date),
-    }));
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-    const allPayments = await sqliteStorage.findAll<InvoicePaymentRecord>("invoice_payments").catch(() => []);
+    const metrics = await readDashboardMetrics({ startDate: filter.startDate, endDate: filter.endDate });
 
-    // Group items by invoice_id
-    const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
-    for (const item of allItems) {
-      if (!itemsByInvoice.has(item.invoice_id)) {
-        itemsByInvoice.set(item.invoice_id, []);
-      }
-      itemsByInvoice.get(item.invoice_id)!.push(item);
-    }
-
-    // Group payments by invoice_id
-    const paymentsByInvoice = new Map<string, InvoicePaymentRecord[]>();
-    for (const p of allPayments) {
-      if (!paymentsByInvoice.has(p.invoice_id)) {
-        paymentsByInvoice.set(p.invoice_id, []);
-      }
-      paymentsByInvoice.get(p.invoice_id)!.push(p);
-    }
-
-    // Filter active invoices in range
-    const inRangeActive = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= filter.startDate &&
-        inv.invoice_date <= filter.endDate
-    );
-
-    let grossSales = 0;
-    let totalReturns = 0;
-    let billsIssuedCount = 0;
-    let returnsCount = 0;
-
-    let cashAmount = 0;
-    let upiAmount = 0;
-    let cardAmount = 0;
-    let bankTransferAmount = 0;
-    let creditAmount = 0;
-    let otherAmount = 0;
-
-    let totalTaxable = 0;
-    let totalCgst = 0;
-    let totalSgst = 0;
-    let totalIgst = 0;
-    let totalRoundOff = 0;
-
-    // Track GST Slabs: 0, 5, 12, 18, 28
-    const slabMap = new Map<number, { taxable: number; cgst: number; sgst: number; igst: number }>();
-    [0, 5, 12, 18, 28].forEach((r) => slabMap.set(r, { taxable: 0, cgst: 0, sgst: 0, igst: 0 }));
-
-    for (const inv of inRangeActive) {
-      const gTotal = Number(inv.grand_total) || 0;
-      const isReturn = inv.module_key === "sales_return" || inv.module_key === "credit_note";
-
-      if (isReturn) {
-        totalReturns += gTotal;
-        returnsCount += 1;
-      } else {
-        grossSales += gTotal;
-        billsIssuedCount += 1;
-      }
-
-      totalRoundOff += Number(inv.round_off) || 0;
-
-      // Tender calculation (sales positive, returns negative)
-      const sign = isReturn ? -1 : 1;
-      const invPayments = paymentsByInvoice.get(inv.id) || [];
-
-      if (invPayments.length > 0) {
-        for (const p of invPayments) {
-          if (p.status === "refunded" || p.status === "bounced") continue;
-          const cat = this.normalizeTender(p.payment_mode);
-          const pAmt = (Number(p.amount) || 0) * sign;
-          switch (cat) {
-            case "cash": cashAmount += pAmt; break;
-            case "upi": upiAmount += pAmt; break;
-            case "card": cardAmount += pAmt; break;
-            case "bankTransfer": bankTransferAmount += pAmt; break;
-            case "credit": creditAmount += pAmt; break;
-            default: otherAmount += pAmt; break;
-          }
-        }
-      } else {
-        const tenderCategory = this.normalizeTender(inv.payment_mode);
-        const tenderAmt = gTotal * sign;
-        switch (tenderCategory) {
-          case "cash": cashAmount += tenderAmt; break;
-          case "upi": upiAmount += tenderAmt; break;
-          case "card": cardAmount += tenderAmt; break;
-          case "bankTransfer": bankTransferAmount += tenderAmt; break;
-          case "credit": creditAmount += tenderAmt; break;
-          default: otherAmount += tenderAmt; break;
-        }
-      }
-
-      // Process invoice items for tax breakdown
-      const invItems = itemsByInvoice.get(inv.id) || [];
-      if (invItems.length > 0) {
-        for (const item of invItems) {
-          const signItem = isReturn ? -1 : 1;
-          const taxable = (item.taxable_amount !== undefined && item.taxable_amount !== null
-            ? Number(item.taxable_amount)
-            : ((Number(item.total_amount) || 0) - (Number(item.cgst_amount) || 0) - (Number(item.sgst_amount) || 0) - (Number(item.igst_amount) || 0))) * signItem;
-          const cgst = (Number(item.cgst_amount) || 0) * signItem;
-          const sgst = (Number(item.sgst_amount) || 0) * signItem;
-          const igst = (Number(item.igst_amount) || 0) * signItem;
-          const rate = Math.round(Number(item.gst_percent) || 0);
-
-          totalTaxable += taxable;
-          totalCgst += cgst;
-          totalSgst += sgst;
-          totalIgst += igst;
-
-          if (!slabMap.has(rate)) {
-            slabMap.set(rate, { taxable: 0, cgst: 0, sgst: 0, igst: 0 });
-          }
-          const entry = slabMap.get(rate)!;
-          entry.taxable += taxable;
-          entry.cgst += cgst;
-          entry.sgst += sgst;
-          entry.igst += igst;
-        }
-      } else {
-        // Fallback to invoice header tax. Itemless bills still need a slab row so
-        // the GST quick view is never empty when tax was actually collected.
-        const signItem = isReturn ? -1 : 1;
-        const sub = (Number(inv.taxable_subtotal ?? inv.subtotal) || (gTotal - (Number(inv.tax_total) || 0))) * signItem;
-        const cgst = (Number(inv.cgst_total ?? (inv.tax_type === "inter_state" ? 0 : (Number(inv.tax_total) || 0) / 2))) * signItem;
-        const sgst = (Number(inv.sgst_total ?? (inv.tax_type === "inter_state" ? 0 : (Number(inv.tax_total) || 0) / 2))) * signItem;
-        const igst = (Number(inv.igst_total ?? (inv.tax_type === "inter_state" ? (Number(inv.tax_total) || 0) : 0))) * signItem;
-        totalTaxable += sub;
-        totalCgst += cgst;
-        totalSgst += sgst;
-        totalIgst += igst;
-
-        const headerTax = cgst + sgst + igst;
-        const effectiveBase = Math.abs(sub) > 0.001 ? Math.abs(sub) : Math.abs(gTotal);
-        const rate = effectiveBase > 0.001 ? Math.round((Math.abs(headerTax) / effectiveBase) * 100) : 0;
-        if (!slabMap.has(rate)) {
-          slabMap.set(rate, { taxable: 0, cgst: 0, sgst: 0, igst: 0 });
-        }
-        const entry = slabMap.get(rate)!;
-        entry.taxable += sub;
-        entry.cgst += cgst;
-        entry.sgst += sgst;
-        entry.igst += igst;
-      }
-    }
-
-    grossSales = round2(grossSales);
-    totalReturns = round2(totalReturns);
-    const netSales = round2(grossSales - totalReturns);
-    const avgTicket = billsIssuedCount > 0 ? round2(grossSales / billsIssuedCount) : 0;
-
-    const digitalTotal = round2(upiAmount + cardAmount + bankTransferAmount);
-    const totalCollected = round2(cashAmount + upiAmount + cardAmount + bankTransferAmount + creditAmount + otherAmount);
-    const digitalPercent = totalCollected > 0 ? round2((digitalTotal / totalCollected) * 100) : 0;
-
-    const gstSlabs: GstSlabSummary[] = Array.from(slabMap.entries())
-      .map(([rate, v]) => ({
-        rate,
-        taxableValue: round2(v.taxable),
-        cgstAmount: round2(v.cgst),
-        sgstAmount: round2(v.sgst),
-        igstAmount: round2(v.igst),
-        totalTax: round2(v.cgst + v.sgst + v.igst),
+    const gstSlabs: GstSlabSummary[] = metrics.gst.slabs
+      .map((slab) => ({
+        rate: slab.rate,
+        taxableValue: round2(slab.taxableValue),
+        cgstAmount: round2(slab.cgstAmount),
+        sgstAmount: round2(slab.sgstAmount),
+        igstAmount: round2(slab.igstAmount),
+        totalTax: round2(slab.totalTax),
       }))
       .filter((s) => Math.abs(s.taxableValue) > 0.001 || Math.abs(s.totalTax) > 0.001)
       .sort((a, b) => a.rate - b.rate);
 
     return {
-      grossSales,
-      totalReturns,
-      netSales,
-      billsIssuedCount,
-      returnsCount,
-      averageTicket: avgTicket,
+      grossSales: round2(metrics.grossSales),
+      totalReturns: round2(metrics.totalReturns),
+      netSales: round2(metrics.netSales),
+      billsIssuedCount: metrics.billsCount,
+      returnsCount: metrics.returnsCount,
+      averageTicket: round2(metrics.averageTicket),
       byTender: {
-        cash: round2(cashAmount),
-        upi: round2(upiAmount),
-        card: round2(cardAmount),
-        bankTransfer: round2(bankTransferAmount),
-        credit: round2(creditAmount),
-        other: round2(otherAmount),
-        digitalTotal,
-        digitalPercent,
-        totalCollected,
+        cash: round2(metrics.payments.cash),
+        upi: round2(metrics.payments.upi),
+        card: round2(metrics.payments.card),
+        bankTransfer: round2(metrics.payments.bankTransfer),
+        credit: round2(metrics.payments.credit),
+        other: round2(metrics.payments.other),
+        digitalTotal: round2(metrics.payments.digitalTotal),
+        digitalPercent: round2(metrics.payments.digitalPercent),
+        totalCollected: round2(metrics.payments.totalCollected),
       },
       taxes: {
-        totalTaxable: round2(totalTaxable),
-        totalCgst: round2(totalCgst),
-        totalSgst: round2(totalSgst),
-        totalIgst: round2(totalIgst),
-        totalTax: round2(totalCgst + totalSgst + totalIgst),
-        totalRoundOff: round2(totalRoundOff),
+        totalTaxable: round2(metrics.gst.totalTaxable),
+        totalCgst: round2(metrics.gst.totalCgst),
+        totalSgst: round2(metrics.gst.totalSgst),
+        totalIgst: round2(metrics.gst.totalIgst),
+        totalTax: round2(metrics.gst.totalTaxAccrued),
+        totalRoundOff: round2(metrics.gst.totalRoundOff),
       },
       gstSlabs,
     };
