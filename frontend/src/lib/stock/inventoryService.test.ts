@@ -1,4 +1,6 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { inventoryService } from "./inventoryService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { type ProductBatch, type ProductItem } from "../masters/productsStore";
@@ -303,6 +305,15 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
   });
 
   describe("Near-Expiry & Low Stock Queries (STK-005, STK-006)", () => {
+    it("reads the batch register from the store, keeping no shelf of its own", () => {
+      const source = readFileSync(join(process.cwd(), "src/lib/stock/inventoryService.ts"), "utf8");
+
+      // T3.5 / ONL-001: the batch rows this service answers from are the store's, read through
+      // the master door (productsStore.getAllBatches), never this machine's table.
+      expect(source).not.toContain("sqliteStorage");
+      expect(source).not.toContain("product_batches");
+    });
+
     it("identifies batches nearing expiry within threshold days", async () => {
       const refDate = new Date("2026-10-01");
 

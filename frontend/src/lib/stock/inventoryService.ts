@@ -1,4 +1,3 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { round2 } from "../billing/billingCalculations";
 import { postStockAdjustment } from "./stockAdjustmentService";
@@ -28,11 +27,12 @@ export interface InterStoreTransferInput {
 }
 
 export class InventoryService {
-  /** ONL-001: the adjustment door files it; the id is the server's document. */
+  /**
+   * T3.5 / ONL-001: the adjustment door files it against the store's own batch register, and the
+   * id is the server's document. This machine keeps no shelf to check the batch against — a batch
+   * this till invented is refused by the store, and `postStockAdjustment` names the line.
+   */
   async recordStockAdjustment(input: StockAdjustmentInput): Promise<{ success: boolean; adjustmentId: string }> {
-    const batch = await sqliteStorage.findById<ProductBatch>("product_batches", input.batch_id);
-    if (!batch) throw new Error("Batch not found for stock adjustment");
-
     const result = await postStockAdjustment({
       mode: "adjustment",
       lines: [
@@ -53,9 +53,11 @@ export class InventoryService {
     lines: PhysicalReconciliationLine[],
     auditReference = "PHY_AUDIT"
   ): Promise<{ success: boolean; adjustmentsPosted: number }> {
+    // The system count is the store's, so a line agreed here agrees with the shelf the server holds.
+    const batches = await productsStore.getAllBatches();
     const authored: Array<{ product_id: string; batch_id: string; counted_qty: number; reason: string }> = [];
     for (const line of lines) {
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
+      const batch = batches.find((row) => String(row.id) === String(line.batch_id));
       if (!batch) continue;
       if (Number(line.counted_qty) === Number(batch.stock_qty)) continue;
       authored.push({
@@ -80,9 +82,8 @@ export class InventoryService {
   }
 
   async dispatchInterStoreTransfer(transfer: InterStoreTransferInput): Promise<{ success: boolean; transferId: string }> {
-    const batch = await sqliteStorage.findById<ProductBatch>("product_batches", transfer.batch_id);
-    if (!batch) throw new Error("Batch not found for store transfer");
-
+    // The batch is the store's to know; a transfer it cannot fill is refused by its own door with
+    // the stock it holds, which the screen shows as-is.
     const product = await productsStore.getProductById(transfer.product_id);
     const upp = Math.max(1, product?.units_per_pack || 1);
     const packs = Math.floor(transfer.transfer_qty / upp);
@@ -106,7 +107,7 @@ export class InventoryService {
   }
 
   async getBatchesNearExpiry(thresholdDays = 60, referenceDate = new Date()): Promise<ProductBatch[]> {
-    const all = await sqliteStorage.findAll<ProductBatch>("product_batches");
+    const all = await productsStore.getAllBatches();
     const cutoffDate = new Date(referenceDate.getTime() + thresholdDays * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10);
@@ -129,7 +130,7 @@ export class InventoryService {
   }
 
   async getNegativeStockBatches(): Promise<ProductBatch[]> {
-    const all = await sqliteStorage.findAll<ProductBatch>("product_batches");
+    const all = await productsStore.getAllBatches();
     return all.filter((b) => (b.stock_qty || 0) < 0);
   }
 }
