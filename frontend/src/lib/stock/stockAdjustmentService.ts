@@ -1,12 +1,9 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { legacyMirror } from "../db/legacyMirror";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import {
   companySettingsService,
   DEFAULT_STOCK_ADJUSTMENT_POLICY,
   type StockAdjustmentPolicyConfig,
 } from "../settings/companySettingsService";
-import { storeDeviceService } from "../auth/storeDeviceService";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
@@ -65,9 +62,10 @@ export interface StockAdjustmentValidation {
 }
 
 /**
- * ADJ-01: an already-posted adjustment document, as the daily allowance needs
- * to see it. The till reads these from its own local ledger, so the limit is
- * measured per counter device exactly as the server measures it.
+ * ADJ-01: an already-posted adjustment, as the daily allowance needs to see it.
+ * The store holds the counter's documents and judges the allowance there, so the
+ * till only previews against whatever a caller hands it — the refusal that counts
+ * arrives from the store with the same sentence.
  */
 export interface StockAdjustmentRecentDocument {
   total_qty?: number | string | null;
@@ -304,9 +302,8 @@ export function validateStockAdjustmentDocument(
 }
 
 /**
- * ONL-001: the server posts the adjustment — its status, its number, its stock
- * effect. The local ledger is only a mirror of that answer, and a document that
- * waits for approval changes no shelf here either.
+ * ONL-001: the store posts the adjustment — its status, its number, its stock
+ * effect. The only thing kept here is the catalogue copy the answer makes stale.
  */
 export async function postStockAdjustment(
   document: StockAdjustmentDocumentInput,
@@ -318,11 +315,9 @@ export async function postStockAdjustment(
     recentDocuments?: StockAdjustmentRecentDocument[];
   } = {}
 ): Promise<StockAdjustmentPostResult> {
-  const [batches, products, deviceProfile, adjustmentDocuments] = await Promise.all([
-    sqliteStorage.findAll<ProductBatch>("product_batches"),
+  const [batches, products] = await Promise.all([
+    productsStore.getAllBatches(),
     productsStore.getAllProducts(),
-    storeDeviceService.getDeviceProfile(),
-    sqliteStorage.findAll<StockAdjustmentRecentDocument>("stock_adjustment_documents"),
   ]);
   const productMap: Record<string, ProductItem> = {};
   for (const product of products) {
@@ -336,7 +331,7 @@ export async function postStockAdjustment(
     policy: options.policy,
     role: options.role,
     now: options.now,
-    recentDocuments: options.recentDocuments ?? adjustmentDocuments,
+    recentDocuments: options.recentDocuments ?? [],
   });
 
   if (validation.errors.length > 0 || Object.keys(validation.lineErrors).length > 0) {
@@ -378,119 +373,28 @@ export async function postStockAdjustment(
     value: validation.totalValue,
   };
 
-  const existingLocal = await sqliteStorage.findById<{ id: string }>("stock_adjustment_documents", documentId);
-
-  // The server's stock effect, applied as absolute values so a replayed answer
-  // can never subtract twice.
-  const affected = (server.stockEffect ?? []) as Array<Record<string, unknown>>;
-  const ledgerRows: Array<{ id: string; record: Record<string, unknown> }> = [];
-  const touchedProducts = new Set<string>();
-  const now = Date.now();
-
-  if (status === "posted" && affected.length > 0) {
+  // The store's answer names the shelf each batch is left with. Folding that into
+  // the copies this counter is holding keeps the next picker honest without a
+  // refetch; nothing is written to a device table, because the ledger, the document
+  // and the audit trail are the store's (ONL-001).
+  if (status === "posted") {
+    const affected = (server.stockEffect ?? []) as Array<Record<string, unknown>>;
     for (const entry of affected) {
       const productId = String(entry.product_id ?? "");
-      const batchNo = String(entry.batch_no ?? "");
       const batch = batches.find(
-        (b) => String(b.product_id) === productId && String(b.batch_no || "") === batchNo
+        (b) =>
+          String(b.product_id) === productId &&
+          (entry.batch_id !== undefined && entry.batch_id !== null
+            ? String(b.id) === String(entry.batch_id)
+            : String(b.batch_no || "") === String(entry.batch_no ?? "")),
       );
       if (!batch) continue;
 
-      batch.stock_qty = Number(Number(entry.stock_qty ?? batch.stock_qty ?? 0).toFixed(3));
-      await legacyMirror.batch(batch);
-      touchedProducts.add(productId);
-
-      if (!existingLocal) {
-        const source = postedLines.find(
-          (line) => String(line.batch_no || "") === batchNo && String(line.product_id) === productId
-        );
-        const delta = Number(entry.qty_delta ?? source?.adjustment_qty ?? 0);
-        if (delta !== 0) {
-          const txId = `stk_${documentId}_${source?.line_no ?? ledgerRows.length + 1}`;
-          ledgerRows.push({
-            id: txId,
-            record: {
-              id: txId,
-              product_id: productId,
-              batch_id: batch.id,
-              event_type:
-                document.mode === "physical_count"
-                  ? "RECONCILIATION_ADJUSTMENT"
-                  : delta >= 0
-                  ? "ADJUSTMENT_IN"
-                  : "ADJUSTMENT_OUT",
-              qty_delta: delta,
-              unit_cost: Number(entry.unit_cost ?? source?.unit_cost ?? 0),
-              reference_type: "STOCK_ADJUSTMENT",
-              reference_id: documentId,
-              notes: `${source?.reason ?? ""}: ${source?.notes || document.notes || ""}`.trim().replace(/:$/, ""),
-              created_at: now,
-            },
-          });
-        }
-      }
+      await productsStore.upsertBatch({
+        ...batch,
+        stock_qty: Number(Number(entry.stock_qty ?? batch.stock_qty ?? 0).toFixed(3)),
+      });
     }
-
-    // A product's stock is the sum of its batches, exactly as the server keeps it.
-    for (const productId of touchedProducts) {
-      const product = productMap[productId];
-      if (!product) continue;
-      const productBatches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-      product.current_stock = Number(
-        productBatches
-          .filter((b) => String(b.product_id) === productId)
-          .reduce((sum, b) => sum + Number(b.stock_qty || 0), 0)
-          .toFixed(3)
-      );
-      await legacyMirror.product(product);
-    }
-
-    if (ledgerRows.length > 0) {
-      await sqliteStorage.insertBatch("stock_transactions", ledgerRows);
-    }
-  }
-
-  await sqliteStorage.insertRecord("stock_adjustment_documents", documentId, {
-    id: documentId,
-    document_id: documentId,
-    server_id: String(server.id),
-    document_number: server.number ?? null,
-    mode: document.mode,
-    reason: document.reason || postedLines[0]?.reason || "",
-    notes: document.notes || "",
-    document_date: documentDate,
-    status,
-    requires_approval: requiresApproval ? 1 : 0,
-    total_qty: serverTotals.qty,
-    total_value: serverTotals.value,
-    lines_json: JSON.stringify(postedLines),
-    created_at: now,
-  });
-
-  if (!existingLocal) {
-    await sqliteStorage.insertBatch("security_audit_logs", [
-      {
-        id: `audit_${documentId}`,
-        record: {
-          id: `audit_${documentId}`,
-          event_type: status === "posted" ? "STOCK_ADJUSTMENT_POSTED" : "STOCK_ADJUSTMENT_SUBMITTED",
-          // B8b: the counter posted this — no person signs in at the till.
-          user_id: null,
-          user_name: null,
-          counter_id: deviceProfile?.counter_id || null,
-          details: JSON.stringify({
-            document_id: documentId,
-            document_number: server.number ?? null,
-            mode: document.mode,
-            lines: postedLines.length,
-            total_qty: serverTotals.qty,
-            total_value: serverTotals.value,
-          }),
-          ip_address: null,
-          created_at: now,
-        },
-      },
-    ]);
   }
 
   return {

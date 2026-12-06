@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inventoryService } from "./inventoryService";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { INITIAL_BRANCH_STORES, storeService } from "../masters/storeService";
 import { memoryCache } from "../data/memoryCache";
 import { withMasters } from "../../test/mastersFixture";
@@ -65,6 +65,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         stock_qty: 50,
       });
 
+      const fold = vi.spyOn(productsStore, "upsertBatch");
       const res = await inventoryService.recordStockAdjustment({
         product_id: "prod_syrup",
         batch_id: batchId,
@@ -77,19 +78,23 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       expect(res.adjustmentId).toMatch(/^adj_/);
       expect(calls).toHaveLength(1);
       expect(calls[0].url).toContain("/api/stock/adjustments");
+      const sent = JSON.parse(calls[0].init.body);
+      expect(sent.lines[0]).toMatchObject({
+        product_id: "prod_syrup",
+        batch_no: "SYR-99",
+        adjustment_qty: -10,
+        reason: "Damaged",
+        notes: "Broken bottles during shelf cleaning",
+      });
+
+      // T3.5: the shelf that moves is the store's. The till folds the answer into
+      // the catalogue copy it holds and keeps no ledger row of its own.
+      expect(fold).toHaveBeenCalledTimes(1);
+      expect(fold.mock.calls[0][0]).toMatchObject({ id: batchId, stock_qty: 40 });
 
       const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
-      expect(batch?.stock_qty).toBe(40);
-
-      const stockTxs = await sqliteStorage.findAll<{
-        event_type: string;
-        qty_delta: number;
-        notes: string;
-      }>("stock_transactions");
-      expect(stockTxs.length).toBe(1);
-      expect(stockTxs[0].event_type).toBe("ADJUSTMENT_OUT");
-      expect(stockTxs[0].qty_delta).toBe(-10);
-      expect(stockTxs[0].notes).toContain("Damaged: Broken bottles");
+      expect(batch?.stock_qty).toBe(50);
+      expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     });
 
     it("records positive stock adjustment (found stock) and logs ADJUSTMENT_IN", async () => {
@@ -118,6 +123,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         stock_qty: 25,
       });
 
+      const fold = vi.spyOn(productsStore, "upsertBatch");
       const res = await inventoryService.recordStockAdjustment({
         product_id: "prod_ointment",
         batch_id: batchId,
@@ -128,15 +134,12 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
 
       expect(res.success).toBe(true);
 
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
-      expect(batch?.stock_qty).toBe(30);
+      expect(fold).toHaveBeenCalledTimes(1);
+      expect(fold.mock.calls[0][0]).toMatchObject({ id: batchId, stock_qty: 30 });
 
-      const stockTxs = await sqliteStorage.findAll<{
-        event_type: string;
-        qty_delta: number;
-      }>("stock_transactions");
-      expect(stockTxs[0].event_type).toBe("ADJUSTMENT_IN");
-      expect(stockTxs[0].qty_delta).toBe(5);
+      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
+      expect(batch?.stock_qty).toBe(25);
+      expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     });
   });
 
@@ -177,6 +180,7 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
         stock_qty: 20, // Counted 20 -> 0 variance (no adjustment)
       });
 
+      const fold = vi.spyOn(productsStore, "upsertBatch");
       const result = await inventoryService.recordPhysicalReconciliation([
         { product_id: "prod_a", batch_id: batchA, counted_qty: 95 },
         { product_id: "prod_b", batch_id: batchB, counted_qty: 20 },
@@ -185,18 +189,14 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       expect(result.success).toBe(true);
       expect(result.adjustmentsPosted).toBe(1);
 
-      // Verify batch A updated to counted 95
-      const updatedBatchA = await sqliteStorage.findById<ProductBatch>("product_batches", batchA);
-      expect(updatedBatchA?.stock_qty).toBe(95);
+      // Only the batch that disagrees with the store's own count is sent, and the
+      // answer is folded — no device ledger or batch row is written.
+      expect(fold).toHaveBeenCalledTimes(1);
+      expect(fold.mock.calls[0][0]).toMatchObject({ id: batchA, stock_qty: 95 });
 
-      // Verify stock transaction
-      const stockTxs = await sqliteStorage.findAll<{
-        event_type: string;
-        qty_delta: number;
-      }>("stock_transactions");
-      expect(stockTxs.length).toBe(1);
-      expect(stockTxs[0].event_type).toBe("RECONCILIATION_ADJUSTMENT");
-      expect(stockTxs[0].qty_delta).toBe(-5);
+      const updatedBatchA = await sqliteStorage.findById<ProductBatch>("product_batches", batchA);
+      expect(updatedBatchA?.stock_qty).toBe(100);
+      expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     });
   });
 

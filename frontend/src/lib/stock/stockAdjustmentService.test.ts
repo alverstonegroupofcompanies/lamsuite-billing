@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { DEFAULT_STOCK_ADJUSTMENT_POLICY, type StockAdjustmentPolicyConfig } from "../settings/companySettingsService";
@@ -71,8 +73,8 @@ const postedReply = (overrides: Record<string, any> = {}) => ({
   total_qty: 9,
   adjustments_posted: 2,
   affected_batches: [
-    { product_id: "p1", batch_no: "B-01", stock_qty: 95, qty_delta: -5, unit_cost: 10 },
-    { product_id: "p2", batch_no: "D-02", stock_qty: 44, qty_delta: 4, unit_cost: 10 },
+    { product_id: "p1", batch_id: "b1", batch_no: "B-01", stock_qty: 95, qty_delta: -5, unit_cost: 10 },
+    { product_id: "p2", batch_id: "b2", batch_no: "D-02", stock_qty: 44, qty_delta: 4, unit_cost: 10 },
   ],
   ...overrides,
 });
@@ -249,8 +251,22 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(unitsCapped.errors.some((e) => e.toLowerCase().includes("units"))).toBe(true);
   });
 
-  it("posts one stock ledger row per line and updates batch and product stock", async () => {
+  it("names no device store: the ledger, the document and the audit trail are the store's", () => {
+    const source = readFileSync(join(process.cwd(), "src/lib/stock/stockAdjustmentService.ts"), "utf8");
+
+    // T3.5 / ONL-001: the adjustment is the store's document, its stock effect is the
+    // store's shelf and its trail is the store's. This module only prices the screen,
+    // sends the lines and folds the answer into the catalogue copies it holds.
+    expect(source).not.toContain("sqliteStorage");
+    expect(source).not.toContain("legacyMirror");
+    expect(source).not.toContain("product_batches");
+    expect(source).not.toContain("stock_transactions");
+    expect(source).not.toContain("stock_adjustment_documents");
+  });
+
+  it("posts the document once and folds the store's shelf into the held catalog", async () => {
     const calls = stubServer(postedReply());
+    const fold = vi.spyOn(productsStore, "upsertBatch");
 
     const result = await postStockAdjustment(
       {
@@ -282,45 +298,24 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(sent.lines).toHaveLength(2);
     expect(sent.lines[0]).toMatchObject({ product_id: "p1", batch_no: "B-01", adjustment_qty: -5, reason: "Damaged" });
 
-    const b1 = await sqliteStorage.findById<ProductBatch>("product_batches", "b1");
-    const b2 = await sqliteStorage.findById<ProductBatch>("product_batches", "b2");
-    expect(b1?.stock_qty).toBe(95);
-    expect(b2?.stock_qty).toBe(44);
+    // The shelf counts the store answered with, folded into the copies this counter holds.
+    expect(fold).toHaveBeenCalledTimes(2);
+    const folded = fold.mock.calls.map(([batch]) => [batch.id, batch.stock_qty]).sort();
+    expect(folded).toEqual([
+      ["b1", 95],
+      ["b2", 44],
+    ]);
 
-    const p1 = await productsStore.getProductById("p1");
-    const p2 = await productsStore.getProductById("p2");
-    expect(p1?.current_stock).toBe(95);
-    expect(p2?.current_stock).toBe(44);
-
-    const txs = await sqliteStorage.findAll<{ reference_id: string; event_type: string; qty_delta: number }>(
-      "stock_transactions"
-    );
-    expect(txs).toHaveLength(2);
-    expect(txs.every((t) => t.reference_id === "adj_test_1")).toBe(true);
-    expect(txs.map((t) => t.event_type).sort()).toEqual(["ADJUSTMENT_IN", "ADJUSTMENT_OUT"]);
-    expect(txs.reduce((sum, t) => sum + Number(t.qty_delta), 0)).toBe(-1);
-
-    const documents = await sqliteStorage.findAll<{
-      document_id: string;
-      server_id: string;
-      document_number: string;
-      status: string;
-      lines_json: string;
-    }>("stock_adjustment_documents");
-    expect(documents).toHaveLength(1);
-    expect(documents[0].document_id).toBe("adj_test_1");
-    expect(documents[0].server_id).toBe("901");
-    expect(documents[0].document_number).toBe("ADJ/2026-27/0001");
-    expect(documents[0].status).toBe("posted");
-
-    const audit = await sqliteStorage.findAll<{ event_type: string }>("security_audit_logs");
-    expect(audit.some((a) => a.event_type === "STOCK_ADJUSTMENT_POSTED")).toBe(true);
-
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    // No device ledger, document or audit row — and the fixture's shelf is left as seeded.
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("stock_adjustment_documents")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("security_audit_logs")).toHaveLength(0);
+    expect((await sqliteStorage.findById<ProductBatch>("product_batches", "b1"))?.stock_qty).toBe(100);
   });
 
   it("posts physical-count lines using counted minus system stock", async () => {
-    stubServer(postedReply());
+    const calls = stubServer(postedReply());
+    const fold = vi.spyOn(productsStore, "upsertBatch");
 
     const result = await postStockAdjustment(
       {
@@ -335,13 +330,20 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(result.status).toBe("posted");
     expect(result.total_qty).toBe(9);
 
-    const txs = await sqliteStorage.findAll<{ event_type: string; qty_delta: number }>("stock_transactions");
-    expect(txs).toHaveLength(2);
-    expect(txs.every((t) => t.event_type === "RECONCILIATION_ADJUSTMENT")).toBe(true);
-    expect(txs.map((t) => Number(t.qty_delta)).sort((a, b) => a - b)).toEqual([-5, 4]);
+    const sent = JSON.parse(calls[0].init.body);
+    expect(sent.mode).toBe("physical_count");
+    expect(sent.lines.map((l: any) => l.counted_qty)).toEqual([95, 44]);
+    expect(sent.lines.map((l: any) => l.adjustment_qty)).toEqual([-5, 4]);
+
+    const folded = fold.mock.calls.map(([batch]) => [batch.id, batch.stock_qty]).sort();
+    expect(folded).toEqual([
+      ["b1", 95],
+      ["b2", 44],
+    ]);
+    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 
-  it("holds stock unchanged when the server says the document needs approval", async () => {
+  it("holds the catalog unchanged when the server says the document needs approval", async () => {
     stubServer(
       postedReply({
         document_id: "adj_pending_1",
@@ -353,6 +355,7 @@ describe("Stock adjustment documents (items 27-28)", () => {
       }),
       200,
     );
+    const fold = vi.spyOn(productsStore, "upsertBatch");
 
     const result = await postStockAdjustment(
       {
@@ -367,22 +370,15 @@ describe("Stock adjustment documents (items 27-28)", () => {
     expect(result.requires_approval).toBe(true);
     expect(result.lines_posted).toBe(0);
 
-    const b1 = await sqliteStorage.findById<ProductBatch>("product_batches", "b1");
-    expect(b1?.stock_qty).toBe(100);
+    // A document that waits for approval changed no shelf, so nothing is folded.
+    expect(fold).not.toHaveBeenCalled();
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-
-    const documents = await sqliteStorage.findAll<{ status: string; requires_approval: number }>(
-      "stock_adjustment_documents"
-    );
-    expect(documents[0].status).toBe("pending_approval");
-    expect(documents[0].requires_approval).toBe(1);
-
-    const audit = await sqliteStorage.findAll<{ event_type: string }>("security_audit_logs");
-    expect(audit.some((a) => a.event_type === "STOCK_ADJUSTMENT_SUBMITTED")).toBe(true);
+    expect((await sqliteStorage.findById<ProductBatch>("product_batches", "b1"))?.stock_qty).toBe(100);
   });
 
   it("writes nothing when the server refuses the adjustment", async () => {
     stubServer({ success: false, error: "VALIDATION_FAILED", message: "Negative stock is blocked for this store." }, 422);
+    const fold = vi.spyOn(productsStore, "upsertBatch");
 
     await expect(
       postStockAdjustment(
@@ -391,6 +387,7 @@ describe("Stock adjustment documents (items 27-28)", () => {
       )
     ).rejects.toThrow(/Negative stock is blocked/);
 
+    expect(fold).not.toHaveBeenCalled();
     expect(await sqliteStorage.findAll("stock_adjustment_documents")).toHaveLength(0);
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     const b1 = await sqliteStorage.findById<ProductBatch>("product_batches", "b1");
