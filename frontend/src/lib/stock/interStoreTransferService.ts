@@ -1,7 +1,5 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { storeService, type BranchStore } from "../masters/storeService";
-import { companySettingsService } from "../settings/companySettingsService";
 import { round2 } from "../billing/billingCalculations";
 import { normalizePackLoose } from "../billing/unitConversion";
 import type { InvoicePrintData } from "../printing/printingEngine";
@@ -9,7 +7,15 @@ import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
-import { legacyMirror } from "../db/legacyMirror";
+import {
+  discardDraft,
+  listDrafts,
+  loadDraft,
+  saveDraft,
+  type ServerDraft,
+} from "../data/serverDrafts";
+import { listStockTransfers } from "../data/serverStock";
+import { ServerRefusal } from "../data/transport";
 export type TransferStatus =
   | "draft"
   | "dispatched"
@@ -96,6 +102,11 @@ export interface InterStoreTransfer {
   id: string;
   /** The server's transfer row, learned when the dispatch answer comes back. */
   server_id?: string;
+  /**
+   * Read from the store's transfer book. The store keeps quantities only, so
+   * such a row carries no rates and no challan value — money reads as zero.
+   */
+  server_held?: boolean;
   transfer_no: string;
   transfer_date: string;
   expected_delivery_date?: string;
@@ -434,16 +445,21 @@ export class InterStoreTransferService {
     const gstTreatment = gstEval.treatment;
 
     const rateBasis = input.default_rate_basis || "sel_rate";
-    const transferNo =
-      input.transfer_no || (await companySettingsService.generateNextDocumentNumber("transfer"));
+    const now = Date.now();
+    const transferId = `st_${now}_${Math.random().toString(16).slice(2, 6)}`;
+    // A draft has no document number; the store issues one at dispatch.
+    const transferNo = input.transfer_no || `DRAFT-${String(now).slice(-5)}`;
 
+    const batches = await productsStore.getAllBatches();
     const builtLines: InterStoreTransferLine[] = [];
     for (let i = 0; i < input.lines.length; i++) {
       const lineReq = input.lines[i];
       const product = await productsStore.getProductById(lineReq.product_id);
       if (!product) continue;
 
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", lineReq.batch_id);
+      const batch = batches.find(
+        (b) => String(b.id) === String(lineReq.batch_id) || String(b.batch_no) === String(lineReq.batch_id)
+      );
       if (!batch) continue;
 
       const line = await this.buildTransferLine(
@@ -460,8 +476,6 @@ export class InterStoreTransferService {
     }
 
     const totals = this.recomputeTransferTotals(builtLines);
-    const now = Date.now();
-    const transferId = `st_${now}_${Math.random().toString(16).slice(2, 6)}`;
 
     const transferRecord: InterStoreTransfer = {
       id: transferId,
@@ -505,7 +519,15 @@ export class InterStoreTransferService {
       updated_at: now,
     };
 
-    await sqliteStorage.insertRecord("stock_transfers", transferId, transferRecord as unknown as Record<string, unknown>);
+    // ONL-003: the held bill rides the store's draft door, keyed by the till's own id.
+    await saveDraft(transferId, {
+      kind: "stock_transfer",
+      cartPayload: { transfer: transferRecord },
+      itemsCount: transferRecord.item_count,
+      grandTotal: transferRecord.grand_total,
+      customerName: destinationStore.name,
+    });
+
     return transferRecord;
   }
 
@@ -576,14 +598,20 @@ export class InterStoreTransferService {
       notes: `Updated draft lines (${existing.lines.length} items, total ₹${totals.grand_total})`,
     });
 
-    await sqliteStorage.insertRecord("stock_transfers", id, existing as unknown as Record<string, unknown>);
+    await saveDraft(id, {
+      kind: "stock_transfer",
+      cartPayload: { transfer: existing },
+      itemsCount: existing.item_count,
+      grandTotal: existing.grand_total,
+      customerName: existing.destination_store_name,
+    });
     return existing;
   }
 
   /**
    * ONL-001: the server dispatches the transfer — its number, its items and the
-   * stock it takes off the sending store. The local rows mirror that answer,
-   * and a refused dispatch changes nothing here.
+   * stock it takes off the sending store. T3.5: nothing here moves a device
+   * shelf or writes a device ledger; the parked draft is handed over and gone.
    */
   async dispatchTransfer(id: string, operatorName = "Operator"): Promise<InterStoreTransfer> {
     const transfer = await this.getTransferById(id);
@@ -630,32 +658,6 @@ export class InterStoreTransferService {
       if (item?.id !== undefined && item?.id !== null) {
         line.server_item_id = String(item.id);
       }
-
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
-      if (!batch) continue;
-
-      batch.stock_qty = round2(Number(batch.stock_qty || 0) - line.transfer_total_qty);
-      await legacyMirror.batch(batch);
-
-      const product = await productsStore.getProductById(line.product_id);
-      if (product) {
-        product.current_stock = round2(Number(product.current_stock || 0) - line.transfer_total_qty);
-        await legacyMirror.product(product);
-      }
-
-      const txId = `st_tx_out_${now}_${index + 1}`;
-      await sqliteStorage.insertRecord("stock_transactions", txId, {
-        id: txId,
-        product_id: line.product_id,
-        batch_id: line.batch_id,
-        event_type: "TRANSFER_OUT",
-        qty_delta: -line.transfer_total_qty,
-        unit_cost: line.loose_rate,
-        reference_type: "INTER_STORE_TRANSFER",
-        reference_id: serverNumber,
-        notes: `Dispatched to ${transfer.destination_store_name} via ${serverNumber}`,
-        created_at: now,
-      });
     }
 
     transfer.server_id = String(raw.id ?? raw.transfer_id ?? server.id);
@@ -672,14 +674,16 @@ export class InterStoreTransferService {
       notes: `Dispatched ${transfer.lines.length} items (Total Qty: ${transfer.total_transfer_qty}) to ${transfer.destination_store_name} as ${serverNumber}`,
     });
 
-    await sqliteStorage.insertRecord("stock_transfers", id, transfer as unknown as Record<string, unknown>);
+    // ONL-003: the dispatch supersedes the parked draft.
+    await discardDraft(id);
     return transfer;
   }
 
   /**
    * ONL-001: the destination store receives the transfer on the server. The
    * server resolves each line to this store's own product, credits what actually
-   * arrived and records the shortfall; the till mirrors its answer.
+   * arrived and records the shortfall; the till mirrors its answer and moves no
+   * shelf of its own (T3.5).
    */
   async receiveTransfer(
     id: string,
@@ -689,12 +693,13 @@ export class InterStoreTransferService {
     const transfer = await this.getTransferById(id);
     if (!transfer) throw new Error("Transfer not found");
 
-    if (transfer.status !== "dispatched" && transfer.status !== "in_transit" && transfer.status !== "partially_received") {
-      throw new Error(`Cannot receive transfer in '${transfer.status}' status`);
+    const serverId = transfer.server_id ?? (/^\d+$/.test(transfer.id) ? transfer.id : null);
+    if (!serverId) {
+      throw new Error("This transfer has not reached the server yet. Dispatch it at the sending store first.");
     }
 
-    if (!transfer.server_id) {
-      throw new Error("This transfer has not reached the server yet. Dispatch it at the sending store first.");
+    if (transfer.status !== "dispatched" && transfer.status !== "in_transit" && transfer.status !== "partially_received") {
+      throw new Error(`Cannot receive transfer in '${transfer.status}' status`);
     }
 
     const instructions: Array<Record<string, unknown>> = [];
@@ -740,7 +745,7 @@ export class InterStoreTransferService {
     }
 
     const server = await runTransferCommand("transfer.receive", `${transfer.id}:receive`, {
-      id: transfer.server_id,
+      id: serverId,
       auto_create: true,
       lines: instructions,
     });
@@ -760,52 +765,13 @@ export class InterStoreTransferService {
         line.dest_product_id = String(resolution.dest_product_id);
         line.dest_match = "barcode";
       }
-
-      const receivedQty = Number(resolution.received_qty ?? 0);
-      if (receivedQty <= 0 || !line.dest_product_id) continue;
-
-      const destProduct = await productsStore.getProductById(line.dest_product_id);
-      if (!destProduct) {
-        // The server created this product for the destination; the catalog pull
-        // brings its row and stock to this till.
-        continue;
+      // The store's answer is the book: what it credited and what it counted short.
+      if (resolution.received_qty !== undefined && resolution.received_qty !== null) {
+        line.accepted_qty = Number(resolution.received_qty);
       }
-
-      const destBatchId = `${transfer.destination_store_id}_${line.dest_product_id}_${line.batch_no}`;
-      const existingDestBatch = await sqliteStorage.findById<ProductBatch>("product_batches", destBatchId);
-      if (existingDestBatch) {
-        existingDestBatch.stock_qty = round2(Number(existingDestBatch.stock_qty || 0) + receivedQty);
-        await legacyMirror.batch(existingDestBatch);
-      } else {
-        const newBatch: ProductBatch = {
-          id: destBatchId,
-          product_id: line.dest_product_id,
-          batch_no: line.batch_no,
-          expiry_date: line.expiry_date,
-          stock_qty: receivedQty,
-          mrp: line.mrp,
-          selling_rate: line.unit_rate,
-          purchase_rate: line.purchase_rate || line.loose_rate,
-        };
-        await legacyMirror.batch(newBatch);
+      if (resolution.short_qty !== undefined && resolution.short_qty !== null) {
+        line.short_qty = Number(resolution.short_qty);
       }
-
-      destProduct.current_stock = round2(Number(destProduct.current_stock || 0) + receivedQty);
-      await legacyMirror.product(destProduct);
-
-      const inTxId = `st_tx_in_${now}_${index + 1}`;
-      await sqliteStorage.insertRecord("stock_transactions", inTxId, {
-        id: inTxId,
-        product_id: line.dest_product_id,
-        batch_id: destBatchId,
-        event_type: "TRANSFER_IN",
-        qty_delta: receivedQty,
-        unit_cost: line.loose_rate,
-        reference_type: "INTER_STORE_TRANSFER",
-        reference_id: transfer.transfer_no,
-        notes: `Received at ${transfer.destination_store_name} from ${transfer.source_store_name}`,
-        created_at: now,
-      });
     }
 
     transfer.status = (typeof raw.status === "string" ? raw.status : "received") as TransferStatus;
@@ -823,13 +789,12 @@ export class InterStoreTransferService {
       }`,
     });
 
-    await sqliteStorage.insertRecord("stock_transfers", id, transfer as unknown as Record<string, unknown>);
     return transfer;
   }
 
   /**
-   * ONL-001: the sending store cancels on the server, which puts the stock back;
-   * the till mirrors the restored shelf.
+   * ONL-001: the sending store cancels on the server, which puts the stock back.
+   * T3.5: the restored shelf is the store's; the till only records the answer.
    */
   async cancelTransfer(id: string, reason = "Cancelled by user", operatorName = "Operator"): Promise<InterStoreTransfer> {
     const transfer = await this.getTransferById(id);
@@ -843,48 +808,17 @@ export class InterStoreTransferService {
       throw new Error("Transfer is already cancelled");
     }
 
-    if (transfer.status === "draft" || !transfer.server_id) {
+    const serverId = transfer.server_id ?? (/^\d+$/.test(transfer.id) ? transfer.id : null);
+    if (transfer.status === "draft" || !serverId) {
       throw new Error("This transfer was never dispatched to the server, so there is nothing to cancel.");
     }
 
     await runTransferCommand("transfer.cancel", `${transfer.id}:cancel`, {
-      id: transfer.server_id,
+      id: serverId,
       reason,
     });
 
     const now = Date.now();
-    const wasOut = transfer.status === "dispatched" || transfer.status === "in_transit";
-
-    if (wasOut) {
-      for (let index = 0; index < transfer.lines.length; index += 1) {
-        const line = transfer.lines[index];
-        const batch = await sqliteStorage.findById<ProductBatch>("product_batches", line.batch_id);
-        if (batch) {
-          batch.stock_qty = round2(Number(batch.stock_qty || 0) + line.transfer_total_qty);
-          await legacyMirror.batch(batch);
-        }
-
-        const product = await productsStore.getProductById(line.product_id);
-        if (product) {
-          product.current_stock = round2(Number(product.current_stock || 0) + line.transfer_total_qty);
-          await legacyMirror.product(product);
-        }
-
-        const txId = `st_tx_cnl_${now}_${index + 1}`;
-        await sqliteStorage.insertRecord("stock_transactions", txId, {
-          id: txId,
-          product_id: line.product_id,
-          batch_id: line.batch_id,
-          event_type: "TRANSFER_CANCEL_RESTORE",
-          qty_delta: line.transfer_total_qty,
-          reference_type: "INTER_STORE_TRANSFER",
-          reference_id: transfer.transfer_no,
-          notes: `Restored stock due to transfer cancellation (${reason})`,
-          created_at: now,
-        });
-      }
-    }
-
     transfer.status = "cancelled";
     transfer.cancelled_at = now;
     transfer.cancel_reason = reason;
@@ -897,7 +831,6 @@ export class InterStoreTransferService {
       notes: `Transfer cancelled: ${reason}. Source inventory restored.`,
     });
 
-    await sqliteStorage.insertRecord("stock_transfers", id, transfer as unknown as Record<string, unknown>);
     return transfer;
   }
 
@@ -1073,7 +1006,7 @@ export class InterStoreTransferService {
    * Fetch all near-expiry batches (expiring within thresholdDays) available at source
    */
   async getNearExpirySuggestions(thresholdDays = 60, referenceDate = new Date()): Promise<ProductBatch[]> {
-    const all = await sqliteStorage.findAll<ProductBatch>("product_batches");
+    const all = await productsStore.getAllBatches();
     const cutoffDate = new Date(referenceDate.getTime() + thresholdDays * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10);
@@ -1092,7 +1025,7 @@ export class InterStoreTransferService {
 
     const lineInputs = source.lines.map((l) => ({
       product_id: l.product_id,
-      batch_id: l.batch_id,
+      batch_id: l.batch_id || l.batch_no,
       transfer_packs: l.transfer_packs,
       transfer_loose: l.transfer_loose,
       rate_basis: l.rate_basis,
@@ -1162,21 +1095,175 @@ export class InterStoreTransferService {
     };
   }
 
+  /**
+   * T3.5: the transfer book is the store's, joined with this counter's open
+   * drafts. A store row carries quantities only, so its money reads as zero.
+   */
   async getAllTransfers(): Promise<InterStoreTransfer[]> {
-    try {
-      const records = await sqliteStorage.findAll<InterStoreTransfer>("stock_transfers");
-      return (records || []).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-    } catch (_) {
-      return [];
-    }
+    const [drafts, rows] = await Promise.all([listDrafts(), listStockTransfers()]);
+
+    const parked = drafts
+      .filter((draft) => draft.kind === "stock_transfer")
+      .map((draft) => this.transferFromDraftRow(draft));
+    const held = rows.map((row) => this.transferFromServerRow(row));
+
+    return [...held, ...parked].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   }
 
   async getTransferById(id: string): Promise<InterStoreTransfer | null> {
     try {
-      return await sqliteStorage.findById<InterStoreTransfer>("stock_transfers", id);
-    } catch (_) {
-      return null;
+      const draft = await loadDraft(id);
+      if (draft.kind === "stock_transfer") return this.transferFromDraftRow(draft);
+    } catch (error) {
+      if (!(error instanceof ServerRefusal) || error.status !== 404) throw error;
     }
+
+    const rows = await listStockTransfers();
+    const row = rows.find((candidate) => String(candidate.id) === String(id));
+    return row ? this.transferFromServerRow(row) : null;
+  }
+
+  private transferFromDraftRow(draft: ServerDraft): InterStoreTransfer {
+    const cart = (draft.cartPayload || {}) as { transfer?: InterStoreTransfer };
+    const transfer = cart.transfer ?? this.emptyTransfer(draft.id);
+    transfer.server_held = false;
+    if (draft.updatedAt) {
+      transfer.updated_at = Date.parse(draft.updatedAt) || transfer.updated_at;
+    }
+    return transfer;
+  }
+
+  /**
+   * A row from the store's transfer book. The schema keeps product, batch and
+   * quantity — never a rate — so the till shows what moved and does not invent
+   * a challan value.
+   */
+  private transferFromServerRow(row: Record<string, unknown>): InterStoreTransfer {
+    const fromStore = (row.fromStore ?? {}) as Record<string, unknown>;
+    const toStore = (row.toStore ?? {}) as Record<string, unknown>;
+    const items = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
+    const createdAt = row.created_at ? Date.parse(String(row.created_at)) || 0 : 0;
+    const receivedAt = row.received_at ? Date.parse(String(row.received_at)) || 0 : 0;
+
+    const lines: InterStoreTransferLine[] = items.map((item, index) => {
+      const product = (item.product ?? {}) as Record<string, unknown>;
+      const qty = Number(item.qty ?? 0);
+      const receivedQty = item.received_qty === null || item.received_qty === undefined ? undefined : Number(item.received_qty);
+      const shortQty = item.short_qty === null || item.short_qty === undefined ? undefined : Number(item.short_qty);
+
+      return {
+        id: String(item.id),
+        line_no: index + 1,
+        product_id: String(item.product_id ?? ""),
+        product_name: String(product.name ?? "Item"),
+        barcode: product.barcode ? String(product.barcode) : undefined,
+        batch_id: "",
+        batch_no: String(item.batch_no ?? ""),
+        expiry_date: "",
+        units_per_pack: 1,
+        pack_unit_name: "unit",
+        loose_unit_name: "pc",
+        available_stock_packs: 0,
+        available_stock_loose: 0,
+        available_stock_total: 0,
+        transfer_packs: qty,
+        transfer_loose: 0,
+        transfer_total_qty: qty,
+        remaining_stock_total: 0,
+        rate_basis: "sel_rate",
+        unit_rate: 0,
+        loose_rate: 0,
+        mrp: 0,
+        taxable_amount: 0,
+        gst_percent: 0,
+        cgst_amount: 0,
+        sgst_amount: 0,
+        igst_amount: 0,
+        total_amount: 0,
+        is_near_expiry: false,
+        is_expired: false,
+        warnings: [],
+        received_total_qty: receivedQty,
+        accepted_qty: receivedQty,
+        short_qty: shortQty,
+        server_item_id: String(item.id),
+      };
+    });
+
+    const totalQty = lines.reduce((sum, line) => sum + line.transfer_total_qty, 0);
+
+    return {
+      id: String(row.id),
+      server_id: String(row.id),
+      server_held: true,
+      transfer_no: String(row.transfer_number ?? ""),
+      transfer_date: String(row.created_at ?? "").slice(0, 10),
+      source_store_id: String(row.from_store_id ?? ""),
+      source_store_name: String(fromStore.name ?? ""),
+      source_store_gstin: "",
+      source_store_address: "",
+      source_store_state_code: "",
+      destination_store_id: String(row.to_store_id ?? ""),
+      destination_store_name: String(toStore.name ?? ""),
+      destination_store_gstin: "",
+      destination_store_address: "",
+      destination_store_state_code: "",
+      transport_details: {},
+      notes: row.notes ? String(row.notes) : undefined,
+      status: String(row.status ?? "dispatched") as TransferStatus,
+      default_rate_basis: "sel_rate",
+      gst_treatment: "intra_state",
+      lines,
+      item_count: lines.length,
+      total_transfer_qty: totalQty,
+      total_transfer_packs: totalQty,
+      taxable_subtotal: 0,
+      total_tax: 0,
+      cgst_total: 0,
+      sgst_total: 0,
+      igst_total: 0,
+      grand_total: 0,
+      received_at: receivedAt || undefined,
+      audit_logs: [],
+      created_at: createdAt,
+      updated_at: receivedAt || createdAt,
+    };
+  }
+
+  private emptyTransfer(id: string): InterStoreTransfer {
+    const now = Date.now();
+    return {
+      id,
+      transfer_no: "",
+      transfer_date: new Date(now).toISOString().slice(0, 10),
+      source_store_id: "",
+      source_store_name: "",
+      source_store_gstin: "",
+      source_store_address: "",
+      source_store_state_code: "",
+      destination_store_id: "",
+      destination_store_name: "",
+      destination_store_gstin: "",
+      destination_store_address: "",
+      destination_store_state_code: "",
+      transport_details: {},
+      status: "draft",
+      default_rate_basis: "sel_rate",
+      gst_treatment: "intra_state",
+      lines: [],
+      item_count: 0,
+      total_transfer_qty: 0,
+      total_transfer_packs: 0,
+      taxable_subtotal: 0,
+      total_tax: 0,
+      cgst_total: 0,
+      sgst_total: 0,
+      igst_total: 0,
+      grand_total: 0,
+      audit_logs: [],
+      created_at: now,
+      updated_at: now,
+    };
   }
 }
 

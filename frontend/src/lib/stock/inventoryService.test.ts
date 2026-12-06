@@ -22,6 +22,65 @@ function stubServer(body: Record<string, any>, status = 201) {
   return calls;
 }
 
+/** The drafts door plus the transfer dispatch door, answered from memory. */
+function stubTransferServer(reply: Record<string, any>) {
+  const calls: Array<{ url: string; method: string; init: any }> = [];
+  const drafts = new Map<string, Record<string, any>>();
+  vi.stubGlobal(
+    "fetch",
+    withMasters(
+      vi.fn(async (url: any, init: any) => {
+        const target = String(url);
+        const method = String(init?.method ?? "GET").toUpperCase();
+        calls.push({ url: target, method, init });
+        const path = new URL(target, "http://localhost").pathname;
+        const ok = (body: Record<string, any>, status = 200) => ({
+          ok: status < 400,
+          status,
+          json: async () => body,
+        });
+
+        if (path === "/api/drafts" && method === "GET") {
+          return ok({ success: true, drafts: [...drafts.values()] });
+        }
+        const draftOne = path.match(/^\/api\/drafts\/([^/]+)$/);
+        if (draftOne) {
+          const id = decodeURIComponent(draftOne[1]);
+          if (method === "PUT") {
+            const body = JSON.parse(String(init.body ?? "{}"));
+            const row = {
+              id,
+              kind: body.kind,
+              cart_payload: body.cart_payload,
+              items_count: body.items_count,
+              grand_total: body.grand_total,
+              customer_name: body.customer_name,
+              version: 1,
+              status: "open",
+              updated_at: new Date().toISOString(),
+            };
+            drafts.set(id, row);
+            return ok({ success: true, draft: row });
+          }
+          if (method === "GET") {
+            const row = drafts.get(id);
+            return row ? ok({ draft: row }) : ok({ message: "Not found" }, 404);
+          }
+          if (method === "DELETE") {
+            drafts.delete(id);
+            return ok({ success: true });
+          }
+        }
+        if (path === "/api/stock/transfers" && method === "POST") {
+          return ok(reply, 201);
+        }
+        return ok({ message: "unexpected call" }, 404);
+      }),
+    ),
+  );
+  return { calls, drafts };
+}
+
 describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
   beforeEach(async () => {
     vi.spyOn(storeService, "fetchBranchesFromApi").mockResolvedValue([]);
@@ -201,8 +260,8 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
   });
 
   describe("Inter-Store Transfers (STK-004)", () => {
-    it("dispatches transfer out and reduces source batch stock", async () => {
-      stubServer({
+    it("dispatches the transfer at the store and credits no shelf of its own", async () => {
+      const { calls, drafts } = stubTransferServer({
         success: true,
         id: 701,
         transfer_id: 701,
@@ -244,18 +303,21 @@ describe("Inventory Control & Stock Ledger (STK-001 - STK-006)", () => {
       expect(res.success).toBe(true);
       expect(res.transferId).toBe("701");
 
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
-      expect(batch?.stock_qty).toBe(50);
+      const dispatchCall = calls.find(
+        (c) => c.method === "POST" && new URL(c.url, "http://localhost").pathname === "/api/stock/transfers"
+      )!;
+      expect(dispatchCall).toBeTruthy();
+      const sent = JSON.parse(dispatchCall.init.body);
+      expect(sent).toMatchObject({ from_store_id: "MAIN", to_store_id: "NORTH" });
+      expect(sent.lines).toEqual([{ product_id: "prod_capsule", batch_no: "CAP-05", qty: 30 }]);
 
-      const stockTxs = await sqliteStorage.findAll<{
-        event_type: string;
-        qty_delta: number;
-        reference_id: string;
-      }>("stock_transactions");
-      expect(stockTxs.length).toBe(1);
-      expect(stockTxs[0].event_type).toBe("TRANSFER_OUT");
-      expect(stockTxs[0].qty_delta).toBe(-30);
-      expect(stockTxs[0].reference_id).toBe("TRF/2026-27/0002");
+      // ONL-003: the dispatch supersedes the parked draft.
+      expect(drafts.size).toBe(0);
+
+      // T3.5: the store takes the stock off its own shelf; the till keeps none.
+      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", batchId);
+      expect(batch?.stock_qty).toBe(80);
+      expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
     });
 
     it("prevents transfer if the server refuses the quantity against its stock", async () => {

@@ -42,7 +42,6 @@ import {
 import { storeService, type BranchStore } from "../lib/masters/storeService";
 import { productsStore, isBatchExpired, isBatchSelectable, type ProductItem, type ProductBatch } from "../lib/masters/productsStore";
 import { companySettingsService } from "../lib/settings/companySettingsService";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
 import { SmartQtyInput } from "../components/SmartQtyInput";
 import { PrintPreviewModal } from "../components/PrintPreviewModal";
 import { CsvTransferImportModal } from "../components/CsvTransferImportModal";
@@ -92,6 +91,7 @@ export const InterStoreTransferPage: React.FC = () => {
 
   // Transferred records lists
   const [allTransfers, setAllTransfers] = useState<InterStoreTransfer[]>([]);
+  const [bookError, setBookError] = useState<string | null>(null);
   const [transferToReceive, setTransferToReceive] = useState<InterStoreTransfer | null>(null);
 
   // Helper Modals
@@ -145,8 +145,14 @@ export const InterStoreTransferPage: React.FC = () => {
       setTransferNo(nextNo);
     }
 
-    const trfs = await interStoreTransferService.getAllTransfers();
-    setAllTransfers(trfs);
+    try {
+      const trfs = await interStoreTransferService.getAllTransfers();
+      setAllTransfers(trfs);
+      setBookError(null);
+    } catch (err) {
+      setAllTransfers([]);
+      setBookError(err instanceof Error ? err.message : "The store did not answer.");
+    }
   };
 
   const destinationStore = useMemo(() => {
@@ -439,7 +445,10 @@ export const InterStoreTransferPage: React.FC = () => {
     const updatedLines: InterStoreTransferLine[] = [];
     for (const l of lines) {
       const prod = await productsStore.getProductById(l.product_id);
-      const batch = await sqliteStorage.findById<ProductBatch>("product_batches", l.batch_id);
+      const batches = prod ? await productsStore.getBatchesForProduct(l.product_id) : [];
+      const batch = batches.find(
+        (b) => String(b.id) === String(l.batch_id) || String(b.batch_no) === String(l.batch_no)
+      );
       if (prod && batch) {
         const recomputed = await interStoreTransferService.buildTransferLine(
           prod,
@@ -920,6 +929,24 @@ export const InterStoreTransferPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* A book the store refused to answer says so, instead of showing what this till kept. */}
+      {bookError && (
+        <div className="flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+            <span>
+              <strong>Could not read the transfer book from the store.</strong> {bookError}. No transfers are listed until the store answers.
+            </span>
+          </div>
+          <button
+            onClick={() => loadStoresAndTransfers()}
+            className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: NEW / EDIT TRANSFER WORKSPACE */}
       {activeTab === "new_transfer" && (
@@ -1441,7 +1468,8 @@ export const InterStoreTransferPage: React.FC = () => {
                       Destination: <strong className="text-text-main font-semibold">{tr.destination_store_name}</strong> • Date: <span className="font-mono tabular-nums">{tr.transfer_date}</span>
                     </p>
                     <p className="text-[11px] text-text-muted font-mono tabular-nums">
-                      {tr.item_count} items ({tr.total_transfer_qty} units) • Total: ₹{tr.grand_total.toFixed(2)}
+                      {tr.item_count} items ({tr.total_transfer_qty} units)
+                      {tr.server_held ? "" : ` • Total: ₹${tr.grand_total.toFixed(2)}`}
                       {tr.transport_details.vehicle_number ? ` • Vehicle: ${tr.transport_details.vehicle_number}` : ""}
                     </p>
                   </div>
@@ -1456,21 +1484,23 @@ export const InterStoreTransferPage: React.FC = () => {
                         Resume Draft
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const printData = interStoreTransferService.generateTransferPrintData(tr);
-                        setPreviewModalState({
-                          isOpen: true,
-                          data: printData,
-                          title: `Delivery Challan - ${tr.transfer_no}`,
-                        });
-                      }}
-                      className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-text-main font-semibold transition-colors inline-flex items-center gap-1"
-                    >
-                      <Printer className="h-3.5 w-3.5 text-text-muted" />
-                      <span>Print Challan</span>
-                    </button>
+                    {!tr.server_held && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const printData = interStoreTransferService.generateTransferPrintData(tr);
+                          setPreviewModalState({
+                            isOpen: true,
+                            data: printData,
+                            title: `Delivery Challan - ${tr.transfer_no}`,
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-text-main font-semibold transition-colors inline-flex items-center gap-1"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-text-muted" />
+                        <span>Print Challan</span>
+                      </button>
+                    )}
                     {(tr.status === "dispatched" || tr.status === "in_transit") && (
                       <button
                         type="button"
@@ -1520,7 +1550,8 @@ export const InterStoreTransferPage: React.FC = () => {
                       Dispatched from: <strong className="text-text-main font-semibold">{tr.source_store_name}</strong> • Date: <span className="font-mono tabular-nums">{tr.transfer_date}</span>
                     </p>
                     <p className="text-[11px] text-text-muted font-mono tabular-nums">
-                      {tr.item_count} products ({tr.total_transfer_qty} units) • Total Value: ₹{tr.grand_total.toFixed(2)}
+                      {tr.item_count} products ({tr.total_transfer_qty} units)
+                      {tr.server_held ? "" : ` • Total Value: ₹${tr.grand_total.toFixed(2)}`}
                       {tr.transport_details.vehicle_number ? ` • Vehicle: ${tr.transport_details.vehicle_number}` : ""}
                     </p>
                   </div>
@@ -1578,26 +1609,29 @@ export const InterStoreTransferPage: React.FC = () => {
                     <strong className="text-text-main font-semibold">{tr.destination_store_name}</strong>
                   </p>
                   <p className="text-[11px] text-text-muted font-mono tabular-nums">
-                    {tr.item_count} items ({tr.total_transfer_qty} units) • ₹{tr.grand_total.toFixed(2)}
+                    {tr.item_count} items ({tr.total_transfer_qty} units)
+                    {tr.server_held ? "" : ` • ₹${tr.grand_total.toFixed(2)}`}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const printData = interStoreTransferService.generateTransferPrintData(tr);
-                      setPreviewModalState({
-                        isOpen: true,
-                        data: printData,
-                        title: `Challan - ${tr.transfer_no}`,
-                      });
-                    }}
-                    className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-text-main font-semibold transition-colors inline-flex items-center gap-1"
-                  >
-                    <Printer className="h-3.5 w-3.5 text-text-muted" />
-                    <span>Print Challan</span>
-                  </button>
+                  {!tr.server_held && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const printData = interStoreTransferService.generateTransferPrintData(tr);
+                        setPreviewModalState({
+                          isOpen: true,
+                          data: printData,
+                          title: `Challan - ${tr.transfer_no}`,
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-text-main font-semibold transition-colors inline-flex items-center gap-1"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-text-muted" />
+                      <span>Print Challan</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
