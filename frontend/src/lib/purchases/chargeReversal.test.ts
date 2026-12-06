@@ -12,8 +12,9 @@ import { isFullyReversed, reversalPolicy, reversibleAmount } from "./chargeRever
  * CR-C charge reversal after ONL-001. The debit note is priced by the server — the share of
  * freight, packing and expensed charges the returned line takes with it (PUR-003), derived
  * from the notes the server already holds (PUR-015), and the batch valued back towards the
- * supplier's rate (PUR-011). The till sends the goods going back and mirrors the credit the
- * server answered; it posts no charge reversal, expense credit or landed-cost move of its own.
+ * supplier's rate (PUR-011). The till sends the goods going back and shows the credit the
+ * server answered; it posts no charge reversal, expense credit or landed-cost move of its own,
+ * and keeps no note of its own that a later screen could disagree with.
  */
 
 const lineA: PurchaseReturnLineInput = {
@@ -30,6 +31,24 @@ const lineA: PurchaseReturnLineInput = {
 
 const BILL_NUMBER = "PUR/2026-27/0001";
 const INVOICE_NUMBER = "CRS-SUP-0001";
+
+/** The inward bill as the store holds it: the note has to name this row, not a mirror of it. */
+const BILL_RECORD = {
+  id: 601,
+  external_id: "pb_bill_1",
+  module_key: "purchase",
+  document_number: BILL_NUMBER,
+  invoice_number: BILL_NUMBER,
+  supplier_id: 4,
+  supplier_name: "CRS Distributors",
+  supplier_invoice_no: INVOICE_NUMBER,
+  invoice_date: "2026-11-15",
+  subtotal: 10000,
+  tax_total: 1200,
+  grand_total: 11200,
+  status: "received",
+  items: [],
+};
 
 function returnReply(body: any, overrides: Record<string, unknown> = {}) {
   const items = (body.items ?? []).map((line: any, idx: number) => ({
@@ -82,42 +101,64 @@ function returnReply(body: any, overrides: Record<string, unknown> = {}) {
 
 let server: ReturnType<typeof vi.fn>;
 
+/**
+ * The store's note book for this module: the reply the test hands over is the row the store kept, so
+ * the note a screen reads back — and voids — comes from here rather than from a device mirror.
+ */
 function stubServer(create: (body: any) => any = (body) => returnReply(body)) {
-  server = vi.fn(async (input: any, init: any) => {
-    const url = String(input);
+  const notes = new Map<string, any>();
+
+  server = vi.fn(async (input: any, init: any = {}) => {
+    const path = new URL(String(input), "http://localhost").pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (url.endsWith("/cancel")) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          success: true,
-          purchase: { id: 77, external_id: body.id, invoice_number: "DN/2026-27/0001", status: "cancelled" },
-        }),
-      } as any;
+
+    if (path === "/api/returns/purchase" && init.method === "POST") {
+      const reply = create(body);
+      const payload = await reply.json();
+      if (reply.ok) {
+        notes.set(String(payload.purchase_return.external_id), payload.purchase_return);
+        notes.set(String(payload.purchase_return.id), payload.purchase_return);
+      }
+
+      return { ...reply, json: async () => payload };
     }
+
+    if (path.startsWith("/api/returns/purchase/") && path.endsWith("/cancel")) {
+      const note = notes.get(String(body.id));
+      if (!note) {
+        return { ok: false, status: 404, json: async () => ({ message: "Purchase bill not found." }) } as any;
+      }
+      if (String(note.status) === "cancelled") {
+        return { ok: true, status: 200, json: async () => ({ success: true, purchase: note }) } as any;
+      }
+
+      note.status = "cancelled";
+      note.cancel_reason = String(body.reason ?? "Cancelled at the till");
+
+      return { ok: true, status: 200, json: async () => ({ success: true, purchase: note }) } as any;
+    }
+
+    if (path.startsWith("/api/purchases/")) {
+      const ref = decodeURIComponent(path.split("/")[3]);
+      const row = ref === "pb_bill_1" || ref === "601" ? BILL_RECORD : notes.get(ref);
+      if (!row) {
+        return { ok: false, status: 404, json: async () => ({ message: "This store has no inward bill." }) } as any;
+      }
+
+      return { ok: true, status: 200, json: async () => ({ data: row }) } as any;
+    }
+
     return create(body);
   });
   vi.stubGlobal("fetch", server);
   return server;
 }
 
-async function seedBill() {
-  // The bill was filed by the server; the till keeps its mirror with the server's id, which is
-  // the id a note must return against.
-  await sqliteStorage.insertRecord("purchase_documents", "pb_bill_1", {
-    id: "pb_bill_1",
-    server_id: "601",
-    external_id: "pb_bill_1",
-    module_key: "purchase",
-    purchase_number: BILL_NUMBER,
-    supplier_id: "sup_crs",
-    supplier_name: "CRS Distributors",
-    supplier_invoice_no: INVOICE_NUMBER,
-    purchase_date: "2026-11-15",
-    status: "received",
-    grand_total: 11200,
-    created_at: Date.now(),
+/** The doors this note touched, by method and the part of the path that names the door. */
+function sentTo(method: string, pathPart: string): any[] {
+  return server.mock.calls.filter(([input, init]) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    return String(init?.method ?? "GET").toUpperCase() === method && path.includes(pathPart);
   });
 }
 
@@ -139,25 +180,30 @@ describe("Purchase charge reversal on the server (PUR-003, PUR-011, PUR-015, ONL
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
     await companySettingsService.loadSettings();
-    await seedBill();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("sends the goods back against the bill's server id and mirrors the server's credit", async () => {
+  it("sends the goods back against the store's bill and shows the credit it derived", async () => {
     stubServer();
 
     const result = await purchaseReturnService.createPurchaseReturn(noteInput());
 
-    expect(server).toHaveBeenCalledTimes(1);
-    const [url, init] = server.mock.calls[0] as any[];
+    // The bill is read from the store, because the note has to name the row the store holds.
+    const read = sentTo("GET", "/api/purchases/pb_bill_1");
+    expect(read).toHaveLength(1);
+    expect(new URL(String(read[0][0]), "http://localhost").searchParams.has("store_id")).toBe(false);
+
+    const posted = sentTo("POST", "/api/returns/purchase");
+    expect(posted).toHaveLength(1);
+    const [url, init] = posted[0] as any[];
     expect(String(url)).toContain("/api/returns/purchase");
     expect(init.method).toBe("POST");
 
     const sent = JSON.parse(String(init.body));
-    expect(sent.original_purchase_id).toBe("601");
+    expect(sent.original_purchase_id).toBe(601);
     expect(sent.original_purchase_number).toBe(BILL_NUMBER);
     expect(sent.items).toHaveLength(1);
     expect(sent.items[0]).toMatchObject({ batch_no: "CRS-A", qty: 50, purchase_rate: 100, gst_percent: 12 });
@@ -168,18 +214,21 @@ describe("Purchase charge reversal on the server (PUR-003, PUR-011, PUR-015, ONL
     expect(result.returnNumber).toBe("DN/2026-27/0001");
     expect(result.grandTotal).toBe(5010);
 
-    const mirror = await sqliteStorage.findById<any>("purchase_returns", result.returnId);
-    expect(mirror).toMatchObject({
+    // What the screen reads back is the store's row, not a copy the till wrote beside it.
+    const note = await purchaseReturnService.getPurchaseReturnById(result.returnId);
+    expect(note).toMatchObject({
       server_id: "77",
       return_number: "DN/2026-27/0001",
       grand_total: 5010,
       status: "completed",
     });
-    expect(mirror.lines).toHaveLength(1);
-    expect(mirror.lines[0]).toMatchObject({ return_qty: 50, purchase_rate: 100 });
+    expect(note?.lines).toHaveLength(1);
+    expect(note?.lines[0]).toMatchObject({ return_qty: 50, purchase_rate: 100 });
 
-    // No second reversal book: the till posts no charge rows, allocations, expense credit or
-    // landed-cost move — the server moved all of it.
+    // No second reversal book: the till posts no charge rows, allocations, expense credit,
+    // landed-cost move or note of its own — the store holds the whole thing.
+    expect(await sqliteStorage.findAll("purchase_returns")).toHaveLength(0);
+    expect(await sqliteStorage.findAll("purchase_documents")).toHaveLength(0);
     expect(await sqliteStorage.findAll("purchase_charges")).toHaveLength(0);
     expect(await sqliteStorage.findAll("purchase_charge_allocations")).toHaveLength(0);
     expect(await sqliteStorage.findAll("expenses")).toHaveLength(0);
@@ -187,56 +236,55 @@ describe("Purchase charge reversal on the server (PUR-003, PUR-011, PUR-015, ONL
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 
-  it("mirrors whatever credit the server derived under either store policy", async () => {
-    // A sunk store reverses nothing, so the same wire carries a smaller note; the till shows
-    // the server's figure rather than computing one from its own policy.
+  it("shows whatever credit the store derived, under either store policy", async () => {
+    // A sunk store reverses nothing, so the same wire carries a bigger note; the till shows the
+    // store's figure rather than computing one from its own policy.
     stubServer((body) => returnReply(body, { subtotal: 5000, tax_total: 600, grand_total: 5600 }));
 
     const result = await purchaseReturnService.createPurchaseReturn(noteInput());
     expect(result.grandTotal).toBe(5600);
 
-    const mirror = await sqliteStorage.findById<any>("purchase_returns", result.returnId);
-    expect(mirror.grand_total).toBe(5600);
-    expect(JSON.parse(String(server.mock.calls[0][1].body))).not.toHaveProperty("charges");
+    const note = await purchaseReturnService.getPurchaseReturnById(result.returnId);
+    expect(note?.grand_total).toBe(5600);
+    expect(sentTo("POST", "/api/returns/purchase")[0][1] && JSON.parse(String(sentTo("POST", "/api/returns/purchase")[0][1].body))).not.toHaveProperty("charges");
   });
 
-  it("voids the note on the server and keeps its number", async () => {
+  it("voids the note on the store and keeps its number", async () => {
     stubServer();
     const { returnId } = await purchaseReturnService.createPurchaseReturn(noteInput());
 
     const result = await purchaseReturnService.cancelPurchaseReturn(returnId, "Wrong batch keyed");
     expect(result.success).toBe(true);
 
-    const [url, init] = server.mock.calls[1] as any[];
-    expect(String(url)).toContain("/api/returns/purchase/77/cancel");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ id: "77", reason: "Wrong batch keyed" });
+    const voided = sentTo("POST", "/api/returns/purchase/77/cancel");
+    expect(voided).toHaveLength(1);
+    expect(voided[0][1].method).toBe("POST");
+    expect(JSON.parse(String(voided[0][1].body))).toEqual({ id: "77", reason: "Wrong batch keyed" });
 
-    const mirror = await sqliteStorage.findById<any>("purchase_returns", returnId);
-    expect(mirror.status).toBe("cancelled");
-    expect(mirror.cancellation_reason).toBe("Wrong batch keyed");
+    const note = await purchaseReturnService.getPurchaseReturnById(returnId);
+    expect(note?.status).toBe("cancelled");
+    expect(note?.cancellation_reason).toBe("Wrong batch keyed");
     // A cancelled note keeps the number it was filed under.
-    expect(mirror.return_number).toBe("DN/2026-27/0001");
+    expect(note?.return_number).toBe("DN/2026-27/0001");
 
+    // The second void is refused from the store's row, so it costs a read and no write.
     await expect(purchaseReturnService.cancelPurchaseReturn(returnId, "again")).rejects.toThrow(
       /already cancelled/
     );
-    expect(server).toHaveBeenCalledTimes(2);
+    expect(sentTo("POST", "/cancel")).toHaveLength(1);
+    expect(await sqliteStorage.findAll("purchase_returns")).toHaveLength(0);
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 
-  it("shows the server's refusal and mirrors nothing", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: false,
-        status: 422,
-        json: async () => ({
-          message: "Return quantity 120 exceeds the 100 units received on batch CRS-A",
-          errors: {},
-        }),
-      })) as any
-    );
+  it("shows the store's refusal and files nothing", async () => {
+    stubServer(() => ({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        message: "Return quantity 120 exceeds the 100 units received on batch CRS-A",
+        errors: {},
+      }),
+    }));
 
     await expect(
       purchaseReturnService.createPurchaseReturn(noteInput([{ ...lineA, return_qty: 120 }]))

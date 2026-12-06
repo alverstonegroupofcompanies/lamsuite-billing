@@ -7,8 +7,9 @@ import { vi } from "vitest";
  * database and reading them back, so the tests proved the till agreed with itself. Once the store
  * owns the bill (ONL-001) the fake has to answer like `PurchaseController`: the register's filters
  * and paging, a bill the store numbers itself, a void that keeps the number and is a no-op the
- * second time, a revision that cannot touch a cancelled bill, and the last inward price of a
- * product read off the store's own book.
+ * second time, a revision that cannot touch a cancelled bill, the last inward price of a
+ * product read off the store's own book, and a debit note that finds the store's bill, takes the
+ * supplier and the rate from that bill rather than from the note, and draws its own `DN/…` number.
  *
  * Every call is recorded, because what a purchase test usually has to prove is not that a figure
  * appeared but that the till *asked the store* for it — and that a write carried an idempotency key.
@@ -33,6 +34,8 @@ export interface PurchaseServerOptions {
   parties?: PurchaseRow[];
   /** The prefix the store's own series draws inward numbers under. */
   series?: string;
+  /** The prefix the store's own series draws debit notes under. */
+  dnSeries?: string;
   /** A door the store refuses, answered with its own status and body. */
   refuse?: { method?: string; path: string | RegExp; status?: number; body?: PurchaseRow }[];
   /**
@@ -81,6 +84,17 @@ function beginsWith(row: PurchaseRow, term: string): boolean {
   return ["invoice_number", "document_number", "supplier_invoice_no", "supplier_name"].some((column) =>
     String(row[column] ?? "").toLowerCase().includes(needle),
   );
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** What the store files on a note's own row: its "Return against …" sentence, with the till's appended. */
+function trimNote(lead: string, extra: unknown): string {
+  const note = String(extra ?? "").trim();
+
+  return note === "" ? lead : `${lead} — ${note}`;
 }
 
 /** `PurchaseController::index` keeps returns out of the inward register, and orders out of both. */
@@ -198,8 +212,10 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
   const products = options.products ?? [];
   const parties = options.parties ?? [];
   const series = options.series ?? "PB-";
+  const dnSeries = options.dnSeries ?? "DN-";
   const calls: RecordedCall[] = [];
   let drawn = 0;
+  let dnDrawn = 0;
 
   const find = (ref: string | number): PurchaseRow | undefined =>
     held.find((row) => String(row.id) === String(ref) || (row.external_id != null && String(row.external_id) === String(ref)));
@@ -362,6 +378,155 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
       });
 
       return json({ success: true, purchase: row }, 201);
+    }
+
+    // POST /api/returns/purchase — `AdminTransactionController::storePurchaseReturn`: the store
+    // finds its own bill, prices every line off what it charged, takes the supplier from that bill
+    // rather than from the note, and draws the debit note's number.
+    if (path === "/api/returns/purchase" && method === "POST") {
+      const payload = body ?? {};
+      const lines = Array.isArray(payload.items) ? (payload.items as PurchaseRow[]) : [];
+      if (lines.length === 0) {
+        return json({ message: "The given data was invalid.", errors: { items: ["The items field is required."] } }, 422);
+      }
+
+      // A retry that lost its key asks about the note it meant to file, not a second debit.
+      const replay = payload.external_id ? find(payload.external_id) : undefined;
+      if (replay && RETURN_KEYS.includes(String(replay.module_key))) {
+        return json({ success: true, replayed: true, return_number: replay.invoice_number, purchase_return: replay }, 201);
+      }
+
+      const inward = (row: PurchaseRow) => inModule(row, "purchases");
+      let original: PurchaseRow | undefined;
+      if (payload.original_purchase_id !== undefined && payload.original_purchase_id !== null && payload.original_purchase_id !== "") {
+        original = held.find((row) => inward(row) && String(row.id) === String(payload.original_purchase_id))
+          ?? held.find((row) => inward(row) && String(row.external_id ?? "") === String(payload.original_purchase_id));
+      }
+      if (!original && payload.original_purchase_number) {
+        const named = String(payload.original_purchase_number);
+        original = held.find(
+          (row) => inward(row) && [row.invoice_number, row.supplier_invoice_no, row.document_number].some((v) => String(v ?? "") === named),
+        );
+      }
+      if (!original) {
+        return json(
+          { success: false, error: "ORIGINAL_PURCHASE_NOT_FOUND", message: "The inward bill this return is against could not be found in this store." },
+          404,
+        );
+      }
+      if (String(original.status) === "cancelled") {
+        return json(
+          { success: false, error: "ORIGINAL_PURCHASE_CANCELLED", message: "A cancelled inward bill cannot be returned against." },
+          422,
+        );
+      }
+
+      const originalLines = (original.items as PurchaseRow[]) ?? [];
+      const resolved: PurchaseRow[] = [];
+      for (let idx = 0; idx < lines.length; idx += 1) {
+        const line = lines[idx];
+        const product = resolveProduct(products, String(line.product_id ?? ""));
+        if (!product) {
+          return json(
+            { success: false, error: "PRODUCT_NOT_FOUND", message: `Line ${idx + 1}: product not found.`, line: idx + 1 },
+            422,
+          );
+        }
+        const batchNo = String(line.batch_no ?? "").trim();
+        const billed =
+          originalLines.find((row) => String(row.product_id) === String(product.id) && (batchNo === "" || String(row.batch_no ?? "") === batchNo))
+          ?? originalLines.find((row) => String(row.product_id) === String(product.id));
+
+        const upp = Math.max(1, Number(line.units_per_pack ?? billed?.units_per_pack ?? 1));
+        const units = round2(Number(line.qty ?? 0) * upp + Number(line.loose_qty ?? 0));
+        if (units <= 0) {
+          return json(
+            { success: false, error: "RETURN_QTY_REQUIRED", message: `Line ${idx + 1}: enter a return quantity greater than zero.`, line: idx + 1 },
+            422,
+          );
+        }
+
+        // What the store paid for the line is what the note is valued at; a line the bill never
+        // carried is priced at the rate the till sent, which is the door's own rule.
+        const perUnit = Number(line.purchase_rate ?? 0) > 0
+          ? Number(line.purchase_rate)
+          : round2(Number(billed?.purchase_rate ?? 0) / Math.max(1, Number(billed?.units_per_pack ?? 1)));
+        const gst = Number(line.gst_percent ?? billed?.gst_percent ?? product.gst_percent ?? 0);
+        const taxable = round2(units * perUnit);
+        const tax = round2((taxable * gst) / 100);
+
+        resolved.push({
+          product_id: product.id,
+          product_name: product.name,
+          hsn_code: line.hsn_code ?? billed?.hsn_code ?? null,
+          batch_no: batchNo !== "" ? batchNo : billed?.batch_no ?? null,
+          expiry_date: line.expiry_date ?? billed?.expiry_date ?? null,
+          qty: units,
+          pack_qty: units,
+          units_per_pack: 1,
+          purchase_rate: perUnit,
+          effective_unit_cost: perUnit,
+          gst_percent: gst,
+          taxable_amount: taxable,
+          tax_amount: tax,
+          cgst_amount: original.is_interstate ? 0 : round2(tax / 2),
+          sgst_amount: original.is_interstate ? 0 : round2(tax - round2(tax / 2)),
+          igst_amount: original.is_interstate ? tax : 0,
+          cess_amount: 0,
+          total_amount: round2(taxable + tax),
+        });
+      }
+
+      const goods = resolved.reduce((sum, line) => sum + line.taxable_amount, 0);
+      const tax = resolved.reduce((sum, line) => sum + line.tax_amount, 0);
+      const row = add({
+        external_id: payload.external_id ?? null,
+        module_key: "purchase_return",
+        supplier_id: original.supplier_id ?? null,
+        supplier_name: original.supplier_name,
+        supplier_gstin: original.supplier_gstin ?? null,
+        supplier_invoice_no: original.supplier_invoice_no ?? original.invoice_number,
+        document_number: `${dnSeries}${String(++dnDrawn).padStart(4, "0")}`,
+        invoice_number: `${dnSeries}${String(dnDrawn).padStart(4, "0")}`,
+        invoice_date: today(),
+        subtotal: round2(goods),
+        tax_total: round2(tax),
+        cgst_total: original.is_interstate ? 0 : round2(tax / 2),
+        sgst_total: original.is_interstate ? 0 : round2(tax - round2(tax / 2)),
+        igst_total: original.is_interstate ? tax : 0,
+        cess_total: 0,
+        round_off: 0,
+        grand_total: round2(goods + tax),
+        paid_amount: 0,
+        status: "completed",
+        is_interstate: Boolean(original.is_interstate),
+        is_rcm: Boolean(original.is_rcm),
+        itc_eligibility: original.itc_eligibility ?? "eligible",
+        place_of_supply: original.place_of_supply,
+        notes: trimNote(`Return against ${original.invoice_number}`, payload.notes),
+        counter_code: COUNTER_CODE,
+        items: resolved,
+      });
+
+      return json({ success: true, return_number: row.invoice_number, purchase_return: row }, 201);
+    }
+
+    // POST /api/returns/purchase/{ref}/cancel — the same `PurchaseController::cancel` the inward
+    // bills use: a second void is a no-op that keeps the note's number.
+    const returnCancelDoor = path.match(/^\/api\/returns\/purchase\/([^/]+)\/cancel$/);
+    if (returnCancelDoor && method === "POST") {
+      const row = find(decodeURIComponent(returnCancelDoor[1]));
+      if (!row) {
+        return json({ success: false, message: "Purchase bill not found." }, 404);
+      }
+      if (String(row.status) === "cancelled") {
+        return json({ success: true, purchase: row });
+      }
+
+      row.status = "cancelled";
+      row.cancel_reason = String(body?.reason ?? "Cancelled at the till");
+
+      return json({ success: true, purchase: row });
     }
 
     // GET /api/till/purchases/last-inward — the newest inward line the store has for a product.

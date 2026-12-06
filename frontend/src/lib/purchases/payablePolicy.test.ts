@@ -252,19 +252,31 @@ function returnReply(body: any, overrides: Record<string, unknown> = {}) {
 }
 
 function stubServer(billTotals: Record<string, unknown> = {}, noteTotals: Record<string, unknown> = {}) {
+  // The store's own note book, so a note opened after it is filed is the row the store kept.
+  const notes = new Map<string, any>();
+
   server = vi.fn(async (input: any, init: any) => {
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (url.includes("/api/returns/purchase")) return returnReply(body, noteTotals);
+    if (url.includes("/api/returns/purchase")) {
+      const reply = returnReply(body, noteTotals);
+      const payload = await reply.json();
+      notes.set(String(body.external_id), payload.purchase_return);
+      notes.set(String(payload.purchase_return.id), payload.purchase_return);
+
+      return { ...reply, json: async () => payload } as any;
+    }
     // One bill, opened by the key the till filed it under, answered with the totals this store's
     // policy produced (ONL-001 — the screen reads the store, it keeps no copy).
     const one = url.match(/\/api\/purchases\/([^/?]+)/);
     if (one && (!init?.method || init.method === "GET")) {
+      const ref = decodeURIComponent(one[1]);
+
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          data: purchaseRecord({ external_id: decodeURIComponent(one[1]), lines: [] }, billTotals),
+          data: notes.get(ref) ?? purchaseRecord({ external_id: ref, lines: [] }, billTotals),
         }),
       } as any;
     }
@@ -276,6 +288,20 @@ function stubServer(billTotals: Record<string, unknown> = {}, noteTotals: Record
 
 function sentBody(callIndex = 0) {
   const call = server.mock.calls[callIndex] as any[];
+  return JSON.parse(String(call[1].body));
+}
+
+/**
+ * The note on the wire. Found by its door rather than by position, because the bill it reverses is
+ * read from the store before the note is sent.
+ */
+function noteBody() {
+  const call = server.mock.calls.find(
+    ([input, init]) =>
+      String(init?.method ?? "").toUpperCase() === "POST" &&
+      String(input).includes("/api/returns/purchase")
+  ) as any[];
+
   return JSON.parse(String(call[1].body));
 }
 
@@ -408,11 +434,11 @@ describe("CR-C-11 returns follow the bill at the server (PUR-013, PUR-015, PUR-0
     // no way to know that, so the note it sends is the same goods and units either way.
     stubServer();
     await halfReturn("ON-BILL");
-    const onWire = sentBody(0);
+    const onWire = noteBody();
 
     stubServer();
     await halfReturn("OFF-BILL");
-    const offWire = sentBody(0);
+    const offWire = noteBody();
 
     for (const sent of [onWire, offWire]) {
       expect(Object.keys(sent)).not.toContain("in_payable");

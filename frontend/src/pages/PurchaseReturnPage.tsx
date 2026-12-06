@@ -91,6 +91,7 @@ export const PurchaseReturnPage: React.FC = () => {
   // --- List state ---
   const [returns, setReturns] = useState<PurchaseReturnRecord[]>([]);
   const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [listSearch, setListSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -133,15 +134,24 @@ export const PurchaseReturnPage: React.FC = () => {
     try {
       const all = await purchaseReturnService.getPurchaseReturns();
       setReturns(all.sort((a, b) => b.created_at - a.created_at));
+      setListError(null);
+    } catch (err: any) {
+      // The register is the store's book; unread is not the same as empty.
+      setReturns([]);
+      setListError(err?.message ?? "The store could not be reached.");
     } finally {
       setListLoading(false);
     }
   };
 
   const loadPurchases = async () => {
-    // A bill taken at another counter, or imported from the old panel, is only on the server, so
-    // the picker has to read both books or such goods could never be returned from here.
-    setAllPurchases(await purchaseReturnService.getOriginalBills());
+    // A bill taken at another counter, or imported from the old panel, is only on the store, so the
+    // picker reads the store's inward book — this machine keeps no copy to fall back on.
+    try {
+      setAllPurchases(await purchaseReturnService.getOriginalBills());
+    } catch (err: any) {
+      showToast(err?.message ?? "The store could not be reached.", "error");
+    }
   };
 
   useEffect(() => {
@@ -473,6 +483,24 @@ export const PurchaseReturnPage: React.FC = () => {
 
       {/* List */}
       <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+        {/* A register the store refused to answer says so, instead of showing an empty book. */}
+        {listError && (
+          <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+              <span>
+                <strong>Could not read the debit note register from the store.</strong> {listError}. No notes are
+                listed until the store answers.
+              </span>
+            </div>
+            <button
+              onClick={() => loadList()}
+              className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between border-b border-border-main px-4 py-3 bg-canvas">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">Debit Note Register</h3>
           <span className="text-[11px] text-text-muted font-mono tabular-nums">{filteredReturns.length} Records</span>
@@ -503,8 +531,17 @@ export const PurchaseReturnPage: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-text-muted">
                     <ArrowUpFromLine className="mx-auto h-8 w-8 text-text-muted/40 mb-1" />
-                    <p className="font-semibold text-text-main">No purchase returns yet</p>
-                    <p className="text-[11px] text-text-muted">Click "New Purchase Return" to return stock to supplier</p>
+                    <p className="font-semibold text-text-main">
+                      {listError ? "The note register could not be read" : "No purchase returns yet"}
+                    </p>
+                    {listError ? (
+                      <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                        The store could not be reached, so this register is empty. It is not showing notes from this
+                        machine.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-text-muted">Click "New Purchase Return" to return stock to supplier</p>
+                    )}
                   </td>
                 </tr>
               ) : (

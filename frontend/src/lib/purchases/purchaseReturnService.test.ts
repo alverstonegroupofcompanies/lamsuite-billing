@@ -1,308 +1,88 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
-import { storeDeviceService } from "../auth/storeDeviceService";
 import { memoryCache } from "../data/memoryCache";
-import { withMasters } from "../../test/mastersFixture";
+import { purchaseReturnService, type PurchaseReturnInput } from "./purchaseReturnService";
+import { purchaseLine, purchaseRow, purchaseServer } from "../../test/purchaseServer";
 
-describe("purchaseReturnService - Debit Notes & Purchase Returns", () => {
-  const dummyProduct = {
-    id: "prod_amx_pr",
-    name: "Amoxicillin 500mg Capsule",
-    barcode: "8901234000222",
-    mrp: 100.0,
-    sel_rate: 90.0,
-    gst_percent: 12,
-    units_per_pack: 10,
-    is_active: true,
-  };
+/**
+ * T3.4 / ONL-001: a debit note is the store's document.
+ *
+ * The till kept its own `purchase_returns` rows and put them in front of the store's book, so the
+ * notes a migration imported or another counter posted arrived after them, a note opened from the
+ * device's copy of its lines, and a void asked the store about an id the machine remembered. Every
+ * read here goes to the store's purchase doors, and the note the screen shows is the row the store
+ * filed — its number, its supplier, its money.
+ */
 
-  const dummyBatch = {
-    id: "batch_amx_pr1",
-    product_id: "prod_amx_pr",
-    batch_no: "AMX501",
-    expiry_date: "2027-12",
-    stock_qty: 50,
-    purchase_rate: 60.0,
-    selling_rate: 90.0,
-  };
+const STORE_PARTIES = [{ id: 4, external_id: "sup_apollo_pr", name: "Apollo Pharma Distributors Pvt Ltd" }];
+const STORE_PRODUCTS = [
+  { id: 12, external_id: "prod_amx_pr", name: "Amoxicillin 500mg Capsule", gst_percent: 12 },
+];
 
-  function returnReply(body: any, overrides: Record<string, unknown> = {}) {
-    const items = (body.items ?? []).map((line: any, idx: number) => ({
-      id: 900 + idx,
-      product_id: line.product_id,
-      product_name: line.product_name,
-      hsn_code: line.hsn_code,
-      batch_no: line.batch_no,
-      expiry_date: line.expiry_date,
-      qty: line.qty,
-      loose_qty: line.loose_qty ?? 0,
-      units_per_pack: line.units_per_pack ?? 1,
-      purchase_rate: line.purchase_rate,
-      gst_percent: line.gst_percent,
-      taxable_amount: 600,
-      cgst_amount: 36,
-      sgst_amount: 36,
-      igst_amount: 0,
-      cess_amount: 0,
-      total_amount: 672,
-    }));
-
-    return {
-      ok: true,
-      status: 201,
-      json: async () => ({
-        success: true,
-        return_number: "DN/2026-27/0001",
-        purchase_return: {
-          id: 77,
-          external_id: body.external_id,
-          document_number: "DN/2026-27/0001",
-          invoice_number: "DN/2026-27/0001",
-          invoice_date: "2026-11-20",
-          supplier_name: body.supplier_name,
-          supplier_gstin: body.supplier_gstin,
-          supplier_invoice_no: body.supplier_invoice_no,
-          subtotal: 600,
-          tax_total: 72,
-          cgst_total: 36,
-          sgst_total: 36,
-          igst_total: 0,
-          cess_total: 0,
-          round_off: 0,
-          grand_total: 672,
-          status: "completed",
-          items,
-          ...overrides,
-        },
-      }),
-    } as any;
-  }
-
-  let server: ReturnType<typeof vi.fn>;
-
-  function stubServer(overrides: Record<string, unknown> = {}) {
-    server = vi.fn(async (input: any, init: any) => {
-      const url = String(input);
-      const body = init?.body ? JSON.parse(String(init.body)) : {};
-      if (url.endsWith("/cancel")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            success: true,
-            purchase: { id: 77, external_id: body.id, invoice_number: "DN/2026-27/0001", status: "cancelled" },
-          }),
-        } as any;
-      }
-      return returnReply(body, overrides);
-    });
-    vi.stubGlobal("fetch", withMasters(server));
-    return server;
-  }
-
-  const noteInput = (overrides: Partial<PurchaseReturnInput> = {}): PurchaseReturnInput => ({
-    original_purchase_number: "PUR-2026-001",
-    supplier_id: "supp_apollo_pr",
+/** 20 units @ ₹60 with 12% GST — the bill the store holds, filed under the till's own key. */
+function inwardBill(overrides: Record<string, unknown> = {}) {
+  return purchaseRow({
+    id: 601,
+    external_id: "pb_bill_1",
+    supplier_id: 4,
     supplier_name: "Apollo Pharma Distributors Pvt Ltd",
     supplier_gstin: "32AAACA1234B1Z2",
     supplier_invoice_no: "AP-9988",
-    settlement_type: "credit_adjust",
-    lines: [
-      {
-        product_id: "prod_amx_pr",
+    invoice_number: "AP-9988",
+    document_number: "PUR/2026-27/0001",
+    invoice_date: "2026-11-15",
+    subtotal: 1200,
+    tax_total: 144,
+    cgst_total: 72,
+    sgst_total: 72,
+    igst_total: 0,
+    grand_total: 1344,
+    status: "received",
+    items: [
+      purchaseLine({
+        product_id: 12,
         product_name: "Amoxicillin 500mg Capsule",
-        batch_id: "batch_amx_pr1",
+        hsn_code: "2901",
         batch_no: "AMX501",
         expiry_date: "2027-12",
-        purchased_qty: 20,
-        return_qty: 10,
-        purchase_rate: 60.0,
+        pack_qty: 20,
+        loose_qty: 0,
+        units_per_pack: 1,
+        purchase_rate: 60,
         gst_percent: 12,
-        reason: "near_expiry",
-      },
+      }),
     ],
     ...overrides,
   });
+}
 
-  beforeEach(async () => {
-    getMockDatabase().reset();
-    memoryCache.clear();
-    await sqliteStorage.initDatabase();
-
-    await sqliteStorage.insertRecord("products", dummyProduct.id, dummyProduct);
-    await sqliteStorage.insertRecord("product_batches", dummyBatch.id, dummyBatch);
-
-    await sqliteStorage.insertRecord("suppliers", "supp_apollo_pr", {
-      id: "supp_apollo_pr",
-      name: "Apollo Pharma Distributors Pvt Ltd",
-      phone: "9847012345",
-      gstin: "32AAACA1234B1Z2",
-      address: "Cochin Hub",
-      credit_period_days: 30,
-      is_active: true,
-    });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("files the debit note on the server and mirrors the server's answer", async () => {
-    stubServer();
-
-    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
-    expect(res.success).toBe(true);
-    expect(res.returnNumber).toBe("DN/2026-27/0001");
-    expect(res.grandTotal).toBe(672);
-
-    expect(server).toHaveBeenCalledTimes(1);
-    const [url, init] = server.mock.calls[0] as any[];
-    expect(String(url)).toContain("/api/returns/purchase");
-    expect(init.method).toBe("POST");
-    const sent = JSON.parse(String(init.body));
-    expect(sent).toMatchObject({
-      supplier_id: "supp_apollo_pr",
-      supplier_invoice_no: "AP-9988",
-      settlement_type: "credit_adjust",
-      original_purchase_number: "PUR-2026-001",
-    });
-    expect(sent.items[0]).toMatchObject({ batch_no: "AMX501", qty: 10, purchase_rate: 60, gst_percent: 12 });
-
-    // The shelf is the server's: the till's batch mirror is untouched by the note.
-    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
-    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-
-    const saved = await purchaseReturnService.getPurchaseReturnById(res.returnId);
-    expect(saved).not.toBeNull();
-    expect(saved).toMatchObject({
-      server_id: "77",
-      return_number: "DN/2026-27/0001",
-      status: "completed",
-      grand_total: 672,
-    });
-    expect(saved?.lines[0]).toMatchObject({ return_qty: 10, purchase_rate: 60, total_amount: 672 });
-  });
-
-  it("sends the bill's server id when the note is raised from the till's mirror", async () => {
-    await sqliteStorage.insertRecord("purchase_documents", "pb_local_1", {
-      id: "pb_local_1",
-      server_id: "601",
-      external_id: "pb_local_1",
-      module_key: "purchase",
-      purchase_number: "PUR/2026-27/0001",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      supplier_invoice_no: "AP-9988",
-      purchase_date: "2026-11-15",
-      status: "received",
-      grand_total: 672,
-      created_at: Date.now(),
-    });
-    stubServer();
-
-    await purchaseReturnService.createPurchaseReturn(
-      noteInput({ original_purchase_id: "pb_local_1", original_purchase_number: "PUR/2026-27/0001" })
-    );
-
-    const sent = JSON.parse(String(server.mock.calls[0][1].body));
-    expect(sent.original_purchase_id).toBe("601");
-    expect(sent.original_purchase_number).toBe("PUR/2026-27/0001");
-  });
-
-  it("refuses a note with no goods going back before asking the server", async () => {
-    stubServer();
-
-    await expect(
-      purchaseReturnService.createPurchaseReturn(noteInput({ lines: [{ ...noteInput().lines[0], return_qty: 0 }] }))
-    ).rejects.toThrow(/must be greater than 0/);
-    expect(server).not.toHaveBeenCalled();
-  });
-
-  it("shows the server's over-return refusal and files nothing", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withMasters(
-        vi.fn(async () => ({
-          ok: false,
-          status: 422,
-          json: async () => ({ message: "Maximum bill allowance is 5 units on batch AMX501", errors: {} }),
-        })) as any
-      )
-    );
-
-    await expect(
-      purchaseReturnService.createPurchaseReturn(noteInput({ lines: [{ ...noteInput().lines[0], return_qty: 10 }] }))
-    ).rejects.toThrow(/Maximum bill allowance is 5/);
-
-    expect(await sqliteStorage.findAll("purchase_returns")).toHaveLength(0);
-    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
-  });
-
-  it("voids the note on the server and keeps its number", async () => {
-    stubServer();
-    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
-
-    const cancelRes = await purchaseReturnService.cancelPurchaseReturn(res.returnId, "Supplier rejected return note");
-    expect(cancelRes.success).toBe(true);
-
-    const [url, init] = server.mock.calls[1] as any[];
-    expect(String(url)).toContain("/api/returns/purchase/77/cancel");
-    expect(JSON.parse(String(init.body))).toEqual({ id: "77", reason: "Supplier rejected return note" });
-
-    const saved = await purchaseReturnService.getPurchaseReturnById(res.returnId);
-    expect(saved?.status).toBe("cancelled");
-    expect(saved?.cancellation_reason).toBe("Supplier rejected return note");
-    expect(saved?.return_number).toBe("DN/2026-27/0001");
-
-    // The till never reversed a shelf it does not keep, and a second void is refused locally.
-    expect((await sqliteStorage.findById<any>("product_batches", "batch_amx_pr1")).stock_qty).toBe(50);
-    expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "again")).rejects.toThrow(
-      /already cancelled/
-    );
-    expect(server).toHaveBeenCalledTimes(2);
-  });
-
-  it("requires a cancellation reason", async () => {
-    stubServer();
-    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
-
-    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "  ")).rejects.toThrow(
-      /reason is required/
-    );
-    expect(server).toHaveBeenCalledTimes(1);
-  });
-});
-
-/**
- * A debit note only ever lived on the till that typed it, so the notes a migration imported or
- * another counter posted were invisible here even though the backend held them.
- */
-describe("purchaseReturnService - documents held on the server", () => {
-  const serverDebitNote = {
+/** A note another counter posted: the store drew its number, so the till has never seen this row. */
+function postedNote(overrides: Record<string, unknown> = {}) {
+  return purchaseRow({
     id: 77,
     external_id: null,
     module_key: "purchase_return",
-    invoice_number: "PR-1-0007",
-    invoice_date: "2026-11-19",
     supplier_id: 4,
-    supplier_name: "ACME Distributors",
+    supplier_name: "Apollo Pharma Distributors Pvt Ltd",
     supplier_gstin: "32AAACA1234B1Z2",
-    supplier_invoice_no: "ACME-INV-55",
-    subtotal: -500,
-    tax_total: -60,
-    cgst_total: -30,
-    sgst_total: -30,
+    supplier_invoice_no: "AP-9988",
+    invoice_number: "DN/2026-27/0007",
+    document_number: "DN/2026-27/0007",
+    invoice_date: "2026-11-19",
+    subtotal: 500,
+    tax_total: 60,
+    cgst_total: 30,
+    sgst_total: 30,
     igst_total: 0,
-    round_off: 0,
-    grand_total: -560,
+    grand_total: 560,
     status: "completed",
+    notes: "Return against AP-9988",
     created_at: "2026-11-19T10:15:00.000000Z",
     updated_at: "2026-11-19T10:15:00.000000Z",
     items: [
-      {
+      purchaseLine({
         id: 301,
         product_id: 12,
         product_name: "Amoxicillin 500mg Capsule",
@@ -311,54 +91,67 @@ describe("purchaseReturnService - documents held on the server", () => {
         expiry_date: "2027-12",
         pack_qty: 5,
         loose_qty: 0,
-        units_per_pack: 10,
-        qty: 5,
-        purchase_rate: 60,
+        units_per_pack: 1,
+        purchase_rate: 100,
         gst_percent: 12,
         taxable_amount: 500,
-        cgst_amount: 30,
-        sgst_amount: 30,
-        total_amount: 560,
-      },
+      }),
     ],
-  };
+    ...overrides,
+  });
+}
 
-  const serverPurchaseBill = {
-    id: 60,
-    external_id: null,
-    module_key: "purchase",
-    invoice_number: "PUR-1-0031",
-    invoice_date: "2026-11-10",
-    supplier_id: 4,
-    supplier_name: "ACME Distributors",
-    supplier_invoice_no: "ACME-INV-55",
-    subtotal: 1000,
-    tax_total: 120,
-    grand_total: 1120,
-    status: "received",
-    items: [
+function noteInput(overrides: Partial<PurchaseReturnInput> = {}): PurchaseReturnInput {
+  return {
+    original_purchase_id: "pb_bill_1",
+    original_purchase_number: "PUR/2026-27/0001",
+    supplier_id: "sup_apollo_pr",
+    supplier_name: "Apollo Pharma Distributors Pvt Ltd",
+    supplier_gstin: "32AAACA1234B1Z2",
+    supplier_invoice_no: "AP-9988",
+    settlement_type: "credit_adjust",
+    lines: [
       {
-        id: 401,
-        product_id: 12,
+        product_id: "prod_amx_pr",
         product_name: "Amoxicillin 500mg Capsule",
+        hsn_code: "2901",
+        batch_id: "batch_amx_pr1",
         batch_no: "AMX501",
         expiry_date: "2027-12",
-        pack_qty: 10,
-        loose_qty: 3,
-        units_per_pack: 10,
-        qty: 10,
+        purchased_qty: 20,
+        return_qty: 10,
         purchase_rate: 60,
-        taxable_amount: 600,
         gst_percent: 12,
+        reason: "near_expiry",
       },
     ],
+    ...overrides,
   };
+}
 
+function stubStore(options: Parameters<typeof purchaseServer>[0] = {}) {
+  const store = purchaseServer({
+    parties: STORE_PARTIES,
+    products: STORE_PRODUCTS,
+    series: "PUR/2026-27/",
+    dnSeries: "DN/2026-27/",
+    purchases: [inwardBill()],
+    ...options,
+  });
+  store.install();
+
+  return store;
+}
+
+async function deviceRows(table: string) {
+  return await sqliteStorage.findAll(table);
+}
+
+describe("purchaseReturnService - the debit note is the store's", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     memoryCache.clear();
     await sqliteStorage.initDatabase();
-    vi.spyOn(onlineTransactionService, "getEffectiveBaseUrl").mockReturnValue("http://server.test");
   });
 
   afterEach(() => {
@@ -366,168 +159,282 @@ describe("purchaseReturnService - documents held on the server", () => {
     vi.restoreAllMocks();
   });
 
-  const stubLists = (purchases: any[], bills: any[]) => {
-    const calls: any[][] = [];
-    vi.stubGlobal(
-      "fetch",
-      withMasters(
-        vi.fn(async (...args: any[]) => {
-          calls.push(args);
-          const url = String(args[0]);
-          return {
-            ok: true,
-            json: async () => ({ data: url.includes("module=purchase_returns") ? purchases : bills }),
-          };
-        })
-      )
-    );
-    return calls;
-  };
+  it("files the note on the store and shows the number the store drew", async () => {
+    const store = stubStore();
 
-  it("lists a debit note the backend holds and this till never saw", async () => {
-    const calls = stubLists([serverDebitNote], []);
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
+
+    expect(res.success).toBe(true);
+    expect(res.returnNumber).toBe("DN/2026-27/0001");
+    expect(res.grandTotal).toBe(672);
+    expect(store.find(res.returnId)?.document_number).toBe("DN/2026-27/0001");
+
+    const filed = store.sent("POST", "/api/returns/purchase");
+    expect(filed).toHaveLength(1);
+    expect(filed[0].idempotencyKey).toMatch(/^pr_/);
+    expect(filed[0].body?.external_id).toBe(filed[0].idempotencyKey);
+    expect(filed[0].body?.items[0]).toMatchObject({ batch_no: "AMX501", qty: 10, purchase_rate: 60, gst_percent: 12 });
+
+    // The note exists once, on the store. Nothing about it is kept here — no second book for a
+    // later counter to disagree with, and no shelf for the till to reverse on its own copy.
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
+    expect(await deviceRows("purchase_documents")).toHaveLength(0);
+    expect(await deviceRows("stock_transactions")).toHaveLength(0);
+  });
+
+  it("names the bill by the row the store answered, not by the key this till holds", async () => {
+    // The bill was never on this machine, so the only id the note can carry is the store's.
+    expect(await sqliteStorage.findById("purchase_documents", "pb_bill_1")).toBeNull();
+    const store = stubStore({ purchases: [inwardBill()] });
+
+    await purchaseReturnService.createPurchaseReturn(noteInput());
+
+    const asked = store.sent("GET", "/api/purchases/pb_bill_1");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].query).not.toHaveProperty("store_id");
+
+    const sent = store.sent("POST", "/api/returns/purchase")[0].body;
+    expect(sent?.original_purchase_id).toBe(601);
+    expect(sent?.original_purchase_number).toBe("PUR/2026-27/0001");
+  });
+
+  it("shows the supplier and the money the store put on the note", async () => {
+    const store = stubStore();
+
+    const res = await purchaseReturnService.createPurchaseReturn(
+      noteInput({ supplier_name: "Typed at the counter", supplier_gstin: "00XXXXX0000X0Z0" })
+    );
+
+    const opened = await purchaseReturnService.getPurchaseReturnById(res.returnId);
+    expect(opened).not.toBeNull();
+    // The store takes the party from the bill it reverses, so the screen shows that one.
+    expect(opened?.supplier_name).toBe("Apollo Pharma Distributors Pvt Ltd");
+    expect(store.find(res.returnId)?.supplier_gstin).toBe("32AAACA1234B1Z2");
+    expect(opened?.server_id).toBe(String(store.find(res.returnId)?.id));
+    expect(opened?.return_date).toBe(new Date().toISOString().slice(0, 10));
+    expect(opened?.lines[0]).toMatchObject({
+      product_id: "12",
+      batch_no: "AMX501",
+      return_qty: 10,
+      purchased_qty: 10,
+      purchase_rate: 60,
+      taxable_amount: 600,
+      total_amount: 672,
+    });
+    expect(opened?.status).toBe("completed");
+  });
+
+  it("refuses a note with no goods going back before asking the store", async () => {
+    const store = stubStore();
+
+    await expect(
+      purchaseReturnService.createPurchaseReturn(
+        noteInput({ lines: [{ ...noteInput().lines[0], return_qty: 0 }] })
+      )
+    ).rejects.toThrow(/must be greater than 0/);
+    expect(store.calls).toHaveLength(0);
+  });
+
+  it("shows the store's refusal and files nothing", async () => {
+    const store = stubStore({ purchases: [inwardBill({ status: "cancelled" })] });
+
+    await expect(purchaseReturnService.createPurchaseReturn(noteInput())).rejects.toThrow(
+      /A cancelled inward bill cannot be returned against/
+    );
+    expect(store.sent("POST", "/api/returns/purchase")).toHaveLength(1);
+    expect(store.purchases).toHaveLength(1);
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
+  });
+
+  it("asks the store about a bill it does not have rather than inventing an answer", async () => {
+    const store = stubStore({ purchases: [] });
+
+    // The store is the one that knows whether a bill exists here; its sentence is what the
+    // operator reads, and the till keeps no local bill to fall back to.
+    await expect(purchaseReturnService.createPurchaseReturn(noteInput())).rejects.toThrow(
+      /could not be found in this store/
+    );
+    expect(store.sent("POST", "/api/returns/purchase")).toHaveLength(1);
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
+  });
+
+  it("voids the note on the store and keeps its number", async () => {
+    const store = stubStore();
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
+    const note = store.find(res.returnId);
+
+    const cancelRes = await purchaseReturnService.cancelPurchaseReturn(res.returnId, "Supplier rejected return note");
+    expect(cancelRes.success).toBe(true);
+
+    const voided = store.sent("POST", "/api/returns/purchase/");
+    expect(voided).toHaveLength(1);
+    expect(voided[0].path).toBe(`/api/returns/purchase/${note?.id}/cancel`);
+    expect(voided[0].idempotencyKey).toMatch(/^prc_/);
+    expect(voided[0].body).toMatchObject({ id: String(note?.id), reason: "Supplier rejected return note" });
+
+    const opened = await purchaseReturnService.getPurchaseReturnById(res.returnId);
+    expect(opened?.status).toBe("cancelled");
+    expect(opened?.cancellation_reason).toBe("Supplier rejected return note");
+    expect(opened?.return_number).toBe("DN/2026-27/0001");
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
+
+    // The second void is refused from the store's row, which is why it costs a read and no write.
+    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "again")).rejects.toThrow(
+      /already cancelled/
+    );
+    expect(store.sent("POST", "/api/returns/purchase/")).toHaveLength(1);
+  });
+
+  it("refuses to void a note the store has never seen", async () => {
+    const store = stubStore();
+
+    await expect(purchaseReturnService.cancelPurchaseReturn("pr_never_posted", "Wrong key")).rejects.toThrow(
+      /not found/i
+    );
+    expect(store.sent("POST", "/api/returns/purchase/")).toHaveLength(0);
+  });
+
+  it("requires a cancellation reason before asking the store", async () => {
+    const store = stubStore();
+    const res = await purchaseReturnService.createPurchaseReturn(noteInput());
+    const before = store.calls.length;
+
+    await expect(purchaseReturnService.cancelPurchaseReturn(res.returnId, "  ")).rejects.toThrow(
+      /reason is required/
+    );
+    expect(store.calls).toHaveLength(before);
+  });
+});
+
+describe("purchaseReturnService - the note register is the store's book", () => {
+  beforeEach(async () => {
+    getMockDatabase().reset();
+    memoryCache.clear();
+    await sqliteStorage.initDatabase();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("lists a note the backend holds and this till never saw", async () => {
+    const store = stubStore({ purchases: [inwardBill(), postedNote()] });
 
     const list = await purchaseReturnService.getPurchaseReturns();
 
-    expect(String(calls[0][0])).toContain("/api/purchases?");
-    expect(String(calls[0][0])).toContain("module=purchase_returns");
-    expect(list.map((r) => r.return_number)).toEqual(["PR-1-0007"]);
-    expect(list[0].supplier_name).toBe("ACME Distributors");
-    expect(list[0].original_purchase_number).toBe("ACME-INV-55");
+    expect(list.map((r) => r.return_number)).toEqual(["DN/2026-27/0007"]);
+    expect(list[0].id).toBe("77");
+    expect(list[0].supplier_name).toBe("Apollo Pharma Distributors Pvt Ltd");
+    // The store points a note at its bill through the supplier invoice of the bill it reverses.
+    expect(list[0].original_purchase_number).toBe("AP-9988");
     expect(list[0].settlement_type).toBe("credit_adjust");
     expect(list[0].created_at).toBeGreaterThan(0);
-    // The server bills a line in packs, so the return line has to be in base units.
+    // A note line is filed in base units, so the screen cannot read it as a pack.
     expect(list[0].lines[0]).toMatchObject({
       product_name: "Amoxicillin 500mg Capsule",
       batch_no: "AMX501",
-      purchased_qty: 50,
-      return_qty: 50,
-      purchase_rate: 60,
+      purchased_qty: 5,
+      return_qty: 5,
+      purchase_rate: 100,
     });
+
+    const asked = store.sent("GET", "/api/purchases");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].query.module).toBe("purchase_returns");
+    expect(asked[0].query).not.toHaveProperty("store_id");
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
   });
 
-  it("authenticates the server read with this workstation's device token", async () => {
-    // The till routes answer 401 without it, and a silent 401 is indistinguishable from a store
-    // that has no debit notes — which is how the merged lists first shipped looking empty.
-    vi.spyOn(storeDeviceService, "getDeviceAuthHeaders").mockResolvedValue({
-      "X-Device-Token": "tok-store-7",
-      "X-Store-Id": "7",
-      "Store-Id": "7",
-    });
-    const calls = stubLists([serverDebitNote], []);
+  it("shows a note this till posted beside another counter's, newest first", async () => {
+    const store = stubStore({ purchases: [inwardBill(), postedNote({ invoice_date: "2026-11-19" })] });
 
+    const filed = await purchaseReturnService.createPurchaseReturn(noteInput());
     const list = await purchaseReturnService.getPurchaseReturns();
 
-    expect(list.map((r) => r.return_number)).toEqual(["PR-1-0007"]);
-    expect(calls[0][1].headers["X-Device-Token"]).toBe("tok-store-7");
-    expect(String(calls[0][0])).toContain("store_id=7");
+    expect(list.map((r) => r.return_number)).toEqual(["DN/2026-27/0001", "DN/2026-27/0007"]);
+    expect(list[0].id).toBe(filed.returnId);
+    expect(list[0].lines[0].return_qty).toBe(10);
+    expect(store.purchases.filter((row) => row.module_key === "purchase_return")).toHaveLength(2);
   });
 
-  it("keeps the till's own note when the server echoes it back", async () => {
-    await sqliteStorage.insertRecord("purchase_returns", "prat_1", {
-      id: "prat_1",
-      return_number: "PR-1-0007",
-      return_date: "2026-11-19",
-      return_time: "10:15:00",
-      original_purchase_number: "PUR-1-0031",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      lines: [
-        {
-          id: "prat_1_line",
-          return_id: "prat_1",
-          product_id: "prod_amx_pr",
-          product_name: "Amoxicillin 500mg Capsule",
-          batch_id: "batch_amx_pr1",
-          batch_no: "AMX501",
-          purchased_qty: 50,
-          return_qty: 50,
-          purchase_rate: 60,
-          gst_percent: 12,
-          reason: "expired",
-          taxable_amount: 500,
-          cgst_amount: 30,
-          sgst_amount: 30,
-          igst_amount: 0,
-          total_amount: 560,
-        },
+  it("narrows the register by the supplier the cashier picked", async () => {
+    const store = stubStore({
+      parties: [...STORE_PARTIES, { id: 9, external_id: "sup_other", name: "Sun Pharma Traders" }],
+      purchases: [
+        inwardBill(),
+        postedNote(),
+        postedNote({ id: 78, supplier_id: 9, supplier_name: "Sun Pharma Traders" }),
       ],
-      subtotal: 500,
-      tax_total: 60,
-      cgst_total: 30,
-      sgst_total: 30,
-      igst_total: 0,
-      round_off: 0,
-      grand_total: 560,
-      settlement_type: "credit_adjust",
-      status: "completed",
-      created_at: 1763777700000,
-      updated_at: 1763777700000,
     });
 
-    stubLists([{ ...serverDebitNote, external_id: "prat_1" }], []);
+    const list = await purchaseReturnService.getPurchaseReturns({ supplierId: "sup_other" });
 
-    const list = await purchaseReturnService.getPurchaseReturns();
+    // The store resolves the party by the key this till holds, so the note of a supplier the device
+    // knows by another id still answers — and no key comparison happens back here.
+    const asked = store.sent("GET", "/api/purchases");
+    expect(asked[0].query.supplier_id).toBe("sup_other");
+    expect(list.map((r) => r.supplier_name)).toEqual(["Sun Pharma Traders"]);
 
-    expect(list).toHaveLength(1);
-    expect(list[0].id).toBe("prat_1");
-    expect(list[0].lines[0].reason).toBe("expired");
+    const stranger = await purchaseReturnService.getPurchaseReturns({ supplierId: "sup_nobody" });
+    expect(stranger).toEqual([]);
   });
 
-  it("offers a server purchase bill as a bill to return against", async () => {
-    await sqliteStorage.insertRecord("purchase_documents", "pur_local", {
-      id: "pur_local",
-      purchase_number: "PUR-LOCAL-1",
-      module_key: "purchase",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      supplier_invoice_no: "LOCAL-1",
-      purchase_date: "2026-11-21",
-      grand_total: 900,
-      sync_state: "pending",
+  it("narrows the register on the screen without asking the store again", async () => {
+    const store = stubStore({
+      purchases: [
+        inwardBill(),
+        postedNote(),
+        postedNote({ id: 78, invoice_number: "DN/2026-27/0011", document_number: "DN/2026-27/0011" }),
+      ],
     });
 
-    stubLists([], [serverPurchaseBill, { ...serverPurchaseBill, id: 61, external_id: "pur_local" }]);
+    const byNumber = await purchaseReturnService.getPurchaseReturns({ searchQuery: "0011" });
+    expect(byNumber.map((r) => r.return_number)).toEqual(["DN/2026-27/0011"]);
 
-    const bills = await purchaseReturnService.getOriginalBills();
-
-    expect(bills.map((b) => b.purchase_number)).toEqual(["PUR-LOCAL-1", "PUR-1-0031"]);
-    const serverBill = bills.find((b) => b.purchase_number === "PUR-1-0031");
-    expect(serverBill.lines).toHaveLength(1);
-    expect(serverBill.lines[0]).toMatchObject({ pack_qty: 10, units_per_pack: 10, loose_qty: 3 });
+    // A product name lives on the note's lines, which the store's search column list does not read,
+    // so the register is asked whole and filtered here.
+    const byProduct = await purchaseReturnService.getPurchaseReturns({ searchQuery: "amoxicillin" });
+    expect(byProduct.map((r) => r.return_number)).toEqual(["DN/2026-27/0011", "DN/2026-27/0007"]);
+    expect(store.sent("GET", "/api/purchases").every((call) => !call.query.search)).toBe(true);
   });
 
-  it("still answers from the local book when the server will not reply", async () => {
-    await sqliteStorage.insertRecord("purchase_returns", "prat_off", {
-      id: "prat_off",
-      return_number: "PR-OFF-1",
-      return_date: "2026-11-25",
-      return_time: "09:00:00",
-      supplier_id: "supp_apollo_pr",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      lines: [],
-      subtotal: 0,
-      tax_total: 0,
-      cgst_total: 0,
-      sgst_total: 0,
-      igst_total: 0,
-      round_off: 0,
-      grand_total: 100,
-      settlement_type: "refund",
-      refund_mode: "Cash",
-      status: "completed",
-      created_at: 1763900000000,
-      updated_at: 1763900000000,
+  it("keeps a cancelled note out of the completed register", async () => {
+    stubStore({ purchases: [inwardBill(), postedNote({ status: "cancelled", cancel_reason: "Keyed twice" })] });
+
+    const list = await purchaseReturnService.getPurchaseReturns({ status: "completed" });
+    expect(list).toHaveLength(0);
+
+    const voided = await purchaseReturnService.getPurchaseReturns({ status: "cancelled" });
+    expect(voided.map((r) => r.return_number)).toEqual(["DN/2026-27/0007"]);
+    expect(voided[0].cancellation_reason).toBe("Keyed twice");
+  });
+
+  it("filters the notes the store answered by the period on screen", async () => {
+    stubStore({
+      purchases: [
+        inwardBill(),
+        postedNote({ invoice_date: "2026-10-05", created_at: "2026-10-05T10:00:00.000000Z" }),
+        postedNote({ id: 44, invoice_number: "DN/2026-27/0008", document_number: "DN/2026-27/0008", invoice_date: "2026-11-25", created_at: "2026-11-25T10:00:00.000000Z" }),
+      ],
     });
 
-    await sqliteStorage.insertRecord("purchase_documents", "pur_off", {
-      id: "pur_off",
-      purchase_number: "PUR-OFF-1",
-      module_key: "purchase",
-      supplier_name: "Apollo Pharma Distributors Pvt Ltd",
-      purchase_date: "2026-11-24",
-      grand_total: 400,
-    });
+    const list = await purchaseReturnService.getPurchaseReturns({ startDate: "2026-11-01", endDate: "2026-11-30" });
 
+    expect(list.map((r) => r.return_number)).toEqual(["DN/2026-27/0008"]);
+    expect(list[0].return_date).toBe("2026-11-25");
+  });
+
+  it("fails closed when the store will not answer the register", async () => {
+    stubStore({ refuse: [{ method: "GET", path: "/api/purchases", status: 503 }] });
+
+    // A register nobody read is not a register with no notes in it.
+    await expect(purchaseReturnService.getPurchaseReturns()).rejects.toThrow();
+    expect(await deviceRows("purchase_returns")).toHaveLength(0);
+  });
+
+  it("rejects when the store cannot be reached at all", async () => {
+    stubStore({ purchases: [inwardBill(), postedNote()] });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -535,10 +442,45 @@ describe("purchaseReturnService - documents held on the server", () => {
       })
     );
 
-    const list = await purchaseReturnService.getPurchaseReturns();
+    await expect(purchaseReturnService.getPurchaseReturns()).rejects.toThrow(/could not be reached/);
+    await expect(purchaseReturnService.getOriginalBills()).rejects.toThrow(/could not be reached/);
+  });
+
+  it("opens a note by the store's row id as well as by the key this till filed it under", async () => {
+    const store = stubStore({ purchases: [inwardBill(), postedNote({ id: 77, external_id: "prat_import" })] });
+
+    const byKey = await purchaseReturnService.getPurchaseReturnById("prat_import");
+    const byId = await purchaseReturnService.getPurchaseReturnById("77");
+
+    expect(byKey?.return_number).toBe("DN/2026-27/0007");
+    expect(byId?.id).toBe("prat_import");
+    expect(store.sent("GET", "/api/purchases/prat_import")).toHaveLength(1);
+    expect(store.sent("GET", "/api/purchases/77")).toHaveLength(1);
+    expect(await purchaseReturnService.getPurchaseReturnById("prat_ghost")).toBeNull();
+  });
+
+  it("offers the store's inward bills as bills to return against", async () => {
+    const store = stubStore({ purchases: [inwardBill(), postedNote()] });
+
     const bills = await purchaseReturnService.getOriginalBills();
 
-    expect(list.map((r) => r.return_number)).toEqual(["PR-OFF-1"]);
-    expect(bills.map((b) => b.purchase_number)).toContain("PUR-OFF-1");
+    // The note is a debit, not a bill goods came in on, so it cannot be returned against.
+    expect(bills.map((b) => b.purchase_number)).toEqual(["PUR/2026-27/0001"]);
+    expect(bills[0].supplier_invoice_no).toBe("AP-9988");
+    expect(bills[0].lines).toHaveLength(1);
+    expect(bills[0].lines[0]).toMatchObject({ pack_qty: 20, units_per_pack: 1, loose_qty: 0, purchase_rate: 60 });
+    expect(store.sent("GET", "/api/purchases")[0].query.module).toBe("purchases");
+    expect(await deviceRows("purchase_documents")).toHaveLength(0);
+  });
+
+  it("writes no device table from this module", async () => {
+    const source = readFileSync(join(process.cwd(), "src/lib/purchases/purchaseReturnService.ts"), "utf8");
+
+    expect(source).not.toContain("sqliteStorage");
+    expect(source).not.toContain("../db/");
+    expect(source).not.toContain("insertRecord");
+    expect(source).not.toContain("updateRecord");
+    expect(source).not.toContain("sync_state");
+    expect(source).not.toContain("serverActionsBlocked");
   });
 });
