@@ -8,8 +8,9 @@ import { vi } from "vitest";
  * owns the bill (ONL-001) the fake has to answer like `PurchaseController`: the register's filters
  * and paging, a bill the store numbers itself, a void that keeps the number and is a no-op the
  * second time, a revision that cannot touch a cancelled bill, the last inward price of a
- * product read off the store's own book, and a debit note that finds the store's bill, takes the
- * supplier and the rate from that bill rather than from the note, and draws its own `DN/…` number.
+ * product read off the store's own book, a debit note that finds the store's bill, takes the
+ * supplier and the rate from that bill rather than from the note and draws its own `DN/…` number,
+ * and an order book the store numbers from its own `PO-…`/`PRQ-…` series.
  *
  * Every call is recorded, because what a purchase test usually has to prove is not that a figure
  * appeared but that the till *asked the store* for it — and that a write carried an idempotency key.
@@ -36,6 +37,10 @@ export interface PurchaseServerOptions {
   series?: string;
   /** The prefix the store's own series draws debit notes under. */
   dnSeries?: string;
+  /** The prefix the store's own series draws purchase orders under. */
+  poSeries?: string;
+  /** The prefix the store's own series draws purchase requisitions under. */
+  prSeries?: string;
   /** A door the store refuses, answered with its own status and body. */
   refuse?: { method?: string; path: string | RegExp; status?: number; body?: PurchaseRow }[];
   /**
@@ -95,6 +100,27 @@ function trimNote(lead: string, extra: unknown): string {
   const note = String(extra ?? "").trim();
 
   return note === "" ? lead : `${lead} — ${note}`;
+}
+
+/** `TillPurchaseOrderController::present` — an order answers with its own number and `ordered_qty`. */
+function presentOrder(row: PurchaseRow): PurchaseRow {
+  return {
+    ...row,
+    po_number: row.po_number ?? row.invoice_number,
+    po_date: String(row.po_date ?? row.invoice_date ?? "").slice(0, 10),
+    total_amount: money(row.total_amount, money(row.grand_total)),
+    items: ((row.items as PurchaseRow[]) ?? []).map((line) => ({
+      id: line.id,
+      product_id: line.product_id,
+      product_name: line.product_name,
+      hsn_code: line.hsn_code ?? null,
+      ordered_qty: money(line.ordered_qty, money(line.qty)),
+      received_qty: money(line.received_qty),
+      purchase_rate: money(line.purchase_rate),
+      gst_percent: money(line.gst_percent),
+      total_amount: money(line.total_amount),
+    })),
+  };
 }
 
 /** `PurchaseController::index` keeps returns out of the inward register, and orders out of both. */
@@ -213,9 +239,13 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
   const parties = options.parties ?? [];
   const series = options.series ?? "PB-";
   const dnSeries = options.dnSeries ?? "DN-";
+  const poSeries = options.poSeries ?? "PO-";
+  const prSeries = options.prSeries ?? "PRQ-";
   const calls: RecordedCall[] = [];
   let drawn = 0;
   let dnDrawn = 0;
+  let poDrawn = 0;
+  let prDrawn = 0;
 
   const find = (ref: string | number): PurchaseRow | undefined =>
     held.find((row) => String(row.id) === String(ref) || (row.external_id != null && String(row.external_id) === String(ref)));
@@ -527,6 +557,148 @@ export function purchaseServer(options: PurchaseServerOptions = {}): PurchaseSer
       row.cancel_reason = String(body?.reason ?? "Cancelled at the till");
 
       return json({ success: true, purchase: row });
+    }
+
+    // GET /api/purchase-orders — `TillPurchaseOrderController::index`. Orders share the `purchases`
+    // table under their own module keys, and the till keeps no copy of the book.
+    if (path === "/api/purchase-orders" && method === "GET") {
+      let rows = held.filter((row) => ORDER_KEYS.includes(String(row.module_key ?? "")));
+      const term = String(query.search ?? "").trim().toLowerCase();
+      if (term) {
+        rows = rows.filter((row) =>
+          [row.invoice_number, row.supplier_name].some((value) => String(value ?? "").toLowerCase().includes(term)),
+        );
+      }
+      const sorted = [...rows].sort(
+        (a, b) =>
+          String(b.invoice_date ?? "").localeCompare(String(a.invoice_date ?? "")) || Number(b.id) - Number(a.id),
+      );
+
+      return json({ success: true, data: sorted.slice(0, 500).map(presentOrder) });
+    }
+
+    // POST /api/purchase-orders — the store numbers the order from its own PO/PRQ book, prices the
+    // lines, and files the row; a replay of the till's own key answers with the row it filed.
+    if (path === "/api/purchase-orders" && method === "POST") {
+      const payload = body ?? {};
+      const lines = Array.isArray(payload.items) ? (payload.items as PurchaseRow[]) : [];
+      if (lines.length === 0) {
+        return json(
+          { message: "The given data was invalid.", errors: { items: ["The items field is required."] } },
+          422,
+        );
+      }
+
+      const replay = payload.external_id ? find(payload.external_id) : undefined;
+      if (replay && ORDER_KEYS.includes(String(replay.module_key))) {
+        return json({ success: true, replayed: true, purchase_order: presentOrder(replay) }, 201);
+      }
+
+      const moduleKey = payload.module_key === "pr" || payload.module_key === "order" ? "order" : "purchase_order";
+      const named = String(payload.supplier_id ?? "").trim();
+      let supplierId: unknown = null;
+      if (named !== "") {
+        const party = resolveParty(parties, named);
+        if (!party && /^\d+$/.test(named)) {
+          return json(
+            {
+              message: "The given data was invalid.",
+              errors: { supplier_id: ["This supplier does not belong to this store."] },
+            },
+            422,
+          );
+        }
+        // An order is real even when the party is not in the master yet, so it stays filed by name.
+        supplierId = party?.id ?? null;
+      }
+
+      const resolved: PurchaseRow[] = [];
+      let goods = 0;
+      let tax = 0;
+      for (let idx = 0; idx < lines.length; idx += 1) {
+        const line = lines[idx];
+        const product = resolveProduct(products, String(line.product_id ?? ""));
+        if (!product) {
+          return json(
+            {
+              message: "The given data was invalid.",
+              errors: {
+                [`items.${idx}.product_id`]: [
+                  `Product "${line.product_name ?? line.product_id}" does not belong to this store.`,
+                ],
+              },
+              line: idx + 1,
+            },
+            422,
+          );
+        }
+
+        const qty = round2(Number(line.ordered_qty ?? 0));
+        if (!(qty >= 0.01)) {
+          return json(
+            {
+              message: "The given data was invalid.",
+              errors: { [`items.${idx}.ordered_qty`]: ["The ordered qty must be at least 0.01."] },
+              line: idx + 1,
+            },
+            422,
+          );
+        }
+
+        const rate = round2(Number(line.purchase_rate ?? 0));
+        const gst = Number(line.gst_percent ?? product.gst_percent ?? 0);
+        const taxable = round2(qty * rate);
+        const lineTax = round2((taxable * gst) / 100);
+        goods = round2(goods + taxable);
+        tax = round2(tax + lineTax);
+
+        resolved.push({
+          id: idx + 1,
+          product_id: product.id,
+          product_name: product.name,
+          hsn_code: line.hsn_code ?? null,
+          batch_no: "",
+          expiry_date: null,
+          qty,
+          received_qty: 0,
+          pack_qty: qty,
+          loose_qty: 0,
+          units_per_pack: 1,
+          purchase_rate: rate,
+          gst_percent: gst,
+          taxable_amount: taxable,
+          tax_amount: lineTax,
+          total_amount: round2(taxable + lineTax),
+        });
+      }
+
+      const number = `${moduleKey === "order" ? prSeries : poSeries}${String(
+        moduleKey === "order" ? ++prDrawn : ++poDrawn,
+      ).padStart(4, "0")}`;
+      const row = add({
+        external_id: payload.external_id ?? null,
+        module_key: moduleKey,
+        supplier_id: supplierId,
+        supplier_name: payload.supplier_name,
+        supplier_gstin: payload.supplier_gstin ?? null,
+        invoice_number: number,
+        document_number: number,
+        po_number: number,
+        invoice_date: payload.po_date ?? today(),
+        po_date: payload.po_date ?? today(),
+        expected_delivery_date: payload.expected_delivery_date ?? null,
+        subtotal: goods,
+        tax_total: tax,
+        grand_total: round2(goods + tax),
+        total_amount: round2(goods + tax),
+        paid_amount: 0,
+        status: payload.status ?? (moduleKey === "order" ? "draft" : "pending"),
+        notes: payload.notes ?? null,
+        counter_code: COUNTER_CODE,
+        items: resolved,
+      });
+
+      return json({ success: true, message: "Purchase order filed.", purchase_order: presentOrder(row) }, 201);
     }
 
     // GET /api/till/purchases/last-inward — the newest inward line the store has for a product.

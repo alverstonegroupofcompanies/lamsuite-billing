@@ -70,6 +70,7 @@ export const PurchasesPage: React.FC = () => {
 
   // Purchase Orders State
   const [ordersList, setOrdersList] = useState<PurchaseOrderRecord[]>([]);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
   const [poModalMode, setPoModalMode] = useState<"po" | "pr">("po");
 
@@ -157,8 +158,15 @@ export const PurchasesPage: React.FC = () => {
       setSelectedLedgerSupplierId(sups[0].id);
     }
 
-    const pos = await purchaseOrderService.getAllOrders();
-    setOrdersList(pos);
+    // The order book is the store's too — a store that will not answer is shown as a failed read,
+    // never as the machine's own copy of orders nobody else can see.
+    try {
+      setOrdersList(await purchaseOrderService.getAllOrders());
+      setOrdersError(null);
+    } catch (err) {
+      setOrdersList([]);
+      setOrdersError(err instanceof Error ? err.message : "The store did not answer");
+    }
 
     const ageing = await supplierLedgerService.getSupplierAgeingAnalysis();
     setAgeingList(ageing);
@@ -644,6 +652,25 @@ export const PurchasesPage: React.FC = () => {
             </div>
           </div>
 
+          {/* A book the store refused to answer says so, instead of showing an empty one. */}
+          {ordersError && (
+            <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-4 w-4 text-rose-500 shrink-0" />
+                <span>
+                  <strong>Could not read the order book from the store.</strong> {ordersError}. No orders are
+                  listed until the store answers.
+                </span>
+              </div>
+              <button
+                onClick={() => loadAllData()}
+                className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs overflow-hidden">
             <table className="w-full text-left text-xs">
               <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)]">
@@ -663,7 +690,15 @@ export const PurchasesPage: React.FC = () => {
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-[var(--color-text-muted)]">
                       <ShoppingBag className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
-                      <p className="font-semibold text-xs">No purchase orders created yet</p>
+                      <p className="font-semibold text-xs">
+                        {ordersError ? "The order book could not be read" : "No purchase orders created yet"}
+                      </p>
+                      {ordersError && (
+                        <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-1">
+                          The store could not be reached, so this book is empty. It is not showing orders from this
+                          machine.
+                        </p>
+                      )}
                     </td>
                   </tr>
                 ) : (

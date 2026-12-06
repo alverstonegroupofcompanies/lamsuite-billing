@@ -1,71 +1,93 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { purchaseOrderService } from "./purchaseOrderService";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockDatabase, sqliteStorage } from "../db/sqliteStorage";
-import { storeDeviceService } from "../auth/storeDeviceService";
+import { purchaseOrderService } from "./purchaseOrderService";
+import { purchaseLine, purchaseRow, purchaseServer } from "../../test/purchaseServer";
+
+/**
+ * T3.4 / ONL-001: a purchase order is the store's row.
+ *
+ * The till mirrored every order into its own `purchase_orders`/`purchase_order_items` tables and
+ * fell back to that copy when the store did not answer, so an order raised next door was missing
+ * here, a receipt the store recorded against this till's order never arrived, and a screen could
+ * show an order the store had already cancelled. Both doors are the store's now: the number is drawn
+ * from the store's own `PO-…`/`PRQ-…` book, and the book is read rather than remembered.
+ */
+
+const PARTIES = [{ id: 5, external_id: "sup_apex_po", name: "Apex Healthcare" }];
+const PRODUCTS = [{ id: 9, external_id: "p1", name: "Amoxicillin 500mg Capsule", gst_percent: 12 }];
 
 const lines = [
-  { product_id: "p1", product_name: "Amoxicillin", ordered_qty: 10, purchase_rate: 100, gst_percent: 12 },
+  {
+    product_id: "p1",
+    product_name: "Amoxicillin 500mg Capsule",
+    ordered_qty: 10,
+    purchase_rate: 100,
+    gst_percent: 12,
+  },
 ];
 
-/** The order door: the server numbers the row, totals it and answers with its own copy. */
-const stubOrderServer = () => {
-  const calls: Array<{ url: string; method: string; body: any }> = [];
-  let seq = 1;
+/** An order another counter raised and the store has since received part of. */
+function orderRow(overrides: Record<string, unknown> = {}) {
+  return purchaseRow({
+    id: 88,
+    external_id: null,
+    module_key: "purchase_order",
+    supplier_id: 5,
+    supplier_name: "Apex Healthcare",
+    invoice_number: "PO-26-27-0009",
+    document_number: "PO-26-27-0009",
+    po_number: "PO-26-27-0009",
+    invoice_date: "2026-10-05",
+    po_date: "2026-10-05",
+    grand_total: 1120,
+    total_amount: 1120,
+    status: "partially_received",
+    created_at: "2026-10-05T10:00:00.000000Z",
+    items: [
+      purchaseLine({
+        id: 301,
+        product_id: 9,
+        product_name: "Amoxicillin 500mg Capsule",
+        qty: 10,
+        pack_qty: 10,
+        units_per_pack: 1,
+        received_qty: 4,
+        purchase_rate: 100,
+        gst_percent: 12,
+        taxable_amount: 1000,
+        total_amount: 1120,
+      }),
+    ],
+    ...overrides,
+  });
+}
 
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: any, init: any) => {
-      const method = String(init?.method ?? "GET");
-      const body = init?.body ? JSON.parse(init.body) : null;
-      calls.push({ url: String(url), method, body });
+function stubStore(options: Parameters<typeof purchaseServer>[0] = {}) {
+  const store = purchaseServer({
+    parties: PARTIES,
+    products: PRODUCTS,
+    series: "PUR/2026-27/",
+    dnSeries: "DN/2026-27/",
+    poSeries: "PO-26-27-",
+    prSeries: "PRQ-26-27-",
+    purchases: [orderRow()],
+    ...options,
+  });
+  store.install();
 
-      if (method === "GET") return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) };
+  return store;
+}
 
-      const issued = seq;
-      seq += 1;
-      return {
-        ok: true,
-        status: 201,
-        json: async () => ({
-          success: true,
-          purchase_order: {
-            id: 40 + issued,
-            external_id: body?.external_id,
-            module_key: body?.module_key === "pr" ? "order" : "purchase_order",
-            // the till's own key is what it sent; the number is what the server drew
-            invoice_number: `PO-26-27-${String(issued).padStart(4, "0")}`,
-            po_number: `PO-26-27-${String(issued).padStart(4, "0")}`,
-            supplier_id: 5,
-            supplier_name: body?.supplier_name,
-            po_date: "2026-10-01",
-            expected_delivery_date: body?.expected_delivery_date ?? null,
-            total_amount: 1120,
-            status: "pending",
-            notes: body?.notes ?? null,
-            items: (body?.items ?? []).map((it: any) => ({
-              product_id: 9,
-              product_name: it.product_name,
-              hsn_code: it.hsn_code ?? null,
-              ordered_qty: it.ordered_qty,
-              received_qty: 0,
-              purchase_rate: it.purchase_rate,
-              gst_percent: it.gst_percent,
-              total_amount: 1120,
-            })),
-          },
-        }),
-      };
-    })
-  );
+async function deviceRows(table: string) {
+  return await sqliteStorage.findAll(table);
+}
 
-  return calls;
-};
-
-describe("PurchaseOrderService", () => {
+describe("purchaseOrderService - the order is the store's row", () => {
   beforeEach(async () => {
     getMockDatabase().reset();
     await sqliteStorage.initDatabase();
-    vi.spyOn(storeDeviceService, "getDeviceAuthHeaders").mockResolvedValue({});
   });
 
   afterEach(() => {
@@ -73,12 +95,12 @@ describe("PurchaseOrderService", () => {
     vi.restoreAllMocks();
   });
 
-  it("files the order with the server and prints the number it drew", async () => {
-    const calls = stubOrderServer();
+  it("files the order on the store and prints the number the store drew", async () => {
+    const store = stubStore();
 
     const res = await purchaseOrderService.createPO({
       module_key: "po",
-      supplier_id: "sup_1",
+      supplier_id: "sup_apex_po",
       supplier_name: "Apex Healthcare",
       po_date: "2026-10-01",
       expected_delivery_date: "2026-10-10",
@@ -86,150 +108,158 @@ describe("PurchaseOrderService", () => {
       notes: "Reorder before stock-out",
     });
 
-    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
-    const write = calls.find((c) => c.method === "POST")!;
-    expect(write.url).toContain("/api/purchase-orders");
-    expect(write.body.external_id).toMatch(/^purchase_order_/);
+    const filed = store.sent("POST", "/api/purchase-orders");
+    expect(filed).toHaveLength(1);
+    expect(filed[0].idempotencyKey).toMatch(/^purchase_order_/);
+    expect(filed[0].body?.external_id).toBe(filed[0].idempotencyKey);
     // The till names its own row but neither numbers nor totals it.
-    expect(write.body).not.toHaveProperty("po_number");
-    expect(write.body).not.toHaveProperty("id");
-    expect(write.body).not.toHaveProperty("total_amount");
-    expect(write.body.items[0]).toMatchObject({ product_id: "p1", ordered_qty: 10, purchase_rate: 100 });
+    expect(filed[0].body).not.toHaveProperty("po_number");
+    expect(filed[0].body).not.toHaveProperty("id");
+    expect(filed[0].body).not.toHaveProperty("total_amount");
+    expect(filed[0].body?.items[0]).toMatchObject({ product_id: "p1", ordered_qty: 10, purchase_rate: 100 });
 
     expect(res.success).toBe(true);
     expect(res.poNumber).toBe("PO-26-27-0001");
+    expect(store.find(res.poId)?.po_number).toBe("PO-26-27-0001");
 
-    const stored = await sqliteStorage.findById<any>("purchase_orders", res.poId);
-    expect(stored.server_id).toBe("41");
-    expect(stored.po_number).toBe("PO-26-27-0001");
-    expect(stored.total_amount).toBe(1120);
-    expect(stored.status).toBe("pending");
-    expect(stored.notes).toBe("Reorder before stock-out");
+    // The store resolved the party by the key this till holds, priced the line and filed the row.
+    const row = store.find(res.poId);
+    expect(row).toMatchObject({ supplier_id: 5, status: "pending", total_amount: 1120 });
+    expect(row?.items[0]).toMatchObject({ product_id: 9, qty: 10, received_qty: 0 });
 
-    const items = await sqliteStorage.findAll<any>("purchase_order_items");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ po_id: res.poId, ordered_qty: 10, received_qty: 0 });
-
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    // No order book beside the store's for a later counter to disagree with.
+    expect(await deviceRows("purchase_orders")).toHaveLength(0);
+    expect(await deviceRows("purchase_order_items")).toHaveLength(0);
+    expect(await deviceRows("sync_queue")).toHaveLength(0);
   });
 
-  it("takes each number from the server rather than counting its own book", async () => {
-    stubOrderServer();
+  it("takes each number from the store's own books, order and requisition", async () => {
+    const store = stubStore();
 
     const first = await purchaseOrderService.createPO({
-      supplier_id: "sup_1",
+      supplier_id: "sup_apex_po",
       supplier_name: "Apex Healthcare",
       po_date: "2026-10-01",
       items: lines,
     });
     const second = await purchaseOrderService.createPO({
-      supplier_id: "sup_1",
+      supplier_id: "sup_apex_po",
       supplier_name: "Apex Healthcare",
       po_date: "2026-10-02",
+      items: lines,
+    });
+    const requisition = await purchaseOrderService.createPO({
+      module_key: "pr",
+      supplier_id: "sup_apex_po",
+      supplier_name: "Apex Healthcare",
+      po_date: "2026-10-03",
       items: lines,
     });
 
     expect(first.poNumber).toBe("PO-26-27-0001");
     expect(second.poNumber).toBe("PO-26-27-0002");
+    // A requisition is a different book: it does not consume an order number.
+    expect(requisition.poNumber).toBe("PRQ-26-27-0001");
+    expect(store.find(requisition.poId)?.module_key).toBe("order");
+    expect(store.find(requisition.poId)?.status).toBe("draft");
   });
 
-  it("records nothing when the server refuses the order", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: false,
-        status: 422,
-        json: async () => ({
-          success: false,
-          message: "This supplier does not belong to this store.",
-        }),
-      }))
-    );
+  it("refuses an order with no lines before asking the store", async () => {
+    const store = stubStore();
 
     await expect(
       purchaseOrderService.createPO({
-        supplier_id: "sup_other",
+        supplier_id: "sup_apex_po",
+        supplier_name: "Apex Healthcare",
+        po_date: "2026-10-01",
+        items: [],
+      })
+    ).rejects.toThrow(/at least one line item/);
+    expect(store.calls).toHaveLength(0);
+  });
+
+  it("shows the store's refusal and files nothing", async () => {
+    const store = stubStore();
+
+    await expect(
+      purchaseOrderService.createPO({
+        supplier_id: "999",
         supplier_name: "Someone Else",
         po_date: "2026-10-01",
         items: lines,
       })
     ).rejects.toThrow(/does not belong to this store/i);
 
-    expect(await sqliteStorage.findAll("purchase_orders")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("purchase_order_items")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("sync_queue")).toHaveLength(0);
+    expect(store.purchases.filter((row) => row.module_key === "purchase_order")).toHaveLength(1);
+    expect(await deviceRows("purchase_orders")).toHaveLength(0);
+    expect(await deviceRows("purchase_order_items")).toHaveLength(0);
   });
 
-  it("reads the order book from the server and mirrors what it shows", async () => {
-    const reads: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: any, init: any) => {
-        reads.push(String(url));
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            success: true,
-            data: [
-              {
-                id: 88,
-                external_id: "po_from_admin",
-                module_key: "purchase_order",
-                po_number: "PO-26-27-0009",
-                supplier_id: 5,
-                supplier_name: "Apex Healthcare",
-                po_date: "2026-10-05",
-                total_amount: 1120,
-                status: "partially_received",
-                created_at: "2026-10-05T10:00:00.000000Z",
-                items: [
-                  {
-                    product_id: 9,
-                    product_name: "Amoxicillin",
-                    ordered_qty: 10,
-                    received_qty: 4,
-                    purchase_rate: 100,
-                    gst_percent: 12,
-                    total_amount: 1120,
-                  },
-                ],
-              },
-            ],
-          }),
-        };
-      })
-    );
+  it("reads the store's book, including a receipt this till never saw", async () => {
+    const store = stubStore();
 
     const orders = await purchaseOrderService.getAllOrders();
 
-    expect(reads.filter((u) => u.includes("/api/purchase-orders"))).toHaveLength(1);
-    expect(orders).toHaveLength(1);
-    expect(orders[0].server_id).toBe("88");
-    expect(orders[0].status).toBe("partially_received");
-    expect(orders[0].items[0]).toMatchObject({ ordered_qty: 10, received_qty: 4 });
+    const asked = store.sent("GET", "/api/purchase-orders");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].query).not.toHaveProperty("store_id");
 
-    // The receipt the server reports is what the till now holds.
-    const stored = await sqliteStorage.findById<any>("purchase_orders", "po_from_admin");
-    expect(stored.status).toBe("partially_received");
-    const items = await sqliteStorage.findAll<any>("purchase_order_items");
-    expect(items[0].received_qty).toBe(4);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].id).toBe("88");
+    expect(orders[0].po_number).toBe("PO-26-27-0009");
+    expect(orders[0].po_date).toBe("2026-10-05");
+    expect(orders[0].module_key).toBe("po");
+    expect(orders[0].status).toBe("partially_received");
+    // What came in is the store's figure, not the quantity this till last typed.
+    expect(orders[0].items[0]).toMatchObject({ ordered_qty: 10, received_qty: 4, purchase_rate: 100 });
+    expect(await deviceRows("purchase_orders")).toHaveLength(0);
+    expect(await deviceRows("purchase_order_items")).toHaveLength(0);
   });
 
-  it("still shows the orders it mirrored when the server cannot be reached", async () => {
-    stubOrderServer();
+  it("shows this till's order beside another counter's, newest first", async () => {
+    const store = stubStore();
+
     const res = await purchaseOrderService.createPO({
-      supplier_id: "sup_1",
+      supplier_id: "sup_apex_po",
       supplier_name: "Apex Healthcare",
       po_date: "2026-10-01",
       items: lines,
     });
 
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-
     const orders = await purchaseOrderService.getAllOrders();
-    expect(orders.map((o) => o.po_number)).toEqual(["PO-26-27-0001"]);
+    expect(orders.map((o) => o.po_number)).toEqual(["PO-26-27-0001", "PO-26-27-0009"]);
     expect(orders[0].id).toBe(res.poId);
-    expect(orders[0].items[0].product_name).toBe("Amoxicillin");
+    expect(store.purchases.filter((row) => row.module_key === "purchase_order")).toHaveLength(2);
+  });
+
+  it("fails closed when the store will not answer the book", async () => {
+    stubStore({ refuse: [{ method: "GET", path: "/api/purchase-orders", status: 503 }] });
+
+    // An order book nobody read is not a book with no orders in it, and not this machine's copy either.
+    await expect(purchaseOrderService.getAllOrders()).rejects.toThrow();
+    expect(await deviceRows("purchase_orders")).toHaveLength(0);
+  });
+
+  it("rejects when the store cannot be reached at all", async () => {
+    stubStore();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      })
+    );
+
+    await expect(purchaseOrderService.getAllOrders()).rejects.toThrow(/could not be reached/);
+  });
+
+  it("writes no device table from this module", async () => {
+    const source = readFileSync(join(process.cwd(), "src/lib/purchases/purchaseOrderService.ts"), "utf8");
+
+    expect(source).not.toContain("sqliteStorage");
+    expect(source).not.toContain("../db/");
+    expect(source).not.toContain("insertRecord");
+    expect(source).not.toContain("updateRecord");
+    expect(source).not.toContain("sync_state");
+    expect(source).not.toContain("serverActionsBlocked");
   });
 });

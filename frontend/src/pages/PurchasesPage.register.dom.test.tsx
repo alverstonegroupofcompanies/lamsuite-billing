@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { PurchasesPage } from "./PurchasesPage";
 import { sqliteStorage } from "../lib/db/sqliteStorage";
@@ -100,5 +100,31 @@ describe("Purchases list reads the store's inward register", () => {
     expect(screen.getByText(/so this register is empty/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry/i })).toBeInTheDocument();
     expect(screen.queryByText("No purchase bills match the selected filters")).not.toBeNull();
+  });
+
+  it("says the order book could not be read instead of showing this machine's copy", async () => {
+    vi.mocked(purchaseOrderService.getAllOrders).mockRejectedValue(
+      new Error("The store could not be reached.")
+    );
+    const store = purchaseServer({
+      parties: PARTIES,
+      products: [],
+      purchases: [],
+      otherwise: withMasters(
+        vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }) as unknown as typeof fetch)
+      ),
+    });
+    store.install();
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Purchase Orders & Requests/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Could not read the order book from the store/i)).toBeInTheDocument()
+    );
+    expect(screen.getByText(/so this book is empty/i)).toBeInTheDocument();
+    expect(screen.queryByText("No purchase orders created yet")).not.toBeInTheDocument();
+    // The book is read once, from the store, and a failed read is not quietly replaced with a mirror.
+    expect(purchaseOrderService.getAllOrders).toHaveBeenCalledTimes(1);
   });
 });
