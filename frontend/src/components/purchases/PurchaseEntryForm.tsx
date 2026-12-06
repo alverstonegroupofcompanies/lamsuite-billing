@@ -404,17 +404,25 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   useEffect(() => {
     const checkDup = async () => {
       if (selectedSupplier && supplierInvoiceNo.trim()) {
-        const dup = await purchaseService.checkDuplicateInvoice(
-          selectedSupplier.id,
-          supplierInvoiceNo.trim(),
-          editPurchaseId || undefined
-        );
-        if (dup) {
-          setDuplicateWarning(
-            `Invoice #${supplierInvoiceNo} was already recorded as ${dup.purchase_number} on ${dup.purchase_date}!`
+        try {
+          const dup = await purchaseService.checkDuplicateInvoice(
+            selectedSupplier.id,
+            supplierInvoiceNo.trim(),
+            editPurchaseId || undefined
           );
-        } else {
-          setDuplicateWarning(null);
+          if (dup) {
+            setDuplicateWarning(
+              `Invoice #${supplierInvoiceNo} was already recorded as ${dup.purchase_number} on ${dup.purchase_date}!`
+            );
+          } else {
+            setDuplicateWarning(null);
+          }
+        } catch (err) {
+          // A guard that could not ask must not read as a bill that is not a duplicate.
+          const reason = err instanceof Error ? err.message : "the store did not answer";
+          setDuplicateWarning(
+            `Invoice #${supplierInvoiceNo.trim()} could not be checked against the store: ${reason}. The duplicate guard did not run.`
+          );
         }
       } else {
         setDuplicateWarning(null);
