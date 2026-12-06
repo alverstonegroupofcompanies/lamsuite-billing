@@ -198,6 +198,8 @@ final class CounterActionRegistry
         // --- purchases ------------------------------------------------------
         'GET purchases' => ['action' => 'purchase.view'],
         'GET purchases/{id}' => ['action' => 'purchase.view'],
+        // The last inward price of a product is a read of the same book the register shows.
+        'GET till/purchases/last-inward' => ['action' => 'purchase.view'],
         'POST purchases' => ['action' => 'purchase.entry'],
         'PUT purchases/{id}' => ['action' => 'purchase.entry'],
         'POST purchases/{id}/cancel' => ['action' => 'purchase.entry'],

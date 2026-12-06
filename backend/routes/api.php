@@ -373,6 +373,10 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::get('/purchase-orders', [TillPurchaseOrderController::class, 'index']);
     Route::post('/purchase-orders', [TillPurchaseOrderController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);
 
+    // T3.4: the rate hint on a purchase line is the store's last inward price, not the bills this
+    // machine remembers typing.
+    Route::get('/till/purchases/last-inward', [PurchaseController::class, 'lastInward']);
+
     // T2.5: quotations at the counter draw their number on the server; the till
     // caches the row it gets back instead of queueing one for later.
     Route::post('/quotations', [QuotationController::class, 'store'])->middleware(['billing.allowed', 'idempotency']);

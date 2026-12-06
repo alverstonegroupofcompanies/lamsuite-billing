@@ -7,12 +7,14 @@ import {
 } from "./purchaseService";
 import { supplierLedgerService, type SupplierMaster } from "./supplierLedgerService";
 import { productsStore } from "../masters/productsStore";
+import { purchaseServer, type PurchaseServer, type PurchaseServerOptions } from "../../test/purchaseServer";
 
 /**
- * Keyboard-first inward entry after ONL-001. The operator still builds ten lines, deletes
- * one and undoes it, keys free goods and discounts — but the single save is one request to
- * the server, and the shelf, the supplier's balance and the bill's number are the server's
- * answer. The till keeps a mirror row so the entry can be reopened and edited.
+ * Keyboard-first inward entry after ONL-001. The operator still builds ten lines, deletes one and
+ * undoes it, keys free goods and discounts — but the single save is one request to the store, and
+ * the shelf, the supplier's balance and the bill's number are the store's answer. The till keeps no
+ * mirror row: a reopened bill is read back from the store, which is also where another counter's
+ * edits and voids show up.
  */
 
 const dummySupplier: SupplierMaster = {
@@ -27,52 +29,14 @@ const dummySupplier: SupplierMaster = {
   is_active: true,
 };
 
-function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
-  return {
-    ok: true,
-    status: 201,
-    json: async () => ({
-      success: true,
-      purchase: {
-        id: 811,
-        external_id: body.external_id,
-        document_number: "PUR/2026-27/0011",
-        invoice_number: body.invoice_number,
-        supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
-        supplier_name: body.supplier_name,
-        invoice_date: body.invoice_date,
-        subtotal: 500,
-        tax_total: 60,
-        cgst_total: 30,
-        sgst_total: 30,
-        igst_total: 0,
-        grand_total: 560,
-        status: "received",
-        items: (body.lines ?? body.items ?? []).map((line: any, idx: number) => ({
-          id: 960 + idx,
-          product_name: line.product_name,
-          batch_no: line.batch_no,
-          qty: line.qty ?? line.pack_qty ?? 0,
-          pack_qty: line.pack_qty ?? line.qty ?? 0,
-          units_per_pack: line.units_per_pack ?? 1,
-          purchase_rate: line.purchase_rate,
-          gst_percent: line.gst_percent,
-        })),
-        ...overrides,
-      },
-    }),
-  } as any;
-}
+/** The store this till files with: one supplier, and the bills each test names. */
+const FLOW_PARTIES = [{ id: 7, external_id: "sup_apex", name: "Apex Healthcare Pvt Ltd" }];
 
-let server: ReturnType<typeof vi.fn>;
+function stubServer(options: PurchaseServerOptions = {}): PurchaseServer {
+  const store = purchaseServer({ parties: FLOW_PARTIES, series: "PUR/2026-27-", ...options });
+  store.install();
 
-function stubServer(overrides: Record<string, unknown> = {}) {
-  server = vi.fn(async (_input: any, init: any) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : {};
-    return purchaseReply(body, overrides);
-  });
-  vi.stubGlobal("fetch", server);
-  return server;
+  return store;
 }
 
 describe("Keyboard-first inward entry through the server (ONL-001)", () => {
@@ -236,15 +200,15 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
       lines,
     };
 
-    stubServer();
+    const store = stubServer();
     const result = await purchaseService.recordInwardPurchaseBill(purchaseInput);
 
     expect(result.success).toBe(true);
-    expect(result.purchaseNumber).toBe("PUR/2026-27/0011");
-    expect(server).toHaveBeenCalledTimes(1);
+    expect(result.purchaseNumber).toBe("PUR/2026-27-0001");
+    expect(store.fetch).toHaveBeenCalledTimes(1);
 
-    const [, init] = server.mock.calls[0] as any[];
-    const sent = JSON.parse(String(init.body));
+    const [post] = store.sent("POST", "/api/purchases");
+    const sent = post.body as any;
     expect(sent.lines).toHaveLength(10);
     expect(sent.lines[2]).toMatchObject({ batch_no: "PAN-B2", free_qty: 2, units_per_pack: 10 });
     expect(sent.lines[3]).toMatchObject({ batch_no: "AZI-01", discount_percent: 5 });
@@ -263,11 +227,12 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
     const supplier = await supplierLedgerService.getSupplierById(dummySupplier.id);
     expect(supplier?.outstanding_balance).toBe(0);
 
-    // The mirror row is the server's answer, holding its lines.
-    const mirror = await sqliteStorage.findById<any>("purchase_documents", result.purchaseId);
-    expect(mirror.purchase_number).toBe("PUR/2026-27/0011");
-    expect(mirror.server_id).toBe("811");
-    expect(mirror.lines).toHaveLength(10);
+    // The bill lives in the store's book, holding its lines — this machine filed no copy of it.
+    const filed = store.find(result.purchaseId);
+    expect(filed?.document_number).toBe("PUR/2026-27-0001");
+    expect(filed?.supplier_invoice_no).toBe("INV-APEX-8899");
+    expect((filed?.items as any[])).toHaveLength(10);
+    expect(await sqliteStorage.findById("purchase_documents", result.purchaseId)).toBeNull();
   });
 
   it("2. a duplicate vendor bill is refused by the server, not re-filed by the till", async () => {
@@ -307,26 +272,29 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
     expect(await sqliteStorage.findAll("purchase_documents")).toHaveLength(0);
   });
 
-  it("2b. the duplicate check still reads the till's own mirrors", async () => {
-    await sqliteStorage.insertRecord("purchase_documents", "pb_dup_key", {
-      id: "pb_dup_key",
-      external_id: "pb_dup_key",
-      purchase_number: "PUR/2026-27/0009",
-      module_key: "purchase",
-      supplier_id: dummySupplier.id,
-      supplier_name: dummySupplier.name,
-      supplier_invoice_no: "DUP-BILL-001",
-      purchase_date: "2026-10-31",
-      status: "received",
-      grand_total: 560,
-      created_at: Date.now(),
+  it("2b. the duplicate check reads the store's book, not this till's", async () => {
+    const store = stubServer({
+      purchases: [
+        {
+          external_id: "pb_other_counter",
+          supplier_id: 7,
+          supplier_name: "Apex Healthcare Pvt Ltd",
+          supplier_invoice_no: "DUP-BILL-001",
+          document_number: "PUR/2026-27-0007",
+          invoice_date: "2026-10-31",
+        },
+      ],
     });
 
     const dup = await purchaseService.checkDuplicateInvoice(dummySupplier.id, "DUP-BILL-001");
+
     expect(dup?.supplier_invoice_no).toBe("DUP-BILL-001");
+    // The bill was never typed here — the device holds nothing of it, so only the store could answer.
+    expect(await sqliteStorage.findById("purchase_documents", "pb_other_counter")).toBeNull();
+    expect(store.calls[0].path).toBe("/api/purchases");
   });
 
-  it("3. an edit revises the same bill on the server and keeps its number", async () => {
+  it("3. an edit revises the same bill on the store and keeps its number", async () => {
     const originalInput: PurchaseDocumentInput = {
       supplier_id: dummySupplier.id,
       supplier_name: dummySupplier.name,
@@ -346,10 +314,8 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
       ],
     };
 
-    stubServer({ grand_total: 560, tax_total: 60 });
+    const store = stubServer();
     const originalResult = await purchaseService.recordInwardPurchaseBill(originalInput);
-
-    stubServer({ grand_total: 840, tax_total: 90, subtotal: 750 });
     const updateResult = await purchaseService.updatePurchaseBill(
       originalResult.purchaseId,
       {
@@ -358,18 +324,22 @@ describe("Keyboard-first inward entry through the server (ONL-001)", () => {
       },
       "Quantity adjusted from 10 to 15"
     );
+
     expect(updateResult.success).toBe(true);
+    expect(updateResult.purchaseNumber).toBe("PUR/2026-27-0001");
 
-    const [url, init] = server.mock.calls[0] as any[];
-    expect(String(url)).toContain(`/api/purchases/${encodeURIComponent(originalResult.purchaseId)}`);
-    expect(init.method).toBe("PUT");
-    const sent = JSON.parse(String(init.body));
+    const [revise] = store.sent("PUT", "/api/purchases");
+    expect(revise.path).toBe(`/api/purchases/${encodeURIComponent(originalResult.purchaseId)}`);
+    expect(revise.idempotencyKey).toMatch(/^pe_/);
+    const sent = revise.body as any;
     expect(sent.items[0]).toMatchObject({ pack_qty: 15, qty: 15 });
+    expect(sent.lines[0]).toMatchObject({ pack_qty: 15 });
 
-    // The revise never renumbers: the mirror keeps the server's number and takes its new totals.
-    const updatedDoc = await sqliteStorage.findById<any>("purchase_documents", originalResult.purchaseId);
-    expect(updatedDoc?.purchase_number).toBe("PUR/2026-27/0011");
-    expect(updatedDoc?.grand_total).toBe(840);
+    // The revise never renumbers: the store's row keeps its number and takes the new lines.
+    const edited = store.find(originalResult.purchaseId);
+    expect(edited?.document_number).toBe("PUR/2026-27-0001");
+    expect((edited?.items as any[])[0].pack_qty).toBe(15);
+    expect(await sqliteStorage.findById("purchase_documents", originalResult.purchaseId)).toBeNull();
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
   });
 });

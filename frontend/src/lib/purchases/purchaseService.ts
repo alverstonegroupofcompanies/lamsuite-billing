@@ -1,11 +1,5 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { companySettingsService } from "../settings/companySettingsService";
-import { connectionStore } from "../data/connectionStore";
 import { round2 } from "../billing/billingCalculations";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
-import { storeRegistryService } from "../auth/storeRegistryService";
-import { storeDeviceService } from "../auth/storeDeviceService";
 import { serverTimeToEpoch } from "../dateTimeUtils";
 import { calculateDocumentTaxes, cleanStateCode, type TaxEngineDocumentTotals } from "../tax-engine/taxEngine";
 import {
@@ -20,6 +14,7 @@ import { calculateLineMargin } from "./purchaseEntryUtils";
 import type { PurchaseChargeRecord } from "../reports/purchaseChargeRegister";
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
+import { listStorePurchases, readLastInward, readStorePurchase } from "../data/serverPurchases";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 
@@ -205,7 +200,8 @@ export class PurchaseService {
   }
 
   /**
-   * Check if a supplier invoice has already been entered for this supplier
+   * Has this supplier's bill already been entered? The book that answers is the store's, so a bill
+   * keyed at another counter — or last month, before this machine was paired — is seen here.
    */
   async checkDuplicateInvoice(
     supplierId: string,
@@ -215,14 +211,22 @@ export class PurchaseService {
     if (!supplierId || !supplierInvoiceNo) return null;
     const cleanNo = supplierInvoiceNo.trim().toLowerCase();
 
-    const allDocs = await sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents");
-    const found = allDocs.find(
-      (d) =>
-        d.id !== excludePurchaseId &&
-        d.supplier_id === supplierId &&
-        d.status !== "cancelled" &&
-        d.supplier_invoice_no?.trim().toLowerCase() === cleanNo
-    );
+    const rows = await listStorePurchases({
+      module: "purchases",
+      search: supplierInvoiceNo.trim(),
+      supplierId,
+    });
+
+    const found = rows
+      .map((row) => this.mapServerPurchase(row))
+      .find(
+        (doc): doc is PurchaseDocumentRecord =>
+          Boolean(doc) &&
+          doc!.id !== excludePurchaseId &&
+          doc!.external_id !== excludePurchaseId &&
+          doc!.status !== "cancelled" &&
+          doc!.supplier_invoice_no?.trim().toLowerCase() === cleanNo
+      );
 
     return found || null;
   }
@@ -440,12 +444,12 @@ export class PurchaseService {
     }
 
     // ONL-001: the server files the bill — its number, its stock, its charges and the
-    // supplier's balance. The till's local rows become a mirror of that answer, never a
-    // parallel book. The till id keys the retry so a lost answer can be asked again.
+    // supplier's balance. The till keeps no second copy of it: the purchase screen, the
+    // drawer and the print all re-read the store's rows. The till id keys the retry, so a
+    // lost answer can be asked about instead of filing the bill twice.
     const purchaseId = `pb_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
     const payload = this.buildPurchasePayload(doc, purchaseId, docCharges);
     const document = await this.runPurchaseCommand("purchase.create", purchaseId, payload);
-    await this.mirrorPurchaseToLocalCache(document, doc, purchaseId);
 
     return {
       success: true,
@@ -546,157 +550,37 @@ export class PurchaseService {
     );
   }
 
-  /** The local row is the server's answer, kept for the list and the details drawer. */
-  private async mirrorPurchaseToLocalCache(
-    document: ServerDocument,
-    doc: PurchaseDocumentInput,
-    tillId: string,
-  ): Promise<void> {
-    const server = (document.raw ?? {}) as Record<string, any>;
-    const items = Array.isArray(server.items) ? server.items : [];
-    const paid = Number(server.paid_amount ?? 0);
-    const total = Number(server.grand_total ?? 0);
-
-    const record = {
-      id: tillId,
-      server_id: String(document.id),
-      purchase_number: document.number ?? String(server.document_number ?? server.invoice_number ?? ""),
-      module_key: String(server.module_key ?? "purchase"),
-      supplier_id: doc.supplier_id,
-      supplier_name: String(server.supplier_name ?? doc.supplier_name),
-      supplier_gstin: server.supplier_gstin ?? doc.supplier_gstin,
-      supplier_invoice_no: String(server.supplier_invoice_no ?? doc.supplier_invoice_no),
-      purchase_date: String(server.invoice_date ?? doc.purchase_date).slice(0, 10),
-      due_date: doc.due_date,
-      place_of_supply: server.place_of_supply ?? doc.place_of_supply,
-      is_interstate: server.is_interstate ? 1 : 0,
-      is_rcm: server.is_rcm ? 1 : 0,
-      itc_eligibility: String(server.itc_eligibility ?? "eligible"),
-      subtotal: Number(server.subtotal ?? 0),
-      discount_total: Number(server.bill_discount ?? 0),
-      bill_discount_type: server.bill_discount_type ?? "amount",
-      bill_discount: Number(server.bill_discount ?? 0),
-      freight_charges: Number(server.freight_charges ?? 0),
-      tax_total: Number(server.tax_total ?? 0),
-      cgst_total: Number(server.cgst_total ?? 0),
-      sgst_total: Number(server.sgst_total ?? 0),
-      igst_total: Number(server.igst_total ?? 0),
-      cess_total: Number(server.cess_total ?? 0),
-      round_off: Number(server.round_off ?? 0),
-      grand_total: total,
-      paid_amount: paid,
-      payment_status: paid >= total && total > 0 ? "paid" : paid > 0 ? "partial" : "unpaid",
-      status: String(server.status ?? "received"),
-      cancel_reason: server.cancel_reason ?? undefined,
-      notes: server.notes ?? doc.notes,
-      sync_state: "synced",
-      external_id: tillId,
-      created_at: Date.now(),
-      updated_at: Date.now(),
-      lines: items,
-    } as unknown as PurchaseDocumentRecord;
-
-    await sqliteStorage.insertRecord("purchase_documents", tillId, record as unknown as Record<string, unknown>);
-  }
-
   /**
-   * Cancel / Void a purchase bill with safety checks
+   * Cancel / Void a purchase bill. The guard reads the store's row first: a bill the store does not
+   * have is nothing to void, and one it already cancelled is answered instead of sent again.
    */
   async cancelPurchaseBill(purchaseId: string, reason: string): Promise<{ success: boolean }> {
-    const doc = await sqliteStorage.findById<PurchaseDocumentRecord>("purchase_documents", purchaseId);
+    const doc = await readStorePurchase(purchaseId);
     if (!doc) throw new Error("Purchase bill not found");
-    if (doc.status === "cancelled") throw new Error("Purchase bill is already cancelled");
+    if (String(doc.status) === "cancelled") throw new Error("Purchase bill is already cancelled");
 
-    // ONL-001: the void is the server's — it gives the stock, the charges and the
-    // supplier's balance back exactly once and keeps the bill's number. The till
-    // records only that answer, never a reversal of its own.
-    const tillId = doc.external_id || doc.id;
-    const key = `pc_${tillId}_${Date.now()}`;
-    await this.runPurchaseCommand("purchase.cancel", key, { id: tillId, reason });
-
-    await sqliteStorage.updateRecord("purchase_documents", purchaseId, {
-      status: "cancelled",
-      cancel_reason: reason,
-      sync_state: "synced",
-      updated_at: Date.now(),
-    });
+    // ONL-001: the void is the server's — it gives the stock, the charges and the supplier's
+    // balance back exactly once and keeps the bill's number. The till records nothing of its own:
+    // the register re-reads the store's answer, so a second counter sees the void too.
+    const tillId = String(doc.external_id || purchaseId);
+    await this.runPurchaseCommand("purchase.cancel", `pc_${tillId}_${Date.now()}`, { id: tillId, reason });
 
     return { success: true };
   }
 
   /**
-   * Fetch purchase bill by ID with its line items and its charge lines.
-   *
-   * The charges come back with the bill because the purchase screen edits them as one document:
-   * a bill keyed before CR-C has no rows, and its freight scalar is the caller's to present
-   * (PUR-017) — this read never invents a charge row for it.
-   */
-  /**
-   * Inward bills this store holds on the server — bought before this till was paired, entered at
-   * another counter, or imported from the old panel. `purchase_documents` only ever saw the bills
-   * typed on this device, so the purchase screen listed nothing while the book was full.
-   */
-  async getServerPurchases(): Promise<PurchaseDocumentRecord[]> {
-    if (connectionStore.serverActionsBlocked()) return [];
-
-    const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
-    const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
-    // The token belongs to a store, so its store is the one to ask about — the registry's local id
-    // ("store_main") is not a server store and would be refused as a tenant mismatch.
-    const storeId = deviceHeaders["X-Store-Id"] || String(storeRegistryService.getActiveStore()?.id || "1");
-    const params = new URLSearchParams({ store_id: storeId, module: "purchases", per_page: "200" });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-
-    try {
-      const res = await fetch(`${baseUrl}/api/purchases?${params.toString()}`, {
-        headers: {
-          Accept: "application/json",
-          "X-Store-Id": storeId,
-          "Store-Id": storeId,
-          // `/api/purchases` is a till route: with no device token the server answers 401, and a
-          // silent 401 here looks to the operator exactly like a store with no purchases.
-          ...deviceHeaders,
-        },
-        signal: controller.signal,
-        cache: "no-store",
-      });
-      if (!res.ok) return [];
-      const json = await res.json();
-      const rows = Array.isArray(json?.data) ? json.data : [];
-      return rows.map((row: any) => this.mapServerPurchase(row)).filter(Boolean) as PurchaseDocumentRecord[];
-    } catch (_) {
-      // A server that will not answer must not empty the purchase screen; the local book stays.
-      return [];
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /**
-   * This device's own bills first, then the server's that are not already filed here. A bill pushed
-   * from this till carries its own id as `external_id`, so the server copy is recognised and dropped.
+   * The inward register is the store's book, paged to the end: a bill bought before this till was
+   * paired, entered at another counter, or imported from the old panel is on this screen without
+   * anything being downloaded onto the machine. A store that will not answer is a failed read the
+   * counter sees, never a store with no purchases.
    */
   async getAllPurchaseDocuments(): Promise<PurchaseDocumentRecord[]> {
-    const [local, server] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents"),
-      this.getServerPurchases(),
-    ]);
+    const rows = await listStorePurchases({ module: "purchases" });
 
-    const known = new Set<string>();
-    for (const doc of local) {
-      if (doc.id) known.add(String(doc.id));
-      if (doc.external_id) known.add(String(doc.external_id));
-      if (doc.purchase_number) known.add(String(doc.purchase_number).toLowerCase());
-    }
-
-    const merged = [...local];
-    for (const doc of server) {
-      if (known.has(doc.id) || known.has(doc.purchase_number.toLowerCase())) continue;
-      merged.push(doc);
-    }
-
-    return merged.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    return rows
+      .map((row) => this.mapServerPurchase(row))
+      .filter((doc): doc is PurchaseDocumentRecord => doc !== null)
+      .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   }
 
   private mapServerPurchase(row: any): PurchaseDocumentRecord | null {
@@ -745,6 +629,12 @@ export class PurchaseService {
     } as PurchaseDocumentRecord;
   }
 
+  /**
+   * One inward bill, with the lines and the charge rows the store filed it with. The charges come
+   * back with the bill because the purchase screen edits them as one document; a bill keyed before
+   * CR-C owns no rows and its freight scalar is the caller's to present (PUR-017) — this read never
+   * invents a charge row for it.
+   */
   async getPurchaseBillById(
     purchaseId: string
   ): Promise<{
@@ -752,102 +642,56 @@ export class PurchaseService {
     items: PurchaseItemRecord[];
     charges: PurchaseChargeRecord[];
   } | null> {
-    const doc = await sqliteStorage.findById<PurchaseDocumentRecord>("purchase_documents", purchaseId);
-    if (!doc) {
-      // A bill that lives only on the server arrives with its lines attached, which is all the
-      // drawer needs — the local charge rows cannot exist for it.
-      const remote = (await this.getServerPurchases()).find(
-        (d) => d.id === purchaseId || d.external_id === purchaseId || d.purchase_number === purchaseId
-      );
-      if (!remote) return null;
-      return {
-        document: remote,
-        items: ((remote as any).lines || []) as PurchaseItemRecord[],
-        charges: [],
-      };
-    }
+    const row = await readStorePurchase(purchaseId);
+    const doc = row ? this.mapServerPurchase(row) : null;
+    if (!row || !doc) return null;
 
-    if (!doc.payment_status) {
-      const paid = Number(doc.paid_amount || 0);
-      const total = Number(doc.grand_total || 0);
-      doc.payment_status = paid >= total && total > 0 ? "paid" : paid > 0 ? "partial" : "unpaid";
-    }
-
-    const allItems = await sqliteStorage.findAll<PurchaseItemRecord>("purchase_items");
-    let items = allItems.filter((i) => i.purchase_id === purchaseId);
-
-    // Fallback: If legacy bill has no purchase_items rows, reconstruct them from stock_transactions or doc.lines
-    if (items.length === 0) {
-      if ((doc as any).lines && Array.isArray((doc as any).lines) && (doc as any).lines.length > 0) {
-        items = (doc as any).lines;
-      } else {
-        const stockTxs = await sqliteStorage.findAll<any>("stock_transactions");
-        const matchingTxs = stockTxs.filter(
-          (tx) => tx.reference_id === purchaseId && tx.event_type === "PURCHASE_RECEIPT"
-        );
-        if (matchingTxs.length > 0) {
-          const batches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-          const products = await productsStore.getAllProducts();
-
-          items = matchingTxs.map((tx, idx) => {
-            const batch = batches.find((b) => b.id === tx.batch_id);
-            const prod = products.find((p) => p.id === tx.product_id);
-            const rate = batch?.purchase_rate || tx.unit_cost || (doc.subtotal ? doc.subtotal / (tx.qty_delta || 1) : 0);
-            const gst = doc.subtotal && doc.tax_total ? Math.round((doc.tax_total / doc.subtotal) * 100) : 12;
-            const total = doc.grand_total || (tx.qty_delta * rate);
-
-            const reconstructedItem: PurchaseItemRecord = {
-              id: `pbi_rec_${doc.id}_${idx}`,
-              purchase_id: doc.id,
-              product_id: tx.product_id,
-              product_name: prod?.name || `Inward Item (${batch?.batch_no || tx.product_id})`,
-              hsn_code: prod?.hsn_sac_code || "30049099",
-              batch_id: tx.batch_id || "",
-              batch_no: batch?.batch_no || "BATCH-01",
-              expiry_date: batch?.expiry_date || "2027-12-31",
-              pack_qty: tx.qty_delta || 1,
-              loose_qty: 0,
-              free_qty: 0,
-              units_per_pack: prod?.units_per_pack || 1,
-              total_units: tx.qty_delta || 1,
-              purchase_rate: rate,
-              discount_percent: 0,
-              discount_amount: 0,
-              effective_unit_cost: tx.unit_cost || rate,
-              mrp: batch?.mrp || prod?.mrp || rate * 1.2,
-              selling_rate: batch?.selling_rate || prod?.sel_rate,
-              gst_percent: gst,
-              cgst_amount: doc.cgst_total || (doc.tax_total ? doc.tax_total / 2 : 0),
-              sgst_amount: doc.sgst_total || (doc.tax_total ? doc.tax_total / 2 : 0),
-              igst_amount: doc.igst_total || 0,
-              cess_amount: doc.cess_total || 0,
-              taxable_amount: doc.subtotal || (rate * (tx.qty_delta || 1)),
-              tax_amount: doc.tax_total || 0,
-              total_amount: total,
-            };
-
-            // Backfill to purchase_items so it's permanently stored in SQLite
-            sqliteStorage.insertRecord("purchase_items", reconstructedItem.id, reconstructedItem as unknown as Record<string, unknown>).catch(() => {});
-
-            return reconstructedItem;
-          });
-        }
-      }
-    }
-
-    const chargeRows = await sqliteStorage
-      .findAll<PurchaseChargeRecord>("purchase_charges")
-      .catch(() => [] as PurchaseChargeRecord[]);
-    const charges = chargeRows
-      .filter((row) => String(row.purchase_id) === purchaseId)
+    const charges = (Array.isArray(row.charges) ? (row.charges as Record<string, any>[]) : [])
+      .map((charge) => this.mapChargeRow(charge))
       .sort((a, b) => (a.seq || 0) - (b.seq || 0));
 
-    return { document: doc, items, charges };
+    return {
+      document: doc,
+      items: (((doc as any).lines ?? []) as PurchaseItemRecord[]),
+      charges,
+    };
+  }
+
+  /** A `purchase_charges` row as the charge grid reads it; the store answers its decimals as strings. */
+  private mapChargeRow(row: Record<string, any>): PurchaseChargeRecord {
+    const num = (value: unknown): number => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+
+    return {
+      ...row,
+      id: String(row.id ?? ""),
+      purchase_id: String(row.purchase_id ?? ""),
+      seq: num(row.seq),
+      head_code: String(row.head_code ?? ""),
+      head_name: String(row.head_name ?? ""),
+      treatment: String(row.treatment ?? "landed"),
+      spread_method: String(row.spread_method ?? "flat"),
+      itc_eligibility: String(row.itc_eligibility ?? "eligible"),
+      amount: num(row.amount),
+      gst_percent: num(row.gst_percent),
+      taxable_amount: num(row.taxable_amount),
+      cgst_amount: num(row.cgst_amount),
+      sgst_amount: num(row.sgst_amount),
+      igst_amount: num(row.igst_amount),
+      cess_amount: num(row.cess_amount),
+      total_amount: num(row.total_amount),
+      allocated_amount: num(row.allocated_amount),
+      reversed_amount: row.reversed_amount == null ? undefined : num(row.reversed_amount),
+      created_at: serverTimeToEpoch(row.created_at) || undefined,
+    } as PurchaseChargeRecord;
   }
 
   /**
-   * Retrieves the last recorded purchase details for a product, optionally specific to a supplier.
-   * Useful for auto-filling rates, MRP, pack conversions, and displaying last purchase rate hints.
+   * The last price this store paid for a product, and the bill it paid it on — asked of the store, so
+   * a rate typed at another counter is the hint here too. A product the store never bought in, or a
+   * store that will not answer, gives no hint; nothing is invented from the item master.
    */
   async getLastPurchaseForItem(
     productId: string,
@@ -865,53 +709,27 @@ export class PurchaseService {
   } | null> {
     if (!productId) return null;
 
-    const allItems = await sqliteStorage.findAll<PurchaseItemRecord>("purchase_items");
-    const matchingItems = allItems.filter((i) => i.product_id === productId);
-    if (matchingItems.length === 0) return null;
-
-    const allDocs = await sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents");
-    const docMap = new Map<string, PurchaseDocumentRecord>();
-    allDocs.forEach((d) => docMap.set(d.id, d));
-
-    // Filter by supplier if provided and valid doc exists
-    let candidateItems = matchingItems.map((item) => ({
-      item,
-      doc: docMap.get(item.purchase_id),
-    })).filter((x) => x.doc && x.doc.status !== "cancelled");
-
-    if (candidateItems.length === 0) return null;
-
-    if (supplierId) {
-      const supplierMatches = candidateItems.filter((x) => x.doc?.supplier_id === supplierId);
-      if (supplierMatches.length > 0) {
-        candidateItems = supplierMatches;
-      }
-    }
-
-    // Sort by doc.created_at descending
-    candidateItems.sort((a, b) => (b.doc?.created_at || 0) - (a.doc?.created_at || 0));
-    const latest = candidateItems[0];
+    const last = await readLastInward({ productId, supplierId });
+    if (!last) return null;
 
     return {
-      rate: latest.item.purchase_rate,
-      mrp: latest.item.mrp,
-      discount_percent: latest.item.discount_percent,
-      units_per_pack: latest.item.units_per_pack,
-      gst_percent: latest.item.gst_percent,
-      selling_rate: latest.item.selling_rate,
-      hsn_code: latest.item.hsn_code,
-      purchase_number: latest.doc?.purchase_number,
-      purchase_date: latest.doc?.purchase_date,
+      rate: Number(last.purchase_rate) || 0,
+      mrp: last.mrp === null || last.mrp === undefined ? undefined : Number(last.mrp),
+      discount_percent: Number(last.discount_percent) || 0,
+      units_per_pack: Number(last.units_per_pack) || 0,
+      gst_percent: Number(last.gst_percent) || 0,
+      selling_rate:
+        last.selling_rate === null || last.selling_rate === undefined ? undefined : Number(last.selling_rate),
+      hsn_code: last.hsn_code === null || last.hsn_code === undefined ? undefined : String(last.hsn_code),
+      purchase_number: last.purchase_number ? String(last.purchase_number) : undefined,
+      purchase_date: last.purchase_date ? String(last.purchase_date) : undefined,
     };
   }
 
   /**
-   * Atomic Edit & Revision of an existing Purchase Bill:
-   * 1. Reverses original stock received in batch & product master
-   * 2. Reverses original supplier ledger credit entry
-   * 3. Applies new items, stock updates, and recalculated taxes
-   * 4. Updates supplier ledger credit for new total
-   * 5. Enqueues sync update
+   * Revise a filed inward bill. The store re-posts it — the stock deltas, the charge spread and the
+   * supplier's balance move by the difference between the lines it holds and these — and keeps the
+   * number the bill was filed under. The till writes nothing of its own.
    */
   async updatePurchaseBill(
     purchaseId: string,
@@ -924,15 +742,17 @@ export class PurchaseService {
     syncState?: "synced" | "pending";
     syncMessage?: string;
   }> {
-    const originalDoc = await sqliteStorage.findById<PurchaseDocumentRecord>("purchase_documents", purchaseId);
+    // The bill being edited is the store's, so the guards — it exists, it is not void, the supplier
+    // invoice is not already on another bill — are asked of the store rather than of this machine.
+    const stored = await readStorePurchase(purchaseId);
+    const originalDoc = stored ? this.mapServerPurchase(stored) : null;
     if (!originalDoc) throw new Error("Purchase bill not found");
     if (originalDoc.status === "cancelled") throw new Error("Cannot edit a cancelled purchase bill");
 
-    // Check duplicate invoice if changed
-    if (
-      (doc.supplier_id !== originalDoc.supplier_id || doc.supplier_invoice_no !== originalDoc.supplier_invoice_no) &&
-      doc.supplier_id && doc.supplier_invoice_no
-    ) {
+    // The store answers a party with its row id and the till names it with its own key, so an edit
+    // cannot tell from those whether the supplier moved. It re-asks every time; the bill being edited
+    // is excluded from the answer, so an unchanged invoice still passes.
+    if (doc.supplier_id && doc.supplier_invoice_no) {
       const dup = await this.checkDuplicateInvoice(doc.supplier_id, doc.supplier_invoice_no, purchaseId);
       if (dup) {
         throw new Error(`Supplier invoice #${doc.supplier_invoice_no} is already recorded on ${dup.purchase_number}`);
@@ -959,7 +779,7 @@ export class PurchaseService {
     // ONL-001: the revision is re-posted by the server, which moves only the difference
     // between the lines it holds and these. The bill keeps the number it was filed under;
     // the till sends no store number and never steps a series.
-    const tillId = originalDoc.external_id || originalDoc.id;
+    const tillId = String(originalDoc.external_id || originalDoc.id);
     const payload = this.buildPurchasePayload(doc, tillId, docCharges);
     payload.id = tillId;
     payload.items = doc.lines.map((line) => this.serverLine(line));
@@ -967,8 +787,9 @@ export class PurchaseService {
 
     const key = `pe_${tillId}_${Date.now()}`;
     const document = await this.runPurchaseCommand("purchase.revise", key, payload);
-    await this.mirrorPurchaseToLocalCache(document, doc, purchaseId);
 
+    // Nothing is kept of the edit on this machine. The register, the drawer and the print re-read the
+    // store, so a bill edited here shows the same figures at the next counter.
     return {
       success: true,
       purchaseId,

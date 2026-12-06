@@ -12,6 +12,7 @@ use App\Models\Store;
 use App\Services\Purchase\PurchaseChargeService;
 use App\Services\Purchase\PurchasePostingService;
 use App\Services\Tax\TaxEngine;
+use App\Services\TillReports\ReportSql;
 use App\Services\Webhook\WebhookOutboxService;
 use App\Support\RequestTenant;
 use Illuminate\Http\Request;
@@ -50,8 +51,15 @@ class PurchaseController
             });
         }
 
-        if ($request->has('supplier_id')) {
-            $query->where('supplier_id', $request->query('supplier_id'));
+        // A till names a party by the id it stores locally, so the filter resolves like the other
+        // doors. A supplier this store has no row for has no bills here — never the whole book.
+        if ($supplierKey = trim((string) $request->query('supplier_id', ''))) {
+            $supplierId = $this->resolveStoreSupplierKey($storeId, $supplierKey);
+            if ($supplierId === null) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->where('supplier_id', $supplierId);
+            }
         }
 
         if ($request->has('status') && strtolower($request->query('status')) !== 'all') {
@@ -474,10 +482,146 @@ class PurchaseController
         return $resolved;
     }
 
-    public function show(string $id): JsonResponse
+    /**
+     * ONL-001 — one inward bill, as the store filed it: its lines and its charge rows. The till
+     * names it by the key it posted, the panel by the numeric row, and either only reaches this
+     * store's book — the read used to be unscoped, so a counter could open another branch's bill.
+     */
+    public function show(Request $request, string $id): JsonResponse
     {
-        $purchase = Purchase::with(['items', 'charges.allocations'])->findOrFail($id);
-        return response()->json(['data' => $purchase]);
+        $storeId = (int) RequestTenant::requireStoreId($request);
+        $purchase = $this->findTillPurchase($storeId, $id);
+
+        if ($purchase === null) {
+            return response()->json([
+                'success' => false,
+                'error' => 'PURCHASE_NOT_FOUND',
+                'message' => "This store has no inward bill \"{$id}\".",
+            ], 404);
+        }
+
+        return response()->json(['data' => $purchase->load(['items', 'charges.allocations'])]);
+    }
+
+    /**
+     * T3.4 — the price this store last paid for a product, read off its own inward book. The entry
+     * screen hints a rate, MRP and pack ratio from it, and the answer must be the store's newest
+     * bill rather than whichever bills this machine happened to type. A return and an order are not
+     * prices the store paid; a cancelled bill is not one either.
+     */
+    public function lastInward(Request $request): JsonResponse
+    {
+        $storeId = (int) RequestTenant::requireStoreId($request);
+
+        $none = response()->json(['success' => true, 'last' => null]);
+
+        $productId = $this->resolveStoreProductId($storeId, (string) $request->query('product_id', ''));
+        if ($productId === null) {
+            return $none;
+        }
+
+        $supplierId = null;
+        if (trim((string) $request->query('supplier_id', '')) !== '') {
+            $supplierId = $this->resolveStoreSupplierKey($storeId, trim((string) $request->query('supplier_id')));
+            if ($supplierId === null) {
+                return $none;
+            }
+        }
+
+        $excluded = array_merge(ReportSql::PURCHASE_RETURN_KEYS, ReportSql::PURCHASE_ORDER_KEYS);
+
+        $query = DB::table('purchase_items as pi')
+            ->join('purchases as p', 'p.id', '=', 'pi.purchase_id')
+            ->where('p.store_id', $storeId)
+            ->where('pi.product_id', $productId)
+            ->where(fn ($q) => $q->where('p.status', '!=', 'cancelled')->orWhereNull('p.status'))
+            ->where(fn ($q) => $q->whereNull('p.module_key')->orWhereNotIn('p.module_key', $excluded))
+            ->whereNotNull('pi.purchase_rate');
+
+        if ($supplierId !== null) {
+            $query->where('p.supplier_id', $supplierId);
+        }
+
+        $row = $query
+            ->orderByDesc('p.invoice_date')
+            ->orderByDesc('p.id')
+            ->orderByDesc('pi.id')
+            ->select([
+                'pi.id as item_id', 'pi.product_id', 'pi.product_name', 'pi.hsn_code', 'pi.batch_no',
+                'pi.expiry_date', 'pi.pack_qty', 'pi.loose_qty', 'pi.units_per_pack', 'pi.purchase_rate',
+                'pi.mrp', 'pi.selling_rate', 'pi.ptr', 'pi.pts', 'pi.ptss', 'pi.discount_type',
+                'pi.discount_percent', 'pi.discount_amount', 'pi.gst_percent', 'pi.effective_unit_cost',
+                'p.id as purchase_id', 'p.external_id', 'p.document_number', 'p.invoice_number',
+                'p.supplier_invoice_no', 'p.invoice_date', 'p.supplier_id', 'p.supplier_name',
+            ])
+            ->first();
+
+        if ($row === null) {
+            return $none;
+        }
+
+        return response()->json([
+            'success' => true,
+            'last' => [
+                'item_id' => (int) $row->item_id,
+                'purchase_id' => (int) $row->purchase_id,
+                'external_id' => $row->external_id,
+                'purchase_number' => $row->document_number ?: $row->invoice_number,
+                'supplier_invoice_no' => $row->supplier_invoice_no ?: $row->invoice_number,
+                'purchase_date' => (string) $row->invoice_date,
+                'supplier_id' => $row->supplier_id === null ? null : (int) $row->supplier_id,
+                'supplier_name' => $row->supplier_name,
+                'product_id' => (int) $row->product_id,
+                'product_name' => $row->product_name,
+                'hsn_code' => $row->hsn_code,
+                'batch_no' => $row->batch_no,
+                'expiry_date' => $row->expiry_date === null ? null : (string) $row->expiry_date,
+                'pack_qty' => (float) $row->pack_qty,
+                'loose_qty' => (float) $row->loose_qty,
+                'units_per_pack' => (int) $row->units_per_pack,
+                'purchase_rate' => round((float) $row->purchase_rate, 2),
+                'mrp' => $row->mrp === null ? null : round((float) $row->mrp, 2),
+                'selling_rate' => $row->selling_rate === null ? null : round((float) $row->selling_rate, 2),
+                'ptr' => $row->ptr === null ? null : round((float) $row->ptr, 2),
+                'pts' => $row->pts === null ? null : round((float) $row->pts, 2),
+                'ptss' => $row->ptss === null ? null : round((float) $row->ptss, 2),
+                'discount_type' => $row->discount_type,
+                'discount_percent' => round((float) $row->discount_percent, 2),
+                'discount_amount' => round((float) $row->discount_amount, 2),
+                'gst_percent' => round((float) $row->gst_percent, 2),
+                'effective_unit_cost' => $row->effective_unit_cost === null
+                    ? null
+                    : round((float) $row->effective_unit_cost, 2),
+            ],
+        ]);
+    }
+
+    /** The product on this store's shelf, by row id or by the key the till's directory holds. */
+    private function resolveStoreProductId(int $storeId, string $key): ?int
+    {
+        if ($key === '') {
+            return null;
+        }
+
+        if (is_numeric($key)) {
+            return Product::where('store_id', $storeId)->whereKey((int) $key)->value('id') === null
+                ? null
+                : (int) $key;
+        }
+
+        return Product::where('store_id', $storeId)->where('external_id', $key)->value('id');
+    }
+
+    /** The supplier on this store's book, by row id or by the key the till's directory holds. */
+    private function resolveStoreSupplierKey(int $storeId, string $key): ?int
+    {
+        if (is_numeric($key)) {
+            return Party::where('store_id', $storeId)->whereKey((int) $key)->value('id') === null
+                ? null
+                : (int) $key;
+        }
+
+        return Party::where('store_id', $storeId)->where('external_id', $key)->value('id');
     }
 
     /**

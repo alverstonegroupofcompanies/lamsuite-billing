@@ -33,7 +33,7 @@ const doc = (overrides: Partial<PurchaseDocumentInput> = {}): PurchaseDocumentIn
   ...overrides,
 });
 
-function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
+function purchaseRecord(body: any, overrides: Record<string, unknown> = {}) {
   const items = (body.lines ?? []).map((line: any, idx: number) => ({
     id: 900 + idx,
     product_id: line.product_id,
@@ -49,35 +49,36 @@ function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
   }));
 
   return {
+    id: 601,
+    external_id: body.external_id,
+    document_number: "PUR/2026-27/0001",
+    invoice_number: body.invoice_number,
+    supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
+    supplier_name: body.supplier_name,
+    supplier_id: 44,
+    invoice_date: body.invoice_date,
+    subtotal: 10000,
+    bill_discount: 0,
+    freight_charges: 0,
+    tax_total: 1200,
+    cgst_total: 600,
+    sgst_total: 600,
+    igst_total: 0,
+    cess_total: 0,
+    round_off: 0,
+    grand_total: 11200,
+    paid_amount: 0,
+    status: "received",
+    items,
+    ...overrides,
+  };
+}
+
+function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
+  return {
     ok: true,
     status: 201,
-    json: async () => ({
-      success: true,
-      purchase: {
-        id: 601,
-        external_id: body.external_id,
-        document_number: "PUR/2026-27/0001",
-        invoice_number: body.invoice_number,
-        supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
-        supplier_name: body.supplier_name,
-        supplier_id: 44,
-        invoice_date: body.invoice_date,
-        subtotal: 10000,
-        bill_discount: 0,
-        freight_charges: 0,
-        tax_total: 1200,
-        cgst_total: 600,
-        sgst_total: 600,
-        igst_total: 0,
-        cess_total: 0,
-        round_off: 0,
-        grand_total: 11200,
-        paid_amount: 0,
-        status: "received",
-        items,
-        ...overrides,
-      },
-    }),
+    json: async () => ({ success: true, purchase: purchaseRecord(body, overrides) }),
   } as any;
 }
 
@@ -86,8 +87,18 @@ let server: ReturnType<typeof vi.fn>;
 function stubServer(overrides: Record<string, unknown> = {}) {
   server = vi.fn(async (input: any, init: any) => {
     const url = String(input);
+    const isRead = !init?.method || init.method === "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (url.includes("?") || !init?.method || init.method === "GET") {
+    // One bill, opened by the key the till filed it under: the screen reads what the server filed.
+    const one = url.match(/\/api\/purchases\/([^/?]+)/);
+    if (one && isRead) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: purchaseRecord({ external_id: decodeURIComponent(one[1]) }, overrides) }),
+      } as any;
+    }
+    if (url.includes("?") || isRead) {
       return { ok: true, status: 200, json: async () => ({ data: [] }) } as any;
     }
     return purchaseReply(body, overrides);
@@ -237,11 +248,11 @@ describe("Purchase bill charges sent to the server (PUR-010..PUR-017, ONL-001, S
     expect(await sqliteStorage.findAll("expenses")).toHaveLength(0);
     expect(await sqliteStorage.findAll("product_batches")).toHaveLength(0);
     expect(await sqliteStorage.findAll("stock_transactions")).toHaveLength(0);
-    // The one row the till keeps is the mirror of the server's answer.
-    expect(await sqliteStorage.findAll("purchase_documents")).toHaveLength(1);
+    // The till keeps no book of its own: the register, the drawer and the print re-read the server.
+    expect(await sqliteStorage.findAll("purchase_documents")).toHaveLength(0);
   });
 
-  it("mirrors the number and totals the server filed, not the screen's preview", async () => {
+  it("shows the number and totals the server filed, not the screen's preview", async () => {
     stubServer({
       subtotal: 10000,
       tax_total: 1254,
@@ -257,12 +268,15 @@ describe("Purchase bill charges sent to the server (PUR-010..PUR-017, ONL-001, S
     );
 
     expect(res.purchaseNumber).toBe("PUR/2026-27/0001");
-    const header = await sqliteStorage.findById<any>("purchase_documents", res.purchaseId);
-    expect(header.grand_total).toBe(11554);
-    expect(header.tax_total).toBe(1254);
-    expect(header.purchase_number).toBe("PUR/2026-27/0001");
-    expect(header.server_id).toBe("601");
-    expect(header.sync_state).toBe("synced");
+
+    // What the screen shows afterwards is a fresh read of the store's row, so the figures are the
+    // server's — the charge split it chose included, not what this till priced on the way out.
+    const opened = await purchaseService.getPurchaseBillById(res.purchaseId);
+    expect(opened?.document.purchase_number).toBe("PUR/2026-27/0001");
+    expect(opened?.document.grand_total).toBe(11554);
+    expect(opened?.document.tax_total).toBe(1254);
+    expect(opened?.document.sync_state).toBe("synced");
+    expect(await sqliteStorage.findById("purchase_documents", res.purchaseId)).toBeNull();
   });
 
   it("refuses a head this store does not have before anything is sent", async () => {
@@ -302,22 +316,24 @@ describe("Purchase bill charges sent to the server (PUR-010..PUR-017, ONL-001, S
     );
 
     stubServer({ grand_total: 11254, tax_total: 1204, cgst_total: 602, sgst_total: 602 });
-    await purchaseService.updatePurchaseBill(
+    const revised = await purchaseService.updatePurchaseBill(
       created.purchaseId,
       doc({ charges: [{ external_id: "chg-INSURANCE-50", head_code: "INSURANCE", amount: 50, gst_percent: 18 }] }),
       "charge corrected"
     );
 
-    const call = server.mock.calls[0] as any[];
-    expect(String(call[0])).toContain(`/api/purchases/${encodeURIComponent(created.purchaseId)}`);
-    expect(call[1].method).toBe("PUT");
-    const sent = sentBody();
+    const putCall = server.mock.calls.find(([, init]: any[]) => init?.method === "PUT") as any[];
+    expect(String(putCall[0])).toContain(`/api/purchases/${encodeURIComponent(created.purchaseId)}`);
+    const sent = JSON.parse(String(putCall[1].body));
     expect(sent.charges).toHaveLength(1);
     expect(sent.charges[0]).toMatchObject({ head_code: "INSURANCE", amount: 50 });
 
-    const header = await sqliteStorage.findById<any>("purchase_documents", created.purchaseId);
-    expect(header.purchase_number).toBe("PUR/2026-27/0001");
-    expect(header.grand_total).toBe(11254);
+    // The store's number did not move, and the totals on screen are the store's answer (ONL-001).
+    expect(revised.purchaseNumber).toBe("PUR/2026-27/0001");
+    const opened = await purchaseService.getPurchaseBillById(created.purchaseId);
+    expect(opened?.document.purchase_number).toBe("PUR/2026-27/0001");
+    expect(opened?.document.grand_total).toBe(11254);
+    expect(await sqliteStorage.findById("purchase_documents", created.purchaseId)).toBeNull();
   });
 
   it("leaves an untouched bill priced exactly as it was before charges existed", () => {

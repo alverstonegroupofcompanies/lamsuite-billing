@@ -89,6 +89,9 @@ export const PurchasesPage: React.FC = () => {
   // Feedback Notification
   const [notification, setNotification] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
+  // A register the store refused to answer, stated until the next read works.
+  const [listError, setListError] = useState<string | null>(null);
+
   useEffect(() => {
     loadAllData();
   }, []);
@@ -137,10 +140,16 @@ export const PurchasesPage: React.FC = () => {
   ]);
 
   const loadAllData = async () => {
-    // A bill entered before this till was paired sits on the server only, so the list reads both
-    // books — `purchase_documents` alone made a migrated store look like it had never bought anything.
-    const docs = await purchaseService.getAllPurchaseDocuments();
-    setPurchasesList(docs);
+    // The inward register is the store's book (ONL-001). A store that will not answer is a failed
+    // read the cashier is told about — never this machine's own copy quietly left on the screen,
+    // which is how two counters used to end up with different bills in front of them.
+    try {
+      setPurchasesList(await purchaseService.getAllPurchaseDocuments());
+      setListError(null);
+    } catch (err) {
+      setPurchasesList([]);
+      setListError(err instanceof Error ? err.message : "The store did not answer");
+    }
 
     const sups = await supplierLedgerService.getAllSuppliers();
     setSuppliers(sups);
@@ -474,6 +483,25 @@ export const PurchasesPage: React.FC = () => {
             </div>
           </div>
 
+          {/* A register the store refused to answer says so, instead of showing an empty book. */}
+          {listError && (
+            <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                <span>
+                  <strong>Could not read the inward register from the store.</strong> {listError}. No bills are
+                  listed until the store answers.
+                </span>
+              </div>
+              <button
+                onClick={() => loadAllData()}
+                className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Table */}
           <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
@@ -498,7 +526,14 @@ export const PurchasesPage: React.FC = () => {
                       <td colSpan={10} className="py-12 text-center text-[var(--color-text-muted)]">
                         <Truck className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
                         <p className="font-semibold text-xs">No purchase bills match the selected filters</p>
-                        <p className="text-[11px] text-[var(--color-text-muted)]">Press "New Inward Bill" to record an invoice</p>
+                        {listError ? (
+                          <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-1">
+                            The store could not be reached, so this register is empty. It is not showing bills from
+                            this machine.
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[var(--color-text-muted)]">Press "New Inward Bill" to record an invoice</p>
+                        )}
                       </td>
                     </tr>
                   ) : (

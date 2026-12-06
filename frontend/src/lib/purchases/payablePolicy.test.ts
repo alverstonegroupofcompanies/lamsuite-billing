@@ -189,31 +189,32 @@ const apartFreight = [
 
 let server: ReturnType<typeof vi.fn>;
 
+function purchaseRecord(body: any, overrides: Record<string, unknown> = {}) {
+  return {
+    id: 701,
+    external_id: body.external_id,
+    document_number: "PUR/2026-27/0010",
+    invoice_number: body.invoice_number,
+    supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
+    supplier_name: body.supplier_name,
+    invoice_date: body.invoice_date,
+    subtotal: 10000,
+    tax_total: 1200,
+    cgst_total: 600,
+    sgst_total: 600,
+    igst_total: 0,
+    grand_total: 11200,
+    status: "received",
+    items: (body.lines ?? []).map((line: any, idx: number) => ({ id: 910 + idx, ...line })),
+    ...overrides,
+  };
+}
+
 function purchaseReply(body: any, overrides: Record<string, unknown> = {}) {
   return {
     ok: true,
     status: 201,
-    json: async () => ({
-      success: true,
-      purchase: {
-        id: 701,
-        external_id: body.external_id,
-        document_number: "PUR/2026-27/0010",
-        invoice_number: body.invoice_number,
-        supplier_invoice_no: body.supplier_invoice_no ?? body.invoice_number,
-        supplier_name: body.supplier_name,
-        invoice_date: body.invoice_date,
-        subtotal: 10000,
-        tax_total: 1200,
-        cgst_total: 600,
-        sgst_total: 600,
-        igst_total: 0,
-        grand_total: 11200,
-        status: "received",
-        items: (body.lines ?? []).map((line: any, idx: number) => ({ id: 910 + idx, ...line })),
-        ...overrides,
-      },
-    }),
+    json: async () => ({ success: true, purchase: purchaseRecord(body, overrides) }),
   } as any;
 }
 
@@ -255,6 +256,18 @@ function stubServer(billTotals: Record<string, unknown> = {}, noteTotals: Record
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (url.includes("/api/returns/purchase")) return returnReply(body, noteTotals);
+    // One bill, opened by the key the till filed it under, answered with the totals this store's
+    // policy produced (ONL-001 — the screen reads the store, it keeps no copy).
+    const one = url.match(/\/api\/purchases\/([^/?]+)/);
+    if (one && (!init?.method || init.method === "GET")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: purchaseRecord({ external_id: decodeURIComponent(one[1]), lines: [] }, billTotals),
+        }),
+      } as any;
+    }
     return purchaseReply(body, billTotals);
   });
   vi.stubGlobal("fetch", withMasters(server));
@@ -305,7 +318,7 @@ describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-00
     expect(Object.keys(charge)).not.toContain("in_payable");
   });
 
-  it("mirrors the payable the server answered under either policy", async () => {
+  it("shows the payable the store answered, under either policy", async () => {
     stubServer({ grand_total: 11200, tax_total: 1200 });
 
     const off = await purchaseService.recordInwardPurchaseBill({
@@ -317,6 +330,7 @@ describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-00
       charges: apartFreight,
     });
     const offCharges = sentBody(0).charges;
+    const offRead = await purchaseService.getPurchaseBillById(off.purchaseId);
 
     stubServer({ grand_total: 11436, tax_total: 1236, cgst_total: 618, sgst_total: 618 });
 
@@ -328,16 +342,18 @@ describe("CR-C-11 posting through the server (PUR-011, PUR-013, PUR-016, SYNC-00
       lines: [goodsLine],
       charges: apartFreight,
     });
+    const onWire = sentBody(0).charges;
+    const onRead = await purchaseService.getPurchaseBillById(on.purchaseId);
 
-    // The wire is identical; only the server's answer decides where the freight sits.
-    expect(sentBody(0).charges).toEqual(offCharges);
-
-    const offHeader = await sqliteStorage.findById<any>("purchase_documents", off.purchaseId);
-    const onHeader = await sqliteStorage.findById<any>("purchase_documents", on.purchaseId);
-    expect(offHeader.grand_total).toBe(11200);
-    expect(onHeader.grand_total).toBe(11436);
-    expect(onHeader.tax_total).toBe(1236);
-    expect(onHeader.cgst_total).toBe(618);
+    // The wire is identical; only the store's answer decides where the freight sits, because the
+    // figures on the bill are read back from the store instead of being mirrored here.
+    expect(onWire).toEqual(offCharges);
+    expect(offRead?.document.grand_total).toBe(11200);
+    expect(onRead?.document.grand_total).toBe(11436);
+    expect(onRead?.document.tax_total).toBe(1236);
+    expect(onRead?.document.cgst_total).toBe(618);
+    expect(await sqliteStorage.findById("purchase_documents", off.purchaseId)).toBeNull();
+    expect(await sqliteStorage.findById("purchase_documents", on.purchaseId)).toBeNull();
   });
 });
 
