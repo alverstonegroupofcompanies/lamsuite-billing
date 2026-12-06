@@ -1,5 +1,4 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../reports/reportEngine";
+import { readTaxReconciliation } from "../data/serverReports";
 
 const GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -87,225 +86,41 @@ export interface TaxReconciliationReport {
   anomalies: TaxAnomaly[];
 }
 
-const STATUTORY_GST_RATES = new Set([0, 0.25, 3, 5, 12, 18, 28]);
-
 export class TaxReconciliationService {
   /**
-   * Run comprehensive statutory GST reconciliation across all invoices & items in a date range.
+   * Run the statutory GST audit over the store's invoices in a date range. The store
+   * runs it over its own rows, so a bill from any counter is audited and an unreachable
+   * store is a failed read rather than a clean book.
    */
   async runAudit(startDate: string, endDate: string, storeStateCode = "32"): Promise<TaxReconciliationReport> {
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-
-    const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
-    for (const item of allItems) {
-      if (!itemsByInvoice.has(item.invoice_id)) {
-        itemsByInvoice.set(item.invoice_id, []);
-      }
-      itemsByInvoice.get(item.invoice_id)!.push(item);
-    }
-
-    const inRange = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= startDate &&
-        inv.invoice_date <= endDate
-    );
-
-    const anomalies: TaxAnomaly[] = [];
-
-    let sumTaxable = 0;
-    let sumCgst = 0;
-    let sumSgst = 0;
-    let sumIgst = 0;
-    let sumCess = 0;
-    let sumTax = 0;
-    let sumRoundOff = 0;
-    let sumGrand = 0;
-
-    let cleanCount = 0;
-
-    for (const inv of inRange) {
-      const items = itemsByInvoice.get(inv.id) || [];
-      const isReturn = inv.module_key === "sales_return" || inv.module_key === "credit_note";
-      const sign = isReturn ? -1 : 1;
-
-      const invGrand = Number(inv.grand_total) || 0;
-      const invTax = Number(inv.tax_total) || 0;
-      const invTaxable = Number(inv.taxable_subtotal ?? inv.subtotal) || 0;
-      const invRoundOff = Number(inv.round_off) || 0;
-      const invCgst = Number(inv.cgst_total ?? 0);
-      const invSgst = Number(inv.sgst_total ?? 0);
-      const invIgst = Number(inv.igst_total ?? 0);
-      const invCess = Number(inv.cess_total ?? 0);
-
-      sumTaxable += invTaxable * sign;
-      sumCgst += invCgst * sign;
-      sumSgst += invSgst * sign;
-      sumIgst += invIgst * sign;
-      sumCess += invCess * sign;
-      sumTax += invTax * sign;
-      sumRoundOff += invRoundOff * sign;
-      sumGrand += invGrand * sign;
-
-      let hasAnomaly = false;
-
-      // 1. Line Sum vs Document Header Tie-out
-      if (items.length > 0) {
-        let lineSumTotal = 0;
-        let lineSumTaxable = 0;
-        let lineSumTax = 0;
-
-        for (const item of items) {
-          const lTot = Number(item.total_amount) || 0;
-          const lTaxable = Number(item.taxable_amount ?? (lTot - (Number(item.cgst_amount) || 0) - (Number(item.sgst_amount) || 0) - (Number(item.igst_amount) || 0)));
-          const lTax = (Number(item.cgst_amount) || 0) + (Number(item.sgst_amount) || 0) + (Number(item.igst_amount) || 0) + (Number((item as any).cess_amount) || 0);
-
-          lineSumTotal += lTot;
-          lineSumTaxable += lTaxable;
-          lineSumTax += lTax;
-
-          // HSN check
-          const hsn = (item.hsn_code || "").trim();
-          if (!hsn || hsn.length < 4) {
-            hasAnomaly = true;
-            anomalies.push({
-              invoice_id: inv.id,
-              invoice_number: inv.invoice_number,
-              invoice_date: inv.invoice_date,
-              anomaly_type: "MISSING_HSN",
-              severity: "warning",
-              description: `Item '${item.product_name}' has missing or incomplete HSN/SAC code ('${hsn}')`,
-              expected: "Valid 4, 6 or 8-digit HSN/SAC code",
-              actual: hsn || "EMPTY",
-            });
-          }
-
-          // GST Rate check
-          const rate = Number(item.gst_percent);
-          if (!STATUTORY_GST_RATES.has(rate)) {
-            hasAnomaly = true;
-            anomalies.push({
-              invoice_id: inv.id,
-              invoice_number: inv.invoice_number,
-              invoice_date: inv.invoice_date,
-              anomaly_type: "INVALID_GST_RATE",
-              severity: "error",
-              description: `Item '${item.product_name}' has non-statutory GST rate (${rate}%)`,
-              expected: "0%, 0.25%, 3%, 5%, 12%, 18%, or 28%",
-              actual: `${rate}%`,
-            });
-          }
-        }
-
-        lineSumTotal = Math.round(lineSumTotal * 100) / 100;
-        const expectedGrandWithRound = Math.round((lineSumTotal + invRoundOff) * 100) / 100;
-
-        if (Math.abs(expectedGrandWithRound - invGrand) > 0.05) {
-          hasAnomaly = true;
-          anomalies.push({
-            invoice_id: inv.id,
-            invoice_number: inv.invoice_number,
-            invoice_date: inv.invoice_date,
-            anomaly_type: "TOTAL_MISMATCH",
-            severity: "error",
-            description: `Sum of line totals (₹${lineSumTotal}) + round-off (₹${invRoundOff}) differs from invoice grand total (₹${invGrand})`,
-            expected: expectedGrandWithRound,
-            actual: invGrand,
-          });
-        }
-      }
-
-      // 2. Place of Supply vs Tax Heads
-      const posState = inv.place_of_supply ? inv.place_of_supply.slice(0, 2) : storeStateCode;
-      const isInterState = posState !== storeStateCode;
-
-      if (isInterState) {
-        if (invCgst > 0 || invSgst > 0) {
-          hasAnomaly = true;
-          anomalies.push({
-            invoice_id: inv.id,
-            invoice_number: inv.invoice_number,
-            invoice_date: inv.invoice_date,
-            anomaly_type: "PLACE_OF_SUPPLY_MISMATCH",
-            severity: "error",
-            description: `Inter-state supply to State ${posState} contains Central/State GST instead of IGST`,
-            expected: `IGST only (State ${posState})`,
-            actual: `CGST: ₹${invCgst}, SGST: ₹${invSgst}`,
-          });
-        }
-      } else {
-        if (invIgst > 0) {
-          hasAnomaly = true;
-          anomalies.push({
-            invoice_id: inv.id,
-            invoice_number: inv.invoice_number,
-            invoice_date: inv.invoice_date,
-            anomaly_type: "PLACE_OF_SUPPLY_MISMATCH",
-            severity: "error",
-            description: `Intra-state supply within State ${storeStateCode} contains IGST instead of CGST+SGST`,
-            expected: `CGST + SGST (State ${storeStateCode})`,
-            actual: `IGST: ₹${invIgst}`,
-          });
-        }
-      }
-
-      // 3. Customer GSTIN Checksum & State Validation
-      if (inv.customer_gstin && inv.customer_gstin.trim().length > 0) {
-        const gstinVal = validateGstinChecksum(inv.customer_gstin);
-        if (!gstinVal.valid) {
-          hasAnomaly = true;
-          anomalies.push({
-            invoice_id: inv.id,
-            invoice_number: inv.invoice_number,
-            invoice_date: inv.invoice_date,
-            anomaly_type: "INVALID_GSTIN",
-            severity: "error",
-            description: `Customer GSTIN '${inv.customer_gstin}' is invalid: ${gstinVal.reason}`,
-            expected: "Valid 15-character GSTIN with Luhn-mod-36 checksum",
-            actual: inv.customer_gstin,
-          });
-        } else {
-          // Check state code matching
-          const gstinState = inv.customer_gstin.trim().slice(0, 2);
-          if (inv.place_of_supply && inv.place_of_supply.slice(0, 2) !== gstinState) {
-            hasAnomaly = true;
-            anomalies.push({
-              invoice_id: inv.id,
-              invoice_number: inv.invoice_number,
-              invoice_date: inv.invoice_date,
-              anomaly_type: "STATE_CODE_MISMATCH",
-              severity: "warning",
-              description: `GSTIN state code (${gstinState}) does not match invoice Place of Supply (${inv.place_of_supply})`,
-              expected: `Place of Supply matching State ${gstinState}`,
-              actual: inv.place_of_supply,
-            });
-          }
-        }
-      }
-
-      if (!hasAnomaly) {
-        cleanCount++;
-      }
-    }
+    const answer = await readTaxReconciliation({ startDate, endDate }, storeStateCode);
 
     return {
-      generated_at: new Date().toISOString(),
-      period: { startDate, endDate },
-      total_invoices_audited: inRange.length,
-      clean_invoices_count: cleanCount,
-      anomalies_count: anomalies.length,
+      generated_at: answer.generatedAt,
+      period: { startDate: answer.startDate, endDate: answer.endDate },
+      total_invoices_audited: answer.totalInvoicesAudited,
+      clean_invoices_count: answer.cleanInvoicesCount,
+      anomalies_count: answer.anomaliesCount,
       financial_summary: {
-        total_taxable: Math.round(sumTaxable * 100) / 100,
-        total_cgst: Math.round(sumCgst * 100) / 100,
-        total_sgst: Math.round(sumSgst * 100) / 100,
-        total_igst: Math.round(sumIgst * 100) / 100,
-        total_cess: Math.round(sumCess * 100) / 100,
-        total_tax: Math.round(sumTax * 100) / 100,
-        total_round_off: Math.round(sumRoundOff * 100) / 100,
-        total_grand: Math.round(sumGrand * 100) / 100,
+        total_taxable: answer.financialSummary.totalTaxable,
+        total_cgst: answer.financialSummary.totalCgst,
+        total_sgst: answer.financialSummary.totalSgst,
+        total_igst: answer.financialSummary.totalIgst,
+        total_cess: answer.financialSummary.totalCess,
+        total_tax: answer.financialSummary.totalTax,
+        total_round_off: answer.financialSummary.totalRoundOff,
+        total_grand: answer.financialSummary.totalGrand,
       },
-      anomalies,
+      anomalies: answer.anomalies.map((row) => ({
+        invoice_id: row.invoiceId,
+        invoice_number: row.invoiceNumber,
+        invoice_date: row.invoiceDate,
+        anomaly_type: row.anomalyType as TaxAnomaly["anomaly_type"],
+        severity: row.severity,
+        description: row.description,
+        expected: row.expected,
+        actual: row.actual,
+      })),
     };
   }
 }

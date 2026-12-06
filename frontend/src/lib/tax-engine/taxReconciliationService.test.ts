@@ -1,122 +1,146 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sqliteStorage } from "../db/sqliteStorage";
 import { taxReconciliationService, validateGstinChecksum } from "./taxReconciliationService";
 
+/**
+ * T3.6 / ONL-001 — the statutory audit is the store's, run over the store's own invoices.
+ *
+ * The till used to audit its copies of `invoices`/`invoice_items`, so a bill rung up at
+ * another counter was never audited and a store it could not reach still reported a
+ * clean book. The door names the window and the store's state; the store answers.
+ */
+
+const WINDOW = { start: "2026-10-01", end: "2026-10-31" };
+
+function serverReport(overrides: Record<string, any> = {}) {
+  return {
+    generated_at: "2026-11-01T09:00:00+05:30",
+    period: { start_date: WINDOW.start, end_date: WINDOW.end },
+    total_invoices_audited: 2,
+    clean_invoices_count: 1,
+    anomalies_count: 2,
+    financial_summary: {
+      total_taxable: 1100,
+      total_cgst: 99,
+      total_sgst: 99,
+      total_igst: 0,
+      total_cess: 0,
+      total_tax: 198,
+      total_round_off: 0,
+      total_grand: 1298,
+    },
+    anomalies: [
+      {
+        invoice_id: "41",
+        invoice_number: "INV-ERR-001",
+        invoice_date: "2026-10-15",
+        anomaly_type: "MISSING_HSN",
+        severity: "warning",
+        description: "Item 'Test Tablet' has missing or incomplete HSN/SAC code ('')",
+      },
+      {
+        invoice_id: "41",
+        invoice_number: "INV-ERR-001",
+        invoice_date: "2026-10-15",
+        anomaly_type: "TOTAL_MISMATCH",
+        severity: "error",
+        description: "Sum of lines (₹118) + round-off (₹0) differs from grand total (₹150)",
+        expected: 118,
+        actual: 150,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function stubStore(options: { body?: Record<string, any>; status?: number; message?: string } = {}) {
+  const calls: Array<{ path: string; query: Record<string, string> }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: any) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(url, "http://localhost");
+      calls.push({ path: parsed.pathname, query: Object.fromEntries(parsed.searchParams.entries()) });
+      const status = options.status ?? 200;
+      return {
+        ok: status < 400,
+        status,
+        json: async () => (status >= 400 ? { message: options.message ?? "Refused." } : (options.body ?? serverReport())),
+      };
+    })
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe("TaxReconciliationService & Statutory GST Diagnostics", () => {
   it("correctly validates Indian GSTIN Luhn Mod-36 checksums", () => {
-    // Valid standard GSTINs (with authentic Mod-36 checksums)
     expect(validateGstinChecksum("27AAPFU0939F1ZV").valid).toBe(true);
     expect(validateGstinChecksum("32AABCA1234F1ZI").valid).toBe(true);
 
-    // Invalid length
     expect(validateGstinChecksum("32AABCA1234F1Z").valid).toBe(false);
 
-    // Invalid checksum character (altered last digit)
     const tampered = "32AABCA1234F1Z9";
     const res = validateGstinChecksum(tampered);
     expect(res.valid).toBe(false);
     expect(res.reason).toContain("Checksum digit mismatch");
   });
 
-  it("identifies total mismatches, invalid tax heads, and missing HSN", async () => {
-    await sqliteStorage.clearTable("invoices");
-    await sqliteStorage.clearTable("invoice_items");
+  it("asks the store to audit the window and renders its findings", async () => {
+    const find = vi.spyOn(sqliteStorage, "findAll").mockResolvedValue([]);
+    const calls = stubStore();
 
-    // Seed an invoice with multiple anomalies:
-    // 1. Missing HSN on item
-    // 2. Intra-state invoice charging IGST instead of CGST/SGST
-    // 3. Line totals don't sum to grand_total
-    await sqliteStorage.insertRecord("invoices", "inv_bad_01", {
-      id: "inv_bad_01",
-      module_key: "invoice",
-      invoice_number: "INV-ERR-001",
-      invoice_date: "2026-10-15",
-      customer_name: "Walk-in",
-      customer_gstin: "",
-      place_of_supply: "32-Kerala",
-      subtotal: 100,
-      cgst_total: 0,
-      sgst_total: 0,
-      igst_total: 18, // ANOMALY: IGST on intra-state supply!
-      tax_total: 18,
-      round_off: 0,
-      grand_total: 150, // ANOMALY: lines = 118, grand = 150!
-      status: "issued",
-      created_at: Date.now(),
+    const report = await taxReconciliationService.runAudit(WINDOW.start, WINDOW.end, "32");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe("/api/reports/tax-reconciliation");
+    expect(calls[0].query).toMatchObject({
+      start_date: WINDOW.start,
+      end_date: WINDOW.end,
+      store_state_code: "32",
     });
 
-    await sqliteStorage.insertRecord("invoice_items", "item_bad_01", {
-      id: "item_bad_01",
-      invoice_id: "inv_bad_01",
-      product_id: "prod_01",
-      product_name: "Test Tablet",
-      hsn_code: "", // ANOMALY: Missing HSN!
-      qty: 1,
-      unit_price: 100,
-      gst_percent: 18,
-      cgst_amount: 0,
-      sgst_amount: 0,
-      igst_amount: 18,
-      total_amount: 118,
-    });
-
-    const report = await taxReconciliationService.runAudit("2026-10-01", "2026-10-31", "32");
-
-    expect(report.total_invoices_audited).toBe(1);
-    expect(report.clean_invoices_count).toBe(0);
-    expect(report.anomalies_count).toBeGreaterThanOrEqual(3);
-
+    expect(report.total_invoices_audited).toBe(2);
+    expect(report.clean_invoices_count).toBe(1);
+    expect(report.anomalies_count).toBe(2);
+    expect(report.period).toEqual({ startDate: WINDOW.start, endDate: WINDOW.end });
+    expect(report.financial_summary.total_tax).toBe(198);
     const types = report.anomalies.map((a) => a.anomaly_type);
     expect(types).toContain("MISSING_HSN");
-    expect(types).toContain("PLACE_OF_SUPPLY_MISMATCH");
     expect(types).toContain("TOTAL_MISMATCH");
+    expect(report.anomalies[1]).toMatchObject({ expected: 118, actual: 150, severity: "error" });
+
+    // The audit is over the store's book, never this machine's copies of it.
+    expect(find).not.toHaveBeenCalledWith("invoices");
+    expect(find).not.toHaveBeenCalledWith("invoice_items");
   });
 
-  it("reports zero anomalies on fully clean and reconciled transactions", async () => {
-    await sqliteStorage.clearTable("invoices");
-    await sqliteStorage.clearTable("invoice_items");
-
-    // Seed a clean compliant B2B intra-state transaction
-    await sqliteStorage.insertRecord("invoices", "inv_clean_01", {
-      id: "inv_clean_01",
-      module_key: "invoice",
-      invoice_number: "INV-CLN-001",
-      invoice_date: "2026-10-15",
-      customer_name: "Apollo Pharmacy",
-      customer_gstin: "32AABCA1234F1ZI",
-      place_of_supply: "32-Kerala",
-      subtotal: 100,
-      taxable_subtotal: 100,
-      cgst_total: 6,
-      sgst_total: 6,
-      igst_total: 0,
-      tax_total: 12,
-      round_off: 0,
-      grand_total: 112,
-      status: "issued",
-      created_at: Date.now(),
+  it("shows a clean store as clean", async () => {
+    stubStore({
+      body: serverReport({
+        total_invoices_audited: 1,
+        clean_invoices_count: 1,
+        anomalies_count: 0,
+        anomalies: [],
+      }),
     });
 
-    await sqliteStorage.insertRecord("invoice_items", "item_clean_01", {
-      id: "item_clean_01",
-      invoice_id: "inv_clean_01",
-      product_id: "prod_01",
-      product_name: "Paracetamol 650",
-      hsn_code: "30049099",
-      qty: 1,
-      unit_price: 100,
-      gst_percent: 12,
-      taxable_amount: 100,
-      cgst_amount: 6,
-      sgst_amount: 6,
-      igst_amount: 0,
-      total_amount: 112,
-    });
+    const report = await taxReconciliationService.runAudit(WINDOW.start, WINDOW.end, "32");
 
-    const report = await taxReconciliationService.runAudit("2026-10-01", "2026-10-31", "32");
-    expect(report.total_invoices_audited).toBe(1);
-    expect(report.clean_invoices_count).toBe(1);
     expect(report.anomalies_count).toBe(0);
     expect(report.anomalies).toHaveLength(0);
+    expect(report.clean_invoices_count).toBe(1);
+  });
+
+  it("fails the audit when the store will not answer instead of claiming a clean book", async () => {
+    stubStore({ status: 503, message: "The audit desk is closed." });
+
+    await expect(taxReconciliationService.runAudit(WINDOW.start, WINDOW.end, "32")).rejects.toThrow(
+      /audit desk is closed/i
+    );
   });
 });
