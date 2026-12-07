@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../../config/env";
+import { APP_VERSION } from "../../config/version";
 import { storeDeviceService } from "./storeDeviceService";
 
 /**
@@ -37,6 +38,20 @@ const SERVER_VERDICT_CODES = new Set([
   "counter_pin_required",
   "counter_unclaimed",
 ]);
+
+/**
+ * The unlock door sits behind the workstation's own credential (`device.auth`)
+ * and the build floor (`app.version`). A refusal from either was reached and
+ * answered: it says nothing about the PIN, but it is not "cannot be reached"
+ * either, and telling a cashier to reconnect sends them after the wrong fault.
+ * The lock stays closed and the message names what actually refused.
+ */
+const NO_CREDENTIAL_MESSAGE =
+  "This workstation has no store credential to check the unlock PIN with. Log out and activate this counter again with a code from the store owner.";
+const CREDENTIAL_REFUSED_MESSAGE =
+  "The store server refused this workstation's credential, so it could not check the unlock PIN. Log out and activate this counter again with a code from the store owner.";
+const UPDATE_REQUIRED_MESSAGE =
+  "This desktop build is older than the store accepts, so it cannot check the unlock PIN. Install the update to continue.";
 
 export interface CounterContextPayload {
   counter?: { id?: number | string | null; counter_code?: string | null; counter_name?: string | null } | null;
@@ -285,10 +300,20 @@ export class CounterLockingService {
 
   private async unlockOnline(pin: string): Promise<CounterUnlockResult | null> {
     try {
+      const auth = await storeDeviceService.getDeviceAuthHeaders();
+      // The server would only answer 401 to a request without the device
+      // token; say so here instead of sending a PIN that cannot be checked.
+      if (!auth["X-Device-Token"]) {
+        return { success: false, code: "unlock_no_device_credential", error: NO_CREDENTIAL_MESSAGE };
+      }
+
       const headers = {
         "Content-Type": "application/json",
         Accept: "application/json",
-        ...(await storeDeviceService.getDeviceAuthHeaders()),
+        // The door is behind `app.version`; a build that does not state itself
+        // counts as below the floor once the store requires the header.
+        "X-App-Version": APP_VERSION,
+        ...auth,
       };
       const res = await fetch(`${API_BASE_URL}/api/counter/unlock`, {
         method: "POST",
@@ -303,6 +328,24 @@ export class CounterLockingService {
       }
 
       const code = String(body?.code ?? body?.error ?? "");
+
+      if ((res.status === 401 || res.status === 403) && code === "DEVICE_AUTH_FAILED") {
+        const reason = typeof body?.message === "string" && body.message ? ` Server: ${body.message}` : "";
+        return {
+          success: false,
+          code: "unlock_device_credential_refused",
+          error: `${CREDENTIAL_REFUSED_MESSAGE}${reason}`,
+        };
+      }
+
+      if (res.status === 426 && code === "APP_VERSION_TOO_OLD") {
+        return {
+          success: false,
+          code,
+          error: typeof body?.message === "string" && body.message ? body.message : UPDATE_REQUIRED_MESSAGE,
+        };
+      }
+
       if (!SERVER_VERDICT_CODES.has(code)) {
         // Reached a server that judged nothing — an error page, a 404 from a
         // build without this route, a gateway. Nothing was said about the PIN,

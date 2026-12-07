@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.2.1 — 2026-12-07
+
+### A refused credential stops telling the cashier the server is unreachable
+
+The lock screen had one message for every unlock that failed to open it, so a workstation whose
+device token was missing or refused landed in the "the store server cannot be reached" branch —
+pointing staff at the network while the network was fine and the request had in fact been answered,
+with a 401 `DEVICE_AUTH_FAILED`, before the PIN was ever compared. Staff sign-in kept working the
+whole time because `/api/staff/login` does not sit behind the device credential, which made the
+fault read as a counter problem rather than a workstation one. The unlock door now separates the
+four answers it can receive: no credential on this machine (the PIN is not sent at all), a credential
+the store refused, a build below the store's version floor, and a server that genuinely never
+answered — only that last one may say unreachable. The request also states `X-App-Version`, so a till
+that has to be updated is told to update instead of to reconnect. A new suite pins each message and
+the headers sent, including the regression. Frontend (29 tests: the lock screen, the new suite, the
+three online-only gates) passes with `tsc` clean and `vite build` green; backend, admin panel and
+mcp-server are untouched.
+
 ## 3.2.0 — 2026-12-07
 
 ### A locked counter can now be walked away from
