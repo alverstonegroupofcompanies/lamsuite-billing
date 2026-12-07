@@ -316,7 +316,7 @@ export class StoreRegistryService {
     await invokeCommand("secure_store_set", {
       key: `store:${profile.store_id}:device_token`,
       value: tokens.deviceToken,
-    }).catch(() => {});
+    });
     await invokeCommand("secure_store_set", {
       key: `store:${profile.store_id}:refresh_token`,
       value: tokens.refreshToken,
@@ -331,6 +331,15 @@ export class StoreRegistryService {
 
     // The claim becomes the credential the till works.
     await this.applyActiveIdentity(profile.store_id, record);
+
+    const persistedToken =
+      (await invokeCommand<string | null>("secure_store_get", { key: "device_token" }).catch(() => null)) ||
+      (await invokeCommand<string | null>("secure_store_get", {
+        key: `store:${profile.store_id}:device_token`,
+      }).catch(() => null));
+    if (!persistedToken) {
+      throw new Error("Could not save the counter credential to the workstation vault. Check OS keychain access and try again.");
+    }
 
     return record;
   }

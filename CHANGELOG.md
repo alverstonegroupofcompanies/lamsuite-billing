@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.2 — 2026-12-07
+
+### Clear counter lock on logout and verify credential persistence on claim
+
+- Logging out of an active store from `LockOverlay` now clears `counterLockingService` state so a newly claimed counter does not inherit the previous lock screen.
+- `storeDeviceService.claimCounter` resets `isAccessRevoked` / `revocationReason` and clears stale lock state.
+- `storeRegistryService.registerStore` no longer swallows `secure_store_set` errors for `device_token` and verifies the credential can be read back from the vault before completing registration.
+
 ## 3.2.1 — 2026-12-07
 
 ### A refused credential stops telling the cashier the server is unreachable

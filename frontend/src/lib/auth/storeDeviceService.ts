@@ -377,6 +377,11 @@ export class StoreDeviceService {
     });
 
     this.activeProfile = storeProfile;
+    this.isAccessRevoked = false;
+    this.revocationReason = "";
+
+    const { counterLockingService } = await import("./counterLockingService");
+    await counterLockingService.clear().catch(() => {});
 
     onProgress?.("Saving counter configuration...", 75);
 

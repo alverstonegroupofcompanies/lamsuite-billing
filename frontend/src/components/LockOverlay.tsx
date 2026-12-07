@@ -41,6 +41,7 @@ export const LockOverlay: React.FC = () => {
       const activeStore = storeRegistryService.getActiveStore();
       if (activeStore) {
         await storeRegistryService.disconnectStore(activeStore.id, false);
+        await counterLockingService.clear();
       } else {
         staffAuthService.logout();
         await counterLockingService.clear();
