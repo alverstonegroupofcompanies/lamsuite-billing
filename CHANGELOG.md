@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.1.0 — 2026-12-07
+
+### A customer who stops paying is warned, then stopped, by the store rather than the till
+
+Credit was one number checked at tender — `credit_limit`, an amount cap. An invoice unpaid for
+months changed nothing, so overdue receivables grew silently while the counter extended more credit
+to someone already past due. `P-CREDIT-CONTROL` adds the missing axis: a store sets a credit period
+(with organization defaults, overridable per customer), the due date is snapshotted onto the invoice
+when it is committed and never re-derived from a later setting, and a past-due customer is warned
+through a configurable grace window before the server refuses further credit billing. The refusal
+lands in `InvoiceController` at commit, so no build can bill around it, and a manager PIN override —
+single bill, or until a date — is recorded and consumed server-side instead of trusted from the
+machine. A daily sweep running in each store's own timezone walks customers through warning, grace
+and blocked states with deduplicated reminders and quiet hours, while the new admin Credit Control
+page carries the 6-bucket aging view, hold/unhold, org defaults, versioned settings snapshots, an
+audit trail and an impact preview. Switching the feature off leaves billing exactly as it was.
+
+Not in this release, though the change request names them: the POS `CreditStatusBanner` and
+`CreditBlockedDialog` exist and pass their own tests but are rendered by no screen, so a cashier
+still learns of a block from the server's answer rather than a warning on screen; quotations are not
+gated; the till notification acknowledgement has no admin drawer behind it; and `mcp-server` has no
+credit parity (`NFR-CRD-04`).
+
+Two online-only guards rejected the new routes over the word `release` inside
+`customers/{id}/release` — the substring looks like a number lease to the scans that keep the local
+engine dead — so the endpoint became `customers/{id}/unhold` rather than the guards being loosened.
+`till/notifications/{id}/acknowledge` files no document and is exempted as a write door accordingly.
+Tests: backend (1667, 17335 assertions) green with its 3 MySQL-only skips, admin panel `tsc` clean
+with 138 tests, frontend `tsc` clean with the new credit suites (29). The MySQL credit sweep
+concurrency case is owed in CI, as before.
+
+- **New Requirement IDs:** `CRD-001`..`CRD-007`, `SET-005`..`SET-007`, `NTF-001`..`NTF-003`, `ACC-001`..`ACC-003`, `NFR-CRD-01`..`NFR-CRD-04`, and constitution principle `P-CREDIT-CONTROL` (`R1`–`R4`).
+
 ## 3.0.1 — 2026-12-07
 
 ### The workstation-session suite now tests the lock cache that survived, not the one that was deleted

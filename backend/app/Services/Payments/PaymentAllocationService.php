@@ -30,7 +30,7 @@ class PaymentAllocationService
         float $amount,
         ?array $allocations = null
     ): array {
-        return $this->allocate(
+        $result = $this->allocate(
             PaymentAllocation::TYPE_CUSTOMER_PAYMENT,
             $paymentId,
             $storeId,
@@ -38,6 +38,14 @@ class PaymentAllocationService
             $amount,
             $allocations
         );
+
+        $store = \App\Models\Store::find($storeId);
+        $customer = \App\Models\Party::find($customerId);
+        if ($store && $customer) {
+            app(\App\Services\Credit\CreditControlService::class)->recalculateCustomerStatus($store, $customer);
+        }
+
+        return $result;
     }
 
     /**

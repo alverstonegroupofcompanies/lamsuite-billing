@@ -16,11 +16,17 @@ class Notification extends Model
         'message',
         'type',
         'is_read',
+        'acknowledged_at',
+        'acknowledged_by',
+        'escalated_at',
+        'recipient_role',
         'data',
     ];
 
     protected $casts = [
         'is_read' => 'boolean',
+        'acknowledged_at' => 'datetime',
+        'escalated_at' => 'datetime',
         'data' => 'array',
     ];
 

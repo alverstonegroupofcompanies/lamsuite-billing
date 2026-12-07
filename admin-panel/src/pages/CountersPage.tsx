@@ -201,11 +201,11 @@ const nextCounterCode = (rows: AdminCounter[], storeId: string): string | null =
 
 /**
  * The counter credential domain, judged in the browser exactly as PinPolicy
- * judges it on the server: six digits, no run of one digit, no whole-length
+ * judges it on the server: four to six digits, no run of one digit, no whole-length
  * run up or down. A PIN that fails here is never sent anywhere.
  */
 const counterPinProblem = (pin: string): string | null => {
-  if (!/^\d{6}$/.test(pin)) return "PIN must be 6 numeric digits.";
+  if (!/^\d{4,6}$/.test(pin)) return "PIN must be between 4 and 6 numeric digits.";
   if (/^(.)\1+$/.test(pin)) return "PIN cannot consist of repeated digits (e.g. 1111).";
 
   const digits = pin.split("").map(Number);
@@ -843,7 +843,7 @@ export const CountersPage: React.FC = () => {
               />
             </Field>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Six digits. Five wrong attempts locks the counter for 15 minutes and it stays locked until this PIN is
+              Four to six digits. Five wrong attempts locks the counter for 15 minutes and it stays locked until this PIN is
               reset here.
             </p>
             {pinValue !== "" && counterPinProblem(pinValue) && (

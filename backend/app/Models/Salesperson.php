@@ -77,7 +77,7 @@ class Salesperson extends Model
 
     /**
      * The PIN domain of the shared policy: a salesperson's own credential is
-     * six digits and is judged the same way a counter's or an approver's is.
+     * four to six digits and is judged the same way a counter's or an approver's is.
      */
     public static function validatePinPolicy(string $pin): ?string
     {

@@ -231,6 +231,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
           visible: hasPermission("reports", "view"),
         },
         {
+          id: "credit-control",
+          nameKey: "nav.creditControl",
+          path: "/credit-control",
+          icon: ShieldCheck,
+          shortcut: "Alt+C",
+          visible: hasPermission("reports", "view"),
+        },
+        {
           id: "compliance",
           nameKey: "nav.compliance",
           path: "/compliance",

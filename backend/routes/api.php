@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\AdminWebhookController;
 use App\Http\Controllers\Api\AdminGiftCardController;
 use App\Http\Controllers\Api\AdminSettlementController;
 use App\Http\Controllers\Api\AdminComplianceController;
+use App\Http\Controllers\Api\AdminCreditControlController;
 use App\Http\Controllers\Api\AdminPriceListController;
 use App\Http\Controllers\Api\AdminSalesOrderController;
 use App\Http\Controllers\Api\AdminLoyaltyController;
@@ -62,6 +63,7 @@ use App\Http\Controllers\Api\CounterClaimController;
 use App\Http\Controllers\Api\CounterContextController;
 use App\Http\Controllers\Api\CounterShiftController;
 use App\Http\Controllers\Api\CounterUnlockController;
+use App\Http\Controllers\Api\CreditControlController;
 use App\Http\Controllers\Api\TillExpenseController;
 use App\Http\Controllers\Api\RetiredRouteController;
 use App\Http\Controllers\Api\DesktopUpdateController;
@@ -338,6 +340,10 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::delete('/till/masters/parties/{id}', [TillMasterController::class, 'deleteParty'])->middleware(['billing.allowed', 'idempotency']);
     // T3.3: the party ledger the counter opens is the store's statement, not a book the till keeps.
     Route::get('/till/masters/parties/{id}/ledger', [TillMasterController::class, 'partyLedger']);
+    Route::get('/till/customers/{id}/credit-status', [CreditControlController::class, 'customerCreditStatus']);
+    Route::post('/till/credit-overrides', [CreditControlController::class, 'grantOverride'])->middleware(['billing.allowed', 'idempotency']);
+    Route::get('/till/notifications', [CreditControlController::class, 'tillNotifications']);
+    Route::post('/till/notifications/{id}/acknowledge', [CreditControlController::class, 'acknowledgeNotification']);
     Route::get('/till/masters/batches', [TillMasterController::class, 'batches']);
     Route::get('/till/masters/salespeople', [TillMasterController::class, 'salespeople']);
     Route::get('/till/masters/lookups', [TillMasterController::class, 'lookups']);
@@ -796,6 +802,22 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/settings/whatsapp/test', [WhatsAppController::class, 'testConnection'])->middleware('rbac:settings,view');
     Route::get('/settings/min-app-version', [DesktopUpdateController::class, 'getMinVersion'])->middleware('rbac:settings,view');
     Route::post('/settings/min-app-version', [DesktopUpdateController::class, 'setMinVersion'])->middleware('rbac:settings,edit');
+
+    // Credit Period Control (ACC, SET, NTF)
+    Route::get('/credit-control/settings', [AdminCreditControlController::class, 'getSettings'])->middleware('rbac:settings,view');
+    Route::put('/credit-control/settings', [AdminCreditControlController::class, 'updateSettings'])->middleware('rbac:settings,edit');
+    Route::post('/credit-control/settings/preview', [AdminCreditControlController::class, 'previewSettings'])->middleware('rbac:settings,view');
+    Route::get('/credit-control/org-settings', [AdminCreditControlController::class, 'getOrgSettings'])->middleware('rbac:settings,view');
+    Route::put('/credit-control/org-settings', [AdminCreditControlController::class, 'updateOrgSettings'])->middleware('rbac:settings,edit');
+    Route::get('/credit-control/dashboard', [AdminCreditControlController::class, 'dashboard'])->middleware('rbac:reports,view');
+    Route::get('/credit-control/customers/{id}', [AdminCreditControlController::class, 'customerProfile'])->middleware('rbac:masters,view');
+    Route::put('/credit-control/customers/{id}/credit-profile', [AdminCreditControlController::class, 'updateCustomerProfile'])->middleware('rbac:masters,edit');
+    Route::post('/credit-control/customers/{id}/hold', [AdminCreditControlController::class, 'holdCustomer'])->middleware('rbac:masters,edit');
+    Route::post('/credit-control/customers/{id}/unhold', [AdminCreditControlController::class, 'unholdCustomer'])->middleware('rbac:masters,edit');
+    Route::post('/credit-control/overrides/{id}/revoke', [AdminCreditControlController::class, 'revokeOverride'])->middleware('rbac:transactions,edit');
+    Route::get('/credit-control/reports/{type}', [AdminCreditControlController::class, 'reports'])->middleware('rbac:reports,view');
+    Route::post('/credit-control/sweep', [AdminCreditControlController::class, 'runSweep'])->middleware('rbac:settings,edit');
+    Route::post('/notifications/{id}/acknowledge', [CreditControlController::class, 'acknowledgeNotification']);
 
     // Module 12: Audit Log (Read-only)
     Route::get('/audit-logs', [AdminAuditController::class, 'index'])->middleware('rbac:audit,view');

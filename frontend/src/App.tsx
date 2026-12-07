@@ -318,7 +318,7 @@ export const App: React.FC = () => {
           <Route path="/stock" element={<AccessGate menu="stock"><StockLedgerPage /></AccessGate>} />
           <Route path="/stock/transfers" element={<AccessGate menu="stock_transfers"><InterStoreTransferPage /></AccessGate>} />
           <Route path="/reports" element={<AccessGate menu="reports"><ReportsPage /></AccessGate>} />
-          <Route path="/masters" element={<AccessGate menu="masters"><MastersPage /></AccessGate>} />
+          <Route path="/masters/:tab?" element={<AccessGate menu="masters"><MastersPage /></AccessGate>} />
           <Route path="/settings" element={<AccessGate menu="settings"><SettingsPage /></AccessGate>} />
           <Route path="/counters" element={<AccessGate menu="counters"><CounterStatusPage /></AccessGate>} />
           <Route path="/writes" element={<AccessGate menu="settings"><UncertainSavesPanel /></AccessGate>} />

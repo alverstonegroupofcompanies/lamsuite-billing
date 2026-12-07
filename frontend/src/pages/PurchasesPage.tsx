@@ -42,6 +42,7 @@ import {
   type PurchaseOrderRecord,
 } from "../lib/purchases/purchaseOrderService";
 import { PurchaseEntryForm } from "../components/purchases/PurchaseEntryForm";
+import { TabBar, tabPanelProps } from "../components/ui/TabBar";
 import { PurchaseDetailsDrawer } from "../components/purchases/PurchaseDetailsDrawer";
 import { ImportWizardModal } from "../lib/data-exchange/ui/ImportWizardModal";
 import { PurchaseOrderModal } from "../components/purchases/PurchaseOrderModal";
@@ -397,57 +398,22 @@ export const PurchasesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Tabs Navigation */}
-      <div className="flex items-center gap-1 border-b border-[var(--color-border)] text-xs font-bold bg-[var(--color-surface)] px-2 rounded-t-[14px]">
-        <button
-          onClick={() => setActiveTab("bills")}
-          className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 transition-all cursor-pointer ${
-            activeTab === "bills"
-              ? "border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-accent-soft)] rounded-t-[10px]"
-              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-          }`}
-        >
-          <Receipt className="h-4 w-4" />
-          <span>Inward Purchase Bills ({purchasesList.length})</span>
-        </button>
+      {/* Main Tabs Navigation — the shared tab pattern (Masters, Settings › Billing) */}
+      <TabBar
+        idPrefix="purchases"
+        ariaLabel="Purchase sections"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        className="rounded-t-[14px]"
+        tabs={[
+          { id: "bills", label: "Inward Purchase Bills", icon: Receipt, count: purchasesList.length },
+          { id: "orders", label: "Purchase Orders & Requests", icon: ShoppingBag, count: ordersList.length },
+          { id: "ledger", label: "Supplier Ledger & Ageing", icon: Building2 },
+          { id: "reports", label: "Purchase & ITC Reports", icon: FileText },
+        ]}
+      />
 
-        <button
-          onClick={() => setActiveTab("orders")}
-          className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 transition-all cursor-pointer ${
-            activeTab === "orders"
-              ? "border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-accent-soft)] rounded-t-[10px]"
-              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-          }`}
-        >
-          <ShoppingBag className="h-4 w-4" />
-          <span>Purchase Orders & Requests ({ordersList.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("ledger")}
-          className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 transition-all cursor-pointer ${
-            activeTab === "ledger"
-              ? "border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-accent-soft)] rounded-t-[10px]"
-              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-          }`}
-        >
-          <Building2 className="h-4 w-4" />
-          <span>Supplier Ledger & Ageing</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("reports")}
-          className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 transition-all cursor-pointer ${
-            activeTab === "reports"
-              ? "border-[var(--color-accent)] text-[var(--color-accent)] bg-[var(--color-accent-soft)] rounded-t-[10px]"
-              : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-          }`}
-        >
-          <FileText className="h-4 w-4" />
-          <span>Purchase & ITC Reports</span>
-        </button>
-      </div>
-
+      <div {...tabPanelProps("purchases", activeTab)} className="contents">
       {/* TAB 1: Inward Purchase Bills Table */}
       {activeTab === "bills" && (
         <div className="space-y-3">
@@ -1017,6 +983,7 @@ export const PurchasesPage: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
 
       {/* Full Keyboard-first Purchase Entry Form Modal */}
       {isEntryFormOpen && (

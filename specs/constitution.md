@@ -92,3 +92,14 @@ LamSuite Billing is **online-only** and behaves like a web application. (`P-SYNC
 | R2 | Allocated inside the same DB transaction that commits the document; rolled-back transactions consume no number. | `NumberAllocationTest`, `NumberRollbackTest` |
 | R3 | Drafts, held bills, and carts use temporary IDs, never document numbers. | `DraftConsumesNoNumberTest` |
 | R4 | Cancelled documents keep their number and are marked cancelled; numbers are never reused or deleted. | `CancellationKeepsNumberTest`, `GapDetectionTest` |
+
+---
+
+## P-CREDIT-CONTROL: Store-scoped, server-enforced credit period control (added 2026-12-07)
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| R1 | Credit control settings, customer credit profiles, overrides, and notifications are strictly store-scoped (`store_id` NOT NULL); organization defaults are inherited per store and never leak customer data across stores. | `CreditControlTenantIsolationTest` |
+| R2 | Invoice `due_date` is computed and persisted on the server at commit time (`invoice_date + effective_credit_days`) in the store's timezone and is immutable thereafter when customer or store credit days change. | `CreditPeriodDueDateTest` |
+| R3 | Credit block enforcement is evaluated and enforced by the server at invoice commit and quotation conversion time (not only on customer selection), returning a specific error code (`CREDIT_PERIOD_BLOCKED`) and message. | `CreditBlockServerEnforcementTest` |
+| R4 | Every credit control setting change, manual hold/release, and manager override is versioned and audited with actor, timestamp, counter (where applicable), reason, and validity. | `CreditAuditTest` |

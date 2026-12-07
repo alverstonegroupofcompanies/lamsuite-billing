@@ -250,6 +250,7 @@ class InvoiceController
             'invoice_number' => 'nullable|string|max:50',
             'invoice_date' => 'nullable|date',
             'due_date' => 'nullable|date',
+            'credit_override_id' => 'nullable|integer',
             'customer_id' => 'nullable',
             'customer_name' => 'nullable|string|max:150',
             'customer_phone' => 'nullable|string|max:20',
@@ -836,6 +837,21 @@ class InvoiceController
                 $primaryPaymentMode = $settlement['primary_mode'];
                 $paymentStatus = $settlement['payment_status'];
 
+                $creditStore = $store ?? Store::findOrFail($storeId);
+                $creditService = app(\App\Services\Credit\CreditControlService::class);
+                $singleOverride = $creditService->assertBillingAllowed(
+                    $creditStore,
+                    $party,
+                    (float) $creditPortion,
+                    isset($validated['credit_override_id']) ? (int) $validated['credit_override_id'] : null,
+                    $validated['external_id'] ?? null
+                );
+                $creditDaysApplied = $creditService->effectiveCreditDays($creditStore, $party);
+                $computedDueDate = $validated['due_date']
+                    ?? \Illuminate\Support\Carbon::parse($invoiceDate, \App\Services\StoreClock::timezone($creditStore))
+                        ->addDays($creditDaysApplied)
+                        ->toDateString();
+
                 // Create Invoice Record
                 $invoice = Invoice::create([
                     'store_id' => $storeId,
@@ -855,7 +871,8 @@ class InvoiceController
                     'module_key' => 'invoice',
                     'invoice_number' => $finalInvoiceNumber,
                     'invoice_date' => $invoiceDate,
-                    'due_date' => $validated['due_date'] ?? null,
+                    'due_date' => $computedDueDate,
+                    'credit_days_applied' => $creditDaysApplied,
                     'customer_id' => $party ? $party->id : null,
                     'customer_name' => $party ? $party->name : ($validated['customer_name'] ?? 'Walk-in Customer'),
                     'customer_gstin' => $party ? $party->gstin : ($validated['customer_gstin'] ?? null),
@@ -882,6 +899,13 @@ class InvoiceController
                     'external_id' => $externalId,
                     'synced_at' => now(),
                 ]);
+
+                if ($singleOverride !== null) {
+                    $creditService->consumeSingleBillOverride($singleOverride, $invoice, $request->user()?->id);
+                }
+                if ($party !== null) {
+                    $creditService->recalculateCustomerStatus($creditStore, $party);
+                }
 
                 // The registry row now points at the bill it numbered, in the
                 // same transaction that commits the bill (DOC-002).

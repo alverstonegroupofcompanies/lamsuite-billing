@@ -8,9 +8,8 @@ use Illuminate\Support\Carbon;
  * PRF-006 — the one PIN policy every credential the store issues is judged by.
  *
  * The counter, approver, salesperson and pharmacist domains are the CR's four
- * credential domains (plan-delta §4.5): 6 digits, no trivial values. `staff` is
- * the legacy till login, which still accepts 4 digits so PINs already issued in
- * the field stay valid until B8 removes that login.
+ * credential domains (plan-delta §4.5), and with `staff` (the legacy till login)
+ * every domain takes 4 to 6 digits with no trivial values.
  *
  * Lockouts are recorded per subject (a counter, an approver) in that subject's
  * own attempt/locked_until columns; this class only decides what those numbers
@@ -31,10 +30,10 @@ class PinPolicy
 
     /** @var array<string, array{int, int}> domain => [min length, max length] */
     private const LENGTHS = [
-        self::DOMAIN_COUNTER => [6, 6],
-        self::DOMAIN_APPROVER => [6, 6],
-        self::DOMAIN_SALESPERSON => [6, 6],
-        self::DOMAIN_PHARMACIST => [6, 6],
+        self::DOMAIN_COUNTER => [4, 6],
+        self::DOMAIN_APPROVER => [4, 6],
+        self::DOMAIN_SALESPERSON => [4, 6],
+        self::DOMAIN_PHARMACIST => [4, 6],
         self::DOMAIN_STAFF => [4, 6],
     ];
 

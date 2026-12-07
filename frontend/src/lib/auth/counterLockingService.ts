@@ -57,6 +57,8 @@ export interface CounterLockingState {
   /** True while the counter itself is locked out until the owner resets it. */
   ownerResetRequired: boolean;
   isLocked: boolean;
+  /** Why the screen is locked: the app was just opened, or the counter sat idle (or was locked by hand). */
+  lockReason: "launch" | "idle" | null;
 }
 
 export interface CounterUnlockResult {
@@ -88,6 +90,7 @@ function defaultState(): CounterLockingState {
     pinSet: true,
     ownerResetRequired: false,
     isLocked: false,
+    lockReason: null,
   };
 }
 
@@ -107,6 +110,7 @@ export class CounterLockingService {
   private listeners: Array<(state: CounterLockingState) => void> = [];
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private stopWatch: (() => void) | null = null;
+  private launchLockApplied = false;
 
   state(): CounterLockingState {
     return { ...this.current };
@@ -174,6 +178,15 @@ export class CounterLockingService {
     };
     this.notify();
 
+    // A launch lock asks for a PIN the counter does not have only when the
+    // server says so plainly; then there is nothing to ask for, so it opens.
+    // An idle or manual lock keeps its existing behaviour.
+    if (!row.pin_set && this.current.isLocked && this.current.lockReason === "launch") {
+      this.current = { ...this.current, isLocked: false, lockReason: null };
+      this.notify();
+      if (this.stopWatch) this.armIdleTimer();
+    }
+
     // A context read after the watch started is usually the owner's own minutes
     // arriving for the first time, or a change to them. Waiting for the next
     // keystroke would let a till idle past the lock the owner just asked for.
@@ -222,11 +235,28 @@ export class CounterLockingService {
   }
 
   lock(): void {
+    this.closeLock("idle");
+  }
+
+  /**
+   * Locks the counter once per app launch, so opening or reloading the till
+   * always asks for the counter PIN. The lock lives only in memory, so without
+   * this a reload (or a fresh start with the workstation still claimed) went
+   * straight to the screens and skipped the PIN. Later calls in the same launch
+   * do nothing, so a remounted shell does not lock again.
+   */
+  lockOnLaunch(): void {
+    if (this.launchLockApplied) return;
+    this.launchLockApplied = true;
+    this.closeLock("launch");
+  }
+
+  private closeLock(reason: "launch" | "idle"): void {
     if (this.current.isLocked) return;
 
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
-    this.current = { ...this.current, isLocked: true };
+    this.current = { ...this.current, isLocked: true, lockReason: reason };
     this.notify();
   }
 
@@ -300,7 +330,7 @@ export class CounterLockingService {
   }
 
   private openAgain(): void {
-    this.current = { ...this.current, isLocked: false, ownerResetRequired: false, pinSet: true };
+    this.current = { ...this.current, isLocked: false, lockReason: null, ownerResetRequired: false, pinSet: true };
     this.notify();
     this.armIdleTimer();
   }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { MastersPage } from "./MastersPage";
 import { mastersServer, type MastersServer } from "../test/mastersServer";
 import { memoryCache } from "../lib/data/memoryCache";
@@ -50,9 +51,15 @@ afterEach(() => {
 
 describe("MastersPage — party ledger from the row (LEDG-01)", () => {
   it("opens the store's statement when a customer row is clicked", async () => {
-    render(<MastersPage />);
+    render(
+      <MemoryRouter initialEntries={["/masters/products"]}>
+        <Routes>
+          <Route path="/masters/:tab?" element={<MastersPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
 
-    await userEvent.click(await screen.findByRole("button", { name: /Parties \(1\)/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: /Parties/ }));
     await userEvent.click(await screen.findByText("Sita Traders"));
 
     expect(await screen.findByText(/Sita Traders — Ledger Statement/)).toBeTruthy();

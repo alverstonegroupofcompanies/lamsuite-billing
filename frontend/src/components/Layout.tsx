@@ -178,6 +178,9 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     let stop: (() => void) | null = null;
     let cancelled = false;
 
+    // Every launch or reload of the till starts locked behind the counter PIN.
+    counterLockingService.lockOnLaunch();
+
     // What this counter's owner set is read back before anything is counted, so
     // a till that rebooted while the store server was out of reach still locks
     // on its owner's clock rather than the till's own default.

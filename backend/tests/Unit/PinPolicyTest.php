@@ -10,9 +10,8 @@ use ReflectionMethod;
 
 /**
  * PRF-006 / B6 — one PIN policy behind every credential the store issues.
- * The four counter domains (counter unlock, approver, salesperson, pharmacist)
- * are strict; the legacy staff domain keeps the 4-digit floor so PINs already
- * in the field stay valid until Wave B7 replaces that login.
+ * Every domain (counter unlock, approver, salesperson, pharmacist, staff)
+ * takes 4 to 6 digits and refuses trivial values.
  */
 class PinPolicyTest extends TestCase
 {
@@ -44,12 +43,15 @@ class PinPolicyTest extends TestCase
         $this->assertNull(PinPolicy::validate('908123', PinPolicy::DOMAIN_COUNTER));
     }
 
-    public function test_the_counter_domains_need_six_digits_and_no_more(): void
+    public function test_the_counter_domains_take_four_to_six_digits(): void
     {
         foreach (self::STRICT_DOMAINS as $domain) {
-            $this->assertNotNull(PinPolicy::validate('12345', $domain), "{$domain} must refuse 5 digits");
-            $this->assertNotNull(PinPolicy::validate('1234567', $domain), "{$domain} must refuse 7 digits");
+            $this->assertNotNull(PinPolicy::validate('582', $domain), "{$domain} must refuse 3 digits");
+            $this->assertNotNull(PinPolicy::validate('5829134', $domain), "{$domain} must refuse 7 digits");
+            $this->assertNull(PinPolicy::validate('5829', $domain), "{$domain} must accept a strong 4-digit PIN");
+            $this->assertNull(PinPolicy::validate('58291', $domain), "{$domain} must accept a strong 5-digit PIN");
             $this->assertNull(PinPolicy::validate('582912', $domain), "{$domain} must accept a strong 6-digit PIN");
+            $this->assertSame('PIN must be between 4 and 6 numeric digits.', PinPolicy::validate('582', $domain));
         }
     }
 

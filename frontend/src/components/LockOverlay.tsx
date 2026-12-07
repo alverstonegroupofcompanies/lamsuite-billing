@@ -65,7 +65,11 @@ export const LockOverlay: React.FC = () => {
         <div>
           <h2 className="text-base font-bold text-[var(--color-text)]">{state.counterName}</h2>
           <p className="text-xs text-[var(--color-text-muted)]">
-            {`${state.counterCode ? `${state.counterCode} • ` : ""}Locked after ${state.idleLockMinutes} idle minutes`}
+            {`${state.counterCode ? `${state.counterCode} • ` : ""}${
+              state.lockReason === "launch"
+                ? "Enter the counter PIN to start"
+                : `Locked after ${state.idleLockMinutes} idle minutes`
+            }`}
           </p>
         </div>
 

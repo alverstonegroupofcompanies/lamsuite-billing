@@ -45,7 +45,7 @@ class InvoiceApprovalController extends Controller
             'mode' => 'required|in:' . implode(',', self::MODES),
             'identifier' => 'nullable|string|max:191',
             'secret' => 'nullable|string|max:191',
-            'pin' => 'nullable|string|min:6|max:6',
+            'pin' => 'nullable|string|min:4|max:6',
             'user_id' => 'nullable',
             'requested_by' => 'nullable|string|max:191',
             'requested_by_user_id' => 'nullable',

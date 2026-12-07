@@ -174,6 +174,10 @@ final class CounterActionRegistry
         'GET till/masters/parties' => ['action' => 'customer.view'],
         // The ledger of one party is a read of the directory the till already holds.
         'GET till/masters/parties/{id}/ledger' => ['action' => 'customer.view'],
+        'GET till/customers/{id}/credit-status' => ['action' => 'customer.view'],
+        'POST till/credit-overrides' => ['action' => 'pos.save_bill'],
+        'GET till/notifications' => ['action' => 'pos.save_bill'],
+        'POST till/notifications/{id}/acknowledge' => ['action' => 'pos.save_bill'],
         // The directory the till keeps is the server's, so a party written at a
         // counter is a POS-module write like the customer door it replaces.
         'POST till/masters/parties' => ['action' => 'customer.manage'],

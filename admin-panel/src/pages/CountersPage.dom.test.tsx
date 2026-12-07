@@ -671,13 +671,13 @@ describe("Admin panel counters page (CNT-009)", () => {
     expect(within(dialog).getByText(/sequential/i)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST" && /unlock-pin\/reset$/.test(c.url))).toBe(false);
 
-    // Six digits is the counter domain's floor — four is not enough here.
+    // Four digits is the counter domain's floor — three is not enough.
     await userEvent.clear(input);
-    await userEvent.type(input, "58291");
+    await userEvent.type(input, "582");
     expect(within(dialog).getByRole("button", { name: /set unlock pin/i })).toBeDisabled();
 
     await userEvent.clear(input);
-    await userEvent.type(input, "582913");
+    await userEvent.type(input, "5829");
     expect(within(dialog).getByRole("button", { name: /set unlock pin/i })).toBeEnabled();
   });
 
@@ -740,7 +740,7 @@ describe("Admin panel counters page (CNT-009)", () => {
     const state = liveState();
     state.refusePinReset(() => ({
       status: 422,
-      body: { message: "PIN must be 6 numeric digits.", errors: { pin: ["PIN must be 6 numeric digits."] } },
+      body: { message: "PIN must be between 4 and 6 numeric digits.", errors: { pin: ["PIN must be between 4 and 6 numeric digits."] } },
     }));
     installApi(state.handlers);
     await renderPage();
@@ -750,7 +750,7 @@ describe("Admin panel counters page (CNT-009)", () => {
     await userEvent.type(within(dialog).getByLabelText(/new unlock pin/i), "582913");
     await userEvent.click(within(dialog).getByRole("button", { name: /set unlock pin/i }));
 
-    await waitFor(() => expect(screen.getByText(/PIN must be 6 numeric digits/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/PIN must be between 4 and 6 numeric digits/i)).toBeInTheDocument());
     expect(screen.getByRole("dialog", { name: /unlock pin/i })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("582913");
     expect(within(counterCard("Dock Counter")).getByText(/no unlock pin/i)).toBeInTheDocument();

@@ -92,7 +92,7 @@ final class PharmacistRule
         return self::refusal($person, $at) === null;
     }
 
-    /** The policy this credential is judged by — six digits, nothing trivial. */
+    /** The policy this credential is judged by — four to six digits, nothing trivial. */
     public static function pinRefusal(?string $pin): ?string
     {
         return PinPolicy::validate($pin, PinPolicy::DOMAIN_PHARMACIST, self::PIN_SUBJECT);

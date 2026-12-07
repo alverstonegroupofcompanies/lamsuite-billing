@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { TabBar, tabPanelProps } from "../components/ui/TabBar";
 import { Link } from "react-router-dom";
 import {
   Settings,
@@ -712,37 +713,25 @@ export const SettingsPage: React.FC = () => {
           {/* TAB 2: Billing & Taxes */}
           {activeTab === "billing" && (
             <div className="max-w-3xl space-y-6">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-bold text-slate-800">Billing Policies & Payment Modes</h2>
                   <p className="text-xs text-slate-500">Tax policies, payment tenders, split rules, and reference capture.</p>
                 </div>
-                <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 p-1 border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setBillingSubTab("taxes")}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                      billingSubTab === "taxes"
-                        ? "bg-white text-blue-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    GST & General
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBillingSubTab("payments")}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                      billingSubTab === "payments"
-                        ? "bg-white text-blue-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Payments & References
-                  </button>
-                </div>
               </div>
+              <TabBar
+                idPrefix="settings-billing"
+                ariaLabel="Billing settings sections"
+                size="sm"
+                activeId={billingSubTab}
+                onChange={setBillingSubTab}
+                tabs={[
+                  { id: "taxes", label: "GST & General" },
+                  { id: "payments", label: "Payments & References" },
+                ]}
+              />
 
+              <div {...tabPanelProps("settings-billing", billingSubTab)} className="contents">
               {billingSubTab === "taxes" && (
                 <div className="space-y-6">
 
@@ -1767,6 +1756,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
           )}
+              </div>
         </div>
       )}
 

@@ -40,3 +40,7 @@ Schedule::command('reconcile:daily')
 Schedule::command('connection-events:prune --days=30')
     ->dailyAt('03:30')
     ->withoutOverlapping();
+
+Schedule::command('credit:sweep')
+    ->hourly()
+    ->withoutOverlapping();

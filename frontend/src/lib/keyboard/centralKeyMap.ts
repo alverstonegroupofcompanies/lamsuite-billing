@@ -9,6 +9,7 @@ export type ShortcutScope =
   | "purchase"
   | "salesReturns"
   | "stock"
+  | "masters"
   | "edit"
   | "modal"
   | "preview"
@@ -94,6 +95,15 @@ export type ShortcutAction =
   | "postStockAdjustment"
   | "importAdjustmentCsv"
   | "undoAdjustmentDelete"
+  // masters
+  | "mastersTab1"
+  | "mastersTab2"
+  | "mastersTab3"
+  | "mastersTab4"
+  | "mastersTab5"
+  | "mastersTab6"
+  | "mastersTabNext"
+  | "mastersTabPrev"
   // generic
   | "modalClose"
   // Alt+F charges grid (PUR-007)
@@ -215,6 +225,18 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("importAdjustmentCsv", ["Ctrl+I"], "Import Adjustment CSV", "stock", "Stock"),
   def("postStockAdjustment", ["Ctrl+Enter"], "Post Stock Adjustment", "stock", "Stock"),
 
+  // --- Masters ------------------------------------------------------------
+  // Alt+digit is free in the global scope; POS and Transfers keep their own Alt+1..3
+  // on their own screens. Ctrl+[ / Ctrl+] are claimed by nothing else.
+  def("mastersTab1", ["Alt+1"], "Products tab", "masters", "Masters"),
+  def("mastersTab2", ["Alt+2"], "Batches tab", "masters", "Masters"),
+  def("mastersTab3", ["Alt+3"], "Parties tab", "masters", "Masters"),
+  def("mastersTab4", ["Alt+4"], "Discounts tab", "masters", "Masters"),
+  def("mastersTab5", ["Alt+5"], "Units tab", "masters", "Masters"),
+  def("mastersTab6", ["Alt+6"], "Charge Heads tab", "masters", "Masters"),
+  def("mastersTabNext", ["Ctrl+]"], "Next tab", "masters", "Masters"),
+  def("mastersTabPrev", ["Ctrl+["], "Previous tab", "masters", "Masters"),
+
   // --- Modal / preview / login -------------------------------------------
   def("modalClose", ["Esc"], "Close Modal", "modal", "Modal", true),
 
@@ -292,6 +314,11 @@ export interface KeyEventLike {
   shiftKey?: boolean;
 }
 
+const PUNCTUATION_CODES: Record<string, string> = {
+  "[": "BracketLeft",
+  "]": "BracketRight",
+};
+
 export function matchesChord(event: KeyEventLike, chord: string): boolean {
   const parsed = parseChord(chord);
   const eventKey = normaliseKey(event.key);
@@ -302,6 +329,8 @@ export function matchesChord(event: KeyEventLike, chord: string): boolean {
       // ok
     } else if (parsed.key.length === 1 && /^[0-9]$/.test(parsed.key) && code === `Digit${parsed.key}`) {
       // ok
+    } else if (PUNCTUATION_CODES[parsed.key] && code === PUNCTUATION_CODES[parsed.key]) {
+      // ok: Alt on macOS and non-US layouts change `key`, never the physical key
     } else {
       return false;
     }

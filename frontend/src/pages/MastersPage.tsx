@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   Database,
   Plus,
@@ -23,6 +24,9 @@ import {
   Printer,
   Receipt,
   BookOpen,
+  Loader2,
+  ArrowDownUp,
+  type LucideIcon,
 } from "lucide-react";
 import {
   productsStore,
@@ -32,7 +36,7 @@ import {
   type ProductItem,
   type ProductBatch,
 } from "../lib/masters/productsStore";
-import { saveProduct, saveBatch, deleteProduct, saveParty, masterWriteKey } from "../lib/data/serverMasters";
+import { saveProduct, saveBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import {
@@ -58,6 +62,95 @@ import { ExportDialogModal } from "../lib/data-exchange/ui/ExportDialogModal";
 import { UnitAutocompleteInput } from "../components/UnitAutocompleteInput";
 import { BarcodePrintModal } from "../components/purchases/BarcodePrintModal";
 import { PartyLedgerModal } from "../components/PartyLedgerModal";
+import { TabBar, tabPanelProps, type TabItem } from "../components/ui/TabBar";
+import { MenuButton } from "../components/ui/MenuButton";
+import { prefs } from "../lib/prefs";
+import { isClinicalSupported } from "../lib/settings/storeTypePresets";
+import { companySettingsService } from "../lib/settings/companySettingsService";
+import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
+import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
+
+export type MastersTab = "products" | "batches" | "parties" | "discounts" | "units" | "charge_heads";
+
+interface MastersTabMeta {
+  id: MastersTab;
+  /** The route segment: /masters/<slug>. */
+  slug: string;
+  label: string;
+  icon: LucideIcon;
+  /** What the search box and the empty state call one row. */
+  searchNoun: string;
+  addLabel: string;
+  emptyMessage: string;
+  shortcut: ShortcutAction;
+}
+
+export const MASTERS_TABS: MastersTabMeta[] = [
+  { id: "products", slug: "products", label: "Products", icon: Package, searchNoun: "products", addLabel: "Add Product", emptyMessage: "No products yet. Add your first item to start billing it.", shortcut: "mastersTab1" },
+  { id: "batches", slug: "batches", label: "Batches", icon: Layers, searchNoun: "batches", addLabel: "Add Batch", emptyMessage: "No batches yet. Add a batch to track its expiry and stock.", shortcut: "mastersTab2" },
+  { id: "parties", slug: "parties", label: "Parties", icon: Users, searchNoun: "parties", addLabel: "Add Party", emptyMessage: "No parties yet. Add a customer or supplier.", shortcut: "mastersTab3" },
+  { id: "discounts", slug: "discounts", label: "Discounts", icon: Percent, searchNoun: "discount schemas", addLabel: "Add Schema", emptyMessage: "No discount schemas yet. Add one to apply discounts automatically.", shortcut: "mastersTab4" },
+  { id: "units", slug: "units", label: "Units", icon: Scale, searchNoun: "units", addLabel: "Add Unit", emptyMessage: "No units of measure yet. Add a unit to sell or buy in it.", shortcut: "mastersTab5" },
+  { id: "charge_heads", slug: "charge-heads", label: "Charge Heads", icon: Receipt, searchNoun: "charge heads", addLabel: "Add Charge Head", emptyMessage: "No charge heads yet. Add one to post freight or other charges on purchases.", shortcut: "mastersTab6" },
+];
+
+const tabBySlug = (slug?: string) => MASTERS_TABS.find((t) => t.slug === slug);
+const tabMeta = (id: MastersTab) => MASTERS_TABS.find((t) => t.id === id) ?? MASTERS_TABS[0];
+
+/** The last tab is a preference of this counter, so each till opens where its operator left off. */
+function lastTabPref(): string {
+  const counter = String(counterSessionService.state().counterId ?? "default")
+    .toLowerCase()
+    .replace(/[^a-z0-9_.:-]/g, "-");
+  return `masters_tab.${counter || "default"}`;
+}
+
+function readLastTab(): MastersTab {
+  try {
+    const stored = prefs.get(lastTabPref());
+    return MASTERS_TABS.find((t) => t.id === stored)?.id ?? "products";
+  } catch {
+    return "products";
+  }
+}
+
+/** A table row that stands in for an empty or still-loading list. */
+const StateRow: React.FC<{
+  colSpan: number;
+  loading: boolean;
+  noun: string;
+  message: string;
+  filtered: boolean;
+  addLabel?: string;
+  onAdd?: () => void;
+}> = ({ colSpan, loading, noun, message, filtered, addLabel, onAdd }) => (
+  <tr>
+    <td colSpan={colSpan} className="py-14 text-center">
+      {loading ? (
+        <div role="status" className="flex flex-col items-center gap-2 text-text-muted">
+          <Loader2 className="h-6 w-6 animate-spin text-accent" aria-hidden="true" />
+          <span className="text-sm font-medium">Loading {noun}…</span>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-sm font-medium text-text-main">
+            {filtered ? `No ${noun} match your search or filter.` : message}
+          </p>
+          {!filtered && addLabel && onAdd && (
+            <button
+              type="button"
+              onClick={onAdd}
+              className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{addLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </td>
+  </tr>
+);
 
 const BATCH_EXPIRY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/;
 
@@ -96,8 +189,22 @@ const isBatchExpiringSoon = (expiryDate: string, months = 6): boolean => {
 };
 
 export const MastersPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<"products" | "batches" | "parties" | "discounts" | "units" | "charge_heads">("products");
+  // The tab lives in the route (/masters/<tab>), so reload, back and forward keep it.
+  const navigate = useNavigate();
+  const { tab: tabSlug } = useParams<{ tab?: string }>();
+  const routedTab = tabBySlug(tabSlug)?.id;
+  const [fallbackTab] = useState<MastersTab>(() => readLastTab());
+  const activeTab: MastersTab = routedTab ?? fallbackTab;
+  const setActiveTab = useCallback(
+    (next: MastersTab) => {
+      if (next === activeTab) return;
+      navigate(`/masters/${tabMeta(next).slug}`);
+    },
+    [activeTab, navigate]
+  );
   const [searchQuery, setSearchQuery] = useState("");
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [serverTotals, setServerTotals] = useState<{ products?: number; batches?: number; parties?: number }>({});
   const [notification, setNotification] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [importEntityId, setImportEntityId] = useState<string | null>(null);
   const [exportEntityId, setExportEntityId] = useState<string | null>(null);
@@ -258,7 +365,18 @@ export const MastersPage: React.FC = () => {
     } catch (err) {
       console.error("Error loading master data:", err);
       setIsSyncing(false);
+    } finally {
+      setIsLoaded(true);
     }
+    refreshCounts();
+  };
+
+  // The tab badges are the store's totals, not the length of the page this till holds.
+  const refreshCounts = () => {
+    const read = (entity: "product" | "batch" | "party") => countMasters(entity).catch(() => undefined);
+    void Promise.all([read("product"), read("batch"), read("party")]).then(([products, batches, parties]) => {
+      setServerTotals({ products, batches, parties });
+    });
   };
 
   useEffect(() => {
@@ -776,6 +894,235 @@ export const MastersPage: React.FC = () => {
     }
   };
 
+  const meta = tabMeta(activeTab);
+
+  // The search box and the type filter speak about one tab at a time.
+  const previousTab = useRef(activeTab);
+  useEffect(() => {
+    if (previousTab.current !== activeTab) {
+      previousTab.current = activeTab;
+      setSearchQuery("");
+    }
+    try {
+      prefs.set(lastTabPref(), activeTab);
+    } catch {
+      // A locked-down webview can refuse storage; the URL still carries the tab.
+    }
+  }, [activeTab]);
+
+  // /masters on its own, or a slug that names no tab, opens the counter's last tab.
+  useEffect(() => {
+    if (!routedTab) navigate(`/masters/${tabMeta(fallbackTab).slug}`, { replace: true });
+  }, [routedTab, fallbackTab, navigate]);
+
+  // Doctor and patient are pharmacy parties; other stores never see those filters.
+  const clinical = isClinicalSupported(companySettingsService.getSettings()?.store_type);
+  const partyFilterOptions = clinical
+    ? (["all", "customer", "supplier", "doctor", "patient"] as const)
+    : (["all", "customer", "supplier"] as const);
+  useEffect(() => {
+    if (!clinical && (partyTypeFilter === "doctor" || partyTypeFilter === "patient")) setPartyTypeFilter("all");
+  }, [clinical, partyTypeFilter]);
+
+  const counts: Record<MastersTab, number | null> = isLoaded
+    ? {
+        products: serverTotals.products ?? products.length,
+        batches: serverTotals.batches ?? batches.length,
+        parties: serverTotals.parties ?? parties.length,
+        discounts: discountRules.length,
+        units: units.length,
+        charge_heads: chargeHeads.length,
+      }
+    : { products: null, batches: null, parties: null, discounts: null, units: null, charge_heads: null };
+
+  const tabItems: TabItem<MastersTab>[] = MASTERS_TABS.map((t) => ({
+    id: t.id,
+    label: t.label,
+    icon: t.icon,
+    count: counts[t.id],
+    hint: shortcutLabel(t.shortcut, "masters"),
+  }));
+
+  const importEntityForTab = () =>
+    activeTab === "products"
+      ? "items"
+      : activeTab === "batches"
+      ? "batches"
+      : activeTab === "parties"
+      ? "customers"
+      : activeTab === "units"
+      ? "units"
+      : "discount_schemas";
+
+  const exportEntityForTab = () =>
+    activeTab === "products"
+      ? "items"
+      : activeTab === "batches"
+      ? "batches"
+      : activeTab === "parties"
+      ? "customers"
+      : activeTab === "units"
+      ? "units"
+      : "discount_schemas";
+
+  const openAddProduct = () => {
+    setEditingProduct(null);
+    setProdForm({
+      name: "",
+      barcode: String(Math.floor(100000000000 + Math.random() * 900000000000)),
+      hsn_sac_code: "30049099",
+      mrp: 0,
+      sel_rate: 0,
+      ptr: 0,
+      pts: 0,
+      gst_percent: 12,
+      units_per_pack: 1,
+      generic_name: "",
+      rack_location: "R1",
+      shelf_location: "S1",
+      reorder_level: 10,
+      current_stock: 0,
+      is_active: true,
+    });
+    setIsProductModalOpen(true);
+  };
+
+  const openAddBatch = () => {
+    setEditingBatch(null);
+    setBatchForm({
+      product_id: products[0]?.id || "",
+      batch_no: `B${Math.floor(1000 + Math.random() * 9000)}`,
+      expiry_date: "2027-12",
+      stock_qty: 100,
+      mrp: 120,
+      purchase_rate: 80,
+      selling_rate: 110,
+      rack_location: "R1",
+      shelf_location: "S1",
+    });
+    setIsBatchModalOpen(true);
+  };
+
+  const openAddParty = () => {
+    setEditingParty(null);
+    setPartyForm({
+      type: partyTypeFilter === "all" ? "customer" : partyTypeFilter,
+      name: "",
+      phone: "",
+      gstin: "",
+      address: "",
+      credit_limit: 5000,
+      credit_period_days: 30,
+      is_active: true,
+    });
+    setIsPartyModalOpen(true);
+  };
+
+  const openAddDiscount = () => {
+    setDiscForm({
+      name: "Bulk Tablet 10% Off",
+      rule_type: "percentage",
+      discount_percent: 10,
+      min_quantity: 5,
+      is_active: true,
+    });
+    setIsDiscountModalOpen(true);
+  };
+
+  const openAddUnit = () => {
+    setEditingUnit(null);
+    setUnitForm({
+      name: "",
+      symbol: "",
+      precision: 0,
+      is_active: true,
+    });
+    setIsUnitModalOpen(true);
+  };
+
+  const openAddChargeHead = () => {
+    setEditingChargeHead(null);
+    setChargeHeadForm({
+      name: "",
+      code: "",
+      sac_code: "",
+      ledger_type: "expense",
+      gst_percent: 0,
+      include_in_assessable: false,
+      default_treatment: "add_to_cost",
+      default_spread_method: "value",
+      default_itc_eligibility: "eligible",
+      allowed_sign: "positive",
+      is_active: true,
+    });
+    setIsChargeHeadModalOpen(true);
+  };
+
+  const addActions: Record<MastersTab, () => void> = {
+    products: openAddProduct,
+    batches: openAddBatch,
+    parties: openAddParty,
+    discounts: openAddDiscount,
+    units: openAddUnit,
+    charge_heads: openAddChargeHead,
+  };
+
+  // Alt+1..6 jump to a tab, Ctrl+] / Ctrl+[ step through them — only while no dialog owns the keys.
+  const anyDialogOpen =
+    isProductModalOpen ||
+    isBatchModalOpen ||
+    isPartyModalOpen ||
+    isDiscountModalOpen ||
+    isUnitModalOpen ||
+    isChargeHeadModalOpen ||
+    Boolean(unitReassign) ||
+    Boolean(chargeHeadReassign) ||
+    Boolean(labelBatch) ||
+    Boolean(importEntityId) ||
+    Boolean(exportEntityId) ||
+    Boolean(ledgerParty);
+  const dialogOpenRef = useRef(anyDialogOpen);
+  dialogOpenRef.current = anyDialogOpen;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const setActiveTabRef = useRef(setActiveTab);
+  setActiveTabRef.current = setActiveTab;
+
+  useEffect(() => {
+    const go = (index: number) => () => {
+      const tab = MASTERS_TABS[(index + MASTERS_TABS.length) % MASTERS_TABS.length];
+      setActiveTabRef.current(tab.id);
+      return true;
+    };
+    const step = (delta: number) => () => {
+      const current = MASTERS_TABS.findIndex((t) => t.id === activeTabRef.current);
+      return go(current + delta)();
+    };
+    const uninstall = shortcutDispatcher.install();
+    const unregister = shortcutDispatcher.register({
+      id: "masters-tabs",
+      scope: "masters",
+      isActive: () => !dialogOpenRef.current,
+      handlers: {
+        mastersTab1: go(0),
+        mastersTab2: go(1),
+        mastersTab3: go(2),
+        mastersTab4: go(3),
+        mastersTab5: go(4),
+        mastersTab6: go(5),
+        mastersTabNext: step(1),
+        mastersTabPrev: step(-1),
+      },
+    });
+    return () => {
+      unregister();
+      uninstall();
+    };
+  }, []);
+
+  const secondaryBtn =
+    "flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-[13px] font-semibold text-text-main shadow-xs hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer transition-colors";
+
   return (
     <div className="flex h-full flex-col gap-4">
       {/* Toast Alert */}
@@ -792,267 +1139,103 @@ export const MastersPage: React.FC = () => {
         </div>
       )}
 
-      {/* Header bar */}
-      <div className="flex items-center justify-between rounded-card border border-border-main bg-surface p-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-btn bg-accent-soft text-accent">
-            <Database className="h-5 w-5" />
+      {/* Header: what this screen is, and the import/export menu */}
+      <div className="flex items-center justify-between gap-4 rounded-card border border-border-main bg-surface px-5 py-4 shadow-xs">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-btn bg-accent-soft text-accent">
+            <Database className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div>
-            <h1 className="text-[26px] font-bold text-text-main tracking-tight">Master Data Management</h1>
-            <p className="text-xs text-text-muted mt-0.5">Products, barcodes, batches, parties, and discount schemas</p>
+          <div className="min-w-0">
+            <h1 className="truncate text-[26px] font-bold tracking-tight text-text-main">Master Data Management</h1>
+            <p className="mt-0.5 text-xs text-text-muted">Products, barcodes, batches, parties, and discount schemas</p>
           </div>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const entity =
-                  activeTab === "products"
-                    ? "items"
-                    : activeTab === "batches"
-                    ? "batches"
-                    : activeTab === "parties"
-                    ? "customers"
-                    : "discount_schemas";
-                setImportEntityId(entity);
-              }}
-              className="flex items-center gap-1.5 rounded-btn border border-accent/20 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent hover:bg-accent-soft/80 transition-colors shadow-xs cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Import Wizard (Excel/CSV)</span>
-            </button>
-            <button
-              onClick={() => {
-                const entity =
-                  activeTab === "products"
-                    ? "items"
-                    : activeTab === "batches"
-                    ? "batches"
-                    : activeTab === "parties"
-                    ? "customers"
-                    : activeTab === "units"
-                    ? "units"
-                    : "discount_schemas";
-                setExportEntityId(entity);
-              }}
-              className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main hover:bg-canvas transition-colors shadow-xs cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5 text-text-muted" />
-              <span>Export</span>
-            </button>
-          </div>
-
-          {/* Tab Switcher */}
-          <div className="flex rounded-btn bg-canvas p-1 border border-border-main">
-          <button
-            onClick={() => { setActiveTab("products"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "products" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Package className="h-3.5 w-3.5" />
-            <span>Products ({products.length})</span>
-          </button>
-          <button
-            onClick={() => { setActiveTab("batches"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "batches" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Batches ({batches.length})</span>
-          </button>
-          <button
-            onClick={() => { setActiveTab("parties"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "parties" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>Parties ({parties.length})</span>
-          </button>
-          <button
-            onClick={() => { setActiveTab("discounts"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "discounts" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Percent className="h-3.5 w-3.5" />
-            <span>Discounts ({discountRules.length})</span>
-          </button>
-          <button
-            onClick={() => { setActiveTab("units"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "units" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Scale className="h-3.5 w-3.5" />
-            <span>Units ({units.length})</span>
-          </button>
-          <button
-            onClick={() => { setActiveTab("charge_heads"); setSearchQuery(""); }}
-            className={`flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeTab === "charge_heads" ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-            }`}
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            <span>Charge Heads ({chargeHeads.length})</span>
-          </button>
-        </div>
-        </div>
+        <MenuButton
+          label="Import / Export"
+          icon={ArrowDownUp}
+          items={[
+            { id: "import", label: "Import Wizard (Excel/CSV)", icon: Upload, onSelect: () => setImportEntityId(importEntityForTab()) },
+            { id: "export", label: "Export", icon: Download, onSelect: () => setExportEntityId(exportEntityForTab()) },
+          ]}
+        />
       </div>
 
-      {/* Sub-header Controls */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" />
-            <input
-              type="text"
-              placeholder={`Search ${activeTab}...`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-input border border-border-main bg-surface py-2 pl-9 pr-3 text-xs text-text-main placeholder-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            />
+      {/* Tabs, toolbar and table share one card so the tabs read as the table's sections */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border-main bg-surface shadow-xs">
+        <TabBar
+          idPrefix="masters"
+          ariaLabel="Master data"
+          tabs={tabItems}
+          activeId={activeTab}
+          onChange={setActiveTab}
+          sticky
+          className="rounded-t-card"
+        />
+
+        {/* Toolbar: search and filters on the left, this tab's actions on the right */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-main px-4 py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="relative w-full max-w-md flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={`Search ${meta.searchNoun}`}
+                placeholder={`Search ${meta.searchNoun}...`}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-input border border-border-main bg-surface py-2 pl-9 pr-3 text-[13px] text-text-main placeholder-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+              />
+            </div>
+
+            {activeTab === "batches" && (
+              <select
+                aria-label="Filter batches by product"
+                value={selectedProductIdForBatches}
+                onChange={(e) => setSelectedProductIdForBatches(e.target.value)}
+                className="rounded-input border border-border-main bg-surface px-3 py-2 text-[13px] text-text-main shadow-2xs focus:border-accent focus:outline-none"
+              >
+                <option value="">All Products</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            )}
+
+            {activeTab === "parties" && (
+              <div role="group" aria-label="Filter parties by type" className="flex rounded-btn border border-border-main bg-canvas p-0.5 text-xs">
+                {partyFilterOptions.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={partyTypeFilter === t}
+                    onClick={() => setPartyTypeFilter(t)}
+                    className={`rounded-btn px-2.5 py-1 capitalize transition-colors font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      partyTypeFilter === t ? "bg-surface text-accent shadow-xs border border-border-main" : "text-text-muted hover:text-text-main"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {activeTab === "batches" && (
-            <select
-              value={selectedProductIdForBatches}
-              onChange={(e) => setSelectedProductIdForBatches(e.target.value)}
-              className="rounded-input border border-border-main bg-surface px-3 py-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
-            >
-              <option value="">All Products</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          )}
-
-          {activeTab === "parties" && (
-            <div className="flex rounded-btn border border-border-main bg-canvas p-0.5 text-xs">
-              {(["all", "customer", "supplier", "doctor", "patient"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setPartyTypeFilter(t)}
-                  className={`rounded-btn px-2.5 py-1 capitalize transition-colors font-semibold ${
-                    partyTypeFilter === t ? "bg-surface text-accent shadow-xs border border-border-main/50" : "text-text-muted hover:text-text-main"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Action Button */}
-        <div className="flex items-center gap-2">
-          {activeTab === "products" && (
-            <>
-              <button
-                onClick={async () => {
-                  showNotification("Syncing products from catalog...", "success");
-                  await loadData(true);
-                  showNotification("Master catalog refreshed!", "success");
-                }}
-                disabled={isSyncing}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors disabled:opacity-50"
-                title="Fetch latest catalog from server or re-seed local store"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 text-accent ${isSyncing ? "animate-spin" : ""}`} />
-                <span>{isSyncing ? "Syncing..." : "Sync Catalog"}</span>
-              </button>
-              <button
-                onClick={() => setImportEntityId("items")}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
-              >
-                <Upload className="h-3.5 w-3.5 text-accent" />
+          <div className="flex shrink-0 items-center gap-2">
+            {activeTab === "products" && (
+              <button type="button" onClick={() => setImportEntityId("items")} className={secondaryBtn}>
+                <Upload className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Import Products</span>
               </button>
-              <button
-                onClick={() => {
-                  setEditingProduct(null);
-                  setProdForm({
-                    name: "",
-                    barcode: String(Math.floor(100000000000 + Math.random() * 900000000000)),
-                    hsn_sac_code: "30049099",
-                    mrp: 0,
-                    sel_rate: 0,
-                    ptr: 0,
-                    pts: 0,
-                    gst_percent: 12,
-                    units_per_pack: 1,
-                    generic_name: "",
-                    rack_location: "R1",
-                    shelf_location: "S1",
-                    reorder_level: 10,
-                    current_stock: 0,
-                    is_active: true,
-                  });
-                  setIsProductModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Product</span>
-              </button>
-            </>
-          )}
-          {activeTab === "batches" && (
-            <>
-              <button
-                onClick={() => setImportEntityId("batches")}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
-              >
-                <Upload className="h-3.5 w-3.5 text-accent" />
+            )}
+            {activeTab === "batches" && (
+              <button type="button" onClick={() => setImportEntityId("batches")} className={secondaryBtn}>
+                <Upload className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Import Batches</span>
               </button>
+            )}
+            {activeTab === "parties" && (
               <button
-                onClick={() => {
-                  setEditingBatch(null);
-                  setBatchForm({
-                    product_id: products[0]?.id || "",
-                    batch_no: `B${Math.floor(1000 + Math.random() * 9000)}`,
-                    expiry_date: "2027-12",
-                    stock_qty: 100,
-                    mrp: 120,
-                    purchase_rate: 80,
-                    selling_rate: 110,
-                    rack_location: "R1",
-                    shelf_location: "S1",
-                  });
-                  setIsBatchModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Batch</span>
-              </button>
-            </>
-          )}
-          {activeTab === "parties" && (
-            <>
-              <button
-                onClick={async () => {
-                  showNotification("Syncing parties from database...", "success");
-                  setIsSyncing(true);
-                  await partiesStore.ensurePartiesPopulated(true);
-                  const allParties = await partiesStore.getAllParties();
-                  setParties(allParties);
-                  setIsSyncing(false);
-                  showNotification("Parties master updated from database!", "success");
-                }}
-                disabled={isSyncing}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors disabled:opacity-50"
-                title="Fetch latest customers and suppliers from database"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 text-accent ${isSyncing ? "animate-spin" : ""}`} />
-                <span>{isSyncing ? "Syncing..." : "Sync Parties"}</span>
-              </button>
-              <button
+                type="button"
                 onClick={() =>
                   setImportEntityId(
                     partyTypeFilter === "supplier"
@@ -1064,126 +1247,53 @@ export const MastersPage: React.FC = () => {
                       : "customers"
                   )
                 }
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
+                className={secondaryBtn}
               >
-                <Upload className="h-3.5 w-3.5 text-accent" />
+                <Upload className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Import Parties</span>
               </button>
+            )}
+            {activeTab === "units" && (
+              <>
+                <button type="button" onClick={() => setImportEntityId("units")} className={secondaryBtn}>
+                  <Upload className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <span>Import Units</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetUnits}
+                  className={secondaryBtn}
+                  title="Restore missing default units and remove unused custom units"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <span>Reset to Defaults</span>
+                </button>
+              </>
+            )}
+            {activeTab === "charge_heads" && (
               <button
-                onClick={() => {
-                  setEditingParty(null);
-                  setPartyForm({
-                    type: partyTypeFilter === "all" ? "customer" : partyTypeFilter,
-                    name: "",
-                    phone: "",
-                    gstin: "",
-                    address: "",
-                    credit_limit: 5000,
-                    credit_period_days: 30,
-                    is_active: true,
-                  });
-                  setIsPartyModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Party</span>
-              </button>
-            </>
-          )}
-          {activeTab === "discounts" && (
-            <button
-              onClick={() => {
-                setDiscForm({
-                  name: "Bulk Tablet 10% Off",
-                  rule_type: "percentage",
-                  discount_percent: 10,
-                  min_quantity: 5,
-                  is_active: true,
-                });
-                setIsDiscountModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add Schema</span>
-            </button>
-          )}
-          {activeTab === "units" && (
-            <>
-              <button
-                onClick={() => setImportEntityId("units")}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
-              >
-                <Upload className="h-3.5 w-3.5 text-accent" />
-                <span>Import Units</span>
-              </button>
-              <button
-                onClick={handleResetUnits}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
-                title="Restore missing default units and remove unused custom units"
-              >
-                <RefreshCw className="h-3.5 w-3.5 text-accent" />
-                <span>Reset to Defaults</span>
-              </button>
-              <button
-                onClick={() => {
-                  setEditingUnit(null);
-                  setUnitForm({
-                    name: "",
-                    symbol: "",
-                    precision: 0,
-                    is_active: true,
-                  });
-                  setIsUnitModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Unit</span>
-              </button>
-            </>
-          )}
-          {activeTab === "charge_heads" && (
-            <>
-              <button
+                type="button"
                 onClick={handleResetChargeHeads}
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-semibold text-text-main shadow-xs hover:bg-canvas cursor-pointer transition-colors"
+                className={secondaryBtn}
                 title="Restore missing default charge heads and remove unused custom heads"
               >
-                <RefreshCw className="h-3.5 w-3.5 text-accent" />
+                <RefreshCw className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Reset to Defaults</span>
               </button>
-              <button
-                onClick={() => {
-                  setEditingChargeHead(null);
-                  setChargeHeadForm({
-                    name: "",
-                    code: "",
-                    sac_code: "",
-                    ledger_type: "expense",
-                    gst_percent: 0,
-                    include_in_assessable: false,
-                    default_treatment: "add_to_cost",
-                    default_spread_method: "value",
-                    default_itc_eligibility: "eligible",
-                    allowed_sign: "positive",
-                    is_active: true,
-                  });
-                  setIsChargeHeadModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Charge Head</span>
-              </button>
-            </>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={addActions[activeTab]}
+              className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>{meta.addLabel}</span>
+            </button>
+          </div>
         </div>
-      </div>
 
       {/* Main Content Tables */}
-      <div className="flex-1 overflow-auto rounded-card border border-border-main bg-surface shadow-xs">
+      <div {...tabPanelProps("masters", activeTab)} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
         {activeTab === "products" && (
           <table className="w-full text-left text-xs text-text-muted">
             <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
@@ -1200,12 +1310,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {filteredProducts.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-8 text-center text-text-muted">
-                    No products found. Click "Add Product" to create your first item.
-                  </td>
-                </tr>
+              {!isLoaded || filteredProducts.length === 0 ? (
+                <StateRow
+                  colSpan={9}
+                  loading={!isLoaded}
+                  noun={tabMeta("products").searchNoun}
+                  message={tabMeta("products").emptyMessage}
+                  filtered={searchQuery !== ""}
+                  addLabel={tabMeta("products").addLabel}
+                  onAdd={addActions.products}
+                />
               ) : (
                 filteredProducts.map((p) => (
                   <tr key={p.id} className="hover:bg-canvas/50 transition-colors">
@@ -1286,12 +1400,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {filteredBatches.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-text-muted">
-                    No batches found.
-                  </td>
-                </tr>
+              {!isLoaded || filteredBatches.length === 0 ? (
+                <StateRow
+                  colSpan={8}
+                  loading={!isLoaded}
+                  noun={tabMeta("batches").searchNoun}
+                  message={tabMeta("batches").emptyMessage}
+                  filtered={searchQuery !== "" || selectedProductIdForBatches !== ""}
+                  addLabel={tabMeta("batches").addLabel}
+                  onAdd={addActions.batches}
+                />
               ) : (
                 filteredBatches.map((b) => {
                   const product = products.find((p) => p.id === b.product_id);
@@ -1380,12 +1498,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {filteredParties.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-text-muted">
-                    No parties found.
-                  </td>
-                </tr>
+              {!isLoaded || filteredParties.length === 0 ? (
+                <StateRow
+                  colSpan={8}
+                  loading={!isLoaded}
+                  noun={tabMeta("parties").searchNoun}
+                  message={tabMeta("parties").emptyMessage}
+                  filtered={searchQuery !== "" || partyTypeFilter !== "all"}
+                  addLabel={tabMeta("parties").addLabel}
+                  onAdd={addActions.parties}
+                />
               ) : (
                 filteredParties.map((pty) => {
                   const hasLedger = pty.type === "customer" || pty.type === "supplier";
@@ -1474,12 +1596,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {discountRules.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-text-muted">
-                    No discount schemas active. Click "Add Schema" to configure automated discounts.
-                  </td>
-                </tr>
+              {!isLoaded || discountRules.length === 0 ? (
+                <StateRow
+                  colSpan={7}
+                  loading={!isLoaded}
+                  noun={tabMeta("discounts").searchNoun}
+                  message={tabMeta("discounts").emptyMessage}
+                  filtered={false}
+                  addLabel={tabMeta("discounts").addLabel}
+                  onAdd={addActions.discounts}
+                />
               ) : (
                 discountRules.map((rule) => (
                   <tr key={rule.rule_id} className="hover:bg-canvas/50 transition-colors">
@@ -1546,12 +1672,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {filteredUnits.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-text-muted">
-                    No units of measure found. Click "Add Unit" to create a new unit.
-                  </td>
-                </tr>
+              {!isLoaded || filteredUnits.length === 0 ? (
+                <StateRow
+                  colSpan={5}
+                  loading={!isLoaded}
+                  noun={tabMeta("units").searchNoun}
+                  message={tabMeta("units").emptyMessage}
+                  filtered={searchQuery !== ""}
+                  addLabel={tabMeta("units").addLabel}
+                  onAdd={addActions.units}
+                />
               ) : (
                 filteredUnits.map((u) => (
                   <tr key={u.id} className="hover:bg-canvas/50 transition-colors">
@@ -1634,12 +1764,16 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-main/50 font-sans">
-              {filteredChargeHeads.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-8 text-center text-text-muted">
-                    No charge heads found. Click "Add Charge Head" to create one for this store.
-                  </td>
-                </tr>
+              {!isLoaded || filteredChargeHeads.length === 0 ? (
+                <StateRow
+                  colSpan={10}
+                  loading={!isLoaded}
+                  noun={tabMeta("charge_heads").searchNoun}
+                  message={tabMeta("charge_heads").emptyMessage}
+                  filtered={searchQuery !== ""}
+                  addLabel={tabMeta("charge_heads").addLabel}
+                  onAdd={addActions.charge_heads}
+                />
               ) : (
                 filteredChargeHeads.map((h) => (
                   <tr key={h.id} className="hover:bg-canvas/50 transition-colors">
@@ -1735,6 +1869,7 @@ export const MastersPage: React.FC = () => {
             </tbody>
           </table>
         )}
+      </div>
       </div>
 
       {/* Product Modal */}
@@ -2858,7 +2993,11 @@ export const MastersPage: React.FC = () => {
         <ImportWizardModal
           isOpen={Boolean(importEntityId)}
           initialEntityId={importEntityId}
-          onClose={() => setImportEntityId(null)}
+          onClose={() => {
+            setImportEntityId(null);
+            // An import writes rows on the server; read the lists and totals again.
+            loadData(true);
+          }}
         />
       )}
 

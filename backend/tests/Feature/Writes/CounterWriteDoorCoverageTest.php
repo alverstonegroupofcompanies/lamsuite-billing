@@ -34,6 +34,7 @@ class CounterWriteDoorCoverageTest extends TestCase
         'POST broadcasting/auth' => 'presence: signs a channel join, writes nothing',
         'POST invoices/{id}/approvals/verify' => 'verification only, writes no document',
         'POST coupons/validate' => 'verification only, writes no document',
+        'POST till/notifications/{id}/acknowledge' => 'acknowledges a reminder, files no document',
         'POST whatsapp/test-connection' => 'no business data',
         'POST data-exchange/preview' => 'dry run, writes nothing',
         'POST device-sessions/{id}/rename' => 'session admin: sets a state, writes no document',

@@ -16,7 +16,11 @@ import { getCandidateApiUrls, getResolvedApiBaseUrl } from "../../config/env";
  *    device token to admin routes would quietly widen what a counter reaches.
  *  - any request that already carries a device token, and any host that is not
  *    this counter's own server — a LAN peer must never be given our credential.
+ *  - `/api/counters/claim` — the request that makes a machine a counter names
+ *    no counter, so the store it held before cannot refuse the new code.
  */
+
+const UNSIGNED_PATHS = ["/api/counters/claim"];
 
 let installed = false;
 let signed: Record<string, string> = {};
@@ -73,6 +77,13 @@ function isCounterScoped(input: RequestInfo | URL): boolean {
   }
 
   if (!target.pathname.startsWith("/api/") || target.pathname.startsWith("/api/admin/")) {
+    return false;
+  }
+
+  // CNT-006: a claim is the code alone. Signing it with the counter this
+  // machine held before sends that store as a hint, and a code for any other
+  // store — or a re-issued one — is refused as "not valid here".
+  if (UNSIGNED_PATHS.includes(target.pathname.replace(/\/+$/, ""))) {
     return false;
   }
 

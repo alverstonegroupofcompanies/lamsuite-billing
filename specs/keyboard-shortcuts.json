@@ -1,7 +1,7 @@
 {
   "name": "LamSuite Billing keyboard shortcuts",
   "version": "2.1.1",
-  "updated": "2026-11-22",
+  "updated": "2026-12-07",
   "rule": "A screen scope always wins over the global scope. Two bindings in the same scope are a conflict and fail CI.",
   "scopePriority": [
     "modal",
@@ -12,12 +12,13 @@
     "purchase",
     "salesReturns",
     "stock",
+    "masters",
     "login",
     "global"
   ],
   "counts": {
-    "total": 83,
-    "advertised": 82,
+    "total": 91,
+    "advertised": 90,
     "conflicts": 0
   },
   "shortcuts": [
@@ -740,6 +741,86 @@
       "group": "Stock",
       "keys": [
         "Ctrl+Enter"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab1",
+      "label": "Products tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+1"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab2",
+      "label": "Batches tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+2"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab3",
+      "label": "Parties tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+3"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab4",
+      "label": "Discounts tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+4"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab5",
+      "label": "Units tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+5"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTab6",
+      "label": "Charge Heads tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Alt+6"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTabNext",
+      "label": "Next tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Ctrl+]"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "mastersTabPrev",
+      "label": "Previous tab",
+      "scope": "masters",
+      "group": "Masters",
+      "keys": [
+        "Ctrl+["
       ],
       "hidden": false
     },

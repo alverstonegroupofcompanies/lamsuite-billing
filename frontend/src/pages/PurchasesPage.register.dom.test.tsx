@@ -117,7 +117,7 @@ describe("Purchases list reads the store's inward register", () => {
     store.install();
 
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: /Purchase Orders & Requests/i }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Purchase Orders & Requests/i }));
 
     await waitFor(() =>
       expect(screen.getByText(/Could not read the order book from the store/i)).toBeInTheDocument()

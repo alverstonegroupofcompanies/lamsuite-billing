@@ -34,7 +34,7 @@ function fakeStore(refuse: Parameters<typeof purchaseServer>[0]["refuse"] = []) 
 }
 
 async function openLedgerTab() {
-  fireEvent.click(await screen.findByRole("button", { name: /Supplier Ledger & Ageing/i }));
+  fireEvent.click(await screen.findByRole("tab", { name: /Supplier Ledger & Ageing/i }));
 }
 
 beforeEach(() => {

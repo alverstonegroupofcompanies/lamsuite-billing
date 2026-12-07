@@ -264,6 +264,32 @@ async function readMasters<T>(
   }, { scope: scopeOf(entity), force: params.force, ttlMs: params.ttlMs });
 }
 
+/**
+ * How many rows a master list holds on the server, as the list door's own
+ * `total_count` says — not the length of the page this till holds, which stops
+ * at the page size on a long catalogue. Asks for a one-row page and keeps nothing,
+ * so a count read straight after a save or an import is the store's figure.
+ */
+export async function countMasters(
+  entity: Exclude<MasterEntity, "lookup" | "salesperson">,
+  params: Pick<MasterReadParams, "fetchFn" | "identity" | "signal" | "timeoutMs"> = {},
+): Promise<number> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: `/api/till/masters/${COLLECTIONS[entity]}`,
+    query: { page: 1, page_size: 1 },
+    fetchFn: params.fetchFn,
+    identity: params.identity,
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
+  const total = Number((response.body ?? {}).total_count);
+  if (!Number.isFinite(total)) {
+    throw new Error(`The server answered the ${entity} list without a total.`);
+  }
+  return total;
+}
+
 export const listProducts = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
   readMasters("product", params);
 

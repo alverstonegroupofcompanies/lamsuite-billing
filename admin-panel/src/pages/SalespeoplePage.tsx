@@ -53,11 +53,11 @@ const labelClass = "block text-[11px] font-bold uppercase tracking-wide text-sla
 
 /**
  * The salesperson credential is judged in the browser exactly as PinPolicy
- * judges it on the server: six digits, no repeated digit, no whole-length run.
+ * judges it on the server: four to six digits, no repeated digit, no whole-length run.
  * A PIN that fails here is never sent anywhere.
  */
 function pinProblem(pin: string): string | null {
-  if (!/^\d{6}$/.test(pin)) return "PIN must be 6 numeric digits.";
+  if (!/^\d{4,6}$/.test(pin)) return "PIN must be between 4 and 6 numeric digits.";
   if (/^(.)\1+$/.test(pin)) return "PIN cannot consist of repeated digits (e.g. 1111).";
 
   const digits = pin.split("").map(Number);
@@ -568,7 +568,7 @@ export const SalespeoplePage: React.FC = () => {
                 type="password"
                 value={form.pin}
                 onChange={(e) => setForm({ ...form, pin: e.target.value })}
-                placeholder={dialog.mode === "edit" ? "Unchanged unless typed" : "6 digits, optional"}
+                placeholder={dialog.mode === "edit" ? "Unchanged unless typed" : "4-6 digits, optional"}
                 className={inputClass}
               />
               {dialog.mode === "edit" && dialog.person?.has_pin && (
