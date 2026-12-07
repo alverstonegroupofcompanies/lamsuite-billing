@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.2.0 — 2026-12-07
+
+### A locked counter can now be walked away from
+
+The PRF-005 lock screen offered exactly one way out — the counter's unlock PIN — so a till whose
+counter had no PIN set, the very case the screen tells the operator about, had nothing left to press
+and sat on a locked store session until someone with owner access set one. The lock screen now
+carries a Log out action that ends the session instead of waiting for a credential it cannot get. It
+disconnects the active store, which drops that store's device token, refresh token and profile from
+the OS keychain while leaving the machine's preferences alone; with no active store it falls back to
+the staff logout path and clears the counter lock state. The button is disabled while a PIN attempt
+is in flight, and a failed disconnect reports why rather than pretending the session ended.
+
+Untested, deliberately called out: `LaunchLock.dom.test.tsx` renders the overlay but never presses
+the new button, and `IdleLock.dom.test.tsx` remains one of the stale suites that cannot collect, so
+this path ships backed only by `tsc` and a production build rather than a behavioural test. Frontend
+(21 tests across the lock screen and the three online-only gates) passes with `tsc` clean and
+`vite build` green. Backend, admin panel and mcp-server are untouched.
+
 ## 3.1.0 — 2026-12-07
 
 ### A customer who stops paying is warned, then stopped, by the store rather than the till

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, KeyRound, Lock, RefreshCw } from "lucide-react";
+import { AlertCircle, KeyRound, Lock, LogOut, RefreshCw } from "lucide-react";
 import { counterLockingService } from "../lib/auth/counterLockingService";
+import { staffAuthService } from "../lib/auth/staffAuthService";
+import { storeRegistryService } from "../lib/auth/storeRegistryService";
 
 /**
  * PRF-005 — the counter's own lock screen.
@@ -16,6 +18,7 @@ export const LockOverlay: React.FC = () => {
   const [pin, setPin] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => counterLockingService.subscribe(setState), []);
@@ -29,6 +32,25 @@ export const LockOverlay: React.FC = () => {
   }, [state.isLocked]);
 
   if (!state.isLocked) return null;
+
+  const handleLogout = async () => {
+    if (isBusy || isLoggingOut) return;
+    setIsLoggingOut(true);
+    setErrorMsg("");
+    try {
+      const activeStore = storeRegistryService.getActiveStore();
+      if (activeStore) {
+        await storeRegistryService.disconnectStore(activeStore.id, false);
+      } else {
+        staffAuthService.logout();
+        await counterLockingService.clear();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Could not log out of this counter.");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   const handleUnlock = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -127,6 +149,18 @@ export const LockOverlay: React.FC = () => {
             This counter has no unlock PIN yet. Ask the store owner to set one in Admin Panel → Counters.
           </p>
         )}
+
+        <div className="pt-2 border-t border-[var(--color-border)]">
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={isBusy || isLoggingOut}
+            className="w-full py-2 text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)] rounded-[10px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{isLoggingOut ? "Logging out..." : "Log out"}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
