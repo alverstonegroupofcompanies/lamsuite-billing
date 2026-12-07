@@ -4,7 +4,6 @@ namespace App\Services\Counter;
 
 use App\Models\AuditLog;
 use App\Models\Counter;
-use App\Models\SyncEvent;
 use App\Support\Counter\CounterProfile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -126,28 +125,6 @@ class CounterProfileSaver
      */
     private function propagate(Counter $counter, int $version, string $source): void
     {
-        try {
-            SyncEvent::create([
-                'store_id' => $counter->store_id,
-                'entity_type' => 'counter_profile',
-                'entity_id' => (string) $counter->id,
-                'action' => 'updated',
-                'client_version' => 1,
-                'server_version' => 1,
-                'client_data' => null,
-                'server_data' => [
-                    'permission_profile_version' => $version,
-                    'counter_code' => $counter->counter_code,
-                    'source' => $source,
-                ],
-                'status' => 'resolved',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        } catch (\Throwable $e) {
-            // A profile that saved without a notice is still the profile in
-            // force; the till picks it up on its next context read.
-            report($e);
-        }
+        // PRF-004: live counter profile version is broadcast via Reverb StoreNotice.
     }
 }

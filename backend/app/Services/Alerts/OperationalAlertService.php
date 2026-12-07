@@ -9,7 +9,6 @@ use App\Models\Notification;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockLedgerEntry;
-use App\Models\SyncEvent;
 use Illuminate\Support\Carbon;
 
 /**
@@ -358,28 +357,6 @@ class OperationalAlertService
                     'message' => "Counter {$counter->counter_code} ({$counter->counter_name}) has not checked in for over " . self::COUNTER_OFFLINE_MINUTES . ' minutes. Last seen: ' . $counter->last_seen_at . '.',
                     'type' => 'counter_offline',
                     'data' => ['counter_id' => $counter->id],
-                ]);
-                $created++;
-            }
-        }
-
-        $syncFailures = SyncEvent::where('status', 'failed')
-            ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
-            ->where('created_at', '>=', now()->subHours(24))
-            ->count();
-
-        if ($syncFailures > 0) {
-            $existing = Notification::where('type', 'sync_failure')
-                ->where('created_at', '>=', now()->subHours(6))
-                ->exists();
-
-            if (!$existing) {
-                Notification::create([
-                    'store_id' => $storeId,
-                    'title' => 'Cloud Sync Failures Detected',
-                    'message' => "{$syncFailures} sync operations have failed in the last 24 hours. Please review the Sync Center.",
-                    'type' => 'sync_failure',
-                    'data' => ['failed_count' => $syncFailures],
                 ]);
                 $created++;
             }

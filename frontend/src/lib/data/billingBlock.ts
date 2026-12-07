@@ -38,3 +38,22 @@ export function billingBlockFrom(error: unknown): BillingBlock | null {
 
   return { code: error.code, message: BILLING_BLOCK_MESSAGES[error.code] };
 }
+
+let activeBlock: BillingBlock | null = null;
+const blockListeners = new Set<(block: BillingBlock | null) => void>();
+
+export const billingBlockStore = {
+  get(): BillingBlock | null {
+    return activeBlock;
+  },
+  set(block: BillingBlock | null): void {
+    activeBlock = block;
+    for (const listener of blockListeners) {
+      listener(activeBlock);
+    }
+  },
+  subscribe(listener: (block: BillingBlock | null) => void): () => void {
+    blockListeners.add(listener);
+    return () => blockListeners.delete(listener);
+  },
+};

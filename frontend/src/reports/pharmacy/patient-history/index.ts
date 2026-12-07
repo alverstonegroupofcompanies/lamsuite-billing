@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface PatientHistoryRow {
   date: string;
@@ -140,74 +139,8 @@ export const patientHistoryReport: ReportModule<any, PatientHistoryRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: patientHistoryFilters,
   columns: patientHistoryColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const [allInvoices, allInvoiceItems] = await Promise.all([
-      sqliteStorage.findAll<InvoiceRecord>("invoices").catch(() => []),
-      sqliteStorage.findAll<InvoiceItemRecord>("invoice_items").catch(() => []),
-    ]);
-
-    const activeInvoices = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= dates.startDate &&
-        inv.invoice_date <= dates.endDate
-    );
-    const invoiceMap = new Map(activeInvoices.map((inv) => [inv.id, inv]));
-
-    const rows: PatientHistoryRow[] = [];
-
-    for (const item of allInvoiceItems) {
-      if (!invoiceMap.has(item.invoice_id)) continue;
-      const inv = invoiceMap.get(item.invoice_id)!;
-
-      rows.push({
-        date: inv.invoice_date,
-        patient_name: inv.patient_name || inv.customer_name || "Counter Customer",
-        phone: inv.customer_phone || "",
-        product_name: item.product_name,
-        batch_no: item.batch_no || (item as any).batch_number || "",
-        expiry_date: item.expiry_date || "",
-        qty: Number(item.qty || (item as any).quantity) || 0,
-        doctor_name: inv.doctor_name || "-",
-        invoice_number: inv.invoice_number,
-        amount: Number(item.total_amount) || 0,
-      });
-    }
-
-    rows.sort((a, b) => b.date.localeCompare(a.date));
-
-    let filtered = rows;
-    if (params.filters.patientSearch) {
-      const q = String(params.filters.patientSearch).toLowerCase();
-      filtered = filtered.filter(
-        (r) =>
-          r.patient_name.toLowerCase().includes(q) ||
-          r.phone.toLowerCase().includes(q)
-      );
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (r) =>
-          r.patient_name.toLowerCase().includes(q) ||
-          r.phone.toLowerCase().includes(q) ||
-          r.product_name.toLowerCase().includes(q) ||
-          r.doctor_name.toLowerCase().includes(q) ||
-          r.invoice_number.toLowerCase().includes(q)
-      );
-    }
-
-    return {
-      rows: filtered,
-      totalCount: filtered.length,
-      page: 1,
-      pageSize: filtered.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<PatientHistoryRow>("patient-history", params, {
+      patient: params.filters.patientSearch || undefined,
+    }),
 };

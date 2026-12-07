@@ -12,7 +12,7 @@ import {
   toStoreDateString,
 } from "../dateTimeUtils";
 import type { InvoiceRecord } from "../billing/invoiceManagementService";
-import { syncStatusStore } from "../sync/syncStatusStore";
+import { connectionStore } from "../data";
 
 export interface GstSlabBreakdown {
   rate: number; // 0, 5, 12, 18, 28
@@ -284,7 +284,7 @@ export class DashboardMetricsService {
     // 6. The link to the store server. ONL-004 / T5.0: nothing queues on this
     // machine, so the card only says how fresh its copy of the book is.
     const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
-    const lastSyncedText = syncStatusStore.snapshot().label;
+    const lastSyncedText = connectionStore.serverActionsBlocked() ? "Disconnected" : "Live";
 
     return {
       period: {

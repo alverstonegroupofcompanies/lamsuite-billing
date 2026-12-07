@@ -67,7 +67,6 @@ export interface Device {
   status: "active" | "revoked" | "pending";
   ip_address?: string;
   last_seen_at?: string;
-  last_sync_at?: string;
   force_resync: boolean;
   revoke_reason?: string;
   store?: { id: number; name: string; code: string };

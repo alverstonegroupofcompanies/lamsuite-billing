@@ -21,7 +21,6 @@ use App\Models\Expense;
 use App\Models\CustomerPayment;
 use App\Models\InvoicePayment;
 use App\Models\MasterLookup;
-use App\Models\SyncEvent;
 use App\Models\Store;
 use App\Models\AuditLog;
 use App\Services\Auth\PinPolicy;
@@ -1094,22 +1093,6 @@ class SyncController
                     'reference_id' => (string) $invoice->id,
                     'balance_after' => $batch ? (float) $batch->stock_qty : 0,
                     'staff_user_id' => $invoice->user_id,
-                ]);
-
-                SyncEvent::create([
-                    'store_id' => $invoice->store_id,
-                    'entity_type' => 'stock_event',
-                    'entity_id' => (string) ($batch ? $batch->id : $move['product_id']),
-                    'action' => 'update',
-                    'client_data' => [
-                        'product_id' => $move['product_id'],
-                        'batch_id' => $batch ? $batch->id : null,
-                        'batch_no' => $batch ? $batch->batch_no : null,
-                        'remaining_stock' => $batch ? (float) $batch->stock_qty : null,
-                        'qty_delta' => $qty,
-                        'reference_id' => "REVISE-{$invoice->invoice_number}",
-                    ],
-                    'status' => 'resolved',
                 ]);
             }
         });
@@ -3544,24 +3527,7 @@ class SyncController
      */
     private function recordSyncConflict(Request $request, string $entityType, string $entityId, array $clientData, string $reason): void
     {
-        try {
-            SyncEvent::create([
-                'store_id' => $this->resolveStoreId($request, $clientData),
-                'entity_type' => $entityType,
-                'entity_id' => $entityId,
-                'action' => 'update',
-                'client_version' => 1,
-                'server_version' => 1,
-                'client_data' => $clientData,
-                'server_data' => null,
-                'status' => 'conflict',
-                'conflict_reason' => $reason,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        // sync_events table removed in online-only CR; legacy push door still returns conflict status.
     }
 
     /**
@@ -3627,26 +3593,7 @@ class SyncController
 
     private function recordSyncEvent(Request $request, string $entityType, string $entityId, string $action, array $payload): void
     {
-        $storeId = $this->resolveStoreId($request, $payload);
-        $deviceId = null;
-        if (!empty($payload['device_id']) && is_numeric($payload['device_id'])) {
-            $deviceId = \App\Models\Device::find($payload['device_id'])?->id;
-        }
-
-        SyncEvent::create([
-            'store_id' => $storeId,
-            'device_id' => $deviceId,
-            'entity_type' => $entityType,
-            'entity_id' => $entityId,
-            'action' => $action,
-            'client_version' => 1,
-            'server_version' => 1,
-            'client_data' => $payload,
-            'server_data' => null,
-            'status' => 'resolved',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        // sync_events table removed in online-only CR.
     }
 
     private function upsertSingleSettings(Request $request, array $payload): void
@@ -3746,28 +3693,8 @@ class SyncController
         $store = Store::find($storeId) ?? Store::first();
         $settings = $store ? (new AdminSettingController())->getSettingsPayload($store) : null;
 
-        // Fetch any store_status or store_reset sync events for this store
-        $storeEvents = SyncEvent::where('store_id', $store?->id)
-            ->whereIn('entity_type', ['store_reset', 'store_status'])
-            ->orderBy('id', 'desc')
-            ->take(5)
-            ->get();
-
-        // RST-01: the notice keeps its transactional scopes but loses the catalog
-        // ones once the store's masters postdate it, and the store_reset events are
-        // downgraded to match — otherwise an event re-wipes what this payload brings.
+        $storeEvents = collect();
         $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore($store?->id);
-        if ($resetNotice['catalog_superseded']) {
-            $storeEvents = $storeEvents->map(function (SyncEvent $event) {
-                if ($event->entity_type !== 'store_reset') {
-                    return $event;
-                }
-                $event->client_data = app(\App\Services\Store\RemoteResetNotice::class)
-                    ->downgradeEventPayload($event->client_data);
-
-                return $event;
-            });
-        }
 
         return response()->json([
             'watermark' => (int) (microtime(true) * 1000),
@@ -3800,7 +3727,7 @@ class SyncController
             ->update(['last_seen_at' => now(), 'ip_address' => $request->ip()]);
 
         return response()->stream(function () use ($storeId, $counterCode) {
-            $latestEventId = (int)\App\Models\SyncEvent::where('store_id', $storeId)->max('id');
+            $latestEventId = 0;
 
             // Send initial connected packet
             echo "event: connected\n";
@@ -3812,19 +3739,6 @@ class SyncController
             ]) . "\n\n";
             ob_flush();
             flush();
-
-            // Stream any recent events
-            $events = \App\Models\SyncEvent::where('store_id', $storeId)
-                ->where('id', '>', max(0, $latestEventId - 5))
-                ->orderBy('id', 'asc')
-                ->get();
-
-            foreach ($events as $event) {
-                echo "event: sync_event\n";
-                echo 'data: ' . json_encode($event) . "\n\n";
-                ob_flush();
-                flush();
-            }
 
             // Keep-alive ping
             echo "event: ping\n";

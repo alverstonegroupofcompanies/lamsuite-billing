@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { PurchaseDocumentRecord } from "../../../lib/purchases/purchaseService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface PurchaseReturnRow {
   debit_note_no: string;
@@ -169,109 +168,6 @@ export const purchaseReturnRegisterReport: ReportModule<any, PurchaseReturnRow> 
   exportFormats: ["csv", "excel", "pdf"],
   filters: purchaseReturnFilters,
   columns: purchaseReturnColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const startDateStr = String(dates.startDate || "").trim().slice(0, 10);
-    const endDateStr = String(dates.endDate || "").trim().slice(0, 10);
-
-    const [allPurchasesDocs, allPurchasesAlt, allPurchaseReturns] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchases").catch(() => []),
-      sqliteStorage.findAll<any>("purchase_returns").catch(() => []),
-    ]);
-
-    const returnMap = new Map<string, PurchaseReturnRow>();
-
-    // 1. Process purchase_returns table records
-    for (const ret of allPurchaseReturns) {
-      if (!ret) continue;
-      const status = (ret.status || "").toLowerCase();
-      if (status === "cancelled") continue;
-
-      const rDate = String(ret.return_date || "").trim().slice(0, 10);
-      if (startDateStr && rDate < startDateStr) continue;
-      if (endDateStr && rDate > endDateStr) continue;
-
-      const num = ret.return_number || ret.id;
-      returnMap.set(num, {
-        debit_note_no: num,
-        return_date: rDate,
-        supplier_name: ret.supplier_name,
-        supplier_gstin: ret.supplier_gstin,
-        original_bill_no: ret.supplier_invoice_no || ret.original_purchase_number || "-",
-        taxable_value: Number(ret.subtotal) || 0,
-        cgst_amount: Number(ret.cgst_total) || 0,
-        sgst_amount: Number(ret.sgst_total) || 0,
-        igst_amount: Number(ret.igst_total) || 0,
-        total_tax: Number(ret.tax_total) || 0,
-        grand_total: Number(ret.grand_total) || 0,
-        return_reason: ret.notes || ret.reason,
-        settlement_status: (ret.settlement_type === "refund" ? "refunded" : "adjusted") as any,
-      });
-    }
-
-    // 2. Process debit notes from purchase_documents / purchases
-    const allPurchases = [...allPurchasesDocs, ...allPurchasesAlt];
-    for (const p of allPurchases) {
-      if (!p) continue;
-      const isReturn = p.module_key === "purchase_return" || p.module_key === "debit_note";
-      if (!isReturn) continue;
-
-      const status = (p.status || "").toLowerCase();
-      if (status === "cancelled") continue;
-
-      const pDate = String(p.purchase_date || "").trim().slice(0, 10);
-      if (startDateStr && pDate < startDateStr) continue;
-      if (endDateStr && pDate > endDateStr) continue;
-
-      const num = p.purchase_number || p.id;
-      if (!returnMap.has(num)) {
-        returnMap.set(num, {
-          debit_note_no: num,
-          return_date: pDate,
-          supplier_name: p.supplier_name,
-          supplier_gstin: p.supplier_gstin,
-          original_bill_no: p.supplier_invoice_no || "-",
-          taxable_value: Number(p.subtotal) || 0,
-          cgst_amount: Number(p.cgst_total) || 0,
-          sgst_amount: Number(p.sgst_total) || 0,
-          igst_amount: Number(p.igst_total) || 0,
-          total_tax: Number(p.tax_total) || 0,
-          grand_total: Number(p.grand_total) || 0,
-          return_reason: p.notes,
-          settlement_status: (p.payment_status === "paid" ? "adjusted" : "pending") as any,
-        });
-      }
-    }
-
-    const rows: PurchaseReturnRow[] = Array.from(returnMap.values());
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.debit_note_no.toLowerCase().includes(q) ||
-          r.supplier_name.toLowerCase().includes(q) ||
-          r.original_bill_no.toLowerCase().includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<PurchaseReturnRow>("purchase-return-register", params),
 };

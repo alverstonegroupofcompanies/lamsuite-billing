@@ -1,5 +1,5 @@
 import { isTauri, invokeCommand, registerMockHandler } from "../ipc/ipcBridge";
-import { sqliteStorage } from "../db/sqliteStorage";
+import { prefs } from "../prefs";
 import { dotMatrixRenderer, type DotMatrixPaperWidth } from "./dotMatrixRenderer";
 
 export type PrinterStatus = "ready" | "offline" | "paper_out" | "error" | "busy" | "unknown";
@@ -643,8 +643,10 @@ export class PrinterManagerService {
   /**
    * Retrieves all saved printer profiles from storage.
    */
+  private _printHistory: PrintJobRecord[] = [];
+
   async getAllProfiles(): Promise<PrinterProfileConfig[]> {
-    const saved = await sqliteStorage.findById<{ profiles: PrinterProfileConfig[] }>("system_settings", STORAGE_PROFILES_KEY);
+    const saved = prefs.getJSON<{ profiles?: PrinterProfileConfig[] } | null>(STORAGE_PROFILES_KEY, null);
     if (saved && Array.isArray(saved.profiles) && saved.profiles.length > 0) {
       return saved.profiles;
     }
@@ -660,8 +662,7 @@ export class PrinterManagerService {
    * Saves all printer profiles.
    */
   async saveAllProfiles(profiles: PrinterProfileConfig[]): Promise<void> {
-    await sqliteStorage.insertRecord("system_settings", STORAGE_PROFILES_KEY, {
-      id: STORAGE_PROFILES_KEY,
+    prefs.setJSON(STORAGE_PROFILES_KEY, {
       profiles,
       updated_at: new Date().toISOString(),
     });
@@ -717,7 +718,7 @@ export class PrinterManagerService {
    * Gets default printer mapped for a specific paper size.
    */
   async getDefaultPrinterForPaperSize(paperSize: PaperSize): Promise<string> {
-    const defaults = await sqliteStorage.findById<Record<string, string>>("system_settings", STORAGE_DEFAULTS_KEY);
+    const defaults = prefs.getJSON<Record<string, string> | null>(STORAGE_DEFAULTS_KEY, null);
     if (defaults && defaults[paperSize]) {
       // Validate that printer exists
       const printers = await this.getSystemPrinters();
@@ -746,11 +747,10 @@ export class PrinterManagerService {
    * Sets default printer for a specific paper size.
    */
   async setDefaultPrinterForPaperSize(paperSize: PaperSize, printerName: string): Promise<void> {
-    const current = (await sqliteStorage.findById<Record<string, string>>("system_settings", STORAGE_DEFAULTS_KEY)) || { id: STORAGE_DEFAULTS_KEY };
+    const current = prefs.getJSON<Record<string, string>>(STORAGE_DEFAULTS_KEY, {});
     current[paperSize] = printerName;
-    await sqliteStorage.insertRecord("system_settings", STORAGE_DEFAULTS_KEY, {
+    prefs.setJSON(STORAGE_DEFAULTS_KEY, {
       ...current,
-      id: STORAGE_DEFAULTS_KEY,
       updated_at: new Date().toISOString(),
     });
   }
@@ -760,7 +760,7 @@ export class PrinterManagerService {
    */
   async getLastUsedPrinter(docType: string, paperSize: PaperSize): Promise<string> {
     const key = `${docType}_${paperSize}`;
-    const map = await sqliteStorage.findById<Record<string, string>>("system_settings", STORAGE_LAST_USED_KEY);
+    const map = prefs.getJSON<Record<string, string> | null>(STORAGE_LAST_USED_KEY, null);
     if (map && map[key]) {
       const printers = await this.getSystemPrinters();
       const exists = printers.some((p) => p.name.toLowerCase() === map[key].toLowerCase());
@@ -775,11 +775,10 @@ export class PrinterManagerService {
    */
   async setLastUsedPrinter(docType: string, paperSize: PaperSize, printerName: string): Promise<void> {
     const key = `${docType}_${paperSize}`;
-    const current = (await sqliteStorage.findById<Record<string, string>>("system_settings", STORAGE_LAST_USED_KEY)) || { id: STORAGE_LAST_USED_KEY };
+    const current = prefs.getJSON<Record<string, string>>(STORAGE_LAST_USED_KEY, {});
     current[key] = printerName;
-    await sqliteStorage.insertRecord("system_settings", STORAGE_LAST_USED_KEY, {
+    prefs.setJSON(STORAGE_LAST_USED_KEY, {
       ...current,
-      id: STORAGE_LAST_USED_KEY,
       updated_at: new Date().toISOString(),
     });
   }
@@ -806,12 +805,8 @@ export class PrinterManagerService {
     customWidth?: number;
   } | null> {
     const key = `doc_print_settings_${docType}`;
-    try {
-      if (typeof localStorage !== "undefined" && typeof localStorage.getItem === "function") {
-        const raw = localStorage.getItem(key);
-        if (raw) return JSON.parse(raw);
-      }
-    } catch {}
+    const stored = prefs.getJSON<any>(key, null);
+    if (stored) return stored;
     const memRaw = this._memoryDocSettings.get(key);
     if (memRaw) return JSON.parse(memRaw);
     return null;
@@ -824,11 +819,7 @@ export class PrinterManagerService {
     const key = `doc_print_settings_${docType}`;
     const serialized = JSON.stringify(settings);
     this._memoryDocSettings.set(key, serialized);
-    try {
-      if (typeof localStorage !== "undefined" && typeof localStorage.setItem === "function") {
-        localStorage.setItem(key, serialized);
-      }
-    } catch {}
+    prefs.setJSON(key, settings);
   }
 
   /**
@@ -919,7 +910,10 @@ export class PrinterManagerService {
       timestamp: new Date().toISOString(),
     };
 
-    await sqliteStorage.insertRecord("print_history", record.id, record);
+    this._printHistory.push(record);
+    if (this._printHistory.length > 200) {
+      this._printHistory.splice(0, this._printHistory.length - 200);
+    }
     return record;
   }
 
@@ -928,8 +922,7 @@ export class PrinterManagerService {
    */
   async getLastPrintJobForDocument(documentNumber: string): Promise<PrintJobRecord | null> {
     if (!documentNumber) return null;
-    const history = await sqliteStorage.findAll<PrintJobRecord>("print_history");
-    const matching = history
+    const matching = this._printHistory
       .filter((j) => j.documentNumber === documentNumber)
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     return matching[0] || null;
@@ -1173,8 +1166,7 @@ export class PrinterManagerService {
    * Retrieves the print audit history log.
    */
   async getPrintHistory(limit = 100): Promise<PrintJobRecord[]> {
-    const history = await sqliteStorage.findAll<PrintJobRecord>("print_history");
-    return history
+    return [...this._printHistory]
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
       .slice(0, limit);
   }
@@ -1183,11 +1175,7 @@ export class PrinterManagerService {
    * Clears the print audit history log.
    */
   async clearPrintHistory(): Promise<void> {
-    const records = await this.getPrintHistory(1000);
-    for (const r of records) {
-      await sqliteStorage.deleteRecord("print_history", r.id);
-    }
-    await sqliteStorage.clearTable("print_history");
+    this._printHistory = [];
   }
 
   /**

@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface DoctorPrescriptionRow {
   doctor_name: string;
@@ -111,104 +110,6 @@ export const doctorPrescriptionReport: ReportModule<any, DoctorPrescriptionRow> 
   exportFormats: ["csv", "excel", "pdf"],
   filters: doctorPrescriptionFilters,
   columns: doctorPrescriptionColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const [allInvoices, allInvoiceItems] = await Promise.all([
-      sqliteStorage.findAll<InvoiceRecord>("invoices").catch(() => []),
-      sqliteStorage.findAll<InvoiceItemRecord>("invoice_items").catch(() => []),
-    ]);
-
-    const activeInvoices = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= dates.startDate &&
-        inv.invoice_date <= dates.endDate &&
-        Boolean(inv.doctor_name || (inv as any).doctor_id)
-    );
-    const invoiceMap = new Map(activeInvoices.map((inv) => [inv.id, inv]));
-
-    const docMap = new Map<
-      string,
-      {
-        regNo?: string;
-        invoices: Set<string>;
-        patients: Set<string>;
-        units: number;
-        value: number;
-      }
-    >();
-
-    for (const inv of activeInvoices) {
-      const docName = (inv.doctor_name || "Self / OTC Prescribed").trim();
-      const reg = inv.doctor_reg_no;
-      const patient = (inv.patient_name || inv.customer_name || "Anonymous").trim();
-
-      const cur = docMap.get(docName) || {
-        regNo: reg,
-        invoices: new Set<string>(),
-        patients: new Set<string>(),
-        units: 0,
-        value: 0,
-      };
-
-      if (!cur.regNo && reg) cur.regNo = reg;
-      cur.invoices.add(inv.id);
-      cur.patients.add(patient);
-      cur.value += Number(inv.grand_total) || 0;
-      docMap.set(docName, cur);
-    }
-
-    for (const item of allInvoiceItems) {
-      if (!invoiceMap.has(item.invoice_id)) continue;
-      const inv = invoiceMap.get(item.invoice_id)!;
-      const docName = (inv.doctor_name || "Self / OTC Prescribed").trim();
-      const cur = docMap.get(docName);
-      if (cur) {
-        cur.units += Number(item.qty || (item as any).quantity) || 0;
-      }
-    }
-
-    const round = (num: number) => Math.round((num + Number.EPSILON) * 100) / 100;
-
-    const rows: DoctorPrescriptionRow[] = Array.from(docMap.entries()).map(([name, data]) => {
-      const rxCount = data.invoices.size;
-      const avgVal = rxCount > 0 ? round(data.value / rxCount) : 0;
-      return {
-        doctor_name: name,
-        doctor_reg_no: data.regNo,
-        prescription_count: rxCount,
-        patient_count: data.patients.size,
-        total_units_dispensed: round(data.units),
-        total_value: round(data.value),
-        avg_prescription_value: avgVal,
-      };
-    });
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.doctor_name.toLowerCase().includes(q) ||
-          (r.doctor_reg_no && r.doctor_reg_no.toLowerCase().includes(q))
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<DoctorPrescriptionRow>("doctor-prescription-report", params),
 };

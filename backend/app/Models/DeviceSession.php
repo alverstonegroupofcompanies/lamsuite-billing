@@ -28,8 +28,9 @@ class DeviceSession extends Model
         'last_active_at',
         'status',
         'app_version',
-        'unsynced_items_count',
-        'sync_pull_seq',
+        'latency_ms',
+        'last_error_code',
+        'last_error_at',
         'sync_pull_age_seconds',
         'sync_push_age_seconds',
         'sync_pending',
@@ -44,8 +45,8 @@ class DeviceSession extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
-        'unsynced_items_count' => 'integer',
-        'sync_pull_seq' => 'integer',
+        'latency_ms' => 'integer',
+        'last_error_at' => 'datetime',
         'sync_pull_age_seconds' => 'integer',
         'sync_push_age_seconds' => 'integer',
         'sync_pending' => 'integer',
@@ -271,7 +272,6 @@ class DeviceSession extends Model
             'last_active_at' => now(),
             'status' => 'active',
             'app_version' => $appVersion ?: null,
-            'unsynced_items_count' => 0,
             'is_active' => true,
             'user_agent' => $userAgent ? substr($userAgent, 0, 255) : null,
         ]);
@@ -337,9 +337,6 @@ class DeviceSession extends Model
             }
             if ($appVersion) {
                 $updates['app_version'] = $appVersion;
-            }
-            if ($unsyncedItemsCount !== null) {
-                $updates['unsynced_items_count'] = max(0, $unsyncedItemsCount);
             }
             if ($status && in_array(strtolower($status), ['active', 'idle', 'locked'])) {
                 // If it is locked on server, client heartbeat shouldn't silently unlock unless authenticated

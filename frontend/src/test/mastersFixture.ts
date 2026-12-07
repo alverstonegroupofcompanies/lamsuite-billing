@@ -1,4 +1,17 @@
-import { sqliteStorage } from "../lib/db/sqliteStorage";
+const fixtureTables = new Map<string, Map<string, Record<string, unknown>>>();
+const memStorage = {
+  async findAll<T>(table: string): Promise<T[]> {
+    return Array.from((fixtureTables.get(table)?.values()) ?? []) as T[];
+  },
+  async findById<T>(table: string, id: string): Promise<T | null> {
+    return (fixtureTables.get(table)?.get(String(id)) ?? null) as T | null;
+  },
+  async insertRecord(table: string, id: string, record: Record<string, unknown>): Promise<void> {
+    if (!fixtureTables.has(table)) fixtureTables.set(table, new Map());
+    fixtureTables.get(table)!.set(String(id), { ...record, id });
+  },
+  clear() { fixtureTables.clear(); },
+};
 import { DEFAULT_CHARGE_HEADS } from "../lib/masters/chargeHeadsStore";
 import { DEFAULT_UNITS } from "../lib/masters/unitsStore";
 
@@ -41,14 +54,14 @@ function beginsWith(row: Record<string, unknown>, term: string, columns: string[
 
 /** The device keeps one table per party kind; the server's door has one `parties` table. */
 async function fixtureRows(door: string): Promise<Record<string, unknown>[]> {
-  if (door === "products") return (await sqliteStorage.findAll("products")) as Record<string, unknown>[];
-  if (door === "batches") return (await sqliteStorage.findAll("product_batches")) as Record<string, unknown>[];
-  if (door === "salespeople") return (await sqliteStorage.findAll("salespeople")) as Record<string, unknown>[];
-  if (door === "lookups") return (await sqliteStorage.findAll("master_lookups")) as Record<string, unknown>[];
+  if (door === "products") return (await memStorage.findAll("products")) as Record<string, unknown>[];
+  if (door === "batches") return (await memStorage.findAll("product_batches")) as Record<string, unknown>[];
+  if (door === "salespeople") return (await memStorage.findAll("salespeople")) as Record<string, unknown>[];
+  if (door === "lookups") return (await memStorage.findAll("master_lookups")) as Record<string, unknown>[];
 
   const rows: Record<string, unknown>[] = [];
   for (const kind of ["customers", "suppliers", "doctors", "patients"] as const) {
-    const found = (await sqliteStorage.findAll(kind)) as Record<string, unknown>[];
+    const found = (await memStorage.findAll(kind)) as Record<string, unknown>[];
     rows.push(...found.map((row) => ({ ...row, type: kind === "customers" ? "customer" : kind.slice(0, -1) })));
   }
   return rows;
@@ -162,16 +175,16 @@ export async function serveMastersFromFixture(
   const single = path.match(/^\/api\/(products|customers)\/([^/]+)$/);
   if (single && method === "GET") {
     const table = WRITE_TABLE[`/api/${single[1]}`];
-    const row = (await sqliteStorage.findById<Record<string, unknown>>(table, single[2])) as Record<string, unknown> | null;
+    const row = (await memStorage.findById<Record<string, unknown>>(table, single[2])) as Record<string, unknown> | null;
     return row ? json({ [single[1] === "products" ? "product" : "customer"]: row }) : json({ message: "Not found" }, 404);
   }
 
   if (path === "/api/till/masters/parties" && method === "POST") {
     const body = (typeof init.body === "string" ? JSON.parse(init.body) : {}) as Record<string, unknown>;
     const table = PARTY_TABLE[String(body.type ?? "customer")] ?? "customers";
-    const id = nextId((await sqliteStorage.findAll(table)) as Record<string, unknown>[]);
+    const id = nextId((await memStorage.findAll(table)) as Record<string, unknown>[]);
     const row = { ...body, id };
-    await sqliteStorage.insertRecord(table, String(id), row);
+    await memStorage.insertRecord(table, String(id), row);
     return json(row, 201);
   }
 
@@ -181,10 +194,10 @@ export async function serveMastersFromFixture(
     const kind = String(body.type ?? "customer");
     const candidates = [PARTY_TABLE[kind] ?? "customers", "customers", "suppliers", "doctors", "patients"];
     for (const table of candidates) {
-      const existing = (await sqliteStorage.findById<Record<string, unknown>>(table, partyEdit[1])) as Record<string, unknown> | null;
+      const existing = (await memStorage.findById<Record<string, unknown>>(table, partyEdit[1])) as Record<string, unknown> | null;
       if (!existing) continue;
       const row = method === "DELETE" ? { ...existing, is_active: false } : { ...existing, ...body };
-      await sqliteStorage.insertRecord(table, partyEdit[1], row);
+      await memStorage.insertRecord(table, partyEdit[1], row);
       return json(row);
     }
     return json({ message: "Not found" }, 404);
@@ -196,22 +209,22 @@ export async function serveMastersFromFixture(
     const idFromCall = path.match(/^\/api\/(?:products|customers|till\/masters\/lookups)\/([^/]+)$/)?.[1];
 
     if (method === "POST") {
-      const id = nextId((await sqliteStorage.findAll(collection)) as Record<string, unknown>[]);
+      const id = nextId((await memStorage.findAll(collection)) as Record<string, unknown>[]);
       const row = { ...body, id: Number.isFinite(Number(id)) ? id : String(id) };
-      await sqliteStorage.insertRecord(collection, String(id), row);
+      await memStorage.insertRecord(collection, String(id), row);
       return json(row, 201);
     }
 
     if (method === "PUT" && idFromCall) {
-      const existing = ((await sqliteStorage.findById<Record<string, unknown>>(collection, idFromCall)) ?? { id: idFromCall }) as Record<string, unknown>;
+      const existing = ((await memStorage.findById<Record<string, unknown>>(collection, idFromCall)) ?? { id: idFromCall }) as Record<string, unknown>;
       const row = { ...existing, ...body };
-      await sqliteStorage.insertRecord(collection, idFromCall, row);
+      await memStorage.insertRecord(collection, idFromCall, row);
       return json(row);
     }
 
     if (method === "DELETE" && idFromCall) {
-      const existing = ((await sqliteStorage.findById<Record<string, unknown>>(collection, idFromCall)) ?? { id: idFromCall }) as Record<string, unknown>;
-      await sqliteStorage.insertRecord(collection, idFromCall, { ...existing, is_active: false });
+      const existing = ((await memStorage.findById<Record<string, unknown>>(collection, idFromCall)) ?? { id: idFromCall }) as Record<string, unknown>;
+      await memStorage.insertRecord(collection, idFromCall, { ...existing, is_active: false });
       return json({ success: true, reassigned_count: 0 });
     }
   }

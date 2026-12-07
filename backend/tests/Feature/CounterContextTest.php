@@ -95,7 +95,6 @@ class CounterContextTest extends TestCase
             ],
             'permission_profile_version' => 7,
             'idle_lock_minutes' => 2,
-            'grace_hours' => 6,
         ]);
 
         $res = $this->getJson('/api/counter/context', ['X-Device-Token' => $claimed['token']])->assertOk();
@@ -109,7 +108,6 @@ class CounterContextTest extends TestCase
         $this->assertTrue($res->json('profile.permissions.cash_drawer'));
         $this->assertSame(7, $res->json('profile.version'));
         $this->assertSame(2, $res->json('locking.idle_lock_minutes'));
-        $this->assertSame(6, $res->json('offline.grace_hours'));
         $this->assertNotEmpty($res->json('server_time'));
     }
 
@@ -121,7 +119,6 @@ class CounterContextTest extends TestCase
         $res = $this->getJson('/api/counter/context', ['X-Device-Token' => $claimed['token']])->assertOk();
 
         $this->assertSame(5, $res->json('locking.idle_lock_minutes'));
-        $this->assertSame(24, $res->json('offline.grace_hours'));
         $this->assertSame(1, $res->json('profile.version'));
         $this->assertSame(Counter::STATUS_ACTIVE, $res->json('counter.status'));
         $this->assertFalse($res->json('counter.is_locked'));

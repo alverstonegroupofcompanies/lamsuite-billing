@@ -85,11 +85,6 @@ class CanonicalReplyTest extends TestCase
         // The reply states what the bill did to the shelf, and the shelf agrees.
         $this->assertEquals(18.0, (float) $this->batch->fresh()->stock_qty);
         $this->assertEquals(18.0, (float) $this->product->fresh()->current_stock);
-        $this->assertDatabaseHas('sync_events', [
-            'store_id' => $this->store->id,
-            'entity_type' => 'stock_event',
-            'entity_id' => (string) $this->batch->id,
-        ]);
     }
 
     public function test_a_client_number_never_reaches_the_next_bill(): void

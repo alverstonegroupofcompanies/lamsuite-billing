@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 
 export const stockEventsDefinition: EntityDefinition = {
   id: "stock_events",
@@ -85,32 +85,6 @@ export const stockEventsDefinition: EntityDefinition = {
       remarks: "Physical verification discrepancy",
     },
   ],
-  postImportHook: async (events) => {
-    const now = Date.now();
-    for (const ev of events) {
-      const product = await sqliteStorage.findByField<any>("products", "barcode", ev.barcode);
-      if (product) {
-        // Find matching batch
-        const batches = await sqliteStorage.findAll<any>("product_batches");
-        const batch = batches.find((b) => b.product_id === product.id && b.batch_no === ev.batch_no);
-        if (batch) {
-          const newBatchStock = Math.max(0, Number(batch.stock_qty || 0) + Number(ev.qty_delta || 0));
-          await sqliteStorage.updateRecord("product_batches", batch.id, {
-            stock_qty: newBatchStock,
-          });
-
-          // Update parent product stock
-          const allProdBatches = (await sqliteStorage.findAll<any>("product_batches")).filter(
-            (b) => b.product_id === product.id
-          );
-          const totalStock = allProdBatches.reduce((sum, b) => sum + Number(b.stock_qty || 0), 0);
-          await sqliteStorage.updateRecord("products", product.id, {
-            current_stock: totalStock,
-          });
-        }
-      }
-    }
-  },
   transformRow: (raw) => {
     const id = raw.id || `stk_ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     return {
@@ -125,5 +99,5 @@ export const stockEventsDefinition: EntityDefinition = {
       created_at: Date.now(),
     };
   },
-  exportQuery: async () => sqliteStorage.findAll<any>("stock_transactions"),
+  exportQuery: async () => exportServerEntity("stock_events"),
 };

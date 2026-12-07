@@ -33,10 +33,10 @@ export class ValidationError extends McpToolError {
   }
 }
 
-export class StoreOfflineError extends McpToolError {
+export class ServerUnreachableError extends McpToolError {
   constructor(message: string, details?: any) {
-    super(message, "STORE_OFFLINE", 503, details);
-    this.name = "StoreOfflineError";
+    super(message, "SERVER_UNREACHABLE", 503, details);
+    this.name = "ServerUnreachableError";
   }
 }
 

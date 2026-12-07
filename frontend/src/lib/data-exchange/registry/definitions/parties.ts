@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { isValidGstin, normalizeIndianPhone } from "../../../masters/partiesStore";
 import { isForActiveStore, withStore } from "../storeScope";
 import { stateCodeOf } from "../../../gst/stateCodes";
@@ -152,10 +152,7 @@ export const customersDefinition: EntityDefinition = {
       updated_at: Date.now(),
     });
   },
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("customers");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("customers"),
 };
 
 export const suppliersDefinition: EntityDefinition = {
@@ -299,10 +296,7 @@ export const suppliersDefinition: EntityDefinition = {
       updated_at: Date.now(),
     });
   },
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("suppliers");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("suppliers"),
 };
 
 export const doctorsDefinition: EntityDefinition = {
@@ -380,10 +374,7 @@ export const doctorsDefinition: EntityDefinition = {
       phone: raw.phone ? normalizeIndianPhone(String(raw.phone)) : undefined,
     });
   },
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("doctors");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("doctors"),
 };
 
 export const patientsDefinition: EntityDefinition = {
@@ -468,8 +459,5 @@ export const patientsDefinition: EntityDefinition = {
       phone: raw.phone ? normalizeIndianPhone(String(raw.phone)) : undefined,
     });
   },
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("patients");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("patients"),
 };

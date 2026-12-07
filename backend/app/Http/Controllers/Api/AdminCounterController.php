@@ -96,7 +96,6 @@ class AdminCounterController
             'is_hub' => 'nullable|boolean',
             'is_digital_only' => 'nullable|boolean',
             'idle_lock_minutes' => 'nullable|integer|min:0|max:240',
-            'grace_hours' => 'nullable|integer|min:0|max:720',
         ]);
 
         $changes = [];
@@ -124,7 +123,7 @@ class AdminCounterController
             $changes['counter_name'] = trim($validated['counter_name']);
         }
 
-        foreach (['location_name', 'idle_lock_minutes', 'grace_hours'] as $key) {
+        foreach (['location_name', 'idle_lock_minutes'] as $key) {
             if (array_key_exists($key, $validated)) {
                 $changes[$key] = $validated[$key];
             }

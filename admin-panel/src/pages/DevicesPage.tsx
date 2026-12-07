@@ -46,7 +46,6 @@ export interface DeviceSessionItem {
   is_out_of_date?: boolean;
   min_required_version?: string;
   latest_version?: string;
-  unsynced_items_count: number;
   is_active: boolean;
 }
 
@@ -61,7 +60,6 @@ export interface CounterItem {
   device_uuid: string;
   ip_address: string;
   last_seen_at: string;
-  last_sync_at: string;
   is_online: boolean;
   role_profile?: {
     allow_cancel?: boolean;
@@ -624,16 +622,6 @@ export const DevicesPage: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        {s.unsynced_items_count > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 dark:bg-amber-950 dark:text-amber-300 px-1.5 py-0.2 rounded mt-0.5">
-                            <Layers className="w-2.5 h-2.5" />
-                            {s.unsynced_items_count} unsynced
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                            Synced
-                          </span>
-                        )}
                       </td>
 
                       {/* Actions */}

@@ -313,7 +313,7 @@ class ChargeHeadStoreScopeTest extends TestCase
         $this->createHead($this->storeA, 'Cold Chain Freight', 'CCF');
         $this->createHead($this->storeB, 'Export Freight', 'EXP');
 
-        $lookups = $this->getJson('/api/sync/pull/deltas?since_watermark=0', ['X-Store-Id' => (string) $this->storeA->id])
+        $lookups = $this->getJson('/api/till/masters/lookups', ['X-Store-Id' => (string) $this->storeA->id])
             ->assertOk()
             ->json('lookups');
 
@@ -327,7 +327,7 @@ class ChargeHeadStoreScopeTest extends TestCase
     {
         $this->createHead($this->storeA, 'Cold Chain Freight', 'CCF');
 
-        $lookups = $this->getJson('/api/sync/pull/deltas?since_watermark=0', ['X-Store-Id' => (string) $this->storeB->id])
+        $lookups = $this->getJson('/api/till/masters/lookups?type=charge_head', ['X-Store-Id' => (string) $this->storeB->id])
             ->assertOk()
             ->json('lookups');
 

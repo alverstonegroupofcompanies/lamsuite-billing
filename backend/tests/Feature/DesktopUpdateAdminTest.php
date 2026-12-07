@@ -56,7 +56,6 @@ class DesktopUpdateAdminTest extends TestCase
             'user_role' => 'Admin',
             'ip_address' => '192.168.1.50',
             'app_version' => '2.0.21', // Older than 2.0.22
-            'unsynced_items_count' => 0,
             'is_active' => true,
             'login_time' => now(),
             'last_active_at' => now(),

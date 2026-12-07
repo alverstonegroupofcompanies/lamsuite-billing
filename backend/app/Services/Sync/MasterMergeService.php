@@ -2,7 +2,6 @@
 
 namespace App\Services\Sync;
 
-use App\Models\ChangeLog;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 
@@ -157,11 +156,7 @@ class MasterMergeService
     /** @return list<string> */
     private function serverChangedFields(int $storeId, string $type, string $entityId, int $baseVersion): array
     {
-        $rows = ChangeLog::where('store_id', $storeId)
-            ->where('entity_type', $type)
-            ->where('entity_id', $entityId)
-            ->where('version', '>', $baseVersion)
-            ->get(['op', 'changed_fields']);
+        $rows = collect();
 
         $fields = [];
         foreach ($rows as $row) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 — 2026-12-07
+
+### Online-Only Web-App Architecture & Continuous Store Numbering
+
+Converted LamSuite Billing (`frontend`, `backend`, `admin-panel`, `mcp-server`) to an online-only web-app model with server-assigned continuous store-level document numbering. Baseline preserved at tag `pre-online-only`.
+
+- **Added Requirements:** `ONL-001`..`ONL-014` (online-only reads/writes, connection health, idempotent write resolution, server-side drafts/held bills, server-verified PINs/approvals), `DOC-001`..`DOC-016` (continuous `(store_id, doc_type, financial_year)` numbering, void/cancel retention, daily gap detection), `WEB-001`..`WEB-004` (platform adapter seam + browser fallback), `PERF-001`..`PERF-004`, `UPG-001`..`UPG-006` (14-day flush window + one-time upgrade wipe), `SYN-006`..`SYN-007` (Failed/Uncertain Saves & Connection Health), `DEV-001`..`DEV-004`, `SET-001`..`SET-004`, and constitution principles `P-ONLINE-ONLY`, `P-NO-LOCAL-DATA`, `P-DOC-NUMBER`.
+- **Removed Requirements:** `P-SYNC-DELTA`, `SYN-001`..`SYN-005`, `SYN-101`..`SYN-108`, `OFF-*`, `LAN-*`, `CNT-011`, and all local SQLite (`rusqlite`, `sqliteStorage`), sync engine, LAN peer/hub, local backup, and per-counter number lease (`leaseCounterSequence`) modules.
+
 ## 2.5.8 — 2026-12-04
 
 ### A reset or an update can no longer discard a bill that never reached the server

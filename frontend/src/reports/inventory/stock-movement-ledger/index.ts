@@ -1,7 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
-import type { PurchaseDocumentRecord, PurchaseItemRecord } from "../../../lib/purchases/purchaseService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface StockMovementLedgerRow {
   date: string;
@@ -156,125 +154,8 @@ export const stockMovementLedgerReport: ReportModule<any, StockMovementLedgerRow
   exportFormats: ["csv", "excel", "pdf"],
   filters: stockMovementLedgerFilters,
   columns: stockMovementLedgerColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const startDateStr = String(dates.startDate || "").trim().slice(0, 10);
-    const endDateStr = String(dates.endDate || "").trim().slice(0, 10);
-
-    const [allInvoices, allInvoiceItems, allPurchasesDocs, allPurchasesAlt, allPurchaseItems] = await Promise.all([
-      sqliteStorage.findAll<InvoiceRecord>("invoices").catch(() => []),
-      sqliteStorage.findAll<InvoiceItemRecord>("invoice_items").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchases").catch(() => []),
-      sqliteStorage.findAll<PurchaseItemRecord>("purchase_items").catch(() => []),
-    ]);
-
-    const purchaseDedupMap = new Map<string, PurchaseDocumentRecord>();
-    for (const p of allPurchasesAlt) {
-      if (p && (p.id || p.purchase_number)) purchaseDedupMap.set(p.id || p.purchase_number, p);
-    }
-    for (const p of allPurchasesDocs) {
-      if (p && (p.id || p.purchase_number)) purchaseDedupMap.set(p.id || p.purchase_number, p);
-    }
-    const allPurchases = Array.from(purchaseDedupMap.values());
-
-    const filteredInvoices = allInvoices.filter((inv) => {
-      if (!inv || (inv.status || "").toLowerCase() === "cancelled") return false;
-      const d = String(inv.invoice_date || "").trim().slice(0, 10);
-      if (startDateStr && d < startDateStr) return false;
-      if (endDateStr && d > endDateStr) return false;
-      return true;
-    });
-    const invoiceMap = new Map(filteredInvoices.map((inv) => [inv.id, inv]));
-
-    const filteredPurchases = allPurchases.filter((p) => {
-      if (!p || (p.status || "").toLowerCase() === "cancelled") return false;
-      const d = String(p.purchase_date || "").trim().slice(0, 10);
-      if (startDateStr && d < startDateStr) return false;
-      if (endDateStr && d > endDateStr) return false;
-      return true;
-    });
-    const purchaseMap = new Map(filteredPurchases.map((p) => [p.id, p]));
-
-    const rows: StockMovementLedgerRow[] = [];
-
-    // 1. Process Sales & Sales Returns
-    for (const item of allInvoiceItems) {
-      if (!invoiceMap.has(item.invoice_id)) continue;
-      const inv = invoiceMap.get(item.invoice_id)!;
-      const isReturn = inv.module_key === "sales_return" || inv.module_key === "credit_note";
-      const qty = Number(item.qty || (item as any).quantity) || 0;
-      const rate = Number(item.unit_price) || 0;
-      const value = Number(item.total_amount) || 0;
-
-      rows.push({
-        date: inv.invoice_date,
-        product_id: item.product_id,
-        product_name: item.product_name,
-        batch_no: item.batch_no || (item as any).batch_number || "",
-        voucher_type: isReturn ? "SALES RETURN" : "SALE",
-        voucher_no: inv.invoice_number,
-        party_name: inv.customer_name || "Counter Customer",
-        inward_qty: isReturn ? qty : 0,
-        outward_qty: isReturn ? 0 : qty,
-        unit_rate: rate,
-        total_value: value,
-      });
-    }
-
-    // 2. Process Purchases & Purchase Returns
-    for (const pItem of allPurchaseItems) {
-      if (!purchaseMap.has(pItem.purchase_id)) continue;
-      const p = purchaseMap.get(pItem.purchase_id)!;
-      const isReturn = p.module_key === "purchase_return" || p.module_key === "debit_note";
-      const qty = Number(pItem.total_units || pItem.pack_qty) || 0;
-      const rate = Number(pItem.purchase_rate) || 0;
-      const value = Math.round(qty * rate * 100) / 100;
-
-      rows.push({
-        date: p.purchase_date,
-        product_id: pItem.product_id,
-        product_name: pItem.product_name,
-        batch_no: pItem.batch_no || "",
-        voucher_type: isReturn ? "PURCHASE RETURN" : "PURCHASE",
-        voucher_no: p.supplier_invoice_no || p.purchase_number,
-        party_name: p.supplier_name,
-        inward_qty: isReturn ? 0 : qty,
-        outward_qty: isReturn ? qty : 0,
-        unit_rate: rate,
-        total_value: value,
-      });
-    }
-
-    // Filter by movement type if selected
-    let resultRows = rows;
-    if (params.filters.movementType && params.filters.movementType !== "all") {
-      resultRows = resultRows.filter((r) => r.voucher_type === params.filters.movementType);
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      resultRows = resultRows.filter(
-        (r) =>
-          r.product_name.toLowerCase().includes(q) ||
-          r.batch_no.toLowerCase().includes(q) ||
-          r.voucher_no.toLowerCase().includes(q) ||
-          (r.party_name && r.party_name.toLowerCase().includes(q))
-      );
-    }
-
-    // Sort descending by date
-    resultRows.sort((a, b) => b.date.localeCompare(a.date));
-
-    return {
-      rows: resultRows,
-      totalCount: resultRows.length,
-      page: 1,
-      pageSize: resultRows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<StockMovementLedgerRow>("stock-movement-ledger", params, {
+      movement_type: params.filters.movementType || "all",
+    }),
 };

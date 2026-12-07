@@ -16,7 +16,7 @@ import { CustomerDebitNotePage } from "./pages/CustomerDebitNotePage";
 import { ExpensesPage } from "./pages/ExpensesPage";
 import { InterStoreTransferPage } from "./pages/InterStoreTransferPage";
 import { CounterStatusPage } from "./pages/CounterStatusPage";
-import { SyncCentrePage } from "./pages/SyncCentrePage";
+import { UncertainSavesPanel } from "./components/UncertainSavesPanel";
 import { StoreSetupPage } from "./pages/StoreSetupPage";
 import { ImportExportHubPage } from "./pages/ImportExportHubPage";
 import { DataMigrationPage } from "./pages/DataMigrationPage";
@@ -31,14 +31,11 @@ import { StoreGatewayPage } from "./pages/StoreGatewayPage";
 import { storeRegistryService, shellSelection, type RegisteredStoreRecord } from "./lib/auth/storeRegistryService";
 import { autoUpdateService, type UpdateInfo } from "./lib/settings/autoUpdateService";
 import { UpdateNotificationModal } from "./components/UpdateNotificationModal";
-import { windows7PrereqService, type Windows7PrereqStatus } from "./lib/lan/windows7PrereqService";
+import { windows7PrereqService, type Windows7PrereqStatus } from "./lib/platform/windows7PrereqService";
 import { Windows7PrereqModal } from "./components/Windows7PrereqModal";
 import { API_BASE_URL } from "./config/env";
-import { cloudDeltaSyncService } from "./lib/sync/cloudDeltaSyncService";
-import { masterDeltaClient } from "./lib/sync/masterDeltaFetch";
 import { deviceSessionService } from "./lib/devices/deviceSessionService";
 import { productsStore } from "./lib/masters/productsStore";
-import { startCounterSyncRuntime, stopCounterSyncRuntime } from "./lib/sync/counterSyncRuntime";
 import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
 import { DesktopMenuBridge } from "./components/DesktopMenuBridge";
@@ -82,15 +79,6 @@ export const App: React.FC = () => {
   useEffect(() => {
     initWorkspaceSettings();
 
-    // ONL-008: sign-in rules (attempt counts, lockout) belong to the server, so
-    // nothing of the security policy is applied to a local auth service. What
-    // still moves is the sign-in audit the till logged while it had no link.
-    staffAuthService.flushOfflineAudit().catch(() => {});
-    const flushAuditOnReconnect = () => {
-      staffAuthService.flushOfflineAudit().catch(() => {});
-    };
-    window.addEventListener("online", flushAuditOnReconnect);
-
     // Check Windows 7 / 8.1 runtime prerequisites
     const { isLegacy } = windows7PrereqService.detectLegacyWindows();
     if (isLegacy) {
@@ -114,10 +102,13 @@ export const App: React.FC = () => {
       });
     }
 
-    // Trigger daily auto-backup check
-    import("./lib/backup/dailyAutoBackup").then(({ dailyAutoBackupService }) => {
-      dailyAutoBackupService.runDailyBackupCheck().catch(() => {});
-    });
+    let cancelled = false;
+    const bootGuard = setTimeout(() => {
+      if (!cancelled) {
+        console.warn("[Boot] Initialization timed out after 5s; continuing.");
+        setIsInitializing(false);
+      }
+    }, 5000);
 
     // Initialize Store Registry
     storeRegistryService.loadRegistry().then(async (registry) => {
@@ -165,14 +156,6 @@ export const App: React.FC = () => {
           productsStore.ensureCatalogPopulated(activeStoreId).catch(() => {});
           unitsStore.seedDefaultsIfEmpty().catch(() => {});
 
-          // The catalog pull used to ride on the operator's sign-in. Nobody
-          // signs in at the till, so it rides on opening the store.
-          cloudDeltaSyncService
-            .pullMasterDelta(masterDeltaClient(activeStoreId))
-            .catch((err) => {
-              console.warn(`[sync] master catalog not pulled for store ${activeStoreId}:`, err);
-            });
-
           // Fast online verification of store status and remote reset events.
           // Check every registered store so a reset clears the local DB of
           // inactive stores too, not only the currently open one.
@@ -206,7 +189,11 @@ export const App: React.FC = () => {
       // PRF-001: the counter's own document is in hand before the first screen
       // draws, so a till never paints a surface the owner closed.
       await counterSessionService.hydrate().catch(() => {});
-      setIsInitializing(false);
+    }).catch((err) => {
+      console.error("[Boot] Failed to initialize store registry:", err);
+    }).finally(() => {
+      clearTimeout(bootGuard);
+      if (!cancelled) setIsInitializing(false);
     });
 
     // Periodic heartbeat token re-validation while online (every 5 minutes).
@@ -247,24 +234,14 @@ export const App: React.FC = () => {
     });
 
     return () => {
+      cancelled = true;
+      clearTimeout(bootGuard);
       clearInterval(heartbeatTimer);
       stopDeviceHeartbeat();
       counterSessionService.stopWatermarkWatch();
       unsubReg();
-      window.removeEventListener("online", flushAuditOnReconnect);
     };
   }, []);
-
-  useEffect(() => {
-    const storeId = activeStore ? String(activeStore.id) : "";
-    if (!storeId || showGateway) return;
-
-    startCounterSyncRuntime(storeId);
-
-    return () => {
-      stopCounterSyncRuntime();
-    };
-  }, [activeStore?.id, showGateway]);
 
   if (isInitializing) {
     return (
@@ -344,7 +321,7 @@ export const App: React.FC = () => {
           <Route path="/masters" element={<AccessGate menu="masters"><MastersPage /></AccessGate>} />
           <Route path="/settings" element={<AccessGate menu="settings"><SettingsPage /></AccessGate>} />
           <Route path="/counters" element={<AccessGate menu="counters"><CounterStatusPage /></AccessGate>} />
-          <Route path="/sync" element={<AccessGate menu="settings"><SyncCentrePage /></AccessGate>} />
+          <Route path="/writes" element={<AccessGate menu="settings"><UncertainSavesPanel /></AccessGate>} />
           <Route path="/returns/sales" element={<AccessGate menu="sales_returns"><SalesReturnPage /></AccessGate>} />
           <Route path="/returns/purchases" element={<AccessGate menu="purchase_returns"><PurchaseReturnPage /></AccessGate>} />
           <Route path="/returns/debit-notes" element={<AccessGate menu="customer_debit_notes"><CustomerDebitNotePage /></AccessGate>} />

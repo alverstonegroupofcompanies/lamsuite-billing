@@ -305,13 +305,6 @@ class SyncInvoiceEditCancelTest extends TestCase
 
         $this->assertSame($statusBefore, $invoice->fresh()->status);
         $this->assertSame(99.0, (float) $this->batch->fresh()->stock_qty);
-
-        // G12: the owner sees the refused cancellation in the sync centre.
-        $this->assertDatabaseHas('sync_events', [
-            'entity_type' => 'invoice',
-            'entity_id' => (string) $invoice->id,
-            'status' => 'conflict',
-        ]);
     }
 
     public function test_sync_cancel_on_a_closed_day_is_refused(): void
@@ -351,11 +344,6 @@ class SyncInvoiceEditCancelTest extends TestCase
             ->assertJsonPath('results.failed', 1);
 
         $this->assertEqualsWithDelta(200.00, (float) $invoice->fresh()->grand_total, 0.01);
-        $this->assertDatabaseHas('sync_events', [
-            'entity_type' => 'invoice',
-            'entity_id' => (string) $invoice->id,
-            'status' => 'conflict',
-        ]);
     }
 
     public function test_revise_sync_rewrites_lines_and_tenders_to_the_new_total(): void
@@ -481,12 +469,6 @@ class SyncInvoiceEditCancelTest extends TestCase
         // Header and lines agree, and the contradiction is visible to the Sync Center.
         $this->assertEqualsWithDelta((float) $invoice->taxable_subtotal, $invoice->items->sum('taxable_amount'), 0.01);
         $this->assertEqualsWithDelta((float) $invoice->tax_total, $invoice->items->sum('tax_amount'), 0.01);
-
-        $event = \App\Models\SyncEvent::where('entity_type', 'invoice')
-            ->where('entity_id', (string) $invoice->id)
-            ->latest('id')
-            ->firstOrFail();
-        $this->assertArrayHasKey('recalculation', (array) $event->client_data);
     }
 
     public function test_revising_a_synced_bill_moves_only_the_stock_the_revision_changed(): void

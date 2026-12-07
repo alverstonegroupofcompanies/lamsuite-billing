@@ -95,6 +95,21 @@ export const prefs = {
     for (const legacy of LEGACY_KEYS[name] ?? []) storage?.removeItem(legacy);
   },
 
+  clearNonPrefKeys(): void {
+    const storage = store();
+    if (!storage) return;
+    const toRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (k && !k.startsWith(PREF_PREFIX)) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) {
+      storage.removeItem(k);
+    }
+  },
+
   getJSON<T>(name: string, fallback: T): T {
     const raw = this.get(name);
     if (raw === null) return fallback;

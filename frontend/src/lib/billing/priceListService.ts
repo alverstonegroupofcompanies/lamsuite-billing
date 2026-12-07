@@ -1,4 +1,4 @@
-import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeRegistryService } from "../auth/storeRegistryService";
 
 export interface ResolvedPriceListItem {
@@ -33,7 +33,7 @@ class PriceListService {
     }
 
     try {
-      const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
+      const baseUrl = getResolvedApiBaseUrl();
       const storeId = String(storeRegistryService.getActiveStore()?.id || "1");
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);

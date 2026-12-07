@@ -4,7 +4,6 @@ import { api, ApiError } from "../services/api";
 import { formatINR, formatDate, formatDateTime, formatIndianNumber } from "../utils/formatters";
 import { useAuth } from "../context/AuthContext";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { ConflictModal } from "../components/ConflictModal";
 import { DocumentEditorModal, type DocumentKind } from "../components/transactions/DocumentEditorModal";
 import { CustomerReceiptModal } from "../components/transactions/CustomerReceiptModal";
 import { AllocationPicker } from "../components/transactions/AllocationPicker";

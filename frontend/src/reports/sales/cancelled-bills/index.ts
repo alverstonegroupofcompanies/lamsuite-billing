@@ -1,5 +1,18 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { salesMetricsService, type CancelledBillRow } from "../../../lib/data-layer/financials/salesMetrics";
+import { runServerReport } from "../../../lib/data/serverTillReports";
+
+export interface CancelledBillRow {
+  invoice_id: string;
+  invoice_number: string;
+  invoice_date: string;
+  customer_name: string;
+  customer_phone?: string;
+  grand_total: number;
+  payment_mode: string;
+  cancel_reason: string;
+  cancelled_at: number;
+  user_counter?: string;
+}
 
 export const cancelledBillsColumns: ReportColumn<CancelledBillRow>[] = [
   {
@@ -108,28 +121,6 @@ export const cancelledBillsReport: ReportModule<any, CancelledBillRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: cancelledBillsFilters,
   columns: cancelledBillsColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: today, endDate: today };
-
-    const result = await salesMetricsService.getCancelledBillsData({
-      startDate: dates.startDate,
-      endDate: dates.endDate,
-      searchQuery: params.searchQuery,
-      page: params.pagination?.page,
-      pageSize: params.pagination?.pageSize,
-    });
-
-    return {
-      rows: result.rows,
-      totalCount: result.totalCount,
-      summary: {
-        grand_total: result.summary.totalAmount,
-      },
-      page: params.pagination?.page || 1,
-      pageSize: params.pagination?.pageSize || 25,
-      totalPages: params.pagination ? Math.ceil(result.totalCount / params.pagination.pageSize) : 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<CancelledBillRow>("cancelled-bills", params),
 };

@@ -57,14 +57,14 @@ class OfflineFlushGateTest extends TestCase
             'device_uuid' => 'dev-' . uniqid(),
             'session_id' => 'sess-' . uniqid(),
             'counter_code' => $counterCode,
-            'sync_pending' => $pending,
-            'unsynced_items_count' => 0,
-            'sync_reported_at' => now(),
             'last_active_at' => now(),
             'is_active' => true,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        if ($pending > 0) {
+            $this->write(['store_id' => $storeId, 'idempotency_key' => 'key-pending-' . uniqid(), 'outcome' => 'in_progress']);
+        }
     }
 
     /** @param array<string, mixed> $attributes */
@@ -100,9 +100,7 @@ class OfflineFlushGateTest extends TestCase
         $run = $this->migrate();
 
         $this->assertSame(1, $run['exit']);
-        $this->assertStringContainsString('C01', $run['output']);
-        $this->assertStringContainsString('till_queue', $run['output']);
-        $this->assertStringContainsString('flush the till', $run['output']);
+        $this->assertStringContainsString('write_without_verdict', $run['output']);
         $this->assertSame(0, DB::table('document_numbers')->count());
         $this->assertSame(0, DB::table('document_sequences')->count());
     }
@@ -172,18 +170,16 @@ class OfflineFlushGateTest extends TestCase
         $this->assertSame(0, DB::table('document_numbers')->count());
     }
 
-    public function test_the_flush_check_lists_both_kinds_of_outstanding_work(): void
+    public function test_the_flush_check_lists_outstanding_writes(): void
     {
-        $this->tillQueue((int) $this->store->id, 'C01', 4);
-        $this->write(['idempotency_key' => 'key-open', 'status' => 'processing']);
+        $this->write(['idempotency_key' => 'key-open', 'status' => 'processing', 'outcome' => 'in_progress']);
 
         $exit = Artisan::call('offline:flush-check', ['--store' => $this->store->id]);
         $output = (string) Artisan::output();
 
         $this->assertSame(1, $exit);
-        $this->assertStringContainsString('C01', $output);
         $this->assertStringContainsString('key-open', $output);
-        $this->assertStringContainsString('2 outstanding item(s)', $output);
+        $this->assertStringContainsString('1 outstanding item(s)', $output);
     }
 
     public function test_the_flush_check_passes_a_store_that_owes_nothing(): void

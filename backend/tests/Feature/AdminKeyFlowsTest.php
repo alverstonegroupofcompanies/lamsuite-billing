@@ -10,7 +10,6 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -212,30 +211,5 @@ class AdminKeyFlowsTest extends TestCase
         $response->assertJsonFragment([
             'period_month' => '2026-08',
         ]);
-    }
-
-    public function test_flow_resolve_sync_conflict(): void
-    {
-        $event = SyncEvent::create([
-            'store_id' => $this->store->id,
-            'entity_type' => 'product',
-            'entity_id' => '1',
-            'action' => 'update',
-            'client_data' => ['name' => 'Item Client'],
-            'server_data' => ['name' => 'Item Cloud'],
-            'status' => 'conflict',
-            'conflict_reason' => 'Simultaneous edit',
-        ]);
-
-        // Resolve by keep_cloud
-        $res = $this->actingAs($this->superAdmin, 'sanctum')
-            ->postJson("/api/admin/sync/events/{$event->id}/resolve", [
-                'resolution' => 'keep_cloud',
-            ]);
-
-        $res->assertStatus(200);
-        $event->refresh();
-        $this->assertEquals('resolved', $event->status);
-        $this->assertEquals('keep_cloud', $event->resolution);
     }
 }

@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord } from "../../../lib/billing/invoiceManagementService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface CustomerAgeingRow {
   customer_id: string;
@@ -122,108 +121,10 @@ export const customerAgeingReport: ReportModule<any, CustomerAgeingRow> = {
   filters: customerAgeingFilters,
   columns: customerAgeingColumns,
   runQuery: async (params) => {
-    const asOfStr = params.filters.asOfDate || today;
-    const refDate = new Date(asOfStr);
-
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allCustomers = await sqliteStorage.findAll<any>("customers");
-
-    const custMap = new Map<string, any>();
-    for (const c of allCustomers) {
-      custMap.set(c.id, c);
-    }
-
-    const unpaidInvoices = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.module_key === "invoice" &&
-        Number(inv.paid_amount || 0) < Number(inv.grand_total || 0)
-    );
-
-    const agg = new Map<
-      string,
-      {
-        customer_name: string;
-        phone: string;
-        d0_30: number;
-        d31_60: number;
-        d61_plus: number;
-        total: number;
-        count: number;
-        lastDate: string;
-      }
-    >();
-
-    for (const inv of unpaidInvoices) {
-      const cId = inv.customer_id || "walk_in";
-      const due = Number(inv.grand_total || 0) - Number(inv.paid_amount || 0);
-      if (due <= 0) continue;
-
-      const invDate = new Date(inv.invoice_date);
-      const diffDays = Math.max(0, Math.floor((refDate.getTime() - invDate.getTime()) / (1000 * 60 * 60 * 24)));
-
-      if (!agg.has(cId)) {
-        const cust = custMap.get(cId);
-        agg.set(cId, {
-          customer_name: inv.customer_name || cust?.name || "Counter Customer",
-          phone: cust?.phone || "-",
-          d0_30: 0,
-          d31_60: 0,
-          d61_plus: 0,
-          total: 0,
-          count: 0,
-          lastDate: inv.invoice_date,
-        });
-      }
-
-      const rec = agg.get(cId)!;
-      rec.total += due;
-      rec.count += 1;
-      if (inv.invoice_date > rec.lastDate) {
-        rec.lastDate = inv.invoice_date;
-      }
-
-      if (diffDays <= 30) {
-        rec.d0_30 += due;
-      } else if (diffDays <= 60) {
-        rec.d31_60 += due;
-      } else {
-        rec.d61_plus += due;
-      }
-    }
-
-    const rows: CustomerAgeingRow[] = Array.from(agg.entries()).map(([cId, v]) => ({
-      customer_id: cId,
-      customer_name: v.customer_name,
-      phone: v.phone,
-      days_0_to_30: Math.round(v.d0_30 * 100) / 100,
-      days_31_to_60: Math.round(v.d31_60 * 100) / 100,
-      days_61_plus: Math.round(v.d61_plus * 100) / 100,
-      total_outstanding: Math.round(v.total * 100) / 100,
-      invoice_count: v.count,
-      last_invoice_date: v.lastDate,
-    }));
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) => r.customer_name.toLowerCase().includes(q) || r.phone.includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
+    const asOf = String(params.filters.asOfDate || today);
+    return runServerReport<CustomerAgeingRow>("customer-ageing", {
+      ...params,
+      filters: { startDate: asOf, endDate: asOf, ...params.filters },
+    });
   },
 };

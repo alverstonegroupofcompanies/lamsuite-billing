@@ -46,10 +46,10 @@ mod backend {
 
         if let Some(secret) = secret {
             let mut stdin = child.stdin.take().ok_or("security: no stdin")?;
-            // Prompt 1: value. Prompt 2: retype.
             stdin
-                .write_all(format!("{secret}\n{secret}\n").as_bytes())
+                .write_all(secret.as_bytes())
                 .map_err(|e| format!("security: {e}"))?;
+            drop(stdin);
         }
 
         let out = child.wait_with_output().map_err(|e| format!("security: {e}"))?;
@@ -60,12 +60,20 @@ mod backend {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
 
+    fn escape_security_arg(raw: &str) -> String {
+        let escaped = raw.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    }
+
     pub fn set(service: &str, account: &str, value: &str) -> Result<(), String> {
-        run(
-            &["add-generic-password", "-l", service, "-s", service, "-a", account, "-U", "-w"],
-            Some(value),
-        )
-        .map(|_| ())
+        let cmd = format!(
+            "add-generic-password -l {} -s {} -a {} -U -w {}\n",
+            escape_security_arg(service),
+            escape_security_arg(service),
+            escape_security_arg(account),
+            escape_security_arg(value)
+        );
+        run(&["-i"], Some(&cmd)).map(|_| ())
     }
 
     pub fn get(service: &str, account: &str) -> Result<Option<String>, String> {

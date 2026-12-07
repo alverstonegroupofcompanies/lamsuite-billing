@@ -3,7 +3,7 @@ import {
   McpToolError,
   NotFoundError,
   PermissionDeniedError,
-  StoreOfflineError,
+  ServerUnreachableError,
   TimeoutError,
   ValidationError,
 } from "./errors.js";
@@ -160,8 +160,8 @@ export class LamSuiteApiClient {
         err.message?.includes("fetch failed") ||
         err.message?.includes("connect ECONNREFUSED")
       ) {
-        throw new StoreOfflineError(
-          `Store backend is offline or unreachable at ${this.config.apiUrl}. Please verify the LamSuite server is running.`
+        throw new ServerUnreachableError(
+          `Store server is unreachable at ${this.config.apiUrl}. Please verify the LamSuite server is running.`
         );
       }
 

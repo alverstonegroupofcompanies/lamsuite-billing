@@ -1,5 +1,5 @@
 import { invokeCommand } from "../ipc/ipcBridge";
-import { sqliteStorage } from "../db/sqliteStorage";
+import { memoryCache } from "../data";
 import { companySettingsService } from "../settings/companySettingsService";
 import { posCartService } from "../billing/posCartService";
 import { printerManagerService } from "../printing/printerManagerService";
@@ -329,11 +329,7 @@ export class StoreRegistryService {
     this.registry.active_store_id = profile.store_id;
     await this.saveRegistry();
 
-    // Switch DB connection to target store so initial data writes go to the right store database
-    await sqliteStorage.switchStore(profile.store_id, record.db_path).catch(() => {});
-
-    // The claim lands in this store's own database and becomes the credential
-    // the till works, never a copy left behind in whichever store was open.
+    // The claim becomes the credential the till works.
     await this.applyActiveIdentity(profile.store_id, record);
 
     return record;
@@ -587,120 +583,12 @@ export class StoreRegistryService {
 
     const store = this.registry.stores.find((s) => String(s.id) === String(storeId));
     if (!store) {
-      // Store is not registered on this workstation: never wipe whichever
-      // store database happens to be active.
       return;
     }
-    if (!isCurrentActive) {
-      await sqliteStorage.switchStore(store.id, store.db_path).catch(() => {});
-    }
 
-    const resetInvoices = options?.reset_invoices !== false;
-    const resetStock = options?.reset_stock !== false;
-    const resetProducts = options?.reset_products === true;
-    const resetPurchases = options?.reset_purchases !== false;
-    const resetCustomers = options?.reset_customers !== false;
-    const resetExpenses = options?.reset_expenses !== false;
-    const resetHeldBills = options?.reset_held_bills !== false;
+    memoryCache.clear();
 
-    const tablesToClear: string[] = [];
-
-    if (resetInvoices) {
-      tablesToClear.push("invoices", "invoice_items", "invoice_payments", "sales_returns", "sync_queue");
-    }
-    if (resetPurchases) {
-      tablesToClear.push("purchase_documents", "purchases", "purchase_items", "purchase_returns", "supplier_payments");
-    }
-    if (resetStock) {
-      tablesToClear.push("stock_transactions", "stock_adjustments", "counter_stock_deltas");
-    }
-    if (resetProducts) {
-      tablesToClear.push("products", "product_batches");
-    }
-    if (resetCustomers) {
-      tablesToClear.push(
-        "customers",
-        "suppliers",
-        "doctors",
-        "patients",
-        "customer_payments",
-        "supplier_payments",
-        "party_ledger_entries"
-      );
-    }
-    if (resetExpenses) {
-      tablesToClear.push("expenses");
-    }
-    if (resetHeldBills) {
-      tablesToClear.push("distributed_held_bills");
-    }
-
-    for (const table of tablesToClear) {
-      await sqliteStorage.clearTable(table).catch(() => {});
-    }
-
-    // When resetting stock without wiping products, reset batch stock_qty and product current_stock to 0 (clearing oversold negative stock)
-    if (resetStock && !resetProducts) {
-      try {
-        const batches = await sqliteStorage.findAll<any>("product_batches").catch(() => []);
-        if (batches && batches.length > 0) {
-          const resetBatches = batches.map((b) => ({
-            id: String(b.id),
-            record: {
-              ...b,
-              stock_qty: 0,
-              updated_at: Date.now(),
-            },
-          }));
-          await sqliteStorage.insertBatch("product_batches", resetBatches).catch(() => {});
-        }
-      } catch (e) {
-        console.warn("Failed to reset batch stock:", e);
-      }
-
-      try {
-        const prods = await sqliteStorage.findAll<any>("products").catch(() => []);
-        if (prods && prods.length > 0) {
-          const resetProds = prods.map((p) => ({
-            id: String(p.id),
-            record: {
-              ...p,
-              current_stock: 0,
-              updated_at: Date.now(),
-            },
-          }));
-          await sqliteStorage.insertBatch("products", resetProds).catch(() => {});
-        }
-      } catch (e) {
-        console.warn("Failed to reset product current_stock:", e);
-      }
-    }
-
-    // Also clear localStorage keys if mock/web
-    if (typeof window !== "undefined" && window.localStorage) {
-      try {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < window.localStorage.length; i++) {
-          const k = window.localStorage.key(i);
-          if (k) {
-            for (const table of tablesToClear) {
-              if (
-                k === `lamsuite_tbl_${table}` ||
-                k === `lamsuite_tbl_${storeId}_${table}` ||
-                k.startsWith(`lamsuite_tbl_${storeId}_${table}`)
-              ) {
-                keysToRemove.push(k);
-              }
-            }
-          }
-        }
-        for (const k of keysToRemove) {
-          window.localStorage.removeItem(k);
-        }
-      } catch {}
-    }
-
-    if (isCurrentActive && resetInvoices) {
+    if (isCurrentActive && options?.reset_invoices !== false) {
       posCartService.clearCart();
       await companySettingsService
         .saveLocalSettings(
@@ -712,11 +600,6 @@ export class StoreRegistryService {
             },
           })
         .catch(() => {});
-    } else if (currentActiveId) {
-      const activeStore = this.registry.stores.find((s) => String(s.id) === String(currentActiveId));
-      if (activeStore) {
-        await sqliteStorage.switchStore(activeStore.id, activeStore.db_path).catch(() => {});
-      }
     }
 
     this.notify();
@@ -765,9 +648,10 @@ export class StoreRegistryService {
       // the counters of the store it just let go of.
       const next = this.getActiveStore();
       if (next) {
-        await sqliteStorage.switchStore(next.id, next.db_path).catch(() => {});
+        memoryCache.clear();
         await this.applyActiveIdentity(next.id, next);
       } else {
+        memoryCache.clear();
         await this.applyActiveIdentity(null);
       }
     }
@@ -801,8 +685,8 @@ export class StoreRegistryService {
       throw new Error("UNSAVED_CART_ITEMS");
     }
 
-    // 1. Flush/Close current store DB & switch connection
-    await sqliteStorage.switchStore(idStr, target.db_path);
+    // 1. Clear in-memory cache on store switch
+    memoryCache.clear();
 
     // Units are store-scoped: the newly active store always has its default set.
     // Dynamic import keeps the units <-> sync-queue module graph acyclic.

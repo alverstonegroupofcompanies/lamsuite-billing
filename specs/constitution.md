@@ -1,7 +1,7 @@
 # LamSuite Billing — Store Scope Constitution
 
-**Status:** Enforced (CI-guarded) since v2.1.0
-**Change authority:** Any change that touches product/catalog data flow MUST keep this document true. The tests in `backend/tests/Feature/Constitution/` fail CI when violated.
+**Status:** Enforced (CI-guarded) since v3.0.0
+**Change authority:** Any change that touches product/catalog data flow, online-only execution, or document numbering MUST keep this document true. The tests in `backend/tests/Feature/Constitution/` and `frontend/src/noOfflineModules.test.ts` fail CI when violated.
 
 ---
 
@@ -23,23 +23,21 @@ A product's **batches, rates, barcodes, groups, brands, manufacturers, images, p
 | R2 | A barcode is unique **within a store**. The same barcode may exist in two stores as two independent products. Duplicate barcode on create/import/sync → HTTP 422 naming the existing product. | Unique index `(store_id, barcode)` + API tests |
 | R3 | A product batch cannot exist in a different store than its product. Cross-store batch rows are impossible at the data layer (trigger / composite FK). | Schema test + runtime insert test |
 | R4 | Stock ledger entries, transfer items and price-list rows are store-scoped; transfer items reference the sending store's product. | Schema test |
-| R5 | There is **no central catalogue**: no product family linkage (`product_family_id`, `source_product_id` are forbidden columns), no publish/unpublish flow. Sync upserts are keyed by `(store_id, external_id)` — a till can never hijack another store's product. | Schema test + scan test |
+| R5 | There is **no central catalogue**: no product family linkage (`product_family_id`, `source_product_id` are forbidden columns), no publish/unpublish flow. Upserts are keyed by `(store_id, external_id)` — a till can never hijack another store's product. | Schema test + scan test |
 | R6 | A product is visible, editable, archivable and deletable only within its own store. Cross-store IDs are 404 for POS/staff endpoints; admin cross-store views always display a store column and are read-only aggregation. | Query-scope scan + API tests |
 | R7 | Archives/deletes are per-store and never leak: deactivating a product in store A leaves store B untouched. | API tests |
 | R8 | Parties (customers/suppliers/doctors) are governed by their own spec — **not** by this constitution. | Scope note |
 | R9 | Rate/tax revisions apply per store. A multi-store price change is N separate previewed jobs. | Copy-tool + revision tests |
 | R10 | Imports target exactly one store, confirmed by name on the confirmation step. Exports are store-filtered. | Import tests |
 | R11 | Units are store-scoped: every unit row belongs to one store, defaults are seeded per store (store creation, billing app start, first use), and the set can be reset to defaults. An assigned unit cannot be deleted until its products are reassigned to a replacement unit. | `UnitStoreScopeTest` + till dom tests |
-| R12 | **Charge heads are store-scoped** (CR-C, 2026-11-19): every `master_lookups` row of type `charge_head` belongs to exactly one store (`store_id NOT NULL`), the defaults (`Freight`, `Packing`, `Loading/Unloading`, `Insurance`, `Other`) are seeded per store, the set can be reset, and a head already referenced by purchase charges cannot be deleted until reassigned. A till's delta pull for `charge_head` returns only its own store's rows — the same branch as units, never the legacy shared+own fallback. Posted charges carry the head **code and name** on the row, so a bill never depends on another store's master. | `ChargeHeadStoreScopeTest` + till tests |
+| R12 | **Charge heads are store-scoped** (CR-C, 2026-11-19): every `master_lookups` row of type `charge_head` belongs to exactly one store (`store_id NOT NULL`), the defaults (`Freight`, `Packing`, `Loading/Unloading`, `Insurance`, `Other`) are seeded per store, the set can be reset, and a head already referenced by purchase charges cannot be deleted until reassigned. A till's read returns only its own store's rows — the same branch as units, never the legacy shared+own fallback. Posted charges carry the head **code and name** on the row, so a bill never depends on another store's master. | `ChargeHeadStoreScopeTest` + till tests |
 
 ### Flows under P-STORE-SCOPE
 
 - **Copy products to another store** (replaces the removed publish flow): a one-time, audited, reversible admin tool. Copies carry masters (shared lookups referenced; private group/brand copies created) and rates — **never** stock, batches or history — and are fully independent after copy (no link, no further sync).
 - **Inter-store transfers**: the receiver matches incoming lines by **barcode, then item code**. Unmatched lines become "create in my store" (prefilled, unlinked) or "map to existing" (mapping remembered per store pair). Ledger entries are written in **both** stores.
 - **Consolidated reports** group lines by an admin-chosen matching key per run (barcode → item code → name+unit) and list unmatched lines separately; no merges are stored.
-- **Offline tills**: products created offline sit in a "waiting to sync" state and are persisted before any success is shown; conflicts route to the sync centre, never overwrite another store's row.
-- **Unit lifecycle per store**: the default unit set (Strip, Tablet, Capsule, Bottle, Box, Kilogram, Litre, …) is seeded when a store is created, when the billing app starts, and on first units read; "Reset to defaults" restores missing defaults, removes unused custom units and keeps assigned ones; deleting a unit that products reference is rejected with the referencing product list and completes only as reassign-then-delete. Till unit deltas pull only their own store's units.
-- **Charge-head lifecycle per store** (R12): the default charge-head set is seeded when a store is created and on the first charge-head read from either app; "Reset to defaults" restores missing defaults, removes unreferenced custom heads and keeps referenced ones; deleting a head that posted charges reference is rejected with the referencing bills listed and completes only as reassign-then-delete. Till pull-delta for `charge_head` delivers only that store's rows.
+- **Charge-head lifecycle per store** (R12): the default charge-head set is seeded when a store is created and on the first charge-head read from either app; "Reset to defaults" restores missing defaults, removes unreferenced custom heads and keeps referenced ones; deleting a head that posted charges reference is rejected with the referencing bills listed and completes only as reassign-then-delete.
 
 ### Shared vs store-scoped reference
 
@@ -61,20 +59,36 @@ A product's **batches, rates, barcodes, groups, brands, manufacturers, images, p
 
 ---
 
-## P-SYNC-DELTA: the change feed is the only truth of what moved (added 2026-11-29, v2.4.0)
+## P-ONLINE-ONLY: Server is the single source of truth (added 2026-12-07, v3.0.0)
 
-Every synced entity is versioned, every write lands in one per-store change log, and a device learns only what it missed — never a timestamp guess. These are graded invariants, not guidelines. The suites that guard them live in `backend/tests/Feature/Sync/` and `frontend/src/lib/sync/*.test.ts`.
+LamSuite Billing is **online-only** and behaves like a web application. (`P-SYNC-DELTA` was retired in v3.0.0.)
 
 | # | Rule | Enforcement |
 |---|------|-------------|
-| R1 | Every synced entity carries a server-maintained `version` (monotonic per row) and `updated_at`; no synced entity is written without one. | `EntityRegistryTest` — every registered type resolves to a versioned table; `ChangeFeedCoverageTest` — one bump per save |
-| R2 | Every create, update, archive, delete and merge of a synced entity appends exactly one `change_log` row inside the same transaction as the entity write. | `ChangeFeedCoverageTest`, `ChangeFeedSafetyTest` |
-| R3 | `change_log.seq` is a single, strictly increasing sequence per store. It never decreases, never repeats, survives restore, and is the only cursor authority — wall-clock time is never used to decide what a device has missed. | `ChangeFeedSafetyTest`, `CursorConcurrentWriteTest`, `ClockNeverWinsTest` |
-| R4 | Deletes are tombstones (`op=deleted`, row id + type + version, no payload). Tombstones are retained ≥ the configured window (7–90 days, default 30) and compacted only when every active cursor is past them; otherwise the affected type is marked `resync_required` — never silently skipped. | `TombstonePayloadScanTest`, `RetentionCompactionTest` |
-| R5 | Every change-log read is tenant-scoped to the authenticated counter's store (or an explicit global reference type). A cursor can trigger a resync, never a cross-store read or a deleted row's payload. | `DeltaStoreIsolationTest` (Sync and Constitution copies), `SyncPushStoreScopeTest` |
-| R6 | A delta page applies atomically with its cursor: all rows and the new cursor commit together or not at all. Reads always come from the local DB, never from a network response directly. | `deltaApply.test.ts`, `onlineFirstArchitecture.test.ts` (Rust `db:apply` single transaction) |
-| R7 | Online writes are server-first and carry an `Idempotency-Key`; the same key replays the original verdict and never creates a second record. Success is reported to the operator only after the server confirms. | `IdempotencyReplayTest`, `serverFirstWrite.test.ts` |
-| R8 | Offline writes are durable before UI success and are pushed in original creation order; a per-item verdict is `accepted \| duplicate \| rejected \| conflict`, and no item is ever silently dropped. | `queueDurability.test.ts`, `SyncPushV2Test`, `PushVerdictTest`, `syncStranded.test.ts` |
-| R9 | Documents and stock ledgers are append-only and merge without conflict; stock is the sum of ledger entries. Master conflicts are field-level with "server wins untouched fields, local keeps touched fields"; clocks never decide a winner. | `MasterBothSidesTest`, `StockSumInvariantTest`, `ClockNeverWinsTest` |
-| R10 | Local data is encrypted at rest; the key is not stored beside the database. A lost key degrades to guided resync, never silent plaintext fallback. | **Open — T3.7 blocked on third-party SQLCipher binary approval and disk headroom**; no guard test exists yet, so this rule is not yet CI-enforced |
-| R11 | A device refuses changes from a schema/app version it cannot understand and enters read-only mode with an update prompt; it never partially applies. | `SchemaGateTest`, `readOnlyMode.test.ts` |
+| R1 | Every read comes from the server; every write goes to the server first and shows success only after server confirmation. | `ONL-001`..`ONL-006`, `CanonicalReplyTest` |
+| R2 | No optimistic updates for money, stock, tax, or document numbers. | `ONL-003` |
+| R3 | Every mutating request carries a unique `X-Idempotency-Key`; timeouts resolve via `GET /api/writes/{key}` before retrying or displaying saved state. | `ONL-004`, `WriteStatusTest`, `IdempotencyEveryDoorTest` |
+| R4 | Open carts autosave to server `document_drafts` and recall across counters (unless restricted by store setting). | `ONL-006`, `DraftReloadTest`, `HeldBillCrossCounterTest` |
+| R5 | Sign-in, counter unlock PINs, approval PINs, and pharmacist PINs are verified exclusively by the server. | `ONL-008`, `NoOfflinePathsScanTest` |
+| R6 | Repository CI scan forbids offline queues, local DBs, leased number blocks, and cached credential hashes. | `noOfflineModules.test.ts`, `NoOfflinePathsScanTest` |
+
+---
+
+## P-NO-LOCAL-DATA: No business data on disk (added 2026-12-07, v3.0.0)
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| R1 | Business data lives in memory for the session only; zero business data is persisted to SQLite, IndexedDB, or `localStorage`. | `localStoreInventory.test.ts` |
+| R2 | Only user preferences (`lamsuite_pref_*`) and the OS secure-storage device token survive restarts. | `localStoreInventory.test.ts` |
+| R3 | Desktop-only capabilities (`print`, `tokens`, `files`, `scanner`, `updater`, `window`) sit behind `lib/platform` with browser fallbacks. | `platformBoundary.test.ts` |
+
+---
+
+## P-DOC-NUMBER: Continuous store-level document numbering (added 2026-12-07, v3.0.0)
+
+| # | Rule | Enforcement |
+|---|------|-------------|
+| R1 | Continuous sequence per `(store_id, doc_type, financial_year)`, shared across all counters. | `SequenceAllocationTest`, `StoreIsolationNumberingTest` |
+| R2 | Allocated inside the same DB transaction that commits the document; rolled-back transactions consume no number. | `NumberAllocationTest`, `NumberRollbackTest` |
+| R3 | Drafts, held bills, and carts use temporary IDs, never document numbers. | `DraftConsumesNoNumberTest` |
+| R4 | Cancelled documents keep their number and are marked cancelled; numbers are never reused or deleted. | `CancellationKeepsNumberTest`, `GapDetectionTest` |

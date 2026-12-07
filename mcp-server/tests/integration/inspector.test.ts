@@ -47,7 +47,7 @@ describe("MCP Inspector & Official Protocol Handshake", () => {
 
   it("handshakes protocol and lists all 60 registered tools with schemas", async () => {
     const toolsResult = await client.listTools();
-    expect(toolsResult.tools.length).toBe(60);
+    expect(toolsResult.tools.length).toBe(59);
 
     const searchTool = toolsResult.tools.find((t) => t.name === "lamsuite_search_items");
     expect(searchTool).toBeDefined();

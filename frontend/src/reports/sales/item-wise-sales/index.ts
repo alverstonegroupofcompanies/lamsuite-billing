@@ -1,6 +1,5 @@
-import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
+import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface ItemWiseSalesRow {
   product_id: string;
@@ -158,112 +157,6 @@ export const itemWiseSalesReport: ReportModule<any, ItemWiseSalesRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: itemWiseSalesFilters,
   columns: itemWiseSalesColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-
-    const validInvoicesMap = new Map<string, InvoiceRecord>();
-    for (const inv of allInvoices) {
-      if (
-        inv.status !== "cancelled" &&
-        inv.invoice_date >= dates.startDate &&
-        inv.invoice_date <= dates.endDate
-      ) {
-        validInvoicesMap.set(inv.id, inv);
-      }
-    }
-
-    const agg = new Map<string, {
-      product_name: string;
-      hsn_code: string;
-      qty: number;
-      loose_qty: number;
-      free_qty: number;
-      free_loose_qty: number;
-      discount: number;
-      taxable: number;
-      tax: number;
-      revenue: number;
-    }>();
-
-    for (const it of allItems) {
-      const inv = validInvoicesMap.get(it.invoice_id);
-      if (!inv) continue;
-
-      const isReturn = inv.module_key === "sales_return" || inv.module_key === "credit_note";
-      const sign = isReturn ? -1 : 1;
-
-      const pId = it.product_id;
-      const total = (Number(it.total_amount) || 0) * sign;
-      const cgst = (Number(it.cgst_amount) || 0) * sign;
-      const sgst = (Number(it.sgst_amount) || 0) * sign;
-      const igst = (Number(it.igst_amount) || 0) * sign;
-      const tax = cgst + sgst + igst;
-      const taxable = total - tax;
-      const disc = (Number(it.discount_amount) || 0) * sign;
-      const qty = (Number(it.qty) || 0) * sign;
-      const looseQty = (Number(it.loose_qty) || 0) * sign;
-      const freeQty = (Number(it.free_qty) || 0) * sign;
-      const freeLooseQty = (Number(it.free_loose_qty) || 0) * sign;
-
-      if (!agg.has(pId)) {
-        agg.set(pId, {
-          product_name: it.product_name,
-          hsn_code: it.hsn_code || "30049099",
-          qty: 0,
-          loose_qty: 0,
-          free_qty: 0,
-          free_loose_qty: 0,
-          discount: 0,
-          taxable: 0,
-          tax: 0,
-          revenue: 0,
-        });
-      }
-
-      const rec = agg.get(pId)!;
-      rec.qty += qty;
-      rec.loose_qty += looseQty;
-      rec.free_qty += freeQty;
-      rec.free_loose_qty += freeLooseQty;
-      rec.discount += disc;
-      rec.taxable += taxable;
-      rec.tax += tax;
-      rec.revenue += total;
-    }
-
-    const rows: ItemWiseSalesRow[] = Array.from(agg.entries()).map(([pId, v]) => {
-      const totalUnits = v.qty + (v.loose_qty > 0 ? v.loose_qty : 0);
-      const avgRate = totalUnits > 0 ? Math.round((v.revenue / totalUnits) * 100) / 100 : 0;
-
-      return {
-        product_id: pId,
-        product_name: v.product_name,
-        hsn_code: v.hsn_code,
-        qty_sold: Math.round(v.qty * 100) / 100,
-        loose_qty_sold: Math.round(v.loose_qty * 100) / 100,
-        free_qty_sold: Math.round(v.free_qty * 100) / 100,
-        free_loose_qty_sold: Math.round(v.free_loose_qty * 100) / 100,
-        discount_given: Math.round(v.discount * 100) / 100,
-        taxable_amount: Math.round(v.taxable * 100) / 100,
-        total_tax: Math.round(v.tax * 100) / 100,
-        total_revenue: Math.round(v.revenue * 100) / 100,
-        avg_rate: avgRate,
-      };
-    });
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) => r.product_name.toLowerCase().includes(q) || r.hsn_code.includes(q)
-      );
-      return { rows: filtered, totalCount: filtered.length, page: 1, pageSize: filtered.length, totalPages: 1 };
-    }
-
-    return { rows, totalCount: rows.length, page: 1, pageSize: rows.length, totalPages: 1 };
-  },
+  runQuery: async (params) =>
+    runServerReport<ItemWiseSalesRow>("item-wise-sales", params),
 };

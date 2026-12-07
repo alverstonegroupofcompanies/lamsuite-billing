@@ -1,8 +1,6 @@
 import React, { useState } from "react";
 import { Building2, KeyRound, AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
-import { cloudDeltaSyncService } from "../lib/sync/cloudDeltaSyncService";
-import { masterDeltaClient } from "../lib/sync/masterDeltaFetch";
 import { getResolvedApiBaseUrl, setApiBaseUrl } from "../config/env";
 import { APP_VERSION } from "../config/version";
 
@@ -49,19 +47,6 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
         setProgressStep(step);
         setProgressPercent(pct);
       });
-
-      // A claimed counter still needs this store's catalog before it can bill.
-      setProgressStep("Fetching this store's master catalog...");
-      setProgressPercent(85);
-      try {
-        const syncRes = await cloudDeltaSyncService.pullMasterDelta(masterDeltaClient(profile.store_id));
-        const totalFetched = (syncRes.appliedProducts || 0) + (syncRes.appliedBatches || 0) + (syncRes.appliedParties || 0);
-        if (totalFetched > 0) {
-          setProgressStep(`Ingested ${totalFetched} items from backend server.`);
-        }
-      } catch (fetchErr) {
-        console.warn("Backend delta fetch deferred:", fetchErr);
-      }
 
       setProgressStep(`Counter "${profile.counter_name}" is ready.`);
       setProgressPercent(100);

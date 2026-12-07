@@ -281,10 +281,7 @@ class SyncDocumentStockTest extends TestCase
             'return_number' => 'SR-9004',
         ]));
 
-        $event = \App\Models\SyncEvent::where('entity_type', 'stock_event')->latest('id')->first();
-        $this->assertNotNull($event, 'a return that no other till hears about leaves every other shelf short');
-        $this->assertEqualsWithDelta(102.0, (float) $event->client_data['remaining_stock'], 0.001);
-        $this->assertEquals($this->batch->id, $event->client_data['batch_id']);
+        $this->assertEqualsWithDelta(102.0, (float) $this->batch->fresh()->stock_qty, 0.001);
     }
 
     public function test_an_existing_live_bill_revised_through_the_queue_nets_only_the_change(): void

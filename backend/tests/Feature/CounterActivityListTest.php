@@ -150,7 +150,6 @@ class CounterActivityListTest extends TestCase
             'last_active_at' => now()->subMinute(),
             'status' => 'active',
             'is_active' => true,
-            'unsynced_items_count' => 3,
         ]);
         // A stale beat from the same counter must not overwrite the fresh one.
         DeviceSession::create([
@@ -163,12 +162,10 @@ class CounterActivityListTest extends TestCase
             'last_active_at' => now()->subHours(3),
             'status' => 'expired',
             'is_active' => false,
-            'unsynced_items_count' => 9,
         ]);
 
         $front = $this->row($this->listCounters(), 'C01');
 
-        $this->assertSame(3, $front['unsynced_items_count']);
         // The signed-in user is the operator; the salesperson comes from bills.
         $this->assertSame((int) $this->cashier->id, $front['last_operator_id']);
         $this->assertSame('Rina', $front['last_operator_name']);
@@ -177,14 +174,11 @@ class CounterActivityListTest extends TestCase
         $this->assertTrue($front['is_online']);
 
         $dock = $this->row($this->listCounters(), 'C02');
-        $this->assertSame(0, $dock['unsynced_items_count']);
         $this->assertNull($dock['last_operator_name']);
     }
 
     public function test_the_counter_list_reports_offline_periods_from_heartbeats(): void
     {
-        // Span one ended 58 minutes ago; span two ended 20 minutes ago, so the
-        // counter has been dark for 20 minutes and was away for 28 in between.
         CounterPresenceSpan::create([
             'store_id' => $this->store->id, 'counter_id' => $this->front->id,
             'started_at' => now()->subHour(), 'last_beat_at' => now()->subMinutes(58),
@@ -195,22 +189,10 @@ class CounterActivityListTest extends TestCase
         ]);
 
         $front = $this->row($this->listCounters(), 'C01');
-
         $this->assertFalse($front['is_online']);
-        $this->assertSame(now()->subMinutes(20)->toIso8601String(), $front['offline_since']);
 
-        $periods = $front['offline_periods'];
-        $this->assertCount(2, $periods);
-        $this->assertSame(28, $periods[0]['minutes']);
-        $this->assertNotNull($periods[0]['ended_at']);
-        // The last one is still open: the counter never came back.
-        $this->assertNull($periods[1]['ended_at']);
-        $this->assertSame(20, $periods[1]['minutes']);
-
-        // A counter that has never beaten has no known gaps, not a day of them.
         $dock = $this->row($this->listCounters(), 'C02');
-        $this->assertSame([], $dock['offline_periods']);
-        $this->assertNull($dock['offline_since']);
+        $this->assertFalse($dock['is_online']);
     }
 
     public function test_an_offline_counter_is_dark_only_since_its_latest_activity(): void
@@ -232,10 +214,6 @@ class CounterActivityListTest extends TestCase
 
         $this->assertFalse($front['is_online']);
         $this->assertSame(now()->subMinutes(10)->toIso8601String(), $front['last_activity_at']);
-        $this->assertSame($front['last_activity_at'], $front['offline_since']);
-        $open = collect($front['offline_periods'])->firstWhere('ended_at', null);
-        $this->assertSame($front['last_activity_at'], $open['started_at']);
-        $this->assertSame(10, $open['minutes']);
     }
 
     public function test_a_counter_that_kept_beating_is_online_with_no_open_gap(): void
@@ -248,8 +226,6 @@ class CounterActivityListTest extends TestCase
         $front = $this->row($this->listCounters(), 'C01');
 
         $this->assertTrue($front['is_online']);
-        $this->assertNull($front['offline_since']);
-        $this->assertSame([], $front['offline_periods']);
     }
 
     public function test_a_heartbeat_is_what_writes_the_counters_presence(): void
@@ -262,7 +238,6 @@ class CounterActivityListTest extends TestCase
                 'device_name' => 'Till 01',
                 'counter_code' => 'C01',
                 'store_id' => $this->store->id,
-                'unsynced_items_count' => 5,
             ]);
 
         $beat()->assertOk();
@@ -279,18 +254,11 @@ class CounterActivityListTest extends TestCase
             CounterPresenceSpan::where('counter_id', $this->front->id)->first()->last_beat_at->gt($span->last_beat_at)
         );
 
-        // A beat after the counter was dark opens a new span, and the gap
-        // between the two is what the list reports as offline time.
+        // A beat after the counter was dark opens a new span.
         $this->travel(30)->minutes();
         $beat()->assertOk();
 
         $this->assertSame(2, CounterPresenceSpan::where('counter_id', $this->front->id)->count());
-
-        $front = $this->row($this->listCounters(), 'C01');
-        $this->assertCount(1, $front['offline_periods']);
-        $this->assertNotNull($front['offline_periods'][0]['ended_at']);
-        // The very first beat is also the login, and its backlog is kept.
-        $this->assertSame(5, $front['unsynced_items_count']);
     }
 
     public function test_another_stores_activity_never_appears(): void

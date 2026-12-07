@@ -1,6 +1,6 @@
 [package]
 name = "lamsuite-billing"
-version = "2.5.8"
+version = "3.0.0"
 description = "LamSuite Billing Desktop"
 authors = ["Muhammad Anshad <muhammad.anshad@teronext.com>"]
 edition = "2021"
@@ -20,7 +20,6 @@ tauri = { version = "1", features = [ "process-relaunch", "fs-all", "shell-all",
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 parking_lot = "0.12"

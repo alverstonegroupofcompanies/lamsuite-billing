@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Models\AuditLog;
 use App\Models\CompanySetting;
 use App\Models\Counter;
-use App\Models\CounterSyncCommand;
 use App\Models\Device;
 use App\Models\DeviceSession;
 use App\Models\Store;
@@ -142,7 +141,6 @@ class DeviceSessionController
                 'is_out_of_date' => $isOutOfDate,
                 'min_required_version' => $minRequiredVersion,
                 'latest_version' => $latestVersion,
-                'unsynced_items_count' => (int)($s->unsynced_items_count ?? 0),
                 'is_this_device' => $isThisDevice,
                 'is_active' => (bool)$s->is_active,
             ];
@@ -224,7 +222,8 @@ class DeviceSessionController
             'counter_code' => 'nullable|string|max:30',
             'user_id' => 'nullable',
             'app_version' => 'nullable|string|max:30',
-            'unsynced_items_count' => 'nullable|integer',
+            'latency_ms' => 'nullable|integer|min:0|max:600000',
+            'last_error_code' => 'nullable|string|max:64',
             'sync' => 'nullable|array',
             'sync.pull_seq' => 'nullable|integer|min:0',
             'sync.pull_age_seconds' => 'nullable|integer|min:0|max:2592000',
@@ -270,7 +269,7 @@ class DeviceSessionController
             $validated['device_name'] ?? null,
             $validated['counter_name'] ?? null,
             $validated['app_version'] ?? null,
-            isset($validated['unsynced_items_count']) ? (int)$validated['unsynced_items_count'] : null,
+            null,
             $validated['status'] ?? null,
             $validated['user_role'] ?? null,
             $publicIp,
@@ -341,29 +340,22 @@ class DeviceSessionController
                 $publicIp,
                 $reportedIpv4
             );
-
-            // The first beat of a workstation is also a login, and it carries
-            // the same backlog the recurring beat does (CNT-01).
-            if (isset($validated['unsynced_items_count'])) {
-                $session->update(['unsynced_items_count' => max(0, (int) $validated['unsynced_items_count'])]);
-            }
         }
 
         $store = Store::find($session->store_id);
+
+        if (isset($validated['latency_ms']) || isset($validated['last_error_code'])) {
+            $telemetry = [];
+            if (isset($validated['latency_ms'])) {
+                $telemetry['latency_ms'] = (int) $validated['latency_ms'];
+            }
+            if (isset($validated['last_error_code'])) {
+                $telemetry['last_error_code'] = $validated['last_error_code'];
+                $telemetry['last_error_at'] = now();
+            }
+            $session->update($telemetry);
+        }
         $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore($session->store_id ? (int) $session->store_id : null);
-
-        // SYNC-112 / T6.6: the counter's own sync readings ride its beat, so the
-        // owner reads a counter's lag and backlog without asking the till.
-        if (is_array($validated['sync'] ?? null)) {
-            $this->recordSyncHealth($session, $validated['sync']);
-        }
-
-        // SYN-002 / T6.7: start/finish acks for a resync the owner asked for,
-        // and the commands this counter still has to run.
-        if ($counter && !empty($validated['sync_command_acks'])) {
-            $this->recordCommandAcks($counter, $validated['sync_command_acks']);
-        }
-        $syncCommands = $counter ? $this->pendingCommands($counter) : [];
 
         // CNT-01: a heartbeat is the only moment the store hears from a counter,
         // so it is what the counter's presence history is built from.
@@ -391,95 +383,11 @@ class DeviceSessionController
                 $validated['app_version'] ?? $session->app_version,
                 $session->store_id ? (int) $session->store_id : null
             ),
-            'sync_commands' => $syncCommands,
             'public_ip' => $session->public_ip,
             'last_seen' => $session->last_active_at?->toIso8601String(),
             'last_active' => $session->last_active_at?->toIso8601String(),
             'timestamp' => now()->toIso8601String(),
         ]);
-    }
-
-    /**
-     * SYNC-112 / T6.6: store the counter's own sync readings beside its session.
-     * Ages are reported by the till rather than subtracted from a client clock,
-     * so a workstation with the wrong time still shows an honest age.
-     */
-    private function recordSyncHealth(DeviceSession $session, array $sync): void
-    {
-        $clamp = fn ($value, int $max) => $value === null ? null : max(0, min($max, (int) $value));
-
-        $session->update([
-            'sync_pull_seq' => $clamp($sync['pull_seq'] ?? null, PHP_INT_MAX),
-            'sync_pull_age_seconds' => $clamp($sync['pull_age_seconds'] ?? null, 2592000),
-            'sync_push_age_seconds' => $clamp($sync['push_age_seconds'] ?? null, 2592000),
-            'sync_pending' => $clamp($sync['pending'] ?? null, 1000000),
-            'sync_failures' => $clamp($sync['failures'] ?? null, 1000000),
-            'sync_conflicts' => $clamp($sync['conflicts'] ?? null, 1000000),
-            'sync_reported_at' => now(),
-        ]);
-    }
-
-    /**
-     * SYN-002 / T6.7: the counter answers "started" when it begins a resync and
-     * "finished" (with an outcome) when it ends. Only commands that belong to
-     * this counter are touched, so a beat can never ack another till's work.
-     */
-    private function recordCommandAcks(Counter $counter, array $acks): void
-    {
-        foreach ($acks as $ack) {
-            $command = CounterSyncCommand::where('counter_id', $counter->id)
-                ->where('id', (int) ($ack['id'] ?? 0))
-                ->first();
-            if (!$command) {
-                continue;
-            }
-
-            if (($ack['stage'] ?? null) === 'started') {
-                if ($command->status === 'pending') {
-                    $command->update(['status' => 'started', 'started_at' => now()]);
-                }
-                continue;
-            }
-
-            $outcome = isset($ack['outcome']) ? trim((string) $ack['outcome']) : null;
-            $failed = $outcome !== null && str_starts_with($outcome, 'failed');
-
-            $command->update([
-                'status' => $failed ? 'failed' : 'finished',
-                'outcome' => $outcome,
-                'started_at' => $command->started_at ?? now(),
-                'finished_at' => now(),
-            ]);
-
-            AuditLog::log(
-                'sync.resync_finished',
-                'CounterSyncCommand',
-                (string) $command->id,
-                null,
-                ['outcome' => $outcome, 'type' => $command->entity_type],
-                (int) $command->store_id
-            );
-        }
-    }
-
-    /**
-     * SYN-002 / T6.7: commands this counter still owes, newest last so the till
-     * runs them in the order the owner asked for them.
-     */
-    private function pendingCommands(Counter $counter): array
-    {
-        return CounterSyncCommand::where('counter_id', $counter->id)
-            ->whereIn('status', ['pending', 'started'])
-            ->orderBy('id')
-            ->limit(10)
-            ->get()
-            ->map(fn (CounterSyncCommand $command) => [
-                'id' => (int) $command->id,
-                'type' => $command->entity_type,
-                'action' => 'resync',
-                'requested_at' => $command->requested_at?->toIso8601String(),
-            ])
-            ->all();
     }
 
     /**
@@ -885,7 +793,6 @@ class DeviceSessionController
                 'last_active_at' => $c->last_seen_at ?: now()->subMinutes(10),
                 'status' => $isRevoked ? 'revoked' : ($isActive ? 'active' : 'offline'),
                 'app_version' => null,
-                'unsynced_items_count' => 0,
                 'user_role' => 'Cashier',
                 'is_active' => !$isRevoked,
             ]);

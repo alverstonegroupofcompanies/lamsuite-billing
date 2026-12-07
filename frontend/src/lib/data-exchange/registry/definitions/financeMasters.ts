@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { isForActiveStore, withStore } from "../storeScope";
 
 export const discountSchemasDefinition: EntityDefinition = {
@@ -84,10 +84,7 @@ export const discountSchemasDefinition: EntityDefinition = {
       min_quantity: Number(raw.min_quantity || 1),
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("discount_rules");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("discount_rules"),
 };
 
 export const banksDefinition: EntityDefinition = {
@@ -181,10 +178,7 @@ export const banksDefinition: EntityDefinition = {
       upi_id: raw.upi_id ? String(raw.upi_id).trim() : undefined,
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("bank_accounts");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("bank_accounts"),
 };
 
 export const expenseHeadsDefinition: EntityDefinition = {
@@ -248,8 +242,5 @@ export const expenseHeadsDefinition: EntityDefinition = {
       category: raw.category || "operational",
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const rows = await sqliteStorage.findAll<any>("expense_heads");
-    return rows.filter(isForActiveStore);
-  },
+  exportQuery: async () => exportServerEntity("expense_heads"),
 };

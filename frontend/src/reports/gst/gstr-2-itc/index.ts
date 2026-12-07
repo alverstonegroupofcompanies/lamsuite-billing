@@ -1,15 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type {
-  PurchaseDocumentRecord,
-  PurchaseItemRecord,
-} from "../../../lib/purchases/purchaseService";
-import {
-  chargeHeadsLabel,
-  indexChargeRegister,
-  type PurchaseChargeRecord,
-  type PurchaseChargeSummary,
-} from "../../../lib/reports/purchaseChargeRegister";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface Gstr2ItcRow {
   supplier_gstin: string;
@@ -34,40 +24,6 @@ export interface Gstr2ItcRow {
   separately_paid_tax: number;
   charge_heads: string;
 }
-
-/**
- * REP-009 on the inward side, per invoice line.
- *
- * A charge billed on the supplier's own invoice is part of that invoice, so its taxable value
- * joins the line and its tax is already inside the header's CGST/SGST/IGST columns (PUR-001) --
- * the two never need adding twice. A separately-paid charge is a different invoice and stays out
- * of the line, but is still reported beside it so nothing paid for is invisible.
- *
- * Each charge then decides for itself whether its tax is claimable on this line: eligibility, and
- * never a reverse-charge head, whose tax the store pays to the government itself and claims in row
- * 3.1(d). Claimable, refused and reverse-charge therefore partition the charge tax exactly.
- */
-const chargeColumns = (summary: PurchaseChargeSummary | undefined, sign: number) => {
-  const heads = summary?.by_head || [];
-  const billed = heads.filter((head) => head.in_payable);
-  const claimable = billed.filter((head) => head.itc_eligibility === "eligible" && !head.is_rcm);
-  const refused = billed.filter((head) => head.itc_eligibility !== "eligible" && !head.is_rcm);
-  const reverse = billed.filter((head) => head.is_rcm);
-
-  const sum = (rows: typeof heads, pick: (head: (typeof heads)[number]) => number) =>
-    Math.round(rows.reduce((total, head) => total + pick(head), 0) * 100) / 100;
-
-  return {
-    charge_taxable: sign * sum(billed, (head) => head.taxable),
-    charge_tax: sign * sum(billed, (head) => head.tax),
-    charge_claimable_tax: sign * sum(claimable, (head) => head.tax),
-    charge_refused_tax: sign * sum(refused, (head) => head.tax),
-    charge_rcm_tax: sign * sum(reverse, (head) => head.tax),
-    separately_paid_taxable: sign * (summary?.separately_paid.taxable || 0),
-    separately_paid_tax: sign * (summary?.separately_paid.tax || 0),
-    charge_heads: chargeHeadsLabel(heads),
-  };
-};
 
 export const gstr2ItcColumns: ReportColumn<Gstr2ItcRow>[] = [
   {
@@ -313,89 +269,8 @@ export const gstr2ItcReport: ReportModule<any, Gstr2ItcRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: gstr2ItcFilters,
   columns: gstr2ItcColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const startDateStr = String(dates.startDate || "").trim().slice(0, 10);
-    const endDateStr = String(dates.endDate || "").trim().slice(0, 10);
-
-    const [allPurchasesDocs, allPurchasesAlt, allCharges, allItems] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchases").catch(() => []),
-      sqliteStorage.findAll<PurchaseChargeRecord>("purchase_charges").catch(() => []),
-      sqliteStorage.findAll<PurchaseItemRecord>("purchase_items").catch(() => []),
-    ]);
-
-    const purchaseMap = new Map<string, PurchaseDocumentRecord>();
-    for (const p of allPurchasesAlt) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    for (const p of allPurchasesDocs) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    const allPurchases = Array.from(purchaseMap.values());
-
-    let filtered = allPurchases.filter((p) => {
-      if (!p) return false;
-      const status = (p.status || "").toLowerCase();
-      if (status === "cancelled") return false;
-
-      const pDate = String(p.purchase_date || "").trim().slice(0, 10);
-      if (startDateStr && pDate < startDateStr) return false;
-      if (endDateStr && pDate > endDateStr) return false;
-      return true;
-    });
-
-    if (params.filters.itcStatus && params.filters.itcStatus !== "all") {
-      filtered = filtered.filter(
-        (p) => (p.itc_eligibility || "eligible") === params.filters.itcStatus
-      );
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (p) =>
-          p.supplier_name.toLowerCase().includes(q) ||
-          (p.supplier_gstin && p.supplier_gstin.toLowerCase().includes(q)) ||
-          p.supplier_invoice_no.toLowerCase().includes(q) ||
-          p.purchase_number.toLowerCase().includes(q)
-      );
-    }
-
-    const chargeIndex = indexChargeRegister(filtered, allCharges, allItems);
-
-    const rows: Gstr2ItcRow[] = filtered.map((p) => {
-      const isReturn = p.module_key === "purchase_return" || p.module_key === "debit_note";
-      const sign = isReturn ? -1 : 1;
-      const summary = chargeIndex.byBill.get(p.id);
-
-      return {
-        supplier_gstin: p.supplier_gstin || "",
-        supplier_name: p.supplier_name,
-        invoice_number: p.supplier_invoice_no || p.purchase_number,
-        invoice_date: p.purchase_date,
-        invoice_type: isReturn ? "Debit Note" : p.is_rcm ? "RCM" : "Regular",
-        taxable_value: ((Number(p.subtotal) || 0) + (summary?.charge_taxable || 0)) * sign,
-        cgst_amount: (Number(p.cgst_total) || 0) * sign,
-        sgst_amount: (Number(p.sgst_total) || 0) * sign,
-        igst_amount: (Number(p.igst_total) || 0) * sign,
-        total_tax: (Number(p.tax_total) || 0) * sign,
-        total_invoice_value: (Number(p.grand_total) || 0) * sign,
-        itc_eligibility: (p.itc_eligibility as any) || "eligible",
-        rcm_applicable: Boolean(p.is_rcm),
-        ...chargeColumns(summary, sign),
-      };
-    });
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<Gstr2ItcRow>("gstr-2-itc", params, {
+      itc_eligibility: params.filters.itcStatus || "all",
+    }),
 };

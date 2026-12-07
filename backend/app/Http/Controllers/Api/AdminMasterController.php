@@ -8,13 +8,12 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
-use App\Models\SyncEntityAlias;
+use App\Models\MasterMergeAlias;
 use App\Services\Gst\PartyStateResolver;
 use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Masters\UnitDefaultsService;
 use App\Services\Masters\ChargeHeadDefaultsService;
 use App\Services\Stock\StockLedgerService;
-use App\Services\Sync\ChangeFeedWriter;
 use App\Support\DrugSchedule;
 use App\Support\GstStateCodes;
 use Illuminate\Http\JsonResponse;
@@ -1145,7 +1144,7 @@ class AdminMasterController
                 $duplicate->update(['is_active' => false, 'name' => $duplicate->name . ' (Merged into #' . $primary->id . ')']);
             }
 
-            SyncEntityAlias::updateOrCreate(
+            MasterMergeAlias::updateOrCreate(
                 [
                     'store_id' => $duplicate->store_id,
                     'entity_type' => $validated['entity_type'],
@@ -1155,11 +1154,6 @@ class AdminMasterController
                     'to_id' => (string) $primary->id,
                     'reason' => $validated['reason'],
                 ]
-            );
-            app(ChangeFeedWriter::class)->recordMerge(
-                $duplicate->fresh(),
-                (string) $primary->id,
-                ['actor_type' => 'admin']
             );
 
             AuditLog::log('merge_duplicates', ucfirst($validated['entity_type']), (string)$validated['primary_id'], null, [

@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { ProductItem, ProductBatch } from "../../../lib/masters/productsStore";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface LowStockReorderRow {
   product_id: string;
@@ -144,84 +143,11 @@ export const lowStockReorderReport: ReportModule<any, LowStockReorderRow> = {
   filters: lowStockReorderFilters,
   columns: lowStockReorderColumns,
   runQuery: async (params) => {
-    const [allProducts, allBatches] = await Promise.all([
-      sqliteStorage.findAll<ProductItem>("products").catch(() => []),
-      sqliteStorage.findAll<ProductBatch>("product_batches").catch(() => []),
-    ]);
-
-    // Aggregate batches by product
-    const batchStockMap = new Map<string, { stock: number; latestRate: number }>();
-    for (const b of allBatches) {
-      const cur = batchStockMap.get(b.product_id) || { stock: 0, latestRate: 0 };
-      cur.stock += Number(b.stock_qty) || 0;
-      if (b.purchase_rate && b.purchase_rate > 0) {
-        cur.latestRate = Number(b.purchase_rate);
-      }
-      batchStockMap.set(b.product_id, cur);
-    }
-
-    const rows: LowStockReorderRow[] = [];
-
-    for (const prod of allProducts) {
-      if (prod.is_active === false) continue;
-
-      const batchInfo = batchStockMap.get(prod.id);
-      const stock = batchInfo ? batchInfo.stock : Number(prod.current_stock) || 0;
-      const reorderLevel = Number(prod.reorder_level) || 10; // default 10 if not set
-
-      if (stock <= reorderLevel) {
-        const isCritical = stock <= 0;
-        const deficit = Math.max(0, reorderLevel - stock);
-        // Standard formula: replenishment target = max(reorderLevel * 2 - stock, 10)
-        const suggestedQty = Math.max(reorderLevel * 2 - Math.max(0, stock), 10);
-        const rate = (batchInfo && batchInfo.latestRate > 0)
-          ? batchInfo.latestRate
-          : Number(prod.sel_rate || prod.mrp || 0) * 0.7; // 70% cost estimate if no purchase rate
-
-        const estVal = Math.round(suggestedQty * rate * 100) / 100;
-
-        if (params.filters.urgency === "critical" && !isCritical) continue;
-        if (params.filters.urgency === "low" && isCritical) continue;
-
-        rows.push({
-          product_id: prod.id,
-          product_name: prod.name,
-          generic_name: prod.generic_name,
-          rack_location: prod.rack_location || prod.shelf_location,
-          current_stock: Math.round(stock * 100) / 100,
-          reorder_level: reorderLevel,
-          deficit_qty: Math.round(deficit * 100) / 100,
-          suggested_order_qty: Math.round(suggestedQty),
-          purchase_rate: Math.round(rate * 100) / 100,
-          estimated_order_value: estVal,
-          stock_status: isCritical ? "CRITICAL OUT OF STOCK" : "LOW STOCK REORDER",
-        });
-      }
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.product_name.toLowerCase().includes(q) ||
-          (r.generic_name && r.generic_name.toLowerCase().includes(q)) ||
-          (r.rack_location && r.rack_location.toLowerCase().includes(q))
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
+    const today = new Date().toISOString().slice(0, 10);
+    return runServerReport<LowStockReorderRow>(
+      "low-stock-reorder",
+      { ...params, filters: { startDate: today, endDate: today, ...params.filters } },
+      { urgency: params.filters.urgency || "all" },
+    );
   },
 };

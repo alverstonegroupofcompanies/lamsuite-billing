@@ -68,9 +68,7 @@ import {
 } from "../lib/settings/companySettingsService";
 import { whatsappService } from "../lib/integrations/whatsappService";
 import { generateQrCodeSvg, generateUpiPaymentString } from "../lib/printing/printingEngine";
-import { cloudDeltaSyncService } from "../lib/sync/cloudDeltaSyncService";
 import { LoggedInDevicesTable } from "../components/devices/LoggedInDevicesTable";
-import { backupService, type BackupPackage } from "../lib/backup/backupService";
 import { printingEngine } from "../lib/printing/printingEngine";
 import {
   printerManagerService,
@@ -78,7 +76,7 @@ import {
   type PrintJobRecord,
   type PaperSize,
 } from "../lib/printing/printerManagerService";
-import { sqliteStorage } from "../lib/db/sqliteStorage";
+// T3.8: online-only settings
 import { productsStore } from "../lib/masters/productsStore";
 import { partiesStore } from "../lib/masters/partiesStore";
 import { GST_STATE_NAMES, stateCodeOf } from "../lib/gst/stateCodes";
@@ -94,7 +92,7 @@ import { StaffManagementPanel } from "../components/settings/StaffManagementPane
 
 export const SettingsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
-    "general" | "billing" | "sequences" | "printing" | "columns" | "security" | "integrations" | "sync_devices" | "backup_reset" | "tools" | "updates"
+    "general" | "billing" | "sequences" | "printing" | "columns" | "security" | "integrations" | "sync_devices" | "tools" | "updates"
   >("general");
 
   const [billingSubTab, setBillingSubTab] = useState<"taxes" | "payments">("taxes");
@@ -104,20 +102,6 @@ export const SettingsPage: React.FC = () => {
   // Core settings state
   const [settings, setSettings] = useState<CompanySettings>(DEFAULT_SETTINGS);
   const [drugLicenseInput, setDrugLicenseInput] = useState("");
-
-  // Cloud sync state
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [watermark, setWatermark] = useState<number>(0);
-
-  // Backup & Reset state
-  const [latestBackup, setLatestBackup] = useState<BackupPackage | null>(null);
-  const [restorePreview, setRestorePreview] = useState<BackupPackage | null>(null);
-  const [restoreFileName, setRestoreFileName] = useState("");
-  const [restoreConfirmPhrase, setRestoreConfirmPhrase] = useState("");
-  const restoreFileInputRef = React.useRef<HTMLInputElement>(null);
-  const [isRestoring, setIsRestoring] = useState(false);
-  const [resetConfirmPhrase, setResetConfirmPhrase] = useState("");
-  const [resetScope, setResetScope] = useState<"transactions_only" | "full_factory_reset">("transactions_only");
 
   // Diagnostics & Tools
   const [isTestingPrinter, setIsTestingPrinter] = useState(false);
@@ -329,10 +313,8 @@ export const SettingsPage: React.FC = () => {
       }
       setDrugLicenseInput(cfg.drug_license_numbers ? cfg.drug_license_numbers.join(", ") : "");
 
-      setWatermark(cloudDeltaSyncService.getWatermark());
-
-      // If online, sync latest authoritative store settings from central database
-      if (typeof navigator !== "undefined" && navigator.onLine) {
+      // Always sync latest authoritative store settings from central database
+      if (typeof navigator !== "undefined") {
         companySettingsService.fetchRemoteSettings(cfg.store_id).then((fresh) => {
           setSettings(fresh);
           if (fresh.workspace) {
@@ -433,135 +415,7 @@ export const SettingsPage: React.FC = () => {
 
 
 
-  // Pull Cloud Delta
-  const handlePullCloudDelta = async () => {
-    setIsSyncing(true);
-    try {
-      const mockDeltaClient = {
-        fetchMasterDeltas: async () => ({
-          watermark: Date.now(),
-          products: [],
-          batches: [],
-          parties: [],
-        }),
-      };
-
-      const res = await cloudDeltaSyncService.pullMasterDelta(mockDeltaClient);
-      setWatermark(res.newWatermark);
-      showNotification("Cloud delta sync completed with latest watermark");
-    } catch (err) {
-      showNotification("Failed to pull cloud deltas", "error");
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
-  // Backup & Restore
-  const handleCreateBackup = async () => {
-    try {
-      const pkg = await backupService.createBackupSnapshot("2.0.0");
-      setLatestBackup(pkg);
-      showNotification(`Backup snapshot created with ${pkg.manifest.length} tables`);
-    } catch (err) {
-      showNotification("Backup creation failed", "error");
-    }
-  };
-
-  const handleDownloadBackup = () => {
-    if (!latestBackup) return;
-    const jsonStr = backupService.serializeBackup(latestBackup);
-    const blob = new Blob([jsonStr], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `lamsuite_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showNotification("Backup file downloaded");
-  };
-
-  const handleRestoreFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const text = await file.text();
-      const pkg = backupService.deserializeBackup(text);
-      if (!pkg || !Array.isArray(pkg.manifest) || !pkg.data || typeof pkg.data !== "object") {
-        throw new Error("File is not a LamSuite backup package");
-      }
-      if (pkg.schema_version > (await sqliteStorage.getDatabaseVersion())) {
-        throw new Error(`Backup was created by a newer app schema (v${pkg.schema_version})`);
-      }
-      const totalRecords = pkg.manifest.reduce((sum, m) => sum + (Number(m.record_count) || 0), 0);
-      if (totalRecords === 0) {
-        throw new Error("Backup package contains no records");
-      }
-      setRestorePreview(pkg);
-      setRestoreFileName(file.name);
-      setRestoreConfirmPhrase("");
-      showNotification(`Backup loaded: ${pkg.manifest.length} tables, ${totalRecords} records`);
-    } catch (err: any) {
-      setRestorePreview(null);
-      setRestoreFileName(file.name);
-      showNotification(`Cannot read backup: ${err.message}`, "error");
-    } finally {
-      if (restoreFileInputRef.current) restoreFileInputRef.current.value = "";
-    }
-  };
-
-  const handleRestoreBackup = async () => {
-    if (!restorePreview) {
-      showNotification("Choose a backup file first", "error");
-      return;
-    }
-    if (restoreConfirmPhrase.trim().toUpperCase() !== "RESTORE") {
-      showNotification('Type "RESTORE" to confirm', "error");
-      return;
-    }
-
-    setIsRestoring(true);
-    try {
-      const res = await backupService.restoreFromSnapshot(restorePreview);
-      showNotification(
-        `Restored ${res.totalRecordsRestored} records across ${res.restoredTables.length} tables!${
-          res.skippedTables.length ? ` Skipped ${res.skippedTables.length} unknown tables.` : ""
-        }`
-      );
-      setRestorePreview(null);
-      setRestoreFileName("");
-      setRestoreConfirmPhrase("");
-      loadData();
-    } catch (err: any) {
-      showNotification(`Restore failed: ${err.message}`, "error");
-    } finally {
-      setIsRestoring(false);
-    }
-  };
-
-  // Danger Zone Reset
-  const handleExecuteReset = async () => {
-    if (resetConfirmPhrase.trim() !== "RESET DATA") {
-      showNotification('Confirmation phrase must match "RESET DATA" exactly', "error");
-      return;
-    }
-
-    try {
-      // Auto-trigger encrypted safety snapshot before clearing data
-      try {
-        await backupService.createBackupSnapshot();
-      } catch (backupErr) {
-        console.warn("Safety pre-reset backup failed:", backupErr);
-      }
-
-      const res = await companySettingsService.resetLocalData(resetScope);
-      showNotification(`Safety backup created & Reset executed: ${res.clearedTables.length} tables cleared.`);
-      setResetConfirmPhrase("");
-      loadData();
-    } catch (err: any) {
-      showNotification(`Reset failed: ${err.message}`, "error");
-    }
-  };
+  // Online-only: cloud delta sync and local DB backup/restore removed (T3.8)
 
   const formatRelativeTime = (timestamp: number) => {
     const diffSec = Math.floor((Date.now() - timestamp) / 1000);
@@ -598,7 +452,7 @@ export const SettingsPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-[26px] font-bold text-text-main tracking-tight">System Settings & Terminal Control</h1>
-            <p className="text-xs text-text-muted mt-0.5">Configure store profile, billing defaults, sequences, printing, security, and sync</p>
+            <p className="text-xs text-text-muted mt-0.5">Configure store profile, billing defaults, sequences, printing, and security</p>
           </div>
         </div>
 
@@ -625,7 +479,6 @@ export const SettingsPage: React.FC = () => {
             { id: "security", label: "Security & Cashiers", icon: ShieldCheck },
             { id: "integrations", label: "Wallet & WhatsApp Gateway", icon: Mail },
             { id: "sync_devices", label: "Logged-In Devices", icon: Laptop },
-            { id: "backup_reset", label: "Backup & Danger Zone", icon: Database },
             { id: "tools", label: "Testing Tools", icon: Play },
           ].map((item) => {
             const Icon = item.icon;
@@ -3418,202 +3271,15 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 8: Logged-In Devices & Sync */}
-          {(activeTab === "sync_devices" || (activeTab as any) === "sync_lan") && (
+          {/* TAB 8: Logged-In Devices */}
+          {activeTab === "sync_devices" && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-800">Cloud Sync & Logged-In Devices</h2>
-                  <p className="text-xs text-slate-500">Telemetry and the workstation sessions signed in on this store.</p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={handlePullCloudDelta}
-                    disabled={isSyncing}
-                    className="flex items-center gap-1 rounded bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-                    <span>Pull Delta</span>
-                  </button>
-                </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-800">Logged-In Devices</h2>
+                <p className="text-xs text-slate-500">Workstation sessions signed in on this store.</p>
               </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] uppercase text-slate-500 font-bold">Watermark</span>
-                  <p className="text-xs font-mono font-bold text-slate-700 mt-1">{watermark ? new Date(watermark).toLocaleTimeString() : "Synced"}</p>
-                </div>
-              </div>
-
-              {/* Logged-In Devices (Replaces LAN Clients) */}
               <div className="pt-2">
                 <LoggedInDevicesTable />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 9: Backup & Danger Zone */}
-          {activeTab === "backup_reset" && (
-            <div className="max-w-2xl space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-800">Database Backup & Disaster Recovery</h2>
-                  <p className="text-xs text-slate-500">Create encrypted snapshots, download backup JSON, or restore data.</p>
-                </div>
-                {(() => {
-                  const activeStore = storeRegistryService.getActiveStore();
-                  if (!activeStore) return null;
-                  return (
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border border-slate-200 bg-slate-50">
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeStore.color }} />
-                      <span>Target: {activeStore.alias || activeStore.name}</span>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border border-slate-200 p-4">
-                <div>
-                  <div className="text-xs font-bold text-slate-800">Create Encrypted Database Snapshot</div>
-                  <div className="text-[11px] text-slate-500">Packages all 10 local SQLite tables into a validated schema file.</div>
-                </div>
-                <button
-                  onClick={handleCreateBackup}
-                  className="flex items-center gap-1.5 rounded bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  <span>Create Snapshot</span>
-                </button>
-              </div>
-
-              {latestBackup && (
-                <div className="flex items-center justify-between rounded border border-blue-200 bg-blue-50/50 p-3 text-xs">
-                  <div>
-                    <span className="font-bold text-blue-900">Backup Created: </span>
-                    <span className="font-mono text-blue-800">{latestBackup.backup_id}</span>
-                  </div>
-                  <button
-                    onClick={handleDownloadBackup}
-                    className="flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
-                  >
-                    <Download className="h-3 w-3" />
-                    <span>Download JSON File</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Restore From Backup */}
-              <div className="rounded-lg border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-bold text-slate-800">Restore From Backup File</div>
-                    <div className="text-[11px] text-slate-500">
-                      Load a JSON snapshot. Records are merged by ID — existing rows with the same ID are overwritten, other current data is kept.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => restoreFileInputRef.current?.click()}
-                    className="flex items-center gap-1.5 rounded border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>Choose Backup File</span>
-                  </button>
-                  <input
-                    ref={restoreFileInputRef}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    onChange={handleRestoreFileSelect}
-                  />
-                </div>
-
-                {restoreFileName && !restorePreview && (
-                  <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
-                    {restoreFileName} could not be used as a backup package.
-                  </div>
-                )}
-
-                {restorePreview && (
-                  <div className="rounded border border-slate-200 bg-slate-50/60 p-3 space-y-2 text-[11px]">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <span className="font-mono font-bold text-slate-800">{restorePreview.backup_id}</span>
-                      <span className="text-slate-500">
-                        {restorePreview.created_at_iso
-                          ? new Date(restorePreview.created_at_iso).toLocaleString()
-                          : new Date(restorePreview.created_at).toLocaleString()}
-                      </span>
-                      <span className="text-slate-500">App v{restorePreview.app_version}</span>
-                      <span className="text-slate-500">
-                        {restorePreview.manifest.reduce((sum, m) => sum + (Number(m.record_count) || 0), 0)} records /{" "}
-                        {restorePreview.manifest.length} tables
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {restorePreview.manifest.map((m) => (
-                        <span key={m.table_name} className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 border border-slate-200">
-                          {m.table_name}: {m.record_count}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="text"
-                        placeholder='Type "RESTORE" to confirm'
-                        value={restoreConfirmPhrase}
-                        onChange={(e) => setRestoreConfirmPhrase(e.target.value)}
-                        className="w-56 rounded border border-slate-300 bg-white p-1.5 text-xs font-mono uppercase"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleRestoreBackup}
-                        disabled={isRestoring || restoreConfirmPhrase.trim().toUpperCase() !== "RESTORE"}
-                        className="flex items-center gap-1.5 rounded bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-40"
-                      >
-                        <RotateCcw className={`h-3.5 w-3.5 ${isRestoring ? "animate-spin" : ""}`} />
-                        <span>{isRestoring ? "Restoring..." : "Restore Backup"}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Danger Zone */}
-              <div className="rounded-lg border border-rose-200 bg-rose-50/50 p-4 space-y-3">
-                <div className="text-xs font-bold text-rose-800">Danger Zone: Reset Local Data</div>
-                <p className="text-[11px] text-rose-600">
-                  Irreversible action. Type <span className="font-mono font-bold">RESET DATA</span> to confirm.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-rose-700">Reset Scope</label>
-                    <select
-                      value={resetScope}
-                      onChange={(e) => setResetScope(e.target.value as any)}
-                      className="mt-1 w-full rounded border border-rose-300 bg-white p-1.5 text-xs text-rose-800"
-                    >
-                      <option value="transactions_only">Clear Invoices & Stock Log Only</option>
-                      <option value="full_factory_reset">Full Factory Reset (Erase Everything)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-rose-700">Confirmation Phrase</label>
-                    <input
-                      type="text"
-                      placeholder="RESET DATA"
-                      value={resetConfirmPhrase}
-                      onChange={(e) => setResetConfirmPhrase(e.target.value)}
-                      className="mt-1 w-full rounded border border-rose-300 bg-white p-1.5 text-xs font-mono uppercase"
-                    />
-                  </div>
-                </div>
-                <button
-                  onClick={handleExecuteReset}
-                  disabled={resetConfirmPhrase.trim() !== "RESET DATA"}
-                  className="rounded bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-40"
-                >
-                  Execute Local Data Reset
-                </button>
               </div>
             </div>
           )}

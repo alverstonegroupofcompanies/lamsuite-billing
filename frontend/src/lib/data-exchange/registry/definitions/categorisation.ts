@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { isForActiveStore, withStore } from "../storeScope";
 
 export const groupsDefinition: EntityDefinition = {
@@ -56,10 +56,7 @@ export const groupsDefinition: EntityDefinition = {
       parent_name: raw.parent_group ? String(raw.parent_group).trim() : null,
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const list = await sqliteStorage.findAll<any>("master_lookups");
-    return list.filter((item) => item.type === "category" && isForActiveStore(item));
-  },
+  exportQuery: async () => exportServerEntity("categories"),
 };
 
 export const brandsDefinition: EntityDefinition = {
@@ -107,10 +104,7 @@ export const brandsDefinition: EntityDefinition = {
       name: String(raw.name || "").trim(),
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const list = await sqliteStorage.findAll<any>("master_lookups");
-    return list.filter((item) => item.type === "brand" && isForActiveStore(item));
-  },
+  exportQuery: async () => exportServerEntity("brands"),
 };
 
 export const manufacturersDefinition: EntityDefinition = {
@@ -167,10 +161,7 @@ export const manufacturersDefinition: EntityDefinition = {
       address: raw.address ? String(raw.address).trim() : null,
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const list = await sqliteStorage.findAll<any>("master_lookups");
-    return list.filter((item) => item.type === "manufacturer" && isForActiveStore(item));
-  },
+  exportQuery: async () => exportServerEntity("manufacturers"),
 };
 
 export const unitsDefinition: EntityDefinition = {
@@ -243,8 +234,5 @@ export const unitsDefinition: EntityDefinition = {
       precision: Number(raw.precision || 0),
       is_active: raw.is_active === false || raw.is_active === 0 ? 0 : 1,
     }),
-  exportQuery: async () => {
-    const list = await sqliteStorage.findAll<any>("master_lookups");
-    return list.filter((item) => item.type === "unit" && isForActiveStore(item));
-  },
+  exportQuery: async () => exportServerEntity("units"),
 };

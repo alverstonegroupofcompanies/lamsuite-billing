@@ -8,7 +8,7 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Purchase;
 use App\Models\Store;
-use App\Models\SyncEvent;
+use App\Models\SyncIdempotencyKey;
 use App\Services\Reports\OutwardSalesService;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
@@ -27,14 +27,12 @@ class AdminDashboardController
         $productScope = Product::where('is_active', true);
         $batchScope = ProductBatch::where('stock_qty', '>', 0);
         $deviceScope = Device::query();
-        $syncScope = SyncEvent::query();
         $storesScope = Store::query();
 
         if ($storeId) {
             $productScope->where('store_id', $storeId);
             $batchScope->where('store_id', $storeId);
             $deviceScope->where('store_id', $storeId);
-            $syncScope->where('store_id', $storeId);
             $storesScope->where('id', $storeId);
         }
 
@@ -125,8 +123,7 @@ class AdminDashboardController
             ->map(function ($s) use ($startOfMonth, $today) {
                 // Month sales, net of returns, through the same reading as the tiles.
                 $monthSales = OutwardSalesService::forWindow((int) $s->id, $startOfMonth, $today)->netSales();
-                $pendingSync = SyncEvent::where('store_id', $s->id)->where('status', 'pending')->count();
-                $failedSync = SyncEvent::where('store_id', $s->id)->where('status', 'failed')->count();
+                $failedWrites = SyncIdempotencyKey::where('store_id', $s->id)->where('status', 'failed')->count();
                 $devicesActive = Device::where('store_id', $s->id)->where('status', 'active')->count();
 
                 return [
@@ -137,19 +134,20 @@ class AdminDashboardController
                     'total_sales' => round($monthSales, 2),
                     'invoices_count' => $s->invoices_count,
                     'active_devices' => $devicesActive,
-                    'pending_sync' => $pendingSync,
-                    'failed_sync' => $failedSync,
-                    'sync_status' => $failedSync > 0 ? 'warning' : 'healthy',
+                    'pending_sync' => 0,
+                    'failed_sync' => $failedWrites,
+                    'sync_status' => $failedWrites > 0 ? 'warning' : 'healthy',
                 ];
             });
 
-        // 7. Sync health metrics
+        // 7. Connection health metrics
         $storesOnline = Device::where('status', 'active')->where('last_seen_at', '>=', $now->copy()->subMinutes(15))->distinct('store_id')->count('store_id');
         $totalStores = Store::where('is_active', true)->count();
-        $lastSyncTime = Device::max('last_sync_at');
-        $pendingQueueCount = (clone $syncScope)->where('status', 'pending')->count();
-        $failedSyncCount = (clone $syncScope)->where('status', 'failed')->count();
-        $conflictsCount = (clone $syncScope)->where('status', 'conflict')->count();
+        $pendingQueueCount = 0;
+        $failedSyncCount = SyncIdempotencyKey::when($storeId, fn ($q) => $q->where('store_id', $storeId))
+            ->where('status', 'failed')
+            ->count();
+        $conflictsCount = 0;
 
         return response()->json([
             'timezone' => $timezone,
@@ -175,7 +173,6 @@ class AdminDashboardController
             'sync_health' => [
                 'stores_online' => $storesOnline,
                 'total_active_stores' => $totalStores,
-                'last_sync_at' => $lastSyncTime,
                 'pending_queue' => $pendingQueueCount,
                 'failed_syncs' => $failedSyncCount,
                 'conflicts_count' => $conflictsCount,

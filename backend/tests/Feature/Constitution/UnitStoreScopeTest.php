@@ -244,7 +244,7 @@ class UnitStoreScopeTest extends TestCase
         MasterLookup::create(['type' => 'unit', 'name' => 'Legacy Shared', 'code' => 'LSH', 'is_active' => true]);
         MasterLookup::create(['type' => 'bank', 'name' => 'Shared Bank', 'is_active' => true]);
 
-        $lookups = $this->getJson('/api/sync/pull/deltas?since_watermark=0', ['X-Store-Id' => (string) $this->storeA->id])
+        $lookups = $this->getJson('/api/till/masters/lookups', ['X-Store-Id' => (string) $this->storeA->id])
             ->assertOk()
             ->json('lookups');
 

@@ -8,7 +8,6 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockLedgerEntry;
-use App\Models\SyncEvent;
 use App\Services\DayClose\StoreDayCloseService;
 use App\Services\Payments\GiftCardService;
 use App\Services\Webhook\WebhookOutboxService;
@@ -117,19 +116,6 @@ class InvoiceCancellationService
                 (int) $invoice->store_id,
                 $cancelledBy
             );
-
-            SyncEvent::create([
-                'store_id' => $invoice->store_id,
-                'entity_type' => 'invoice',
-                'entity_id' => (string) $invoice->id,
-                'action' => 'cancel',
-                'client_data' => [
-                    'id' => $invoice->id,
-                    'invoice_number' => $invoice->invoice_number,
-                    'status' => 'cancelled',
-                ],
-                'status' => 'resolved',
-            ]);
         });
 
         app(WebhookOutboxService::class)->enqueue(
@@ -227,23 +213,6 @@ class InvoiceCancellationService
                 'reference_type' => 'INVOICE_CANCEL',
                 'reference_id' => (string) $invoice->id,
                 'balance_after' => $batch ? $batch->stock_qty : 0,
-            ]);
-
-            // Broadcast stock restoration to all counters
-            SyncEvent::create([
-                'store_id' => $invoice->store_id,
-                'entity_type' => 'stock_event',
-                'entity_id' => (string) ($batch ? $batch->id : $item->product_id),
-                'action' => 'update',
-                'client_data' => [
-                    'product_id' => $item->product_id,
-                    'batch_id' => $batch ? $batch->id : null,
-                    'batch_no' => $item->batch_no,
-                    'remaining_stock' => $batch ? $batch->stock_qty : null,
-                    'qty_delta' => $qty,
-                    'reference_id' => "CANCEL-{$invoice->invoice_number}",
-                ],
-                'status' => 'resolved',
             ]);
         }
     }

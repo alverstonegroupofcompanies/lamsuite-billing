@@ -115,7 +115,6 @@ class LoggedInDevicesTest extends TestCase
         $this->assertNotNull($device['sign_in_time']);
         $this->assertNotNull($device['last_seen']);
         $this->assertEquals('2.0.36', $device['app_version']);
-        $this->assertEquals(0, $device['unsynced_items_count']);
     }
 
     /**

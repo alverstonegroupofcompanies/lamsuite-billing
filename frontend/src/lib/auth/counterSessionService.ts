@@ -1,5 +1,4 @@
 import { API_BASE_URL } from "../../config/env";
-import { sqliteStorage } from "../db/sqliteStorage";
 import { storeDeviceService } from "./storeDeviceService";
 import { handleDeviceAuthFailure, isDeviceAuthFailure } from "./deviceAuthFailure";
 
@@ -151,27 +150,7 @@ export class CounterSessionService {
    * no cached document has no surface to inherit: the ceiling applies until the
    * server answers.
    */
-  async hydrate(counterId?: number | string | null): Promise<CounterSessionState> {
-    const wanted = idOf(counterId ?? this.current.counterId);
-    const rows = await sqliteStorage.findAll<ProfileRow>(COUNTER_PROFILE_TABLE);
-    const row = rows.find((r) => (wanted === null ? true : String(r.counter_id) === wanted));
-
-    if (row) {
-      const same = String(row.counter_id) === String(this.current.counterId ?? "");
-      this.current = {
-        counterId: String(row.counter_id),
-        storeId: row.store_id,
-        counterCode: same ? this.current.counterCode : "",
-        counterName: same ? this.current.counterName : "",
-        version: row.version,
-        document: readRow(row),
-      };
-      this.notify();
-    } else if (wanted !== null) {
-      this.current = emptyState();
-      this.notify();
-    }
-
+  async hydrate(_counterId?: number | string | null): Promise<CounterSessionState> {
     return this.state();
   }
 
@@ -183,11 +162,6 @@ export class CounterSessionService {
   async applyContext(context: CounterContextPayload | null | undefined): Promise<CounterSessionState | null> {
     const counterId = idOf(context?.counter?.id);
     if (counterId === null) return null;
-
-    // SYN-005 / T8.4: the canary switch rides the context document, so a store
-    // moved off v2 has its till fall back on the next read.
-    const { resolveSyncProtocol, setSyncProtocol } = await import("../sync/syncProtocol");
-    setSyncProtocol(resolveSyncProtocol(context?.capabilities));
 
     const storeId = idOf(context?.store?.id);
     const counterCode = String(context?.counter?.counter_code ?? "");
@@ -205,15 +179,6 @@ export class CounterSessionService {
 
     const controls = documented(permissions);
     const version = versionOf(context?.profile?.version);
-
-    const row: ProfileRow = {
-      counter_id: counterId,
-      store_id: storeId,
-      version,
-      profile_json: JSON.stringify(controls),
-      updated_at: Date.now(),
-    };
-    await sqliteStorage.insertRecord(COUNTER_PROFILE_TABLE, counterId, row);
 
     this.current = {
       counterId,
@@ -325,12 +290,8 @@ export class CounterSessionService {
   async clear(counterId?: number | string | null): Promise<void> {
     const key = idOf(counterId ?? null);
 
-    if (key === null) {
-      await sqliteStorage.clearTable(COUNTER_PROFILE_TABLE);
+    if (key === null || String(this.current.counterId ?? "") === key) {
       this.current = emptyState();
-    } else {
-      await sqliteStorage.deleteRecord(COUNTER_PROFILE_TABLE, key);
-      if (String(this.current.counterId ?? "") === key) this.current = emptyState();
     }
 
     this.notify();

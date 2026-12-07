@@ -490,7 +490,7 @@ export const DataMigrationPage: React.FC = () => {
                     value={deviceJson}
                     onChange={(e) => setDeviceJson(e.target.value)}
                     className="w-full text-xs p-2.5 border rounded focus:ring-1 focus:ring-indigo-500 font-mono"
-                    placeholder='{"device_holds": [...], "sync_queue": [...]}'
+                    placeholder='{"device_holds": [...]}'
                   />
                 </div>
               )}

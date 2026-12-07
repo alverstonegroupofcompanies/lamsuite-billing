@@ -8,7 +8,6 @@ use App\Models\PriceList;
 use App\Models\PriceListItem;
 use App\Models\Product;
 use App\Models\Store;
-use App\Services\Sync\ChangeFeedWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -182,13 +181,9 @@ class AdminPriceListController
         $store = $this->resolveStore($request);
         $list = PriceList::where('store_id', $store?->id)->findOrFail($id);
 
-        $feed = app(ChangeFeedWriter::class);
-        DB::transaction(function () use ($list, $feed) {
+        DB::transaction(function () use ($list) {
             $affected = Party::where('price_list_id', $list->id)->pluck('id')->all();
             Party::whereIn('id', $affected)->update(['price_list_id' => null, 'version' => DB::raw('version + 1')]);
-            foreach (Party::whereIn('id', $affected)->get() as $party) {
-                $feed->record($party, 'updated', ['price_list_id']);
-            }
 
             AuditLog::log('delete_price_list', 'PriceList', (string) $list->id, $list->only(['name']), null, $list->store_id);
             $list->delete();
@@ -266,8 +261,7 @@ class AdminPriceListController
 
         $ids = collect($validated['customer_ids'])->map(fn ($v) => (int) $v)->unique()->values();
 
-        $feed = app(ChangeFeedWriter::class);
-        DB::transaction(function () use ($list, $ids, $feed) {
+        DB::transaction(function () use ($list, $ids) {
             $validIds = $ids->isEmpty()
                 ? []
                 : Party::where('store_id', $list->store_id)->whereIn('id', $ids)->pluck('id')->all();
@@ -288,12 +282,6 @@ class AdminPriceListController
 
             Party::whereIn('id', $toAssign)->update(['price_list_id' => $list->id, 'version' => DB::raw('version + 1')]);
             Party::whereIn('id', $toClear)->update(['price_list_id' => null, 'version' => DB::raw('version + 1')]);
-
-            // A bulk UPDATE skips model events; the feed still has to hear about each match.
-            $touched = array_values(array_unique(array_merge($toAssign, $toClear)));
-            foreach (Party::whereIn('id', $touched)->get() as $party) {
-                $feed->record($party, 'updated', ['price_list_id']);
-            }
         });
 
         AuditLog::log('assign_price_list', 'PriceList', (string) $list->id, null, ['customers' => $ids->count()], $list->store_id);

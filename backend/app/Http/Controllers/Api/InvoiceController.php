@@ -19,7 +19,6 @@ use App\Services\Sales\PharmacistGate;
 use App\Services\Sales\SalespersonAttribution;
 use App\Models\StockLedgerEntry;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Services\Gst\PartyStateResolver;
 use App\Support\RestrictedDrugResolver;
 use App\Services\Alerts\OperationalAlertService;
@@ -1046,43 +1045,7 @@ class InvoiceController
                     }
                 }
 
-                // Record Real-Time Broadcast Events for SSE
-                // 1. Stock delta events for all counters
-                foreach ($affectedBatchStockUpdates as $stkUpdate) {
-                    SyncEvent::create([
-                        'store_id' => $storeId,
-                        'entity_type' => 'stock_event',
-                        'entity_id' => (string)$stkUpdate['batch_id'],
-                        'action' => 'update',
-                        'client_data' => [
-                            'product_id' => $stkUpdate['product_id'],
-                            'batch_id' => $stkUpdate['batch_id'],
-                            'batch_no' => $stkUpdate['batch_no'],
-                            'remaining_stock' => $stkUpdate['remaining_stock'],
-                            'qty_delta' => -$stkUpdate['qty_deducted'],
-                            'counter_code' => $counterCode,
-                            'reference_id' => $invoice->invoice_number,
-                        ],
-                        'status' => 'resolved',
-                    ]);
-                }
-
-                // 2. Invoice created event
-                SyncEvent::create([
-                    'store_id' => $storeId,
-                    'entity_type' => 'invoice',
-                    'entity_id' => (string)$invoice->id,
-                    'action' => 'create',
-                    'client_data' => [
-                        'id' => $invoice->id,
-                        'invoice_number' => $invoice->invoice_number,
-                        'grand_total' => $invoice->grand_total,
-                        'customer_name' => $invoice->customer_name,
-                        'counter_code' => $counterCode,
-                        'external_id' => $externalId,
-                    ],
-                    'status' => 'resolved',
-                ]);
+                // Live notices are broadcast after commit via BroadcastsStoreNotice.
 
                 AuditLog::log(
                     'invoice_create_authoritative',

@@ -7,7 +7,6 @@ import {
   readSeries,
   type DocumentSeries,
 } from "../../lib/billing/documentNumberFormat";
-import { counterSequenceService } from "../../lib/auth/counterSequenceService";
 import type { DocumentSequenceConfig } from "../../lib/settings/companySettingsService";
 
 interface SeriesPatch {
@@ -122,18 +121,12 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
       <div className="grid grid-cols-2 gap-4">
         {DOCUMENT_SERIES.map((series) => {
           const view = viewOf(series);
-          const counterPreview = counterSequenceService.previewForActive(NUMBERING_SERIES[series].docType);
 
           return (
             <div key={series} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-slate-800">{NUMBERING_SERIES[series].label}</span>
-                  {counterPreview && (
-                    <p className="text-[10px] font-mono text-slate-500" title="This counter bills from its own series">
-                      Counter series: {counterPreview}
-                    </p>
-                  )}
                 </div>
                 <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700">
                   {view.preview}

@@ -1,11 +1,9 @@
 import { invokeCommand } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
-import { sqliteStorage } from "../db/sqliteStorage";
 import { companySettingsService } from "../settings/companySettingsService";
 import { detectDeviceFriendlyName, getOrCreateClientDeviceUuid } from "./clientDeviceIdentifier";
 import { productsStore } from "../masters/productsStore";
 import { partiesStore } from "../masters/partiesStore";
-import { counterSequenceService } from "./counterSequenceService";
 import {
   API_BASE_URL,
   DEFAULT_LAN_PORT,
@@ -253,32 +251,6 @@ export class StoreDeviceService {
       }
     }
 
-    // Check sqlite table as secondary offline cache
-    const counters = await sqliteStorage.findAll<any>("store_counters");
-    if (counters && counters.length > 0) {
-      const c = counters[0];
-      this.activeProfile = {
-        device_id: c.id,
-        device_uuid: c.device_uuid,
-        device_name: c.counter_name,
-        store_id: c.store_id || "store_main",
-        store_name: c.store_name || "LamStone Pharmacy & Retail",
-        store_code: c.store_code || "STORE-01",
-        counter_id: c.id,
-        server_counter_id: Number(c.server_counter_id ?? String(c.id).replace(/^cntr_/i, "")) || undefined,
-        counter_name: c.counter_name,
-        counter_code: c.counter_code || "C01",
-        is_hub: Boolean(c.is_hub),
-        license_plan: "Retail & Pharmacy Chain Pro",
-        license_status: "active",
-        license_expires_at: "2027-12-31",
-        registered_at: c.created_at,
-        is_active: c.status === "active",
-      };
-      await this.knownCounterSeries();
-      return this.activeProfile;
-    }
-
     return null;
   }
 
@@ -288,28 +260,7 @@ export class StoreDeviceService {
    * the server what this counter is up to rather than starting at 1001 again.
    */
   private async knownCounterSeries(): Promise<void> {
-    const profile = this.activeProfile;
-    if (!profile) return;
-
-    // A profile that names no counter has no series to read; asking the store
-    // server would name a counter this till is not on.
-    const key = counterSequenceKey(profile, profile.counter_code);
-    if (typeof key !== "number") return;
-    if (counterSequenceService.hasSeries(key)) return;
-
-    await counterSequenceService.hydrate(key, profile.counter_code || "C01");
-    if (counterSequenceService.hasSeries(key)) return;
-
-    const token = await this.getDeviceToken();
-    const storeId = String(profile.store_id || "");
-
-    await counterSequenceService
-      .pull({
-        baseUrl: API_BASE_URL,
-        token,
-        storeId: /^\d+$/.test(storeId) ? storeId : undefined,
-      })
-      .catch(() => null);
+    // Store-level continuous numbering (DOC-001): server allocates all document numbers.
   }
 
   /**
@@ -427,40 +378,7 @@ export class StoreDeviceService {
 
     this.activeProfile = storeProfile;
 
-    onProgress?.("Writing the counter configuration...", 75);
-    await sqliteStorage.insertRecord("store_counters", counterId, {
-      id: counterId,
-      server_counter_id: counter.id,
-      store_id: storeProfile.store_id,
-      store_name: storeProfile.store_name,
-      store_code: storeProfile.store_code,
-      counter_name: storeProfile.counter_name,
-      counter_code: storeProfile.counter_code,
-      device_uuid: deviceUuid,
-      registered_via: "counter_code",
-      is_hub: 0,
-      ip_address: "127.0.0.1",
-      port: DEFAULT_LAN_PORT,
-      app_version: APP_VERSION,
-      status: "active",
-      pending_queue_count: 0,
-      last_sync_at: Date.now(),
-      created_at: Date.now(),
-    });
-
-    // CNT-014: the counter's number series comes with the claim, so the till
-    // bills from the same series the server is holding.
-    if (data.sequences?.items?.length) {
-      try {
-        await counterSequenceService.primeFromManifest(data.sequences);
-      } catch (e) {
-        console.warn("Counter series notice:", e);
-      }
-    } else {
-      // A claim answered without the series still leaves the till on the
-      // counter's count, not on a series it invented.
-      await this.knownCounterSeries();
-    }
+    onProgress?.("Saving counter configuration...", 75);
 
     // PRF-001: the document this till works inside arrives with the claim, so
     // the very first screen it draws is already the owner's surface. Read
@@ -550,7 +468,6 @@ export class StoreDeviceService {
     this.activeProfile = null;
     this.isAccessRevoked = true;
     this.revocationReason = "Device token revoked by server";
-    counterSequenceService.clearActiveCounter();
     // IS9: a counter that is no longer this machine's takes its cached unlock
     // credential and its owner's idle minutes with it. Read lazily so the
     // counterLocking <-> storeDevice module graph stays acyclic.
@@ -629,42 +546,18 @@ export class StoreDeviceService {
     }
   }
 
-  async remoteStoreReset(reason: string): Promise<void> {
-    // Record security audit event
-    await sqliteStorage.insertRecord("security_audit_logs", `audit_reset_${Date.now()}`, {
-      id: `audit_reset_${Date.now()}`,
-      event_type: "REMOTE_STORE_RESET",
-      user_id: "system",
-      user_name: "Cloud Admin",
-      counter_id: this.activeProfile?.counter_id || "unknown",
-      details: `Remote store reset triggered: ${reason}`,
-      ip_address: "127.0.0.1",
-      created_at: Date.now(),
-    });
-
+  async remoteStoreReset(_reason: string): Promise<void> {
     // Clear secure device tokens and profile
     await invokeCommand("secure_store_delete", { key: "device_token" });
     await invokeCommand("secure_store_delete", { key: "refresh_token" });
     await invokeCommand("secure_store_delete", { key: "store_device_profile" });
 
-    // Clear operational tables
-    await sqliteStorage.clearTable("store_counters");
-    await sqliteStorage.clearTable("counter_sequences");
-    counterSequenceService.clearActiveCounter();
-    // The counter's idle minutes and its cached unlock credential are wiped with
-    // the rest of the store. Forgetting the counter first makes the purge cover
-    // both cache tables, not only the row of the counter being wiped.
     const { counterLockingService } = await import("./counterLockingService");
     counterLockingService.unload();
     await counterLockingService.clear();
-    // IS9: a reset leaves no counter's permission document behind in this store.
     const { counterSessionService } = await import("./counterSessionService");
     counterSessionService.unload();
     await counterSessionService.clear();
-    await sqliteStorage.clearTable("counter_sessions");
-    await sqliteStorage.clearTable("document_locks");
-    await sqliteStorage.clearTable("distributed_held_bills");
-    await sqliteStorage.clearTable("cash_shifts");
 
     this.activeProfile = null;
     this.isAccessRevoked = false;

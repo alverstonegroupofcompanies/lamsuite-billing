@@ -217,7 +217,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm">Offline-to-Cloud Sync Health</h3>
+                <h3 className="font-bold text-sm">Connection &amp; Write Health</h3>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                     data.sync_health.status === "healthy"
@@ -229,24 +229,15 @@ export const DashboardPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Stores Online: {data.sync_health.stores_online} / {data.sync_health.total_active_stores} |
-                Last Heartbeat: {formatDateTime(data.sync_health.last_sync_at)}
+                Stores Online: {data.sync_health.stores_online} / {data.sync_health.total_active_stores}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-4 text-xs">
             <div className="bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700 text-center">
-              <div className="text-slate-400 text-[10px]">Pending Queue</div>
-              <div className="font-mono font-bold text-white">{data.sync_health.pending_queue}</div>
-            </div>
-            <div className="bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700 text-center">
-              <div className="text-slate-400 text-[10px]">Failed Syncs</div>
+              <div className="text-slate-400 text-[10px]">Failed Saves</div>
               <div className="font-mono font-bold text-rose-400">{data.sync_health.failed_syncs}</div>
-            </div>
-            <div className="bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700 text-center">
-              <div className="text-slate-400 text-[10px]">Conflicts</div>
-              <div className="font-mono font-bold text-amber-400">{data.sync_health.conflicts_count}</div>
             </div>
           </div>
         </div>

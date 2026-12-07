@@ -1,102 +1,117 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { getMockDatabase, sqliteStorage } from "../../../lib/db/sqliteStorage";
-import { salesMetricsService } from "../../../lib/data-layer/financials/salesMetrics";
-import { invoicePullService } from "../../../lib/sync/invoicePullService";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { salesRegisterReport } from "./index";
+import { dailyCollectionReport } from "../daily-collection";
+import { cancelledBillsReport } from "../cancelled-bills";
 
-/**
- * The register only read the till's own book, so a bill rung on another counter — or
- * written in the panel — was missing until someone opened it once. Opening the report
- * now asks the server for the window first, and an offline till still answers from
- * what it holds.
- */
-const pullResult = (ok: boolean) => ({
-  ok,
-  status: ok ? 200 : 0,
-  invoices: [],
-  page: 1,
-  lastPage: 1,
-  total: 0,
-  totalStoreInvoices: 0,
-  ingested: 0,
-  skipped: 0,
-  latestUpdatedAt: null,
+function stubDoor(body: Record<string, any>, status = 200) {
+  const calls: Array<{ path: string; query: Record<string, string> }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: any) => {
+      const url = new URL(String(input), "http://localhost");
+      calls.push({ path: url.pathname, query: Object.fromEntries(url.searchParams.entries()) });
+      return {
+        ok: status < 400,
+        status,
+        json: async () => body,
+      };
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-const params = {
-  filters: {
-    startDate: "2026-11-01",
-    endDate: "2026-11-30",
-    paymentMode: "all",
-    status: "all",
-  },
-  searchQuery: "",
-  pagination: { page: 1, pageSize: 25 },
-} as any;
+describe("sales reports read from /api/till-reports/{key}", () => {
+  it("salesRegisterReport sends window, status, payment_mode, search, sort, and paging", async () => {
+    const calls = stubDoor({
+      success: true,
+      report: "sales-register",
+      rows: [{ invoice_number: "INV/2627/000001", grand_total: 1180 }],
+      total_count: 1,
+      summary: { grand_total: 1180 },
+      page: 1,
+      page_size: 25,
+      total_pages: 1,
+    });
 
-describe("sales register pulls the store's bills before it renders", () => {
-  beforeEach(() => {
-    getMockDatabase().reset();
-    window.localStorage.clear();
-  });
+    const result = await salesRegisterReport.runQuery({
+      filters: {
+        startDate: "2026-11-01",
+        endDate: "2026-11-30",
+        paymentMode: "upi",
+        status: "issued",
+      },
+      searchQuery: "INV",
+      sort: { column: "invoice_date", direction: "desc" },
+      pagination: { page: 1, pageSize: 25 },
+    });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    window.localStorage.clear();
-  });
-
-  it("asks the server for the register's own window before reading the local book", async () => {
-    const pull = vi
-      .spyOn(invoicePullService, "pullServerInvoices")
-      .mockResolvedValue(pullResult(false));
-    const local = vi.spyOn(salesMetricsService, "getSalesRegisterData").mockResolvedValue({
-      rows: [],
-      totalCount: 0,
-      summary: { totalTaxable: 0, totalCgst: 0, totalSgst: 0, totalIgst: 0, totalTax: 0, totalGrand: 0 },
-    } as any);
-
-    await salesRegisterReport.runQuery(params);
-
-    expect(pull).toHaveBeenCalledWith(
-      expect.objectContaining({ startDate: "2026-11-01", endDate: "2026-11-30" })
-    );
-    expect(pull.mock.invocationCallOrder[0]).toBeLessThan(local.mock.invocationCallOrder[0]);
-  });
-
-  it("still answers from the local book when the server cannot be asked", async () => {
-    vi.spyOn(invoicePullService, "pullServerInvoices").mockRejectedValue(
-      new Error("Network access disabled")
-    );
-    await sqliteStorage.insertRecord("invoices", "inv_local", {
-      id: "inv_local",
-      module_key: "invoice",
-      invoice_number: "LOCAL-1",
-      invoice_date: "2026-11-10",
-      customer_name: "Walk-in Customer",
-      subtotal: 100,
-      tax_total: 12,
-      grand_total: 112,
-      paid_amount: 112,
-      payment_mode: "Cash",
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe("/api/till-reports/sales-register");
+    expect(calls[0].query).toMatchObject({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      payment_mode: "upi",
       status: "issued",
-      created_at: 1700000000000,
+      q: "INV",
+      sort: "invoice_date",
+      dir: "desc",
+      page: "1",
+      page_size: "25",
     });
-    await sqliteStorage.insertRecord("invoice_items", "item_local", {
-      id: "item_local",
-      invoice_id: "inv_local",
-      product_id: "p_1",
-      product_name: "Crocin 650",
-      qty: 1,
-      unit_price: 100,
-      gst_percent: 12,
-      cgst_amount: 6,
-      sgst_amount: 6,
-      total_amount: 112,
-    });
-
-    const result = await salesRegisterReport.runQuery(params);
-
     expect(result.rows).toHaveLength(1);
-    expect((result.rows[0] as any).invoice_number).toBe("LOCAL-1");
+    expect((result.rows[0] as any).invoice_number).toBe("INV/2627/000001");
+  });
+
+  it("salesRegisterReport fails closed when the server rejects", async () => {
+    stubDoor({ message: "Server down" }, 503);
+    await expect(
+      salesRegisterReport.runQuery({
+        filters: { startDate: "2026-11-01", endDate: "2026-11-30" },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("dailyCollectionReport and cancelledBillsReport ask their store doors", async () => {
+    const calls = stubDoor({
+      success: true,
+      rows: [{ category: "Gross Retail Sales", amount: 500 }],
+      total_count: 1,
+      summary: {},
+      page: 1,
+      page_size: 50,
+      total_pages: 1,
+    });
+
+    await dailyCollectionReport.runQuery({
+      filters: { startDate: "2026-11-01", endDate: "2026-11-01" },
+    });
+    await cancelledBillsReport.runQuery({
+      filters: { startDate: "2026-11-01", endDate: "2026-11-30" },
+    });
+
+    expect(calls.map((c) => c.path)).toEqual([
+      "/api/till-reports/daily-collection",
+      "/api/till-reports/cancelled-bills",
+    ]);
+  });
+
+  it("none of the three sales reports reference sqliteStorage, salesMetrics, or invoicePullService", () => {
+    for (const rel of [
+      "src/reports/sales/sales-register/index.ts",
+      "src/reports/sales/daily-collection/index.ts",
+      "src/reports/sales/cancelled-bills/index.ts",
+    ]) {
+      const src = readFileSync(resolve(process.cwd(), rel), "utf8");
+      expect(src).not.toContain("sqliteStorage");
+      expect(src).not.toContain("salesMetrics");
+      expect(src).not.toContain("invoicePullService");
+    }
   });
 });

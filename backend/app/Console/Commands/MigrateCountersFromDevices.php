@@ -158,7 +158,6 @@ class MigrateCountersFromDevices extends Command
                     'permission_profile_version' => 1,
                     'ip_address' => $device->ip_address,
                     'last_seen_at' => $device->last_seen_at,
-                    'last_sync_at' => $device->last_sync_at,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);

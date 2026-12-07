@@ -114,21 +114,15 @@ class AdminBackupController
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        // The restored data sits behind cursors the tills already hold.
-        $syncEpochs = app(\App\Services\Sync\SyncEpochService::class)
-            ->bumpAll('restore', $request->user()?->id);
-
         AuditLog::log('restore_backup', 'BackupRun', (string) $run->id, null, [
             'filename' => $run->filename,
             'pre_restore_backup_id' => $safety->id,
-            'sync_epochs' => $syncEpochs,
         ]);
 
         return response()->json([
             'success' => true,
             'message' => "Database restored from {$run->filename}.",
             'pre_restore_backup' => $this->present($safety->fresh()),
-            'sync_epochs' => $syncEpochs,
         ]);
     }
 

@@ -1,5 +1,19 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { salesMetricsService, type HsnSummaryRow } from "../../../lib/data-layer/financials/salesMetrics";
+import { runServerReport } from "../../../lib/data/serverTillReports";
+
+export interface HsnSummaryRow {
+  hsn_code: string;
+  description: string;
+  uqc: string;
+  total_qty: number;
+  total_value: number;
+  taxable_value: number;
+  gst_rate: number;
+  integrated_tax: number;
+  central_tax: number;
+  state_tax: number;
+  cess_amount: number;
+}
 
 export const hsnColumns: ReportColumn<HsnSummaryRow>[] = [
   {
@@ -127,36 +141,6 @@ export const hsnSummaryReport: ReportModule<any, HsnSummaryRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: hsnFilters,
   columns: hsnColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const rows = await salesMetricsService.getHsnSummaryData({
-      startDate: dates.startDate,
-      endDate: dates.endDate,
-    });
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) => r.hsn_code.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<HsnSummaryRow>("hsn-summary", params),
 };

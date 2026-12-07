@@ -1,7 +1,5 @@
 import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { PurchaseDocumentRecord } from "../../../lib/purchases/purchaseService";
-import type { PurchaseChargeRecord } from "../../../lib/reports/purchaseChargeRegister";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 import {
   expenseRegister,
   SOURCE_CHARGE,
@@ -280,44 +278,9 @@ export const expenseRegisterReport: ReportModule<any, ExpenseRegisterRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: expenseRegisterFilters,
   columns: expenseRegisterColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const [bills, charges, expenses] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseChargeRecord>("purchase_charges").catch(() => []),
-      sqliteStorage.findAll<ManualExpenseRecord>("expenses").catch(() => []),
-    ]);
-
-    const result = expenseRegister(bills, charges, expenses, {
-      startDate: String(dates.startDate || "").trim().slice(0, 10) || undefined,
-      endDate: String(dates.endDate || "").trim().slice(0, 10) || undefined,
-      head: String(params.filters.head || ""),
-      source: (params.filters.source as "all" | "manual" | "purchase_charge") || "all",
-    });
-
-    let rows = result.rows;
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      rows = rows.filter(
-        (row) =>
-          row.head.toLowerCase().includes(q) ||
-          row.supplier_name.toLowerCase().includes(q) ||
-          row.purchase_number.toLowerCase().includes(q) ||
-          row.expense_number.toLowerCase().includes(q)
-      );
-    }
-
-    return {
-      // The register posts one rupee once, so the grid's own column totals are the footing;
-      // `expenseRegister()` also returns a reconciliation block, which the release gate asserts.
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<ExpenseRegisterRow>("expense-register", params, {
+      source: params.filters.source || "all",
+      head: params.filters.head || undefined,
+    }),
 };

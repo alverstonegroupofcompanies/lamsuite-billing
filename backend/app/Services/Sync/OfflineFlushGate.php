@@ -37,16 +37,14 @@ class OfflineFlushGate
     /** @return list<array<string, mixed>> */
     private function unsentTillWork(?int $storeId): array
     {
-        if (!Schema::hasTable('device_sessions')) {
+        if (!Schema::hasTable('device_sessions') || !Schema::hasColumn('device_sessions', 'sync_pending')) {
             return [];
         }
 
         $rows = DB::table('device_sessions as s')
             ->leftJoin('counters as c', 'c.id', '=', 's.counter_id')
             ->when($storeId !== null, fn ($q) => $q->where('s.store_id', $storeId))
-            ->where(function ($q) {
-                $q->where('s.sync_pending', '>', 0)->orWhere('s.unsynced_items_count', '>', 0);
-            })
+            ->where('s.sync_pending', '>', 0)
             ->orderBy('s.store_id')
             ->orderBy('s.counter_id')
             ->get([
@@ -56,7 +54,6 @@ class OfflineFlushGate
                 'c.counter_code as counter_name',
                 's.app_version',
                 's.sync_pending',
-                's.unsynced_items_count',
                 's.sync_reported_at',
                 's.last_active_at',
             ]);
@@ -67,7 +64,7 @@ class OfflineFlushGate
             'counter_id' => $row->counter_id === null ? null : (int) $row->counter_id,
             'counter' => $row->counter_code ?: $row->counter_name,
             'app_version' => $row->app_version,
-            'pending' => max((int) $row->sync_pending, (int) $row->unsynced_items_count),
+            'pending' => (int) $row->sync_pending,
             'reported_at' => $row->sync_reported_at ?: $row->last_active_at,
             'resolution' => 'flush the till, or carry the items in by hand',
         ])->all();

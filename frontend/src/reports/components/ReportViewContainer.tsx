@@ -19,7 +19,7 @@ import { ReportPrintPreviewModal } from "./ReportPrintPreviewModal";
 import { isTauri, getIpcBridge } from "../../lib/ipc/ipcBridge";
 import { printerManagerService } from "../../lib/printing/printerManagerService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
-import { onlineTransactionService } from "../../lib/sync/onlineTransactionService";
+import { connectionStore } from "../../lib/data";
 
 interface ReportViewContainerProps {
   report: ReportModule;
@@ -210,11 +210,11 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
 
   return (
     <div className="flex flex-col h-full bg-gray-50 overflow-hidden">
-      {(onlineTransactionService as any).connectionState === "offline" && (
+      {connectionStore.serverActionsBlocked() && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center gap-2 text-xs text-amber-800">
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            <strong>Offline Fallback:</strong> Showing local cached report data. Cloud multi-counter figures will refresh automatically once connection is restored.
+            No connection. Reports require a live connection to the store server.
           </span>
         </div>
       )}

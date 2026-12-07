@@ -21,7 +21,6 @@ use App\Models\PurchaseItem;
 use App\Models\StockAdjustment;
 use App\Models\StockTransaction;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;

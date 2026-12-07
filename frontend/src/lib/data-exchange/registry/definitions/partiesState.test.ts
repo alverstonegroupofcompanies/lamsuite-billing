@@ -1,13 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { suppliersDefinition } from "./parties";
 import { companySettingsService } from "../../../settings/companySettingsService";
-import { getMockDatabase, sqliteStorage } from "../../../db/sqliteStorage";
 
 /** MST-01: an imported supplier's state comes from its GSTIN, else the store — never a Kerala default. */
 describe("Supplier import state code", () => {
   beforeEach(async () => {
-    getMockDatabase().reset();
-    await sqliteStorage.initDatabase();
     await companySettingsService.saveLocalSettings({ state_code: "29" });
   });
 

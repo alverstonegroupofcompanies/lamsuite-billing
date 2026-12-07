@@ -1,4 +1,4 @@
-import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeDeviceService } from "../auth/storeDeviceService";
 
 export interface SalesOrderLineInput {
@@ -84,7 +84,7 @@ async function headers(): Promise<Record<string, string>> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const baseUrl = onlineTransactionService.getEffectiveBaseUrl();
+  const baseUrl = getResolvedApiBaseUrl();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 6000);
   try {

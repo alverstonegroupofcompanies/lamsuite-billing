@@ -1,6 +1,5 @@
-import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
+import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface SalesReturnRow {
   return_id: string;
@@ -139,65 +138,8 @@ export const salesReturnReport: ReportModule<any, SalesReturnRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: salesReturnFilters,
   columns: salesReturnColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-    const allItems = await sqliteStorage.findAll<InvoiceItemRecord>("invoice_items");
-
-    const itemsByInvoice = new Map<string, InvoiceItemRecord[]>();
-    for (const item of allItems) {
-      if (!itemsByInvoice.has(item.invoice_id)) {
-        itemsByInvoice.set(item.invoice_id, []);
-      }
-      itemsByInvoice.get(item.invoice_id)!.push(item);
-    }
-
-    const returns = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        (inv.module_key === "sales_return" || inv.module_key === "credit_note") &&
-        inv.invoice_date >= dates.startDate &&
-        inv.invoice_date <= dates.endDate
-    );
-
-    const rows: SalesReturnRow[] = returns.map((inv) => {
-      const items = itemsByInvoice.get(inv.id) || [];
-      const taxTot = Number(inv.tax_total) || 0;
-      const grandTot = Number(inv.grand_total) || 0;
-      const sub = Number(inv.subtotal) || (grandTot - taxTot);
-
-      return {
-        return_id: inv.id,
-        return_number: inv.invoice_number,
-        return_date: inv.invoice_date,
-        original_invoice_number: (inv as any).original_invoice_number || "-",
-        customer_name: inv.customer_name || "Counter Customer",
-        customer_phone: (inv as any).customer_phone || "-",
-        return_reason: (inv as any).cancel_reason || (inv as any).return_reason || "Customer Returned Product",
-        items_count: items.length,
-        subtotal: Math.round(sub * 100) / 100,
-        tax_total: Math.round(taxTot * 100) / 100,
-        refund_amount: Math.round(grandTot * 100) / 100,
-        payment_mode: inv.payment_mode || "Cash",
-      };
-    });
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.return_number.toLowerCase().includes(q) ||
-          r.customer_name.toLowerCase().includes(q) ||
-          r.original_invoice_number.toLowerCase().includes(q)
-      );
-      return { rows: filtered, totalCount: filtered.length, page: 1, pageSize: filtered.length, totalPages: 1 };
-    }
-
-    return { rows, totalCount: rows.length, page: 1, pageSize: rows.length, totalPages: 1 };
-  },
+  runQuery: async (params) =>
+    runServerReport<SalesReturnRow>("sales-return-register", params),
 };
 
 export const salesReturnRegisterReport = salesReturnReport;

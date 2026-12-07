@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { isForActiveStore, withStore } from "../storeScope";
 
 export const itemsDefinition: EntityDefinition = {
@@ -325,15 +325,11 @@ export const itemsDefinition: EntityDefinition = {
     });
   },
   exportQuery: async (filters) => {
-    const rows = await sqliteStorage.findAll<any>("products");
-    // P-STORE-SCOPE: exports (and import duplicate detection) see only this
-    // store's catalog — an import into one store must never match another
-    // store's barcode.
-    const scoped = rows.filter(isForActiveStore);
+    const rows = await exportServerEntity("products");
     if (filters?.search) {
       const q = String(filters.search).toLowerCase();
-      return scoped.filter((r) => r.name?.toLowerCase().includes(q) || r.barcode?.includes(q));
+      return rows.filter((r) => r.name?.toLowerCase().includes(q) || r.barcode?.includes(q));
     }
-    return scoped;
+    return rows;
   },
 };

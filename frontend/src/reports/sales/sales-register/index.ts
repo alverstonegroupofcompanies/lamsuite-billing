@@ -1,6 +1,26 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { salesMetricsService, type SalesRegisterRow } from "../../../lib/data-layer/financials/salesMetrics";
-import { invoicePullService } from "../../../lib/sync/invoicePullService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
+
+export interface SalesRegisterRow {
+  invoice_id: string;
+  invoice_number: string;
+  invoice_date: string;
+  customer_name: string;
+  customer_gstin: string;
+  place_of_supply: string;
+  payment_mode: string;
+  taxable_subtotal: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  tax_total: number;
+  charges_amount: number;
+  round_off: number;
+  grand_total: number;
+  status: string;
+  module_key: string;
+  created_at: number;
+}
 
 export interface SalesRegisterFilter {
   startDate: string;
@@ -199,51 +219,9 @@ export const salesRegisterReport: ReportModule<SalesRegisterFilter, SalesRegiste
   exportFormats: ["csv", "excel", "pdf"],
   filters: salesRegisterFilters,
   columns: salesRegisterColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: today, endDate: today };
-
-    // The register reads this till's own book, and a till only ever learns about a
-    // bill another counter wrote when someone opens it. Pull the window first so the
-    // register answers with the store's bills, not just the ones this device rang.
-    await invoicePullService
-      .pullServerInvoices({
-        startDate: dates.startDate,
-        endDate: dates.endDate,
-        perPage: 100,
-        maxPages: 50,
-        timeoutMs: 4000,
-        deadlineMs: 6000,
-      })
-      .catch(() => undefined);
-
-    const result = await salesMetricsService.getSalesRegisterData({
-      startDate: dates.startDate,
-      endDate: dates.endDate,
-      paymentMode: params.filters.paymentMode,
+  runQuery: async (params) =>
+    runServerReport<SalesRegisterRow>("sales-register", params, {
+      payment_mode: params.filters.paymentMode,
       status: params.filters.status,
-      searchQuery: params.searchQuery,
-      page: params.pagination?.page,
-      pageSize: params.pagination?.pageSize,
-      sortColumn: params.sort?.column,
-      sortDirection: params.sort?.direction,
-    });
-
-    return {
-      rows: result.rows,
-      totalCount: result.totalCount,
-      summary: {
-        taxable_subtotal: result.summary.totalTaxable,
-        cgst_amount: result.summary.totalCgst,
-        sgst_amount: result.summary.totalSgst,
-        igst_amount: result.summary.totalIgst,
-        tax_total: result.summary.totalTax,
-        grand_total: result.summary.totalGrand,
-      },
-      page: params.pagination?.page || 1,
-      pageSize: params.pagination?.pageSize || 25,
-      totalPages: params.pagination ? Math.ceil(result.totalCount / params.pagination.pageSize) : 1,
-    };
-  },
+    }),
 };

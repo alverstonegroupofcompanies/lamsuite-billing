@@ -1,5 +1,3 @@
-import { sqliteStorage } from "../db/sqliteStorage";
-import { counterSequenceService } from "../auth/counterSequenceService";
 import {
   NUMBERING_SERIES,
   formatDocumentNumber,
@@ -941,55 +939,6 @@ export class CompanySettingsService {
   private currentSettings: CompanySettings = { ...DEFAULT_SETTINGS };
 
   async loadSettings(): Promise<CompanySettings> {
-    const record = await sqliteStorage.findById<CompanySettings>("store_settings", "active_config");
-    if (record) {
-      this.currentSettings = {
-        ...DEFAULT_SETTINGS,
-        ...record,
-        sequences: { ...DEFAULT_SETTINGS.sequences, ...(record.sequences || {}) },
-        printing: { ...DEFAULT_SETTINGS.printing, ...(record.printing || {}) },
-        workspace: { ...DEFAULT_SETTINGS.workspace, ...(record.workspace || {}) },
-        security: { ...DEFAULT_SETTINGS.security, ...(record.security || {}) },
-        inventory: { ...DEFAULT_SETTINGS.inventory, ...(record.inventory || {}) },
-        stock_adjustment_policy: {
-          ...DEFAULT_STOCK_ADJUSTMENT_POLICY,
-          ...(record.stock_adjustment_policy || {}),
-        },
-        purchase_charges: {
-          ...DEFAULT_PURCHASE_CHARGE_POLICY,
-          ...(record.purchase_charges || {}),
-        },
-        wallet: { ...DEFAULT_SETTINGS.wallet, ...(record.wallet || {}) },
-        smtp: { ...DEFAULT_SETTINGS.smtp, ...(record.smtp || {}) },
-        whatsapp: { ...DEFAULT_SETTINGS.whatsapp, ...(record.whatsapp || {}) },
-        keyboard: { ...DEFAULT_SETTINGS.keyboard, ...(record.keyboard || {}) },
-        payments: {
-          ...DEFAULT_SETTINGS.payments,
-          ...(record.payments || {}),
-          modes: record.payments?.modes?.length ? record.payments.modes : [...DEFAULT_PAYMENT_MODES],
-        },
-        invoice_columns: record.invoice_columns?.length ? record.invoice_columns : [...DEFAULT_COLUMNS],
-        header_fields: record.header_fields?.length ? record.header_fields : [...DEFAULT_HEADER_FIELDS],
-        active_billing_preset: record.active_billing_preset || "pharmacy",
-        saved_billing_presets: record.saved_billing_presets?.length ? record.saved_billing_presets : [...BUILTIN_BILLING_PRESETS],
-        purchase_columns: record.purchase_columns?.length ? record.purchase_columns : [...DEFAULT_PURCHASE_COLUMNS],
-        purchase_header_fields: record.purchase_header_fields?.length ? record.purchase_header_fields : [...DEFAULT_PURCHASE_HEADER_FIELDS],
-        active_purchase_preset: record.active_purchase_preset || "pharmacy_inward",
-        saved_purchase_presets: record.saved_purchase_presets?.length ? record.saved_purchase_presets : [...BUILTIN_PURCHASE_PRESETS],
-        enable_pts: record.enable_pts ?? DEFAULT_SETTINGS.enable_pts,
-        enable_ptss: record.enable_ptss ?? DEFAULT_SETTINGS.enable_ptss,
-        freight_is_taxable: record.freight_is_taxable ?? DEFAULT_SETTINGS.freight_is_taxable,
-        batch_required: record.batch_required ?? ((record.store_type || "pharmacy") === "pharmacy"),
-        salesperson_on_bill: record.salesperson_on_bill ?? DEFAULT_SETTINGS.salesperson_on_bill,
-        enabled_menu_items: record.enabled_menu_items?.length
-          ? [...new Set([
-              ...record.enabled_menu_items,
-              ...(record.enabled_menu_items.includes("import_export") ? [] : ["import_export"]),
-              ...(record.enabled_menu_items.includes("expenses") ? [] : ["expenses"]),
-            ])]
-          : [...DEFAULT_SETTINGS.enabled_menu_items],
-      };
-    }
     return { ...this.currentSettings };
   }
 
@@ -1424,45 +1373,16 @@ export class CompanySettingsService {
       payments: { ...this.currentSettings.payments, ...(updates.payments || {}) },
     };
 
-    if (updates.payments?.upi || updates.payments?.upiVpa) {
-      try {
-        const auditId = `audit_upi_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("security_audit_logs", auditId, {
-          id: auditId,
-          event_type: "UPI_SETTINGS_UPDATED",
-          timestamp: Date.now(),
-          details: JSON.stringify({
-            accounts: this.currentSettings.payments?.upi?.accounts?.map((a) => ({
-              upiId: a.upiId,
-              payeeName: a.payeeName,
-              isDefault: a.isDefault,
-              counterOverrides: a.counterOverrides,
-            })),
-            defaultVpa: this.currentSettings.payments?.upi?.defaultUpiId || this.currentSettings.payments?.upiVpa,
-            enabled: this.currentSettings.payments?.upi?.enabled,
-          }),
-        });
-      } catch (err) {
-        console.warn("Failed to record UPI update in audit log:", err);
-      }
-    }
-
     if (this.currentSettings.sequences) {
       this.currentSettings.invoice_prefix = this.currentSettings.sequences.invoicePrefix;
       this.currentSettings.next_invoice_number = this.currentSettings.sequences.nextInvoiceNumber;
     }
 
-    await this.persistLocal();
-
     return { ...this.currentSettings };
   }
 
   private async persistLocal(): Promise<void> {
-    await sqliteStorage.insertRecord(
-      "store_settings",
-      "active_config",
-      this.currentSettings as unknown as Record<string, unknown>
-    );
+    // T3.8 / P-NO-LOCAL-DATA: settings live on the server and in session memory only.
   }
 
   /**
@@ -1774,12 +1694,6 @@ export class CompanySettingsService {
       is_active: payload.is_active !== undefined ? Boolean(payload.is_active) : this.currentSettings.is_active,
     };
 
-    await sqliteStorage.insertRecord(
-      "store_settings",
-      "active_config",
-      this.currentSettings as unknown as Record<string, unknown>
-    );
-
     return { ...this.currentSettings };
   }
 
@@ -1789,19 +1703,11 @@ export class CompanySettingsService {
   }
 
   previewNextInvoiceNumber(): string {
-    // CNT-014: a counter bills from its own series, so two counters of one
-    // store never print the same invoice number.
-    const counterNumber = counterSequenceService.previewForActive("invoice");
-    if (counterNumber) return counterNumber;
-
     const { prefix, next, rule } = readSeries(this.currentSettings.sequences, "invoice");
     return formatDocumentNumber({ ...rule, prefix }, next);
   }
 
   async generateNextInvoiceNumber(): Promise<string> {
-    const counterNumber = await counterSequenceService.numberFromActiveCounter("invoice", true);
-    if (counterNumber) return counterNumber;
-
     await this.loadSettings();
     const seq = { ...this.currentSettings.sequences };
     const { prefix, next, rule } = readSeries(seq, "invoice");
@@ -1821,7 +1727,6 @@ export class CompanySettingsService {
 
   async syncNextInvoiceSequence(assignedInvoiceNumber: string): Promise<void> {
     if (!assignedInvoiceNumber) return;
-    await counterSequenceService.stepOverForActiveCounter(assignedInvoiceNumber);
     await this.loadSettings();
     const seq = { ...this.currentSettings.sequences };
     const { next, rule } = readSeries(seq, "invoice");
@@ -1844,9 +1749,6 @@ export class CompanySettingsService {
   }
 
   previewNextDocumentNumber(type: "return" | "purchase" | "quotation" | "adjustment" | "transfer"): string {
-    const counterNumber = counterSequenceService.previewForActive(type);
-    if (counterNumber) return counterNumber;
-
     const { prefix, next, rule } = readSeries(
       this.currentSettings.sequences,
       this.seriesForType(type)
@@ -1855,9 +1757,6 @@ export class CompanySettingsService {
   }
 
   async generateNextDocumentNumber(type: "return" | "purchase" | "quotation" | "adjustment" | "transfer"): Promise<string> {
-    const counterNumber = await counterSequenceService.numberFromActiveCounter(type, true);
-    if (counterNumber) return counterNumber;
-
     await this.loadSettings();
     const seq = { ...this.currentSettings.sequences } as DocumentSequenceConfig & Record<string, any>;
     const series = this.seriesForType(type);
@@ -1873,7 +1772,6 @@ export class CompanySettingsService {
     assignedNumber: string
   ): Promise<void> {
     if (!assignedNumber) return;
-    await counterSequenceService.stepOverForActiveCounter(assignedNumber);
     await this.loadSettings();
     const seq = { ...this.currentSettings.sequences } as DocumentSequenceConfig & Record<string, any>;
     const series = this.seriesForType(type);
@@ -1913,28 +1811,16 @@ export class CompanySettingsService {
 
   async resetLocalData(
     scope: "transactions_only" | "full_factory_reset",
-    force = false
   ): Promise<{
     success: boolean;
     clearedTables: string[];
   }> {
-    if (!force) {
-      const { countUnsyncedOfflineRecords } = await import("../sync/unsyncedGuard");
-      const unsyncedCount = await countUnsyncedOfflineRecords();
-      if (unsyncedCount > 0) {
-        throw new Error(
-          `Cannot clear local data: ${unsyncedCount} offline transaction(s) have not synced with the server yet.`
-        );
-      }
-    }
-
     const cleared: string[] = [];
 
     const transactionTables = [
       "invoices",
       "invoice_items",
       "stock_transactions",
-      "sync_queue",
     ];
 
     const masterTables = [
@@ -1949,18 +1835,8 @@ export class CompanySettingsService {
 
     const tablesToClear = scope === "transactions_only" ? transactionTables : [...transactionTables, ...masterTables];
 
-    for (const table of tablesToClear) {
-      await sqliteStorage.executeSql(`DELETE FROM ${table}`);
-      cleared.push(table);
-    }
-
     if (scope === "full_factory_reset") {
       this.currentSettings = { ...DEFAULT_SETTINGS };
-      await sqliteStorage.insertRecord(
-        "store_settings",
-        "active_config",
-        this.currentSettings as unknown as Record<string, unknown>
-      );
     }
 
     return { success: true, clearedTables: cleared };

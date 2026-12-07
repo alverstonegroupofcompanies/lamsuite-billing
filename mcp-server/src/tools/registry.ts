@@ -75,7 +75,7 @@ import {
   getStockAdjustmentTool,
   getStockAdjustmentPolicyTool,
 } from "./read/stockAdjustments.js";
-import { approveCounterTool, leaseCounterSequenceTool } from "./write/counters.js";
+import { approveCounterTool } from "./write/counters.js";
 import { getAdminDashboardTool, getDashboardMetricsTool } from "./read/dashboard.js";
 import { listDeviceSessionsTool } from "./read/deviceSessions.js";
 import { deviceSessionActionTool } from "./write/deviceSessions.js";
@@ -144,7 +144,6 @@ export const ALL_WRITE_TOOLS: ToolDefinition[] = [
   migrationRollbackTool,
   migrationCutoverTool,
   approveCounterTool,
-  leaseCounterSequenceTool,
   deviceSessionActionTool,
   approveStockAdjustmentTool,
   rejectStockAdjustmentTool,

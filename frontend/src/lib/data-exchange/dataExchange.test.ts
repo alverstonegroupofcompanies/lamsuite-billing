@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { universalDataParser } from "./engine/parser";
 import { columnMapper } from "./engine/columnMapper";
 import { dataValidator, parseAndNormalizeDate, excelSerialToIsoDate, isValidHsnCode } from "./engine/validator";
@@ -271,22 +271,30 @@ describe("LamSuite Data Exchange (Import & Export Engine)", () => {
         },
       ];
 
-      const dryRun = dataValidator.performDryRun(
-        sampleRows,
-        itemsDef,
-        {
-          existingRecords: await sqliteStorage.findAll("products"),
-          foreignKeysCache: {
-            groups: await groupsDef.exportQuery!(),
-            brands: await brandsDef.exportQuery!(),
-            units: await unitsDef.exportQuery!(),
-          },
-        },
-        "create_missing_masters"
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ rows: [] }) })),
       );
+      try {
+        const dryRun = dataValidator.performDryRun(
+          sampleRows,
+          itemsDef,
+          {
+            existingRecords: [],
+            foreignKeysCache: {
+              groups: await groupsDef.exportQuery!(),
+              brands: await brandsDef.exportQuery!(),
+              units: await unitsDef.exportQuery!(),
+            },
+          },
+          "create_missing_masters"
+        );
 
-      // The wizard still tells the operator what the file needs; only the write moved.
-      expect(dryRun.summary.missingMasters.length).toBe(3);
+        // The wizard still tells the operator what the file needs; only the write moved.
+        expect(dryRun.summary.missingMasters.length).toBe(3);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it("refuses the import instead of filing rows and masters the server has never seen", async () => {

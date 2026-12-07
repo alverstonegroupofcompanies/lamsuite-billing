@@ -14,7 +14,6 @@ use App\Models\ProductBatch;
 use App\Models\Purchase;
 use App\Models\Store;
 use App\Models\SupplierPayment;
-use App\Models\SyncEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -189,12 +188,6 @@ class AdminStoreResetTest extends TestCase
         $batch->refresh();
         $this->assertEquals(0, $product->current_stock);
         $this->assertEquals(0, $batch->stock_qty);
-
-        // Assert SyncEvent emitted for store_reset
-        $this->assertDatabaseHas('sync_events', [
-            'store_id' => $this->store->id,
-            'entity_type' => 'store_reset',
-        ]);
 
         // Assert AuditLog created
         $this->assertDatabaseHas('audit_logs', [

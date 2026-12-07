@@ -223,13 +223,12 @@ class PosStoreKeyCompatibilityTest extends TestCase
         $this->assertSame((string) $this->otherStore->id, $res->json('store_id'));
     }
 
-    public function test_pull_deltas_resolves_local_key_from_device_token(): void
+    public function test_till_masters_resolves_local_key_from_device_token(): void
     {
         $res = $this->withHeaders(['X-Device-Token' => $this->otherDeviceToken])
-            ->getJson('/api/sync/pull/deltas?store_id=store_main&since_watermark=0');
+            ->getJson('/api/till/masters/products?store_id=store_main');
 
         $res->assertStatus(200);
-        $this->assertSame($this->otherStore->id, $res->json('store_id'));
         $this->assertArrayNotHasKey('error', $res->json());
     }
 

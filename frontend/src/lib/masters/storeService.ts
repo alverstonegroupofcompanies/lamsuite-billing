@@ -1,4 +1,3 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { companySettingsService } from "../settings/companySettingsService";
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeRegistryService } from "../auth/storeRegistryService";
@@ -135,11 +134,6 @@ export class StoreService {
         is_active: Boolean(s.is_active !== false),
       }));
 
-      // Cache real branches in local SQLite
-      for (const b of branches) {
-        await sqliteStorage.insertRecord("stores", b.id, b as unknown as Record<string, unknown>).catch(() => {});
-      }
-
       return branches;
     } catch (_) {
       return [];
@@ -149,43 +143,19 @@ export class StoreService {
   async ensureStoresSeeded(): Promise<void> {
     if (this.seeded) return;
     try {
-      // 1. Try pulling fresh active stores from backend database
-      const live = await this.fetchBranchesFromApi();
-      if (live.length > 0) {
-        this.seeded = true;
-        return;
-      }
-
-      // 2. Check local SQLite cache
-      const existing = await sqliteStorage.findAll<BranchStore>("stores");
-      if (existing.length === 0) {
-        for (const store of INITIAL_BRANCH_STORES) {
-          await sqliteStorage.insertRecord("stores", store.id, store as unknown as Record<string, unknown>);
-        }
-      }
-      this.seeded = true;
-    } catch (_) {
+      await this.fetchBranchesFromApi();
+    } finally {
       this.seeded = true;
     }
   }
 
   async getAllStores(): Promise<BranchStore[]> {
-    // 1. Try pulling fresh active stores from DB
     const live = await this.fetchBranchesFromApi();
     if (live.length > 0) {
       return live.filter((s) => s.is_active !== false);
     }
 
-    // 2. Fall back to local SQLite cache
-    await this.ensureStoresSeeded();
-    try {
-      const stores = await sqliteStorage.findAll<BranchStore>("stores");
-      if (stores && stores.length > 0) {
-        return stores.filter((s) => s.is_active !== false);
-      }
-    } catch (_) {}
-
-    // 3. Registered stores from client registry
+    // Registered stores from client registry
     const reg = storeRegistryService.getStores();
     if (reg && reg.length > 0) {
       return reg.map((r) => ({

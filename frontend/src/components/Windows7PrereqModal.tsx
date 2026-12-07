@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { windows7PrereqService, type Windows7PrereqStatus } from "../lib/lan/windows7PrereqService";
+import { windows7PrereqService, type Windows7PrereqStatus } from "../lib/platform/windows7PrereqService";
 
 interface Props {
   status: Windows7PrereqStatus;

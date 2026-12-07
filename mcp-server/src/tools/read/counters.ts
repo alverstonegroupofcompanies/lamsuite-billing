@@ -29,7 +29,7 @@ export const listCountersTool: ToolDefinition = {
 
 export const getNegativeStockReportTool: ToolDefinition = {
   name: "lamsuite_negative_stock_report",
-  description: "Retrieve negative-stock reconciliation report showing deficit batches caused by concurrent offline sales.",
+  description: "Retrieve negative-stock reconciliation report showing deficit batches.",
   inputSchema: z.object({
     store_id: z
       .number()

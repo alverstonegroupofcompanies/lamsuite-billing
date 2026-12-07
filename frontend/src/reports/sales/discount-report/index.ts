@@ -1,6 +1,5 @@
-import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { InvoiceRecord } from "../../../lib/billing/invoiceManagementService";
+import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface DiscountAnalysisRow {
   invoice_number: string;
@@ -119,48 +118,6 @@ export const discountReport: ReportModule<any, DiscountAnalysisRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: discountFilters,
   columns: discountColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const allInvoices = await sqliteStorage.findAll<InvoiceRecord>("invoices");
-
-    const filtered = allInvoices.filter(
-      (inv) =>
-        inv.status !== "cancelled" &&
-        inv.module_key === "invoice" &&
-        Number(inv.discount_total || 0) > 0 &&
-        inv.invoice_date >= dates.startDate &&
-        inv.invoice_date <= dates.endDate
-    );
-
-    const rows: DiscountAnalysisRow[] = filtered.map((inv) => {
-      const disc = Number(inv.discount_total) || 0;
-      const grand = Number(inv.grand_total) || 0;
-      const gross = grand + disc;
-      const pct = gross > 0 ? Math.round((disc / gross) * 1000) / 10 : 0;
-
-      return {
-        invoice_number: inv.invoice_number,
-        invoice_date: inv.invoice_date,
-        customer_name: inv.customer_name || "Walk-in Customer",
-        gross_subtotal: Math.round(gross * 100) / 100,
-        discount_amount: Math.round(disc * 100) / 100,
-        discount_percent: pct,
-        grand_total: Math.round(grand * 100) / 100,
-        payment_mode: inv.payment_mode || "Cash",
-      };
-    });
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const searchFiltered = rows.filter(
-        (r) => r.invoice_number.toLowerCase().includes(q) || r.customer_name.toLowerCase().includes(q)
-      );
-      return { rows: searchFiltered, totalCount: searchFiltered.length, page: 1, pageSize: searchFiltered.length, totalPages: 1 };
-    }
-
-    return { rows, totalCount: rows.length, page: 1, pageSize: rows.length, totalPages: 1 };
-  },
+  runQuery: async (params) =>
+    runServerReport<DiscountAnalysisRow>("discount-report", params),
 };

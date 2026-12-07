@@ -3,7 +3,7 @@ import { Product, Party, ProductBatch, MasterLookup } from "../types";
 import { api, ApiError } from "../services/api";
 import { formatINR, formatIndianNumber, formatDate } from "../utils/formatters";
 import { useAuth } from "../context/AuthContext";
-import { ConflictModal } from "../components/ConflictModal";
+import { StaleEditModal } from "../components/StaleEditModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CopyProductsModal } from "../components/masters/CopyProductsModal";
 import { PartyLedgerModal } from "../components/PartyLedgerModal";
@@ -3208,9 +3208,9 @@ export const MastersPage: React.FC = () => {
       />
 
       {/* ---------------------------------------------------------------------------------- */}
-      {/* CONFLICT MODAL                                                                     */}
+      {/* STALE EDIT MODAL                                                                   */}
       {/* ---------------------------------------------------------------------------------- */}
-      <ConflictModal
+      <StaleEditModal
         isOpen={conflictState.isOpen}
         onClose={() => setConflictState({ isOpen: false })}
         onReload={() => {

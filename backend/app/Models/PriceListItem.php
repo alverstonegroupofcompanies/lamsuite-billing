@@ -4,13 +4,12 @@ namespace App\Models;
 
 use App\Models\Concerns\AnnouncesStoreChange;
 
-use App\Models\Concerns\EmitsSyncChange;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PriceListItem extends Model
 {
-    use EmitsSyncChange, AnnouncesStoreChange;
+    use AnnouncesStoreChange;
 
     protected $fillable = [
         'price_list_id',

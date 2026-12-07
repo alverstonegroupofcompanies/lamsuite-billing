@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Counter;
 use App\Models\HeldBill;
-use App\Models\SyncEvent;
 use App\Models\Store;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,16 +78,6 @@ class HeldBillController
         );
         $heldBill->save();
 
-        // Broadcast to SSE stream for all counters
-        SyncEvent::create([
-            'store_id' => $storeId,
-            'entity_type' => 'held_bill',
-            'entity_id' => $heldBill->id,
-            'action' => 'create',
-            'client_data' => $heldBill->toArray(),
-            'status' => 'resolved',
-        ]);
-
         return response()->json([
             'success' => true,
             'held_bill' => $heldBill,
@@ -134,16 +123,6 @@ class HeldBillController
 
         $heldBill->refresh();
 
-        // Broadcast claim event
-        SyncEvent::create([
-            'store_id' => $storeId,
-            'entity_type' => 'held_bill',
-            'entity_id' => $heldBill->id,
-            'action' => 'claim',
-            'client_data' => ['id' => $heldBill->id, 'claimed_by_counter_id' => $claimant],
-            'status' => 'resolved',
-        ]);
-
         return response()->json([
             'success' => true,
             'held_bill' => $heldBill,
@@ -158,15 +137,6 @@ class HeldBillController
 
         if ($heldBill) {
             $heldBill->update(['status' => 'cancelled']);
-
-            SyncEvent::create([
-                'store_id' => $storeId,
-                'entity_type' => 'held_bill',
-                'entity_id' => $id,
-                'action' => 'delete',
-                'client_data' => ['id' => $id],
-                'status' => 'resolved',
-            ]);
         }
 
         return response()->json([

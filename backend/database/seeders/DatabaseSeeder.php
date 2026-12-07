@@ -22,7 +22,6 @@ use App\Models\StockAdjustment;
 use App\Models\StockTransfer;
 use App\Models\StockTransferItem;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -542,43 +541,6 @@ class DatabaseSeeder extends Seeder
             'store_id' => $store1->id,
             'period_month' => '2026-09',
             'is_locked' => false,
-        ]);
-
-        // 10. Sync Events & Conflicts
-        SyncEvent::create([
-            'store_id' => $store1->id,
-            'device_id' => 1,
-            'entity_type' => 'invoice',
-            'entity_id' => 'INV-PKD-1001',
-            'action' => 'create',
-            'client_version' => 1,
-            'server_version' => 1,
-            'status' => 'resolved',
-            'created_at' => now()->subMinutes(15),
-        ]);
-
-        // Realistic conflict event for the Sync Center testing
-        SyncEvent::create([
-            'store_id' => $store1->id,
-            'device_id' => 1,
-            'entity_type' => 'product',
-            'entity_id' => (string)$p1->id,
-            'action' => 'update',
-            'client_version' => 1,
-            'server_version' => 2,
-            'client_data' => [
-                'name' => 'Dolo 650mg Tablet',
-                'sel_rate' => 28.50, // Offline cashier changed rate locally
-                'mrp' => 33.60,
-            ],
-            'server_data' => [
-                'name' => 'Dolo 650mg Tablet',
-                'sel_rate' => 30.00, // Cloud admin updated rate centrally
-                'mrp' => 33.60,
-            ],
-            'status' => 'conflict',
-            'conflict_reason' => 'Concurrent edit detected: Offline workstation submitted price 28.50 while cloud was updated to 30.00.',
-            'created_at' => now()->subHours(1),
         ]);
 
         // 11. Initial Audit Log & Notification

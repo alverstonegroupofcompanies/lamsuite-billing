@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Notification;
 use App\Services\DocumentNumbering\GapReporter;
 use Illuminate\Console\Command;
 
@@ -14,6 +15,7 @@ class NumberingGapsCommand extends Command
 {
     protected $signature = 'numbering:gaps
         {--store= : Limit the report to one store id}
+        {--alert : Create an owner notification when gaps or duplicates are found}
         {--json : Print the report as JSON}';
 
     protected $description = 'Report missing, unattached and duplicated document numbers per store series';
@@ -46,6 +48,21 @@ class NumberingGapsCommand extends Command
         $holes = array_filter($report, fn (array $row) => $row['missing'] !== [] || $row['unattached'] !== [] || !$row['duplicate_free']);
 
         if ($holes !== []) {
+            if ($this->option('alert')) {
+                foreach ($holes as $hole) {
+                    Notification::create([
+                        'store_id' => $hole['store_id'],
+                        'type' => 'numbering_gap',
+                        'title' => "Document Numbering Alert: {$hole['doc_type']} ({$hole['financial_year']})",
+                        'message' => sprintf(
+                            'Missing: %d, Unattached: %d, Duplicate-free: %s',
+                            count($hole['missing']),
+                            count($hole['unattached']),
+                            $hole['duplicate_free'] ? 'yes' : 'no'
+                        ),
+                    ]);
+                }
+            }
             $this->error(count($holes) . ' series need attention.');
 
             return self::FAILURE;

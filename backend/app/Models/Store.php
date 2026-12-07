@@ -138,9 +138,4 @@ class Store extends Model
     {
         return $this->hasMany(CompanySetting::class);
     }
-
-    public function syncEvents(): HasMany
-    {
-        return $this->hasMany(SyncEvent::class);
-    }
 }

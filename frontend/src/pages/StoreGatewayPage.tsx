@@ -22,7 +22,7 @@ import {
   type RegisteredStoreRecord,
   STORE_PRESET_COLORS,
 } from "../lib/auth/storeRegistryService";
-import { backupService } from "../lib/backup/backupService";
+// Online-only: local backup removed
 
 interface StoreGatewayPageProps {
   onSelectStore: (store: RegisteredStoreRecord) => void;
@@ -115,24 +115,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
   };
 
   const handleDownloadBackup = async () => {
-    if (!disconnectingStore) return;
-    setIsBackingUp(true);
-    try {
-      const pkg = await backupService.createBackupSnapshot("2.0.0");
-      const jsonStr = backupService.serializeBackup(pkg);
-      const blob = new Blob([jsonStr], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `lamsuite_backup_${disconnectingStore.id}_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setBackupSuccess(true);
-    } catch (err) {
-      setErrorMsg("Failed to generate backup before disconnect.");
-    } finally {
-      setIsBackingUp(false);
-    }
+    setErrorMsg("Backups are managed on the store server.");
   };
 
   const handleConfirmDisconnect = async () => {

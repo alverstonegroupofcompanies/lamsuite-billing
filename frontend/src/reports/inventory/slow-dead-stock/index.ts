@@ -1,7 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { ProductItem, ProductBatch } from "../../../lib/masters/productsStore";
-import type { InvoiceRecord, InvoiceItemRecord } from "../../../lib/billing/invoiceManagementService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface SlowDeadStockRow {
   product_id: string;
@@ -135,92 +133,11 @@ export const slowDeadStockReport: ReportModule<any, SlowDeadStockRow> = {
   filters: slowDeadStockFilters,
   columns: slowDeadStockColumns,
   runQuery: async (params) => {
-    const thresholdDays = Number(params.filters.dormancyPeriod) || 30;
-    const now = new Date();
-
-    const [allProducts, allBatches, allInvoiceItems, allInvoices] = await Promise.all([
-      sqliteStorage.findAll<ProductItem>("products").catch(() => []),
-      sqliteStorage.findAll<ProductBatch>("product_batches").catch(() => []),
-      sqliteStorage.findAll<InvoiceItemRecord>("invoice_items").catch(() => []),
-      sqliteStorage.findAll<InvoiceRecord>("invoices").catch(() => []),
-    ]);
-
-    const productMap = new Map(allProducts.map((p) => [p.id, p]));
-    const invoiceDateMap = new Map(allInvoices.map((inv) => [inv.id, inv.invoice_date]));
-
-    // Find latest sale date per product
-    const latestSaleMap = new Map<string, string>();
-    for (const item of allInvoiceItems) {
-      const dateStr = invoiceDateMap.get(item.invoice_id);
-      if (!dateStr) continue;
-
-      const existing = latestSaleMap.get(item.product_id);
-      if (!existing || dateStr > existing) {
-        latestSaleMap.set(item.product_id, dateStr);
-      }
-    }
-
-    const rows: SlowDeadStockRow[] = [];
-
-    for (const batch of allBatches) {
-      const stock = Number(batch.stock_qty) || 0;
-      if (stock <= 0) continue; // Only positive stock items can be dead stock
-
-      const prod = productMap.get(batch.product_id);
-      const lastSoldStr = latestSaleMap.get(batch.product_id);
-
-      let daysIdle = 999;
-      if (lastSoldStr) {
-        const lastSoldDate = new Date(lastSoldStr);
-        const diffMs = now.getTime() - lastSoldDate.getTime();
-        daysIdle = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
-      }
-
-      if (daysIdle >= thresholdDays) {
-        const rate = Number(batch.purchase_rate) || Number(prod?.sel_rate || 0) * 0.7;
-        const capital = Math.round(stock * rate * 100) / 100;
-
-        let status: SlowDeadStockRow["dormancy_status"] = "SLOW MOVING (30D+)";
-        if (daysIdle >= 90) status = "DEAD STOCK (90D+)";
-        else if (daysIdle >= 60) status = "NON-MOVING (60D+)";
-
-        rows.push({
-          product_id: batch.product_id,
-          product_name: prod?.name || `Product #${batch.product_id}`,
-          batch_no: batch.batch_no || "-",
-          expiry_date: batch.expiry_date || "-",
-          stock_qty: stock,
-          purchase_rate: Math.round(rate * 100) / 100,
-          locked_capital: capital,
-          last_sale_date: lastSoldStr || "Never Sold",
-          days_dormant: daysIdle === 999 ? 999 : daysIdle,
-          dormancy_status: status,
-        });
-      }
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.product_name.toLowerCase().includes(q) ||
-          r.batch_no.toLowerCase().includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
+    const today = new Date().toISOString().slice(0, 10);
+    return runServerReport<SlowDeadStockRow>(
+      "slow-dead-stock",
+      { ...params, filters: { startDate: today, endDate: today, ...params.filters } },
+      { dormancy_days: params.filters.dormancyPeriod ?? 30 },
+    );
   },
 };

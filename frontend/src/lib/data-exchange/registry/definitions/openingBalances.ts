@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { normalizeIndianPhone } from "../../../masters/partiesStore";
 
 export const customerOpeningBalancesDefinition: EntityDefinition = {
@@ -77,35 +77,6 @@ export const customerOpeningBalancesDefinition: EntityDefinition = {
       as_of_date: "01-04-2026",
     },
   ],
-  postImportHook: async (records) => {
-    const now = Date.now();
-    for (const rec of records) {
-      const cust = await sqliteStorage.findByField<any>("customers", "phone", rec.phone);
-      if (cust) {
-        // Update customer outstanding balance
-        await sqliteStorage.updateRecord("customers", cust.id, {
-          outstanding_balance: Number(rec.opening_balance || 0),
-        });
-
-        // Insert ledger record
-        const ledgerId = `ple_op_${now}_${Math.random().toString(36).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("party_ledger_entries", ledgerId, {
-          id: ledgerId,
-          party_id: cust.id,
-          party_type: "customer",
-          entry_date: rec.as_of_date || new Date().toISOString().slice(0, 10),
-          reference_type: "opening_balance",
-          reference_id: cust.id,
-          reference_number: "OPENING-BAL",
-          debit_amount: Number(rec.opening_balance || 0),
-          credit_amount: 0,
-          running_balance: Number(rec.opening_balance || 0),
-          notes: "Imported Opening Receivables Balance",
-          created_at: now,
-        });
-      }
-    }
-  },
   transformRow: (raw) => ({
     id: raw.id || `cob_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     customer_name: String(raw.customer_name || "").trim(),
@@ -113,16 +84,7 @@ export const customerOpeningBalancesDefinition: EntityDefinition = {
     opening_balance: Number(raw.opening_balance || 0),
     as_of_date: String(raw.as_of_date || "").trim(),
   }),
-  exportQuery: async () => {
-    const customers = await sqliteStorage.findAll<any>("customers");
-    return customers
-      .filter((c) => Number(c.outstanding_balance || 0) > 0)
-      .map((c) => ({
-        customer_name: c.name,
-        phone: c.phone,
-        opening_balance: c.outstanding_balance,
-      }));
-  },
+  exportQuery: async () => exportServerEntity("customer_opening_balances"),
 };
 
 export const supplierOpeningBalancesDefinition: EntityDefinition = {
@@ -185,34 +147,6 @@ export const supplierOpeningBalancesDefinition: EntityDefinition = {
       as_of_date: "01-04-2026",
     },
   ],
-  postImportHook: async (records) => {
-    const now = Date.now();
-    for (const rec of records) {
-      const supp = await sqliteStorage.findByField<any>("suppliers", "name", rec.supplier_name);
-      if (supp) {
-        await sqliteStorage.updateRecord("suppliers", supp.id, {
-          opening_balance: Number(rec.opening_balance || 0),
-          outstanding_balance: Number(rec.opening_balance || 0),
-        });
-
-        const ledgerId = `ple_sup_op_${now}_${Math.random().toString(36).slice(2, 6)}`;
-        await sqliteStorage.insertRecord("party_ledger_entries", ledgerId, {
-          id: ledgerId,
-          party_id: supp.id,
-          party_type: "supplier",
-          entry_date: rec.as_of_date || new Date().toISOString().slice(0, 10),
-          reference_type: "opening_balance",
-          reference_id: supp.id,
-          reference_number: "OPENING-PAYABLE",
-          debit_amount: 0,
-          credit_amount: Number(rec.opening_balance || 0),
-          running_balance: Number(rec.opening_balance || 0),
-          notes: "Imported Opening Payables Balance",
-          created_at: now,
-        });
-      }
-    }
-  },
   transformRow: (raw) => ({
     id: raw.id || `sob_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     supplier_name: String(raw.supplier_name || "").trim(),
@@ -220,14 +154,5 @@ export const supplierOpeningBalancesDefinition: EntityDefinition = {
     opening_balance: Number(raw.opening_balance || 0),
     as_of_date: String(raw.as_of_date || "").trim(),
   }),
-  exportQuery: async () => {
-    const suppliers = await sqliteStorage.findAll<any>("suppliers");
-    return suppliers
-      .filter((s) => Number(s.outstanding_balance || s.opening_balance || 0) > 0)
-      .map((s) => ({
-        supplier_name: s.name,
-        gstin: s.gstin,
-        opening_balance: s.outstanding_balance || s.opening_balance,
-      }));
-  },
+  exportQuery: async () => exportServerEntity("supplier_opening_balances"),
 };

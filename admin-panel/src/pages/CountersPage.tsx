@@ -36,10 +36,8 @@ export interface AdminCounter {
   device_uuid: string | null;
   is_online?: boolean;
   last_seen_at: string | null;
-  last_sync_at: string | null;
   last_salesperson_name?: string | null;
   idle_lock_minutes?: number | null;
-  grace_hours?: number | null;
   is_remote?: boolean;
   is_hub?: boolean;
   is_digital_only?: boolean;
@@ -49,9 +47,9 @@ export interface AdminCounter {
   last_bill_at?: string | null;
   last_bill_number?: string | null;
   last_operator_name?: string | null;
-  unsynced_items_count?: number;
-  offline_since?: string | null;
-  offline_periods?: Array<{ started_at: string; ended_at: string | null; minutes: number }>;
+  latency_ms?: number | null;
+  last_error_code?: string | null;
+  last_error_at?: string | null;
 }
 
 interface ActivationCodeReply {
@@ -97,22 +95,12 @@ function counterStatus(c: AdminCounter): string {
   return STATUS_LABEL[c.status];
 }
 
-/** CNT-01: how long the counter has been dark, or that it is here now. */
-function offlineSummary(counter: AdminCounter): string {
+function connectionSummary(counter: AdminCounter): string {
   if (counter.status === "revoked") return "—";
-  if (counter.is_online) return "Online now";
-  const open = counter.offline_periods?.find((p) => p.ended_at === null);
-  if (open) return `Offline for ${open.minutes} min`;
-  if (counter.offline_since) return `Offline since ${formatDateTime(counter.offline_since)}`;
-  return "No presence yet";
-}
-
-/** CNT-01: the closed gaps the server reported over its lookback window. */
-function offlineHistory(counter: AdminCounter): string | null {
-  const closed = (counter.offline_periods ?? []).filter((p) => p.ended_at !== null);
-  if (closed.length === 0) return null;
-  const minutes = closed.reduce((total, p) => total + (Number(p.minutes) || 0), 0);
-  return `${closed.length} offline period${closed.length === 1 ? "" : "s"} in 24 h · ${minutes} min`;
+  if (counter.is_online) {
+    return counter.latency_ms != null ? `Connected (${counter.latency_ms} ms)` : "Connected";
+  }
+  return counter.last_activity_at ? "Disconnected" : "No presence yet";
 }
 
 const statusTone: Record<string, string> = {
@@ -185,7 +173,6 @@ const emptyForm = {
   is_hub: false,
   is_digital_only: false,
   idle_lock_minutes: 5,
-  grace_hours: 24,
 };
 
 /**
@@ -314,7 +301,6 @@ export const CountersPage: React.FC = () => {
       is_hub: Boolean(counter.is_hub),
       is_digital_only: Boolean(counter.is_digital_only),
       idle_lock_minutes: counter.idle_lock_minutes ?? 5,
-      grace_hours: counter.grace_hours ?? 24,
     });
     setPanel({ mode: "edit", counter });
   };
@@ -347,7 +333,6 @@ export const CountersPage: React.FC = () => {
           is_hub: form.is_hub,
           is_digital_only: form.is_digital_only,
           idle_lock_minutes: Number(form.idle_lock_minutes),
-          grace_hours: Number(form.grace_hours),
         });
       }
       setPanel(null);
@@ -607,14 +592,15 @@ export const CountersPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Unsynced items: {counter.unsynced_items_count ?? 0}</span>
-                  {counter.is_online ? <span className="text-emerald-600 font-bold">· online</span> : null}
+                  <span>{connectionSummary(counter)}</span>
+                  {counter.is_online ? <span className="text-emerald-600 font-bold">· live</span> : null}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{offlineSummary(counter)}</span>
-                  {offlineHistory(counter) ? <span className="text-slate-400">· {offlineHistory(counter)}</span> : null}
-                </div>
+                {counter.last_error_code ? (
+                  <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Last error: {counter.last_error_code}</span>
+                  </div>
+                ) : null}
                 <div className="flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-slate-400" />
                   <span>{counter.unlock_pin_set ? "Unlock PIN set" : "No unlock PIN"}</span>
@@ -811,16 +797,6 @@ export const CountersPage: React.FC = () => {
                     className={inputClass}
                     value={form.idle_lock_minutes}
                     onChange={(e) => setForm({ ...form, idle_lock_minutes: Number(e.target.value) })}
-                  />
-                </Field>
-                <Field label="Offline grace hours">
-                  <input
-                    type="number"
-                    min={0}
-                    max={720}
-                    className={inputClass}
-                    value={form.grace_hours}
-                    onChange={(e) => setForm({ ...form, grace_hours: Number(e.target.value) })}
                   />
                 </Field>
               </div>

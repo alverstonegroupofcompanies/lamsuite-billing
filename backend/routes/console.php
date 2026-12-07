@@ -29,12 +29,14 @@ Schedule::command('backup:database')
     ->dailyAt(env('BACKUP_SCHEDULE', '02:00'))
     ->withoutOverlapping();
 
-// SYN-004: the per-type checksum reference the tills and the owner compare to.
-Schedule::command('sync:deep-check')
-    ->dailyAt('02:20')
+Schedule::command('numbering:gaps --alert')
+    ->dailyAt('02:30')
     ->withoutOverlapping();
 
-// SYN-006: trim the feed nightly, never past a counter that reported today.
-Schedule::command('sync:compact')
-    ->dailyAt('02:40')
+Schedule::command('reconcile:daily')
+    ->dailyAt('03:00')
+    ->withoutOverlapping();
+
+Schedule::command('connection-events:prune --days=30')
+    ->dailyAt('03:30')
     ->withoutOverlapping();

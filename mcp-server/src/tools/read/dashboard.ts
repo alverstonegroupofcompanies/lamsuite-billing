@@ -51,15 +51,13 @@ export const getAdminDashboardTool: ToolDefinition = {
     summary += `- **Low Stock Items**: ${alerts.low_stock_count ?? 0}\n`;
     summary += `- **Near Expiry Batches (<60d)**: ${alerts.near_expiry_count ?? 0}\n`;
 
-    if (data.sync_health) {
-      const sync = data.sync_health;
-      summary += `\n#### Sync Health\n`;
-      summary += `- **Status**: ${sync.status ?? "—"}\n`;
-      summary += `- **Stores Online**: ${sync.stores_online ?? "—"} / ${sync.total_active_stores ?? "—"}\n`;
-      summary += `- **Pending Queue**: ${sync.pending_queue ?? 0}\n`;
-      summary += `- **Failed Syncs**: ${sync.failed_syncs ?? 0}\n`;
-      summary += `- **Conflicts**: ${sync.conflicts_count ?? 0}\n`;
-      summary += `- **Last Sync**: ${sync.last_sync_at ?? "—"}\n`;
+    if (data.connection_health) {
+      const health = data.connection_health;
+      summary += `\n#### Connection Health\n`;
+      summary += `- **Status**: ${health.status ?? "—"}\n`;
+      summary += `- **Stores Connected**: ${health.stores_connected ?? "—"} / ${health.total_active_stores ?? "—"}\n`;
+      summary += `- **Failed Saves**: ${health.failed_saves ?? 0}\n`;
+      summary += `- **Uncertain Saves**: ${health.uncertain_saves ?? 0}\n`;
     }
 
     return buildToolResponse(summary, data);

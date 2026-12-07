@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 
 export const salesInvoicesDefinition: EntityDefinition = {
   id: "sales_invoices",
@@ -199,7 +199,7 @@ export const salesInvoicesDefinition: EntityDefinition = {
       updated_at: Date.now(),
     };
   },
-  exportQuery: async () => sqliteStorage.findAll<any>("invoices"),
+  exportQuery: async () => exportServerEntity("invoices"),
 };
 
 export const purchasesDefinition: EntityDefinition = {
@@ -342,7 +342,7 @@ export const purchasesDefinition: EntityDefinition = {
       updated_at: Date.now(),
     };
   },
-  exportQuery: async () => sqliteStorage.findAll<any>("purchase_documents"),
+  exportQuery: async () => exportServerEntity("purchases"),
 };
 
 export const salesReturnsDefinition: EntityDefinition = {
@@ -435,7 +435,7 @@ export const salesReturnsDefinition: EntityDefinition = {
     reason: raw.reason ? String(raw.reason).trim() : undefined,
     created_at: Date.now(),
   }),
-  exportQuery: async () => sqliteStorage.findAll<any>("sales_returns"),
+  exportQuery: async () => exportServerEntity("sales_returns"),
 };
 
 export const purchaseReturnsDefinition: EntityDefinition = {
@@ -516,7 +516,7 @@ export const purchaseReturnsDefinition: EntityDefinition = {
     reason: raw.reason ? String(raw.reason).trim() : undefined,
     created_at: Date.now(),
   }),
-  exportQuery: async () => sqliteStorage.findAll<any>("purchase_returns"),
+  exportQuery: async () => exportServerEntity("purchase_returns"),
 };
 
 export const quotationsDefinition: EntityDefinition = {
@@ -597,5 +597,5 @@ export const quotationsDefinition: EntityDefinition = {
     valid_until: raw.valid_until ? String(raw.valid_until).trim() : undefined,
     created_at: Date.now(),
   }),
-  exportQuery: async () => sqliteStorage.findAll<any>("quotations"),
+  exportQuery: async () => exportServerEntity("quotations"),
 };

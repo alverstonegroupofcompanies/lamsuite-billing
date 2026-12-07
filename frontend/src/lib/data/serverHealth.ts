@@ -27,7 +27,7 @@ export interface HealthProbeDeps {
   now?: () => number;
 }
 
-export const DEFAULT_SLOW_AFTER_MS = 1500;
+export const DEFAULT_SLOW_AFTER_MS = 800;
 
 export async function probeServer(deps: HealthProbeDeps = {}): Promise<ServerHealth> {
   const now = deps.now ?? (() => Date.now());

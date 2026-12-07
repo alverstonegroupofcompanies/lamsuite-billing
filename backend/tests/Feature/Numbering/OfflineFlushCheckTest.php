@@ -27,16 +27,13 @@ class OfflineFlushCheckTest extends TestCase
         ]);
     }
 
-    private function seedSession(int $pending, int $unsynced = 0): void
+    private function seedSession(): void
     {
         DB::table('device_sessions')->insert([
             'store_id' => $this->store->id,
             'device_uuid' => 'dev-' . uniqid(),
             'session_id' => 'sess-' . uniqid(),
             'counter_code' => 'C01',
-            'sync_pending' => $pending,
-            'unsynced_items_count' => $unsynced,
-            'sync_reported_at' => now(),
             'last_active_at' => now(),
             'is_active' => true,
             'created_at' => now(),
@@ -44,25 +41,28 @@ class OfflineFlushCheckTest extends TestCase
         ]);
     }
 
-    public function test_a_counter_with_unsent_work_fails_the_check(): void
+    public function test_a_write_without_verdict_fails_the_check(): void
     {
-        $this->seedSession(3);
+        $this->seedSession();
+        DB::table('sync_idempotency_keys')->insert([
+            'store_id' => $this->store->id,
+            'idempotency_key' => 'key-pending-1',
+            'entity_type' => 'sales_invoice',
+            'request_hash' => hash('sha256', 'body'),
+            'status' => 'processing',
+            'outcome' => 'in_progress',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $this->artisan('offline:flush-check', ['--store' => $this->store->id])
-            ->expectsOutputToContain('C01')
+            ->expectsOutputToContain('key-pending-1')
             ->assertExitCode(1);
-    }
-
-    public function test_unsynced_items_also_fail_the_check(): void
-    {
-        $this->seedSession(0, 2);
-
-        $this->artisan('offline:flush-check', ['--store' => $this->store->id])->assertExitCode(1);
     }
 
     public function test_a_clean_store_passes(): void
     {
-        $this->seedSession(0);
+        $this->seedSession();
 
         $this->artisan('offline:flush-check', ['--store' => $this->store->id])->assertExitCode(0);
     }

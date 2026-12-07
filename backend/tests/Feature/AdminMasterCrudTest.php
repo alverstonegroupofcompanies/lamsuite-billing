@@ -253,8 +253,8 @@ class AdminMasterCrudTest extends TestCase
         $this->assertTrue($pushRes->json('success'));
         $this->assertDatabaseHas('master_lookups', ['type' => 'unit', 'name' => 'Tablet', 'code' => 'TAB']);
 
-        // Pull deltas should return lookups (scoped to the requesting store)
-        $deltaRes = $this->getJson("/api/sync/pull/deltas?since_watermark=0&store_id={$this->store->id}");
+        // Online-only read should return lookups (scoped to the requesting store)
+        $deltaRes = $this->getJson("/api/till/masters/lookups?store_id={$this->store->id}");
         $deltaRes->assertStatus(200);
         $this->assertArrayHasKey('lookups', $deltaRes->json());
         $this->assertTrue(collect($deltaRes->json('lookups'))->contains('name', 'Tablet'));
@@ -288,7 +288,7 @@ class AdminMasterCrudTest extends TestCase
         $this->assertSame(1, $pushRes->json('ingested_count'));
         $this->assertDatabaseHas('products', ['external_id' => 'till_ptss_1', 'ptss' => 85.00]);
 
-        $deltaRes = $this->getJson("/api/sync/pull/deltas?since_watermark=0&store_id={$this->store->id}");
+        $deltaRes = $this->getJson("/api/till/masters/products?store_id={$this->store->id}");
         $deltaRes->assertStatus(200);
         $pulled = collect($deltaRes->json('products'))->firstWhere('external_id', 'till_ptss_1');
         $this->assertNotNull($pulled, 'The pulled catalog is missing the pushed product.');

@@ -1,4 +1,3 @@
-import { sqliteStorage } from "../db/sqliteStorage";
 import { storeDeviceService } from "./storeDeviceService";
 import { deviceSessionService } from "../devices/deviceSessionService";
 import { API_BASE_URL } from "../../config/env";
@@ -137,12 +136,6 @@ export class StaffAuthService {
    * never be mistaken for a branch with nobody on it.
    */
   async listActiveStaff(): Promise<StaffUser[]> {
-    try {
-      await sqliteStorage.clearTable("staff_users");
-    } catch (_) {
-      // A till with no local database has nothing to wipe.
-    }
-
     const profile = await storeDeviceService.getDeviceProfile().catch(() => null);
     const fallbackStoreId = String(profile?.store_id || "1");
 
@@ -742,22 +735,7 @@ export class StaffAuthService {
       lastActivityAt: Date.now(),
     };
 
-    // B8b: the session — and the credential hashes it carries — stays in memory.
-    // Nothing about a person is left in browser storage (IS5).
-
-    // Record session in counter_sessions
-    await sqliteStorage.insertRecord("counter_sessions", sessionId, {
-      id: sessionId,
-      counter_id: counterId,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_role: user.role,
-      started_at: Date.now(),
-      status: "active",
-      opening_cash: 0,
-    }).catch(() => {});
-
-    await this.logAudit("LOGIN_SUCCESS", user, `Cashier signed in on ${counterName}`).catch(() => {});
+    // Session stays in memory only (P-NO-LOCAL-DATA).
     this.notifySessionChange();
 
     return {
@@ -767,74 +745,12 @@ export class StaffAuthService {
     };
   }
 
-  private async logAudit(eventType: string, user: StaffUser | { id: string; full_name?: string; username?: string }, details: string): Promise<void> {
-    try {
-      const id = `sec_log_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
-      await sqliteStorage.insertRecord("security_audit_logs", id, {
-        id,
-        event_type: eventType,
-        user_id: user.id,
-        user_name: user.full_name || user.username || "Unknown",
-        counter_id: this.currentSession?.counterId || "Counter Station",
-        details,
-        ip_address: "127.0.0.1",
-        created_at: Date.now(),
-        synced: 0,
-      });
-    } catch (_) {}
+  private async logAudit(_eventType: string, _user: StaffUser | { id: string; full_name?: string; username?: string }, _details: string): Promise<void> {
+    // Server audits staff sign-in/unlock events.
   }
 
-  /**
-   * Push locally recorded offline security events to the cloud when the link
-   * is available. Successfully uploaded rows are marked synced.
-   */
   async flushOfflineAudit(): Promise<number> {
-    if (typeof fetch !== "function") return 0;
-    const logs = (await sqliteStorage.findAll<any>("security_audit_logs").catch(() => [])) || [];
-    const pending = logs.filter((entry) => !entry.synced);
-    if (pending.length === 0) return 0;
-
-    const batch = pending.slice(0, 100);
-    const profile = await storeDeviceService.getDeviceProfile().catch(() => null);
-
-    try {
-      const deviceHeaders = await storeDeviceService.getDeviceAuthHeaders();
-      const res = await fetch(`${API_BASE_URL}/api/sync/push/security-audit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...deviceHeaders,
-        },
-        body: JSON.stringify({
-          store_id: profile?.store_id || "1",
-          device_uuid: profile?.device_uuid || getOrCreateClientDeviceUuid(),
-          events: batch.map((entry) => ({
-            id: entry.id,
-            event_type: entry.event_type,
-            user_id: entry.user_id,
-            user_name: entry.user_name,
-            counter_id: entry.counter_id,
-            details: entry.details,
-            ip_address: entry.ip_address,
-            created_at: entry.created_at,
-          })),
-        }),
-      });
-
-      if (!res.ok) return 0;
-
-      for (const entry of batch) {
-        await sqliteStorage.insertRecord("security_audit_logs", entry.id, {
-          ...entry,
-          synced: 1,
-          synced_at: Date.now(),
-        }).catch(() => {});
-      }
-      return batch.length;
-    } catch {
-      return 0;
-    }
+    return 0;
   }
 }
 

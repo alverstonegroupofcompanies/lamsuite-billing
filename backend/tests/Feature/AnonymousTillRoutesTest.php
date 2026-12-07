@@ -65,7 +65,7 @@ class AnonymousTillRoutesTest extends TestCase
     {
         $this->getJson('/api/settings?store_id=' . $this->other->id)->assertStatus(401);
         $this->postJson('/api/settings', ['store_id' => $this->other->id, 'store_name' => 'Hijacked'])->assertStatus(401);
-        $this->getJson('/api/sync/pull/deltas?store_id=' . $this->other->id)->assertStatus(401);
+        $this->getJson('/api/till/masters/products?store_id=' . $this->other->id)->assertStatus(401);
     }
 
     public function test_anonymous_workstation_and_store_routes_are_refused(): void

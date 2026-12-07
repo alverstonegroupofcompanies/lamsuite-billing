@@ -125,9 +125,6 @@ class CounterContextController
                     'locked_until' => $lockedUntil?->toIso8601String(),
                 ],
             ],
-            'offline' => $counter->offlinePayload() + [
-                'last_sync_at' => $counter->last_sync_at?->toIso8601String(),
-            ],
             'pharmacy' => $isPharmacy ? [
                 'drug_license_numbers' => $store?->drug_license_numbers,
             ] : null,

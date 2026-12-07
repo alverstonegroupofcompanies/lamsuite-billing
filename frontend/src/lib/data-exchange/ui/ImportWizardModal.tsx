@@ -32,7 +32,7 @@ import { dataValidator } from "../engine/validator";
 import { BULK_IMPORT_REFUSAL } from "../engine/transactionalImporter";
 import { templateGenerator } from "../engine/templateGenerator";
 import { EditablePreviewGrid } from "./EditablePreviewGrid";
-import { sqliteStorage } from "../../db/sqliteStorage";
+// T3.9: online-only data exchange (no local DB)
 import { useModalEscape } from "../../ui/modalEscapeManager";
 
 interface ImportWizardModalProps {
@@ -178,10 +178,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
         return entityRow;
       });
 
-      // 2. Load context (existing records & foreign keys)
-      const existing = entityDef.exportQuery
-        ? await entityDef.exportQuery()
-        : await sqliteStorage.findAll<any>(entityDef.targetTable);
+      // 2. Load context (existing records & foreign keys from server)
+      const existing = entityDef.exportQuery ? await entityDef.exportQuery() : [];
       const foreignKeysCache: Record<string, any[]> = {};
       if (entityDef.foreignKeys) {
         for (const fk of entityDef.foreignKeys) {
@@ -189,7 +187,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           if (targetDef) {
             foreignKeysCache[fk.targetEntityId] = targetDef.exportQuery
               ? await targetDef.exportQuery()
-              : await sqliteStorage.findAll<any>(targetDef.targetTable);
+              : [];
           }
         }
       }

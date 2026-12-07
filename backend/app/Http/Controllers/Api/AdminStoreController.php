@@ -19,7 +19,6 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockLedgerEntry;
 use App\Models\SupplierPayment;
-use App\Models\SyncEvent;
 use App\Models\Store;
 use App\Support\GstStateCodes;
 use Illuminate\Http\JsonResponse;
@@ -209,21 +208,6 @@ class AdminStoreController
             $store->id
         );
 
-        // Record real-time SyncEvent for desktop terminals and counters
-        SyncEvent::create([
-            'store_id' => $store->id,
-            'entity_type' => 'store_status',
-            'entity_id' => (string)$store->id,
-            'action' => $newStatus ? 'enabled' : 'disabled',
-            'client_data' => [
-                'store_id' => $store->id,
-                'is_active' => $newStatus,
-                'store_version' => $store->version,
-                'reason' => $request->input('reason'),
-                'updated_at' => now()->toIso8601String(),
-            ],
-        ]);
-
         return response()->json([
             'success' => true,
             'store_id' => $store->id,
@@ -358,27 +342,6 @@ class AdminStoreController
                 ],
                 $store->id
             );
-
-            // Record remote store reset SyncEvent so connected desktop apps clear local data
-            SyncEvent::create([
-                'store_id' => $store->id,
-                'entity_type' => 'store_reset',
-                'entity_id' => (string)$store->id,
-                'action' => 'remote_reset',
-                'client_data' => [
-                    'store_id' => $store->id,
-                    'store_version' => $store->version,
-                    'reason' => $request->input('reason'),
-                    'options' => $options,
-                    'reset_stock' => $resetStock,
-                    'reset_invoices' => $resetInvoices,
-                    'reset_purchases' => $resetPurchases,
-                    'reset_customers' => $resetCustomers,
-                    'reset_expenses' => $resetExpenses,
-                    'reset_held_bills' => $resetHeldBills,
-                    'reset_at' => now()->toIso8601String(),
-                ],
-            ]);
 
             DB::commit();
 

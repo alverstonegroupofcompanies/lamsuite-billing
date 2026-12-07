@@ -24,7 +24,6 @@ class Device extends Model
         'approved_at',
         'approved_by',
         'last_seen_at',
-        'last_sync_at',
         'force_resync',
         'revoke_reason',
         'revoked_at',
@@ -39,7 +38,6 @@ class Device extends Model
         'force_resync' => 'boolean',
         'approved_at' => 'datetime',
         'last_seen_at' => 'datetime',
-        'last_sync_at' => 'datetime',
         'revoked_at' => 'datetime',
     ];
 

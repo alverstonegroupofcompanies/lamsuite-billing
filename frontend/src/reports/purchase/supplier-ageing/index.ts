@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { PurchaseDocumentRecord } from "../../../lib/purchases/purchaseService";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface SupplierAgeingRow {
   supplier_id: string;
@@ -134,124 +133,10 @@ export const supplierAgeingReport: ReportModule<any, SupplierAgeingRow> = {
   filters: supplierAgeingFilters,
   columns: supplierAgeingColumns,
   runQuery: async (params) => {
-    const asOfStr = params.filters.asOfDate || today;
-    const refDate = new Date(asOfStr);
-
-    const [allPurchasesDocs, allPurchasesAlt, allSuppliers] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchases").catch(() => []),
-      sqliteStorage.findAll<any>("suppliers").catch(() => []),
-    ]);
-
-    const purchaseMap = new Map<string, PurchaseDocumentRecord>();
-    for (const p of allPurchasesAlt) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    for (const p of allPurchasesDocs) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    const allPurchases = Array.from(purchaseMap.values());
-
-    const supMap = new Map<string, any>();
-    for (const s of allSuppliers) {
-      supMap.set(s.id, s);
-    }
-
-    const unpaid = allPurchases.filter(
-      (p) =>
-        (p.status || "").toLowerCase() !== "cancelled" &&
-        Number(p.paid_amount || 0) < Number(p.grand_total || 0)
-    );
-
-    const agg = new Map<
-      string,
-      {
-        supplier_name: string;
-        phone: string;
-        d0_30: number;
-        d31_60: number;
-        d61_90: number;
-        d91_plus: number;
-        total: number;
-        count: number;
-        lastDate: string;
-      }
-    >();
-
-    for (const p of unpaid) {
-      const sId = p.supplier_id;
-      const due = Number(p.grand_total || 0) - Number(p.paid_amount || 0);
-      if (due <= 0) continue;
-
-      const pDate = new Date(p.purchase_date);
-      const diffDays = Math.max(0, Math.floor((refDate.getTime() - pDate.getTime()) / (1000 * 60 * 60 * 24)));
-
-      if (!agg.has(sId)) {
-        const s = supMap.get(sId);
-        agg.set(sId, {
-          supplier_name: p.supplier_name || s?.name || "Supplier",
-          phone: s?.phone || "-",
-          d0_30: 0,
-          d31_60: 0,
-          d61_90: 0,
-          d91_plus: 0,
-          total: 0,
-          count: 0,
-          lastDate: p.purchase_date,
-        });
-      }
-
-      const rec = agg.get(sId)!;
-      rec.total += due;
-      rec.count += 1;
-      if (p.purchase_date > rec.lastDate) {
-        rec.lastDate = p.purchase_date;
-      }
-
-      if (diffDays <= 30) {
-        rec.d0_30 += due;
-      } else if (diffDays <= 60) {
-        rec.d31_60 += due;
-      } else if (diffDays <= 90) {
-        rec.d61_90 += due;
-      } else {
-        rec.d91_plus += due;
-      }
-    }
-
-    const rows: SupplierAgeingRow[] = Array.from(agg.entries()).map(([sId, v]) => ({
-      supplier_id: sId,
-      supplier_name: v.supplier_name,
-      phone: v.phone,
-      days_0_to_30: Math.round(v.d0_30 * 100) / 100,
-      days_31_to_60: Math.round(v.d31_60 * 100) / 100,
-      days_61_to_90: Math.round(v.d61_90 * 100) / 100,
-      days_91_plus: Math.round(v.d91_plus * 100) / 100,
-      total_payable: Math.round(v.total * 100) / 100,
-      bill_count: v.count,
-      last_purchase_date: v.lastDate,
-    }));
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) => r.supplier_name.toLowerCase().includes(q) || r.phone.includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
+    const asOf = String(params.filters.asOfDate || today);
+    return runServerReport<SupplierAgeingRow>("supplier-ageing", {
+      ...params,
+      filters: { startDate: asOf, endDate: asOf, ...params.filters },
+    });
   },
 };

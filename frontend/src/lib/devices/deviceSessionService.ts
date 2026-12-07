@@ -8,7 +8,6 @@ import { handleDeviceAuthFailure, isDeviceAuthFailure } from "../auth/deviceAuth
 import { publicIpService } from "../network/publicIpService";
 import { deviceIpService, formatIpv4 } from "../network/deviceIpService";
 import { getOrCreateClientDeviceUuid, detectDeviceFriendlyName } from "../auth/clientDeviceIdentifier";
-import { buildSyncHealthReport } from "../sync/syncHealthReport";
 
 /**
  * Local registry ids look like "store_main"; the server only knows numeric ids
@@ -209,14 +208,6 @@ export class DeviceSessionService {
 
       const publicIp = await publicIpService.getPublicIp().catch(() => null);
       const localIpv4 = await deviceIpService.getLocalIpv4().catch(() => null);
-      // SYNC-112 / T6.6: the owner's per-counter health comes from this beat.
-      const syncHealth = storeId
-        ? await buildSyncHealthReport(String(storeId)).catch(() => undefined)
-        : undefined;
-
-      // SYN-002 / T6.7: start/finish acks for resync commands ride the beat.
-      const { drainCommandAcks } = await import("../sync/counterResyncDelivery");
-      const commandAcks = drainCommandAcks();
 
       const res = await fetch(`${API_BASE_URL}/api/device-sessions/heartbeat`, {
         method: "POST",
@@ -233,7 +224,6 @@ export class DeviceSessionService {
           counter_id: profile?.counter_id || undefined,
           counter_code: profile?.counter_code || undefined,
           app_version: params?.app_version || APP_VERSION,
-          unsynced_items_count: unsynced,
           status: params?.status || "Active",
           store_id: storeId,
           public_ip: publicIp || undefined,
@@ -241,8 +231,6 @@ export class DeviceSessionService {
           update_status: params?.update_status,
           update_error: params?.update_error,
           last_error: params?.last_error,
-          sync: syncHealth,
-          ...(commandAcks.length > 0 ? { sync_command_acks: commandAcks } : {}),
         }),
       });
 
@@ -270,11 +258,16 @@ export class DeviceSessionService {
 
       if (res.ok) {
         const body = await res.json().catch(() => ({}));
-        // SYN-008 / T7.6: the owner's build floor rides the beat; billing turns
-        // read-only (or back) the moment it is answered.
         if (body?.app) {
-          const { applyVersionGate } = await import("../sync/readOnlyMode");
-          applyVersionGate(body.app);
+          const { billingBlockStore } = await import("../data/billingBlock");
+          if (body.app.version_supported === false) {
+            billingBlockStore.set({
+              code: "APP_VERSION_TOO_OLD",
+              message: body.app.message || "Update required.",
+            });
+          } else if (billingBlockStore.get()?.code === "APP_VERSION_TOO_OLD") {
+            billingBlockStore.set(null);
+          }
         }
         if (body && body.store_active !== undefined) {
           const isActive = Boolean(body.store_active);
@@ -298,14 +291,6 @@ export class DeviceSessionService {
         // who just changed the surface is answered on the next beat instead of
         // waiting on the watch. The beat stays silent when the numbers agree.
         await counterSessionService.alignToVersion(body?.permission_profile_version);
-
-        // SYN-002 / T6.7: the owner asked this counter to re-fetch something.
-        // Runs in the background; the acks queue up for the next beat.
-        const commandStoreId = String(body?.store_id || storeId || "");
-        if (commandStoreId && Array.isArray(body?.sync_commands) && body.sync_commands.length > 0) {
-          const { deliverResyncCommands } = await import("../sync/counterResyncDelivery");
-          void deliverResyncCommands(body.sync_commands, { storeId: commandStoreId }).catch(() => {});
-        }
         return true;
       }
 

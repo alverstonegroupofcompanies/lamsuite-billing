@@ -36,15 +36,6 @@ const ON_DEVICE: Record<string, Entry> = {
   staff_token: { what: "that staff member's bearer token, until the wipe clears it", task: "T2.7" },
   lamsuite_vault_: { what: "the mock shell's stand-in for the OS vault, holding the store's device profile", task: "T3.10" },
 
-  // The local database, which has no replacement: the server is the read model.
-  lamsuite_tbl_: { what: "a table's rows, per store — the local database", task: "T4.2" },
-
-  // Offline machinery: the feed cursor, the LAN hub, the nightly backup.
-  lamsuite_invoice_poll_watermark: { what: "how far the till has read the change feed", task: "T4.1" },
-  lamsuite_lan_adapter_ip: { what: "which network card the LAN hub bound", task: "T4.1" },
-  lamsuite_lan_server_config: { what: "the LAN server this device hosts", task: "T4.1" },
-  lamsuite_last_auto_backup_date: { what: "when the nightly device backup last ran", task: "T4.1" },
-
   // Grid and print layouts — preferences, but owned by the screen that draws them.
   lamsuite_counter_columns: { what: "the counter grid's column layout", task: "T3.8" },
   lamsuite_counter_header_fields: { what: "which header fields the counter bill shows", task: "T3.8" },

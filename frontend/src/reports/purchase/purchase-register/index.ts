@@ -1,5 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 import type { PurchaseDocumentRecord } from "../../../lib/purchases/purchaseService";
 import {
   chargeHeadsLabel,
@@ -322,101 +322,9 @@ export const purchaseRegisterReport: ReportModule<any, PurchaseDocumentRecord> =
   exportFormats: ["csv", "excel", "pdf"],
   filters: purchaseRegisterFilters,
   columns: purchaseRegisterColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: startOfMonth, endDate: today };
-
-    const startDateStr = String(dates.startDate || "").trim().slice(0, 10);
-    const endDateStr = String(dates.endDate || "").trim().slice(0, 10);
-
-    const [allPurchasesDocs, allPurchasesAlt, allPurchaseItems, allCharges] = await Promise.all([
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchase_documents").catch(() => []),
-      sqliteStorage.findAll<PurchaseDocumentRecord>("purchases").catch(() => []),
-      sqliteStorage.findAll<any>("purchase_items").catch(() => []),
-      sqliteStorage.findAll<PurchaseChargeRecord>("purchase_charges").catch(() => []),
-    ]);
-
-    const itemsByPurchaseId = new Map<string, string[]>();
-    for (const item of allPurchaseItems) {
-      if (item && item.purchase_id && item.product_name) {
-        const list = itemsByPurchaseId.get(item.purchase_id) || [];
-        const qtyStr = item.pack_qty ? ` (${item.pack_qty})` : "";
-        list.push(`${item.product_name}${qtyStr}`);
-        itemsByPurchaseId.set(item.purchase_id, list);
-      }
-    }
-
-    const purchaseMap = new Map<string, PurchaseDocumentRecord>();
-    for (const p of allPurchasesAlt) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    for (const p of allPurchasesDocs) {
-      if (p && (p.id || p.purchase_number)) purchaseMap.set(p.id || p.purchase_number, p);
-    }
-    const allPurchases = Array.from(purchaseMap.values());
-
-    for (const p of allPurchases) {
-      let itemsList = itemsByPurchaseId.get(p.id) || itemsByPurchaseId.get(p.purchase_number);
-      if ((!itemsList || itemsList.length === 0) && (p as any).lines && Array.isArray((p as any).lines)) {
-        itemsList = (p as any).lines.map((l: any) => `${l.product_name || "Item"}${l.pack_qty ? ` (${l.pack_qty})` : ""}`);
-      }
-      (p as any).items_summary = itemsList && itemsList.length > 0 ? itemsList.join(", ") : "";
-    }
-
-    let filtered = allPurchases.filter((p) => {
-      if (!p) return false;
-      const status = (p.status || "").toLowerCase();
-      if (status === "cancelled") return false;
-
-      const pDate = String(p.purchase_date || "").trim().slice(0, 10);
-      if (startDateStr && pDate < startDateStr) return false;
-      if (endDateStr && pDate > endDateStr) return false;
-      return true;
-    });
-
-    if (params.filters.paymentStatus && params.filters.paymentStatus !== "all") {
-      const targetStatus = String(params.filters.paymentStatus).toLowerCase();
-      filtered = filtered.filter(
-        (p) => (p.payment_status || "unpaid").toLowerCase() === targetStatus
-      );
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (p) =>
-          (p.purchase_number && p.purchase_number.toLowerCase().includes(q)) ||
-          (p.supplier_name && p.supplier_name.toLowerCase().includes(q)) ||
-          (p.supplier_invoice_no && p.supplier_invoice_no.toLowerCase().includes(q))
-      );
-    }
-
-    // Charges are read once and grouped, so a register over thousands of bills stays one pass.
-    const chargeIndex = indexChargeRegister(
-      filtered as unknown as Parameters<typeof indexChargeRegister>[0],
-      allCharges,
-      allPurchaseItems
-    );
-    for (const row of filtered) {
-      (row as any).charge_summary = chargeIndex.byBill.get((row as any).id) || null;
-    }
-
-    const chargesFilter = String(params.filters.hasCharges || "all");
-    if (chargesFilter !== "all") {
-      filtered = filtered.filter((p) => {
-        const summary = (p as any).charge_summary as PurchaseChargeSummary | null;
-        const count = summary?.charge_count ?? 0;
-        return chargesFilter === "with" ? count > 0 : count === 0;
-      });
-    }
-
-    return {
-      rows: filtered,
-      totalCount: filtered.length,
-      page: 1,
-      pageSize: filtered.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<PurchaseDocumentRecord>("purchase-register", params, {
+      payment_status: params.filters.paymentStatus || "all",
+      has_charges: params.filters.hasCharges || "all",
+    }),
 };

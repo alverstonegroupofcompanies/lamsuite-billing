@@ -1,5 +1,5 @@
 import type { EntityDefinition } from "../types";
-import { sqliteStorage } from "../../../db/sqliteStorage";
+import { exportServerEntity } from "../../../data/serverDataExchange";
 import { isForActiveStore } from "../storeScope";
 
 export const batchesDefinition: EntityDefinition = {
@@ -140,64 +140,5 @@ export const batchesDefinition: EntityDefinition = {
       rack_location: "R-05",
     },
   ],
-  postImportHook: async (batches, context) => {
-    // 1. Update product current_stock
-    // 2. Insert into stock_transactions (audit ledger)
-    const now = Date.now();
-    const catalog = await sqliteStorage.findAll<any>("products");
-    for (const b of batches) {
-      // P-STORE-SCOPE: only the active store's product gets restocked by this
-      // import — the same barcode may exist in another store's catalog.
-      const product = catalog.find(
-        (p) => String(p.barcode) === String(b.product_barcode) && isForActiveStore(p)
-      );
-      if (product) {
-        // Record stock transaction for audit trail
-        const txId = `stk_op_${now}_${Math.random().toString(36).slice(2, 7)}`;
-        await sqliteStorage.insertRecord("stock_transactions", txId, {
-          id: txId,
-          product_id: product.id,
-          batch_id: b.id,
-          event_type: "opening_stock",
-          qty_delta: Number(b.stock_qty || 0),
-          unit_cost: Number(b.purchase_rate || product.ptr || 0),
-          reference_type: "import_batch",
-          reference_id: context.batchId,
-          created_at: now,
-        });
-
-        // Recalculate parent product total stock
-        const allBatches = (await sqliteStorage.findAll<any>("product_batches")).filter(isForActiveStore);
-        const totalStock = allBatches
-          .filter((item) => item.product_id === product.id)
-          .reduce((sum, item) => sum + Number(item.stock_qty || 0), 0);
-
-        await sqliteStorage.updateRecord("products", product.id, {
-          current_stock: totalStock,
-        });
-      }
-    }
-  },
-  exportQuery: async () => {
-    const batches = await sqliteStorage.findAll<any>("product_batches");
-    const products = await sqliteStorage.findAll<any>("products");
-    const prodMap = new Map(products.map((p) => [p.id, p]));
-
-    // P-STORE-SCOPE: a batch belongs to this store's catalog — via its own
-    // store_id tag or, for legacy untagged rows, its parent product's.
-    return batches
-      .filter((b) => {
-        if (b.store_id) return isForActiveStore(b);
-        const p = prodMap.get(b.product_id);
-        return !p || isForActiveStore(p);
-      })
-      .map((b) => {
-        const p = prodMap.get(b.product_id);
-        return {
-          ...b,
-          product_barcode: p?.barcode || "",
-          product_name: p?.name || "",
-        };
-      });
-  },
+  exportQuery: async () => exportServerEntity("batches"),
 };

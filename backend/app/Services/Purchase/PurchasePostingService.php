@@ -7,7 +7,6 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Purchase;
 use App\Models\StockLedgerEntry;
-use App\Models\SyncEvent;
 use App\Services\Parties\SupplierBalanceService;
 use Illuminate\Validation\ValidationException;
 
@@ -223,22 +222,6 @@ class PurchasePostingService
                 'reference_type' => $prefix,
                 'reference_id' => (string) $purchase->id,
                 'balance_after' => $balanceAfter,
-            ]);
-
-            SyncEvent::create([
-                'store_id' => $purchase->store_id,
-                'entity_type' => 'stock_event',
-                'entity_id' => (string) ($batch ? $batch->id : $move['product_id']),
-                'action' => 'update',
-                'client_data' => [
-                    'product_id' => $move['product_id'],
-                    'batch_id' => $batch ? $batch->id : null,
-                    'batch_no' => $batch ? $batch->batch_no : null,
-                    'remaining_stock' => $batch ? $balanceAfter : null,
-                    'qty_delta' => $qty,
-                    'reference_id' => "{$prefix}-{$purchase->invoice_number}",
-                ],
-                'status' => 'resolved',
             ]);
         }
     }

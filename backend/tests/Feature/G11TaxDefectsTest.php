@@ -360,15 +360,5 @@ class G11TaxDefectsTest extends TestCase
             ->where('external_id', 'offline_mrp_bill')
             ->firstOrFail();
         $this->assertEqualsWithDelta(150.0, (float) $invoice->grand_total, 0.02);
-
-        $event = \App\Models\SyncEvent::where('entity_type', 'invoice')
-            ->where('entity_id', (string) $invoice->id)
-            ->latest('id')
-            ->firstOrFail();
-        $this->assertStringContainsString(
-            'MRP',
-            (string) data_get($event->client_data, 'recalculation'),
-            'an offline bill above MRP must reach the owner through the sync event'
-        );
     }
 }

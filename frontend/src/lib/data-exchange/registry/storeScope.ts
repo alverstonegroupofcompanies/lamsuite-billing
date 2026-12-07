@@ -1,11 +1,10 @@
-import { sqliteStorage } from "../../db/sqliteStorage";
+import { prefs } from "../../prefs";
 
 /**
- * P-STORE-SCOPE: the data-exchange registry works on the active store's local
- * catalog only. "" means no active store (rows stay untagged legacy data).
+ * P-STORE-SCOPE: the data-exchange registry tags rows with the active store.
  */
 export function activeStoreId(): string {
-  return sqliteStorage.getActiveStoreId() || "";
+  return prefs.get("active_store_id") || "";
 }
 
 /** Tag an imported row with the active store so it never lands in another store's catalog. */

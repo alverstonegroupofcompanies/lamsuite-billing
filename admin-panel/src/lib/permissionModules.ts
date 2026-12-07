@@ -49,7 +49,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { id: "pricing", label: "Price Lists", actions: ["view", "edit"] },
       { id: "loyalty", label: "Loyalty & Coupons", actions: ["view", "create", "edit", "delete"] },
       { id: "compliance", label: "Compliance & e-Invoice", actions: ["view", "edit", "export"] },
-      { id: "sync", label: "Sync Center", actions: ["view", "edit"] },
       { id: "audit", label: "Audit Logs", actions: ["view", "export"] },
       { id: "notifications", label: "Notifications", actions: ["view"] },
     ],

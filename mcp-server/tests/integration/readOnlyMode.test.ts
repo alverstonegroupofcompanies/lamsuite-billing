@@ -42,7 +42,7 @@ describe("Read-Only Mode Enforcement", () => {
     registry.init(false); // readOnly = false
 
     const listed = registry.listTools();
-    expect(listed.length).toBe(60); // 36 read + 24 write = 60 tools
+    expect(listed.length).toBe(59); // 36 read + 23 write = 59 tools
 
     const createInvoice = listed.find((t) => t.name === "lamsuite_create_invoice");
     expect(createInvoice).toBeDefined();

@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { uncertainSavesStore } from "../lib/data/uncertainSavesStore";
-import { onlineTransactionService, type NetworkHealth } from "../lib/sync/onlineTransactionService";
 import { CommandPalette } from "./CommandPalette";
 import { TopNav } from "./TopNav";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
@@ -26,8 +25,6 @@ import { APP_FULL_VERSION } from "../config/version";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { requestKeyboardNavigation } from "../lib/keyboard/navigationGuard";
 import { useI18n } from "../lib/i18n/I18nContext";
-import { SyncStatusBadge } from "./sync/SyncStatusBadge";
-import { currentSyncRuntime } from "../lib/sync/counterSyncRuntime";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { ConnectionIndicator } from "./ConnectionIndicator";
 import { ConnectionMonitor } from "../lib/data/connectionBackoff";
@@ -52,12 +49,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isStoreDisabled, setIsStoreDisabled] = useState(false);
   const [counter, setCounter] = useState<CounterSessionState>(() => counterSessionService.state());
-  const [networkHealth, setNetworkHealth] = useState<NetworkHealth>({
-    state: "online",
-    latencyMs: 40,
-    lastOnlineTimestamp: Date.now(),
-    timeSinceLastOnlineMs: 0,
-  });
   const [enabledMenus, setEnabledMenus] = useState<string[]>([
     "dashboard",
     "pos",
@@ -88,8 +79,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
         setIsStoreDisabled(false);
       }
     });
-    const unsubHealth = onlineTransactionService.subscribe(setNetworkHealth);
-
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (uncertainSavesStore.list().length > 0) {
         e.preventDefault();
@@ -103,7 +92,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     return () => {
       unsubCounter();
       unsubReg();
-      unsubHealth();
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
   }, []);
@@ -418,13 +406,6 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           </button>
 
           <ConnectionIndicator />
-
-          <SyncStatusBadge
-            onSync={() => {
-              const runtime = currentSyncRuntime();
-              runtime?.triggers.syncNow().catch(() => {});
-            }}
-          />
 
           <div className="flex items-center gap-1.5 text-[var(--color-text-muted)] font-mono text-[11px] tabular-nums">
             <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-faint)]" />

@@ -1,5 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { salesMetricsService } from "../../../lib/data-layer/financials/salesMetrics";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface DailyCollectionRow {
   category: string;
@@ -84,110 +84,6 @@ export const dailyCollectionReport: ReportModule<any, DailyCollectionRow> = {
   exportFormats: ["csv", "excel", "pdf"],
   filters: dailyCollectionFilters,
   columns: dailyCollectionColumns,
-  runQuery: async (params) => {
-    const dates = params.filters.startDate && params.filters.endDate
-      ? { startDate: params.filters.startDate, endDate: params.filters.endDate }
-      : (params.filters as any).date_range || { startDate: today, endDate: today };
-
-    const metrics = await salesMetricsService.calculateFinancialMetrics({
-      startDate: dates.startDate,
-      endDate: dates.endDate,
-    });
-
-    const totalCollected = metrics.byTender.totalCollected || metrics.netSales || 1;
-
-    const rows: DailyCollectionRow[] = [
-      {
-        category: "Gross Retail Sales",
-        count: metrics.billsIssuedCount,
-        amount: metrics.grossSales,
-        sharePercent: 100,
-        note: "Total bill value issued before returns",
-      },
-      {
-        category: "Sales Returns & Refunds",
-        count: metrics.returnsCount,
-        amount: metrics.totalReturns === 0 ? 0 : -metrics.totalReturns,
-        sharePercent: metrics.grossSales > 0 ? -Math.round((metrics.totalReturns / metrics.grossSales) * 1000) / 10 : 0,
-        note: "Customer return vouchers deducted",
-      },
-      {
-        category: "NET SALES (Revenue)",
-        count: metrics.billsIssuedCount,
-        amount: metrics.netSales,
-        sharePercent: 100,
-        note: "True net sales for statutory GST reporting",
-      },
-      {
-        category: "  ├─ Cash in Drawer",
-        count: 0,
-        amount: metrics.byTender.cash,
-        sharePercent: Math.round((metrics.byTender.cash / totalCollected) * 1000) / 10,
-        note: "Physical currency received in register",
-      },
-      {
-        category: "  ├─ UPI / QR Scan (PhonePe, GPay)",
-        count: 0,
-        amount: metrics.byTender.upi,
-        sharePercent: Math.round((metrics.byTender.upi / totalCollected) * 1000) / 10,
-        note: "Bank account instant credit",
-      },
-      {
-        category: "  ├─ Card (POS Terminal)",
-        count: 0,
-        amount: metrics.byTender.card,
-        sharePercent: Math.round((metrics.byTender.card / totalCollected) * 1000) / 10,
-        note: "Credit / Debit card swipes",
-      },
-      {
-        category: "  ├─ Bank Transfer / NEFT / IMPS",
-        count: 0,
-        amount: metrics.byTender.bankTransfer,
-        sharePercent: Math.round((metrics.byTender.bankTransfer / totalCollected) * 1000) / 10,
-        note: "Direct bank inward transfers",
-      },
-      {
-        category: "  ├─ Customer Credit (Udhari)",
-        count: 0,
-        amount: metrics.byTender.credit,
-        sharePercent: Math.round((metrics.byTender.credit / totalCollected) * 1000) / 10,
-        note: "Outstanding posted to customer ledger",
-      },
-      {
-        category: "  └─ Other Modes / Cheque",
-        count: 0,
-        amount: metrics.byTender.other,
-        sharePercent: Math.round((metrics.byTender.other / totalCollected) * 1000) / 10,
-        note: "Vouchers or adjustments",
-      },
-      {
-        category: "Total Tax Collected (CGST + SGST + IGST)",
-        count: 0,
-        amount: metrics.taxes.totalTax,
-        sharePercent: metrics.netSales > 0 ? Math.round((metrics.taxes.totalTax / metrics.netSales) * 1000) / 10 : 0,
-        note: "Statutory tax liability",
-      },
-      {
-        category: "Round-Off Adjustments",
-        count: 0,
-        amount: metrics.taxes.totalRoundOff,
-        sharePercent: 0,
-        note: "Paisa fractional rounding",
-      },
-    ];
-
-    return {
-      rows,
-      totalCount: rows.length,
-      summary: {
-        category: "TOTAL REVENUE",
-        count: metrics.billsIssuedCount,
-        amount: metrics.netSales,
-        sharePercent: 100,
-      },
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
-  },
+  runQuery: async (params) =>
+    runServerReport<DailyCollectionRow>("daily-collection", params),
 };

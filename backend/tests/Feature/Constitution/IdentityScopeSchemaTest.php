@@ -55,7 +55,6 @@ class IdentityScopeSchemaTest extends TestCase
             'permission_profile',
             'permission_profile_version',
             'idle_lock_minutes',
-            'grace_hours',
             'unlock_pin_hash',
             'unlock_failed_attempts',
             'unlock_locked_until',

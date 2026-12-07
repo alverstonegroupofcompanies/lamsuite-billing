@@ -1,5 +1,4 @@
 import { API_BASE_URL } from "../../config/env";
-import { sqliteStorage } from "../db/sqliteStorage";
 import { storeDeviceService } from "./storeDeviceService";
 
 /**
@@ -17,7 +16,6 @@ import { storeDeviceService } from "./storeDeviceService";
 export const DEFAULT_IDLE_LOCK_MINUTES = 5;
 
 const LOCKING_TABLE = "counter_locking";
-const CACHE_TABLE = "counter_unlock_cache";
 
 const WRONG_PIN_MESSAGE = "That is not this counter's unlock PIN.";
 const NO_SERVER_MESSAGE =
@@ -133,25 +131,8 @@ export class CounterLockingService {
     this.notify();
   }
 
-  /** Reads this counter's minutes back, so a till that rebooted offline is still the owner's. */
+  /** Returns the current in-memory locking state (hydrated from `/api/counter/context`). */
   async hydrate(): Promise<CounterLockingState> {
-    const rows = await sqliteStorage.findAll<LockingRow>(LOCKING_TABLE);
-    const wanted = this.current.counterId;
-    const row = rows.find((r) => (wanted === null || String(r.counter_id) === String(wanted))) ?? rows[0];
-
-    if (row) {
-      this.current = {
-        ...this.current,
-        counterId: String(row.counter_id),
-        storeId: row.store_id ?? null,
-        counterName: row.counter_name || this.current.counterName,
-        counterCode: row.counter_code || this.current.counterCode,
-        idleLockMinutes: minutes(row.idle_lock_minutes),
-        pinSet: row.pin_set !== false,
-      };
-      this.notify();
-    }
-
     return this.state();
   }
 
@@ -178,8 +159,6 @@ export class CounterLockingService {
       locked_until: locking.unlock.locked_until ?? null,
       updated_at: Date.now(),
     };
-
-    await sqliteStorage.insertRecord(LOCKING_TABLE, key, row as unknown as Record<string, unknown>);
 
     const minutesChanged = row.idle_lock_minutes !== this.current.idleLockMinutes;
 
@@ -268,18 +247,8 @@ export class CounterLockingService {
     return { success: false, code: "unlock_server_unreachable", error: NO_SERVER_MESSAGE };
   }
 
-  /** Forgets the counter's lock settings and any hash an older build cached. */
-  async clear(counterId?: string | number | null): Promise<void> {
-    const key = counterId === undefined || counterId === null ? this.current.counterId : String(counterId);
-
-    if (key === null || key === undefined || String(key) === "") {
-      await sqliteStorage.clearTable(LOCKING_TABLE);
-      await sqliteStorage.clearTable(CACHE_TABLE);
-    } else {
-      await sqliteStorage.deleteRecord(LOCKING_TABLE, String(key));
-      await sqliteStorage.deleteRecord(CACHE_TABLE, String(key));
-    }
-
+  /** Resets the counter's in-memory lock settings. */
+  async clear(_counterId?: string | number | null): Promise<void> {
     this.current = defaultState();
     this.notify();
   }

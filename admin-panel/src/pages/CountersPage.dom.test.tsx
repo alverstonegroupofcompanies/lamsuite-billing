@@ -45,20 +45,14 @@ const FRONT = {
   is_hub: false,
   is_digital_only: false,
   idle_lock_minutes: 5,
-  grace_hours: 24,
   last_seen_at: "2026-11-20T09:12:00+05:30",
-  last_sync_at: "2026-11-20T09:12:00+05:30",
   last_activity_at: "2026-11-20T09:14:00+05:30",
   last_bill_at: "2026-11-20T08:55:00+05:30",
   last_bill_number: "C01-INV-11002",
   last_salesperson_name: "Rina",
   last_operator_name: "Anu (owner)",
-  unsynced_items_count: 7,
-  offline_since: null,
-  offline_periods: [
-    { started_at: "2026-11-20T07:10:00+05:30", ended_at: "2026-11-20T07:22:00+05:30", minutes: 12 },
-    { started_at: "2026-11-20T08:00:00+05:30", ended_at: "2026-11-20T08:05:00+05:30", minutes: 5 },
-  ],
+  latency_ms: 42,
+  last_error_code: null,
   is_online: true,
   unlock_pin_set: true,
   sequences: [],
@@ -77,15 +71,12 @@ const DOCK = {
   is_hub: false,
   is_digital_only: false,
   idle_lock_minutes: 5,
-  grace_hours: 24,
   last_seen_at: null,
-  last_sync_at: null,
   last_activity_at: null,
   last_bill_at: null,
   last_salesperson_name: null,
-  unsynced_items_count: 0,
-  offline_since: null,
-  offline_periods: [],
+  latency_ms: null,
+  last_error_code: null,
   is_online: false,
   sequences: [],
 };
@@ -323,9 +314,7 @@ describe("Admin panel counters page (CNT-009)", () => {
     // CNT-01: which bill, who was signed in, and how often it went dark.
     expect(within(front).getByText(/C01-INV-11002/)).toBeInTheDocument();
     expect(within(front).getByText(/signed in: anu \(owner\)/i)).toBeInTheDocument();
-    expect(within(front).getByText(/2 offline periods in 24 h · 17 min/i)).toBeInTheDocument();
-    expect(within(front).getByText(/unsynced.*7/i)).toBeInTheDocument();
-    expect(within(front).getByText(/online now/i)).toBeInTheDocument();
+    expect(within(front).getByText(/Connected \(42 ms\)/i)).toBeInTheDocument();
 
     const dock = counterCard("Dock Counter");
     expect(within(dock).getByText("Unclaimed")).toBeInTheDocument();

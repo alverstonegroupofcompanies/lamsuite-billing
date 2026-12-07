@@ -11,7 +11,6 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -98,13 +97,6 @@ class OnlineFirstBillingTest extends TestCase
         // Verify remaining stock is 8
         $this->assertEquals(8, $this->batch->fresh()->stock_qty);
         $this->assertEquals(8, $this->product->fresh()->current_stock);
-
-        // Verify real-time sync event was created for other counters
-        $this->assertDatabaseHas('sync_events', [
-            'store_id' => $this->store->id,
-            'entity_type' => 'stock_event',
-            'entity_id' => (string)$this->batch->id,
-        ]);
     }
 
     public function test_free_quantity_deducts_stock_without_being_billed(): void

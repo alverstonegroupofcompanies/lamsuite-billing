@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AdminStoreController;
 use App\Http\Controllers\Api\AdminDeviceController;
 use App\Http\Controllers\Api\AdminFeatureController;
 use App\Http\Controllers\Api\AdminUserController;
+use App\Http\Controllers\Api\AdminWritesController;
 use App\Http\Controllers\Api\AdminMasterController;
 use App\Http\Controllers\Api\AdminSalespersonController;
 use App\Http\Controllers\Api\SalespersonController;
@@ -19,7 +20,6 @@ use App\Http\Controllers\Api\ApprovalGrantController;
 use App\Http\Controllers\Api\InvoiceApprovalController;
 use App\Http\Controllers\Api\AdminInventoryController;
 use App\Http\Controllers\Api\AdminReportController;
-use App\Http\Controllers\Api\AdminSyncController;
 use App\Http\Controllers\Api\AdminSettingController;
 use App\Http\Controllers\Api\AdminBackupController;
 use App\Http\Controllers\Api\AdminWebhookController;
@@ -50,7 +50,6 @@ use App\Http\Controllers\Api\TillMasterController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\SyncController;
-use App\Http\Controllers\Api\SyncPullController;
 use App\Http\Controllers\Api\SyncPushV2Controller;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\PrintController;
@@ -58,7 +57,6 @@ use App\Http\Controllers\Api\DataExchangeController;
 use App\Http\Controllers\Api\MigrationController;
 use App\Http\Controllers\Api\CounterController;
 use App\Http\Controllers\Api\AdminCounterController;
-use App\Http\Controllers\Api\AdminCounterSyncController;
 use App\Http\Controllers\Api\AdminPermissionProfileTemplateController;
 use App\Http\Controllers\Api\CounterClaimController;
 use App\Http\Controllers\Api\CounterContextController;
@@ -236,16 +234,6 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::post('/devices/sessions/{id}/expire', [DeviceSessionController::class, 'expireSession']);
     Route::post('/devices/sessions/{id}/logout', [DeviceSessionController::class, 'expireSession']);
     Route::post('/staff/logout', [StaffAuthController::class, 'logout']);
-
-    // EventSource cannot send headers: the till passes ?device_token= on this one URL.
-    Route::get('/sync/stream', [SyncController::class, 'streamSSE']);
-    Route::get('/sync/pull/deltas', [SyncController::class, 'pullDeltas']);
-    // v2 cursor pull beside v1 (D4): paged, epoch-aware, checksum-verifiable.
-    // SYN-005: the pull/notice doors are cheap but not free; a throttled till is
-    // expected to back off with jitter, not retry in a tight loop.
-    Route::get('/sync/pull', [SyncPullController::class, 'pull'])->middleware('throttle:600,1,sync-pull');
-    Route::get('/sync/notice', [SyncPullController::class, 'notice'])->middleware('throttle:120,1,sync-notice');
-    Route::get('/sync/checksums', [SyncPullController::class, 'checksums'])->middleware('throttle:60,1,sync-checksums');
 
     Route::post('/invoices/{id}/lock', [SyncController::class, 'lockInvoice']);
     Route::post('/invoices/{id}/unlock', [SyncController::class, 'unlockInvoice']);
@@ -501,10 +489,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/devices/audit/rogue', [AdminDeviceController::class, 'auditRogueRegistrations'])->middleware('rbac:devices,view');
     Route::post('/devices/audit/purge/{id}', [AdminDeviceController::class, 'purgeRogueDevice'])->middleware('rbac:devices,edit');
     Route::post('/devices/{id}/status', [AdminDeviceController::class, 'updateStatus'])->middleware('rbac:devices,edit');
-    Route::post('/devices/{id}/force-resync', [AdminDeviceController::class, 'forceResync'])->middleware('rbac:devices,edit');
     Route::get('/counters', [CounterController::class, 'index'])->middleware('rbac:devices,view');
-    // SYN-002: targeted (one type) or confirmed full resync of a counter's cache.
-    Route::post('/counters/{id}/resync', [AdminCounterSyncController::class, 'requestResync'])->middleware('rbac:devices,edit');
     Route::post('/counters', [AdminCounterController::class, 'store'])->middleware('rbac:devices,create');
     Route::put('/counters/{id}', [AdminCounterController::class, 'update'])->middleware('rbac:devices,edit');
     // ONL-001: the per-counter series rule is retired — the door answers, and the
@@ -553,6 +538,11 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::any('/counters/approve-pairing', RetiredRouteController::class);
     Route::post('/counters/{id}/status', [CounterController::class, 'updateStatus'])->middleware('rbac:devices,edit');
     Route::post('/counters/{id}/settings', [CounterController::class, 'updateSettings'])->middleware('rbac:devices,edit');
+
+    // SYN-006 / SYN-007 / DEV-001: failed & uncertain saves, connection health, upgrade readiness
+    Route::get('/writes', [AdminWritesController::class, 'index'])->middleware('rbac:devices,view');
+    Route::get('/connection-health', [AdminWritesController::class, 'connectionHealth'])->middleware('rbac:devices,view');
+    Route::get('/upgrade-status', [AdminWritesController::class, 'upgradeStatus'])->middleware('rbac:devices,view');
 
     // Module 4: Menu & Feature Control
     Route::get('/stores/{id}/features', [AdminFeatureController::class, 'show'])->middleware('rbac:features,view');
@@ -785,14 +775,6 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/reports/stock-ledger', [ReportController::class, 'stockLedger'])->middleware('rbac:reports,view');
     Route::get('/reports/tax-reconciliation', [ReportController::class, 'taxReconciliation'])->middleware('rbac:reports,view');
     Route::get('/reports/expense-register', [ReportController::class, 'expenseRegister'])->middleware('rbac:reports,view');
-
-    // Module 10: Sync Center
-    Route::get('/sync/events', [AdminSyncController::class, 'index'])->middleware('rbac:sync,view');
-    Route::post('/sync/events/{id}/resolve', [AdminSyncController::class, 'resolveConflict'])->middleware('rbac:sync,edit');
-    Route::post('/sync/events/{id}/retry', [AdminSyncController::class, 'retry'])->middleware('rbac:sync,edit');
-    Route::get('/sync/diagnostics', [AdminSyncController::class, 'diagnostics'])->middleware('rbac:sync,view');
-    // SYN-004: the feed's own state and the last deep-check reference.
-    Route::get('/sync/health', [AdminSyncController::class, 'health'])->middleware('rbac:sync,view');
 
     // Module 11: Settings
     Route::get('/settings', [AdminSettingController::class, 'index'])->middleware('rbac:settings,view');

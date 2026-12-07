@@ -1,6 +1,5 @@
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
-import { sqliteStorage } from "../../../lib/db/sqliteStorage";
-import type { ProductBatch, ProductItem } from "../../../lib/masters/productsStore";
+import { runServerReport } from "../../../lib/data/serverTillReports";
 
 export interface StockSummaryRow {
   product_id: string;
@@ -162,74 +161,11 @@ export const stockSummaryReport: ReportModule<any, StockSummaryRow> = {
   filters: stockSummaryFilters,
   columns: stockSummaryColumns,
   runQuery: async (params) => {
-    const products = await sqliteStorage.findAll<ProductItem>("products");
-    const batches = await sqliteStorage.findAll<ProductBatch>("product_batches");
-
-    const prodMap = new Map<string, ProductItem>();
-    for (const p of products) {
-      prodMap.set(p.id, p);
-    }
-
-    const rows: StockSummaryRow[] = [];
-
-    for (const b of batches) {
-      const p = prodMap.get(b.product_id);
-      const qty = Number(b.stock_qty) || 0;
-      const looseQty = Number((b as any).loose_quantity || (b as any).loose_qty) || 0;
-
-      if (params.filters.stockFilter === "positive" && qty <= 0 && looseQty <= 0) {
-        continue;
-      }
-      if (params.filters.stockFilter === "zero" && (qty > 0 || looseQty > 0)) {
-        continue;
-      }
-
-      const cost = Number(b.purchase_rate) || 0;
-      const mrp = Number(b.mrp) || 0;
-      const saleRate = Number(b.selling_rate) || mrp;
-      const costVal = Math.round(qty * cost * 100) / 100;
-      const mrpVal = Math.round(qty * mrp * 100) / 100;
-
-      rows.push({
-        product_id: b.product_id,
-        product_name: p?.name || "Product Item",
-        generic_name: p?.generic_name || "",
-        barcode: p?.barcode || "",
-        batch_no: b.batch_no,
-        expiry_date: b.expiry_date,
-        qty,
-        loose_qty: looseQty,
-        purchase_rate: cost,
-        sale_rate: saleRate,
-        mrp,
-        purchase_valuation: costVal,
-        mrp_valuation: mrpVal,
-      });
-    }
-
-    if (params.searchQuery) {
-      const q = params.searchQuery.toLowerCase();
-      const filtered = rows.filter(
-        (r) =>
-          r.product_name.toLowerCase().includes(q) ||
-          r.batch_no.toLowerCase().includes(q) ||
-          r.generic_name.toLowerCase().includes(q)
-      );
-      return {
-        rows: filtered,
-        totalCount: filtered.length,
-        page: 1,
-        pageSize: filtered.length,
-        totalPages: 1,
-      };
-    }
-
-    return {
-      rows,
-      totalCount: rows.length,
-      page: 1,
-      pageSize: rows.length,
-      totalPages: 1,
-    };
+    const today = new Date().toISOString().slice(0, 10);
+    return runServerReport<StockSummaryRow>(
+      "stock-summary",
+      { ...params, filters: { startDate: today, endDate: today, ...params.filters } },
+      { stock_filter: params.filters.stockFilter || "all" },
+    );
   },
 };

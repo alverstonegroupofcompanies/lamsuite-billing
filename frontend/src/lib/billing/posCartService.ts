@@ -7,10 +7,10 @@ import {
   type InvoiceTotals,
   type CompanyTaxMode,
 } from "./billingCalculations";
-import { onlineTransactionService } from "../sync/onlineTransactionService";
+import { billingBlockStore } from "../data/billingBlock";
 import { storeRegistryService } from "../auth/storeRegistryService";
 import { storeDeviceService } from "../auth/storeDeviceService";
-import { assertBillingAllowed } from "../sync/readOnlyMode";
+// billingBlockStore replaces readOnlyMode
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
 import { saveProduct, masterWriteKey } from "../data/serverMasters";
 import { connectionStore, OFFLINE_BANNER_TEXT } from "../data/connectionStore";
@@ -969,9 +969,10 @@ export class PosCartService {
       pharmacist?: PharmacistCredential | null;
     }
   ): Promise<{ success: boolean; invoiceId: string; invoiceNumber?: string }> {
-    // SYN-008 / T7.6: a build below the owner's floor may read and print, but
-    // a new document is refused here — before numbering or writing anything.
-    assertBillingAllowed();
+    const block = billingBlockStore.get();
+    if (block) {
+      throw new Error(block.message);
+    }
 
     // ONL-002: with no connection there is no door to save through, and the
     // cart stays exactly as it is until one returns.
@@ -1162,13 +1163,6 @@ export class PosCartService {
     const finalDocNumber = outcome.document.number
       ?? (finalizedInvoice.invoice_number as string | undefined)
       ?? "";
-
-    // The till's cache is written from the server's own account of the bill;
-    // its number, totals and stock effect are the server's, not the preview's.
-    await onlineTransactionService.syncAuthoritativeInvoiceToLocalCache(
-      finalizedInvoice,
-      outcome.document.stockEffect as Array<{ product_id: any; batch_id: any; batch_no: string; remaining_stock: number }> | undefined,
-    );
 
     // The drawer is the server's: posting this bill already moved it (T3.2).
 

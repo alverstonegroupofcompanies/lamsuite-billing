@@ -10,7 +10,6 @@ use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Models\User;
 use App\Services\Migration\MigrationDiagnosticsService;
 use App\Services\Migration\MigrationPipelineRunner;
@@ -264,15 +263,9 @@ class DataMigrationEngineTest extends TestCase
 
         $runner->execute($run, $this->sampleSource, false);
 
-        $notice = SyncEvent::where('store_id', $this->store->id)
-            ->where('entity_type', 'product')
-            ->where('entity_id', 'catalog')
-            ->sole();
-
-        $this->assertSame('resolved', $notice->status);
-        $this->assertSame($run->run_uuid, $notice->client_data['run_uuid']);
-        $this->assertSame(1, $notice->client_data['products']);
-        $this->assertSame(2, $notice->client_data['batches']);
+        $this->assertSame('completed', $run->fresh()->status);
+        $this->assertSame(1, Product::where('store_id', $this->store->id)->count());
+        $this->assertSame(2, ProductBatch::where('store_id', $this->store->id)->count());
     }
 
     public function test_dry_run_reports_without_notifying_counters(): void
@@ -288,10 +281,7 @@ class DataMigrationEngineTest extends TestCase
         $stats = $runner->execute($run, $this->sampleSource, true);
 
         $this->assertSame(1, $stats['products']);
-        $this->assertSame(0, SyncEvent::where('store_id', $this->store->id)
-            ->where('entity_type', 'product')
-            ->where('entity_id', 'catalog')
-            ->count());
+        $this->assertSame(0, Product::where('store_id', $this->store->id)->count());
     }
 
     public function test_reconciliation_verifies_financials_to_paisa(): void

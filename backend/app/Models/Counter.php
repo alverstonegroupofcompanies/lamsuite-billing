@@ -30,7 +30,6 @@ class Counter extends Model
         'permission_profile',
         'permission_profile_version',
         'idle_lock_minutes',
-        'grace_hours',
         'unlock_pin_hash',
         'unlock_failed_attempts',
         'unlock_locked_until',
@@ -44,7 +43,6 @@ class Counter extends Model
         'receipt_customization',
         'visible_menus',
         'last_seen_at',
-        'last_sync_at',
         'last_synced_watermark',
         'revoke_reason',
         'pairing_code',
@@ -75,8 +73,6 @@ class Counter extends Model
     /** CNT-011 / PRF-005: what an owner gets until they set their own values. */
     public const DEFAULT_IDLE_LOCK_MINUTES = 5;
 
-    public const DEFAULT_GRACE_HOURS = 24;
-
     /** Statuses that still hold a live name and device binding for the store. */
     public const LIVE_STATUSES = [
         self::STATUS_UNCLAIMED,
@@ -99,7 +95,6 @@ class Counter extends Model
         'permission_profile' => 'array',
         'permission_profile_version' => 'integer',
         'idle_lock_minutes' => 'integer',
-        'grace_hours' => 'integer',
         'unlock_failed_attempts' => 'integer',
         'unlock_locked_until' => 'datetime',
         'allowed_user_ids' => 'array',
@@ -107,7 +102,6 @@ class Counter extends Model
         'receipt_customization' => 'array',
         'visible_menus' => 'array',
         'last_seen_at' => 'datetime',
-        'last_sync_at' => 'datetime',
         'last_synced_watermark' => 'integer',
         'pairing_expires_at' => 'datetime',
         'retired_at' => 'datetime',
@@ -188,43 +182,9 @@ class Counter extends Model
         return $this->status === 'revoked';
     }
 
-    /** CNT-011: how many hours the owner allows this counter to work dark. */
-    public function graceHours(): int
-    {
-        return (int) ($this->grace_hours ?? self::DEFAULT_GRACE_HOURS);
-    }
-
-    /**
-     * CNT-011: the last moment the store server heard from this counter. A
-     * handshake writes `last_seen_at`; before any handshake there is only the
-     * day the counter was opened, which is still a date the owner agreed to.
-     */
     public function lastContactAt(): ?Carbon
     {
-        return $this->last_seen_at ?: $this->last_sync_at ?: $this->approved_at ?: $this->created_at;
-    }
-
-    /** CNT-011: the absolute moment the offline window closes, on the server's clock. */
-    public function graceDeadline(): ?Carbon
-    {
-        $from = $this->lastContactAt();
-
-        return $from ? $from->copy()->addHours($this->graceHours()) : null;
-    }
-
-    /**
-     * CNT-011: the clock a till arms itself against. It carries a deadline and
-     * the watermark it was measured from — never a token, a PIN or a hash.
-     *
-     * @return array{grace_hours:int, last_seen_at:?string, grace_until:?string}
-     */
-    public function offlinePayload(): array
-    {
-        return [
-            'grace_hours' => $this->graceHours(),
-            'last_seen_at' => $this->last_seen_at?->toIso8601String(),
-            'grace_until' => $this->graceDeadline()?->toIso8601String(),
-        ];
+        return $this->last_seen_at ?: $this->approved_at ?: $this->created_at;
     }
 
     /**

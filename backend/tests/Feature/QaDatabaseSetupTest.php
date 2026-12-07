@@ -19,7 +19,6 @@ use App\Models\PurchaseItem;
 use App\Models\StockAdjustment;
 use App\Models\StockTransaction;
 use App\Models\Store;
-use App\Models\SyncEvent;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -590,30 +589,6 @@ class QaDatabaseSetupTest extends TestCase
             'ip_address' => '127.0.0.1',
             'user_agent' => 'QA Test Setup Script',
             'created_at' => now(),
-        ]);
-
-        // Sync Conflict event for testing Sync Center
-        SyncEvent::on('qa_test')->create([
-            'store_id' => $pharmacyStore->id,
-            'device_id' => 1,
-            'entity_type' => 'product',
-            'entity_id' => (string)$pDolo->id,
-            'action' => 'update',
-            'client_version' => 1,
-            'server_version' => 2,
-            'client_data' => [
-                'name' => 'Dolo 650mg Tablet',
-                'sel_rate' => 29.00,
-                'mrp' => 33.60,
-            ],
-            'server_data' => [
-                'name' => 'Dolo 650mg Tablet',
-                'sel_rate' => 30.00,
-                'mrp' => 33.60,
-            ],
-            'status' => 'conflict',
-            'conflict_reason' => 'Concurrent edit detected: Offline workstation submitted price 29.00 while cloud is 30.00',
-            'created_at' => now()->subMinutes(30),
         ]);
 
         $this->assertEquals(2, Store::on('qa_test')->count());

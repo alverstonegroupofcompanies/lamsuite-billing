@@ -221,7 +221,6 @@ class CounterClaimService
                     'name' => $counter->store->name,
                     'code' => $counter->store->code,
                 ],
-                'offline' => $counter->offlinePayload(),
                 'profile' => [
                     'permissions' => $permissions,
                     'version' => (int) ($counter->permission_profile_version ?? CounterProfile::VERSION),

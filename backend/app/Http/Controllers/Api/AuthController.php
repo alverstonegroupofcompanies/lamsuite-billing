@@ -161,14 +161,8 @@ class AuthController
             'store_code' => $store->code,
             'device_id' => $device ? 'dev_' . $device->id : 'cntr_' . $counter->id,
             'wipe_on_revocation' => (bool)$store->wipe_on_revocation,
-            // CNT-011: every clean handshake is a renewal. The till re-arms its
-            // offline window from this deadline instead of trusting its own calendar.
             'server_time' => now()->toIso8601String(),
         ];
-
-        if ($counter) {
-            $answered['offline'] = $counter->offlinePayload();
-        }
 
         return response()->json($answered);
     }

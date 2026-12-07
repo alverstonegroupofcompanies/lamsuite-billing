@@ -43,30 +43,3 @@ export const approveCounterTool: ToolDefinition = {
     return buildToolResponse(`Counter status updated to ${args.status}`, res);
   },
 };
-
-export const leaseCounterSequenceTool: ToolDefinition = {
-  name: "lamsuite_lease_counter_sequence",
-  description: "Allocate or lease a document series range for a remote counter to eliminate offline collision.",
-  inputSchema: z.object({
-    counter_id: z.string().describe("Counter ID"),
-    doc_type: z.enum(["invoice", "sales_return", "receipt", "stock_transfer"]).describe("Document series type"),
-    prefix: z.string().optional().describe("Invoice prefix e.g. C03-INV"),
-    range_start: z.number().optional().describe("Range start boundary"),
-    range_end: z.number().optional().describe("Range end boundary"),
-    next_number: z.number().optional().describe("Initial next document sequence number"),
-  }),
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: true,
-  },
-  requiredPermission: "store:write",
-  isWriteTool: true,
-  handler: async (args, { client }) => {
-    const res = await client.post(
-      `/admin/counters/${encodeURIComponent(args.counter_id)}/lease-sequence`,
-      args
-    );
-    return buildToolResponse(`Document sequence range leased`, res);
-  },
-};
