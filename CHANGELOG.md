@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.1 — 2026-12-07
+
+### The workstation-session suite now tests the lock cache that survived, not the one that was deleted
+
+`storeDeviceService.test.ts` still booted the local SQLite layer to prove a till shed its cached
+counter-unlock credential when the server took the counter back. That table left with the rest of
+the offline engine — unlock PINs are verified by the server now and no credential is cached on the
+machine — so the file could not even collect, and its two IS9 cases asserted a row that no longer
+exists. They now assert what an online-only till really does keep and drop: the in-memory idle-lock
+minutes, which return to the default after `lockAndResetWorkstation()` and after a remote store
+reset. No production behaviour changed, and this is the first of the stale suites retired rather
+than rewritten. Frontend (7 tests in the suite, plus the 17 architecture gates) passes with `tsc`
+clean.
+
 ## 3.0.0 — 2026-12-07
 
 ### Online-Only Web-App Architecture & Continuous Store Numbering

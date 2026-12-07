@@ -1,13 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { storeDeviceService } from "./storeDeviceService";
-import { sqliteStorage, getMockDatabase } from "../db/sqliteStorage";
 import { resetMockHandlers, invokeCommand } from "../ipc/ipcBridge";
 import { DEFAULT_IDLE_LOCK_MINUTES, counterLockingService } from "./counterLockingService";
 
 describe("Workstation session security (SEC-004)", () => {
   beforeEach(async () => {
     resetMockHandlers();
-    sqliteStorage.registerMockIpcHandlers();
     storeDeviceService.clearProfileCache();
     vi.restoreAllMocks();
   });
@@ -140,8 +138,6 @@ describe("Workstation session security (SEC-004)", () => {
 describe("The counter's lock caches go with the counter (IS9)", () => {
   beforeEach(async () => {
     resetMockHandlers();
-    sqliteStorage.registerMockIpcHandlers();
-    getMockDatabase().reset();
     storeDeviceService.clearProfileCache();
     counterLockingService.unload();
     vi.restoreAllMocks();
@@ -154,26 +150,14 @@ describe("The counter's lock caches go with the counter (IS9)", () => {
       locking: { idle_lock_minutes: 2, unlock: { pin_set: true, failed_attempts: 0, locked_until: null } },
     } as any);
 
-    // Phase 1 caches no credential; a till upgrading from a build that did must
-    // still shed it when it loses the counter.
-    await sqliteStorage.insertRecord("counter_unlock_cache", "12", {
-      counter_id: "12",
-      store_id: "1",
-      algorithm: "bcrypt",
-      hash: "$2y$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      cached_at: Date.now(),
-    });
-    expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(1);
     expect(counterLockingService.idleTimeoutMs()).toBe(2 * 60_000);
   }
 
-  it("purges the idle minutes and cached unlock credential when the server takes the counter back", async () => {
+  it("purges the idle minutes when the server takes the counter back", async () => {
     await seedCounterLockCaches();
 
     await storeDeviceService.lockAndResetWorkstation();
 
-    expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("counter_locking")).toHaveLength(0);
     expect(counterLockingService.idleTimeoutMs()).toBe(DEFAULT_IDLE_LOCK_MINUTES * 60_000);
   });
 
@@ -182,7 +166,6 @@ describe("The counter's lock caches go with the counter (IS9)", () => {
 
     await storeDeviceService.remoteStoreReset("QA wipe");
 
-    expect(await sqliteStorage.findAll("counter_unlock_cache")).toHaveLength(0);
-    expect(await sqliteStorage.findAll("counter_locking")).toHaveLength(0);
+    expect(counterLockingService.idleTimeoutMs()).toBe(DEFAULT_IDLE_LOCK_MINUTES * 60_000);
   });
 });
