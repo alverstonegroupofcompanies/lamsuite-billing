@@ -269,9 +269,10 @@ export const App: React.FC = () => {
         <StoreSetupPage
           onSetupComplete={async (profile) => {
             setIsAddingStore(false);
-            const reg = await storeRegistryService.loadRegistry();
-            setRegisteredStores(reg.stores);
-            const active = storeRegistryService.getActiveStore() || reg.stores[reg.stores.length - 1];
+            const reg = storeRegistryService.getRegistry();
+            const stores = reg.stores.length > 0 ? reg.stores : (await storeRegistryService.loadRegistry()).stores;
+            setRegisteredStores(stores);
+            const active = storeRegistryService.getActiveStore() || stores[stores.length - 1];
             setActiveStore(active);
             setShowGateway(false);
             productsStore.ensureCatalogPopulated(active?.id || profile.store_id).catch(() => {});

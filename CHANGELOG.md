@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.8 — 2026-12-08
+
+### Cache active device token in memory and remove post-claim loadRegistry race
+
+- Added in-memory `activeToken` fallback in `storeDeviceService` (updated on `claimCounter` and `applyActiveIdentity`, cleared on reset/logout) so `getDeviceToken()` never returns null during an active session.
+- Updated `App.tsx` `onSetupComplete` to read `storeRegistryService.getRegistry()` instead of re-running `loadRegistry()` / `healActiveStoreMirror()` concurrently with initial dashboard requests.
+
 ## 3.2.7 — 2026-12-08
 
 ### A Windows till finally keeps its counter credential

@@ -121,15 +121,21 @@ export function extractClaimCode(input: string): string {
 
 export class StoreDeviceService {
   private activeProfile: StoreDeviceProfile | null = null;
+  private activeToken: string | null = null;
   private isAccessRevoked = false;
   private revocationReason = "";
 
   clearProfileCache(): void {
     this.activeProfile = null;
+    this.activeToken = null;
   }
 
   setProfile(profile: StoreDeviceProfile | null): void {
     this.activeProfile = profile;
+  }
+
+  setTokenCache(token: string | null): void {
+    this.activeToken = token && token.trim() ? token.trim() : null;
   }
 
   async isDeviceRegistered(): Promise<boolean> {
@@ -138,7 +144,12 @@ export class StoreDeviceService {
   }
 
   async getDeviceToken(): Promise<string | null> {
-    return await invokeCommand<string | null>("secure_store_get", { key: "device_token" }).catch(() => null);
+    const stored = await invokeCommand<string | null>("secure_store_get", { key: "device_token" }).catch(() => null);
+    if (stored && stored.trim()) {
+      this.activeToken = stored.trim();
+      return this.activeToken;
+    }
+    return this.activeToken;
   }
 
   /**
@@ -383,6 +394,7 @@ export class StoreDeviceService {
     });
 
     this.activeProfile = storeProfile;
+    this.activeToken = String(data.device_token).trim();
     this.isAccessRevoked = false;
     this.revocationReason = "";
 
@@ -492,6 +504,7 @@ export class StoreDeviceService {
 
   async lockAndResetWorkstation(wipeLocalData = false): Promise<void> {
     this.activeProfile = null;
+    this.activeToken = null;
     this.isAccessRevoked = true;
     this.revocationReason = "Device token revoked by server";
     // IS9: a counter that is no longer this machine's takes its cached unlock
@@ -586,6 +599,7 @@ export class StoreDeviceService {
     await counterSessionService.clear();
 
     this.activeProfile = null;
+    this.activeToken = null;
     this.isAccessRevoked = false;
   }
 

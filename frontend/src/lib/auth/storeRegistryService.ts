@@ -391,9 +391,11 @@ export class StoreRegistryService {
     }
 
     if (token) {
+      storeDeviceService.setTokenCache(token);
       await invokeCommand("secure_store_set", { key: "device_token", value: token }).catch(() => {});
     } else {
       // Never leave the previous store's token active for the new store.
+      storeDeviceService.setTokenCache(null);
       await invokeCommand("secure_store_delete", { key: "device_token" }).catch(() => {});
     }
 
