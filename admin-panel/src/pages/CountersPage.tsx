@@ -243,7 +243,13 @@ export const CountersPage: React.FC = () => {
   const [expiryDialog, setExpiryDialog] = useState<AdminCounter | null>(null);
   const [expiryDateInput, setExpiryDateInput] = useState("");
   const [neverExpires, setNeverExpires] = useState(false);
-  const [rotateConfirm, setRotateConfirm] = useState<AdminCounter | null>(null);
+  const [reissueOptionsDialog, setReissueOptionsDialog] = useState<{
+    counter: AdminCounter;
+    mode: "reissue" | "rotate";
+  } | null>(null);
+  const [reissueTtlHours, setReissueTtlHours] = useState<number>(24);
+  const [reissueNeverExpires, setReissueNeverExpires] = useState<boolean>(false);
+  const [reissueOnceUse, setReissueOnceUse] = useState<boolean>(true);
 
   const [approvalDialog, setApprovalDialog] = useState<AdminCounter | null>(null);
   const [approvalForm, setApprovalForm] = useState<{ actions: string[]; minutes: number; reason: string }>({
@@ -366,10 +372,10 @@ export const CountersPage: React.FC = () => {
     }
   };
 
-  const issueCode = async (counter: AdminCounter, path: string) => {
+  const issueCode = async (counter: AdminCounter, path: string, payload?: Record<string, unknown>) => {
     setError(null);
     try {
-      const reply = await api.post<ActivationCodeReply>(path);
+      const reply = await api.post<ActivationCodeReply>(path, payload);
       setCopiedCode(false);
       setIssued({ counter, reply });
       await fetchCounters();
@@ -647,7 +653,12 @@ export const CountersPage: React.FC = () => {
                     <>
                       <button
                         type="button"
-                        onClick={() => issueCode(counter, `/admin/counters/${counter.id}/reissue`)}
+                        onClick={() => {
+                          setReissueTtlHours(24);
+                          setReissueNeverExpires(false);
+                          setReissueOnceUse(true);
+                          setReissueOptionsDialog({ counter, mode: "reissue" });
+                        }}
                         className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white flex items-center gap-1"
                       >
                         <KeyRound className="w-3 h-3" />
@@ -666,7 +677,12 @@ export const CountersPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setRotateConfirm(counter)}
+                        onClick={() => {
+                          setReissueTtlHours(24);
+                          setReissueNeverExpires(false);
+                          setReissueOnceUse(true);
+                          setReissueOptionsDialog({ counter, mode: "rotate" });
+                        }}
                         className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 flex items-center gap-1"
                       >
                         Rotate token
@@ -1168,30 +1184,102 @@ export const CountersPage: React.FC = () => {
         </Dialog>
       )}
 
-      {rotateConfirm && (
-        <Dialog label={`Rotate token for ${rotateConfirm.counter_name}?`} onClose={() => setRotateConfirm(null)}>
-          <p className="text-sm text-slate-700 dark:text-slate-200">
-            Rotating replaces the counter&apos;s token, signs the current workstation out, and issues a new one-time activation code.
-          </p>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setRotateConfirm(null)}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const target = rotateConfirm;
-                setRotateConfirm(null);
-                await issueCode(target, `/admin/counters/${target.id}/token-rotate`);
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white"
-            >
-              Rotate token
-            </button>
+      {reissueOptionsDialog && (
+        <Dialog
+          label={
+            reissueOptionsDialog.mode === "rotate"
+              ? `Rotate token — ${reissueOptionsDialog.counter.counter_name}`
+              : `Re-issue code — ${reissueOptionsDialog.counter.counter_name}`
+          }
+          onClose={() => setReissueOptionsDialog(null)}
+        >
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-600 dark:text-slate-300">
+              {reissueOptionsDialog.mode === "rotate"
+                ? "Rotating replaces the counter's token, signs the current workstation out, and issues a new activation code."
+                : "Re-issuing disconnects the current workstation and creates a new activation code."}
+            </p>
+            <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={reissueOnceUse}
+                onChange={(e) => setReissueOnceUse(e.target.checked)}
+              />
+              Once use (one-time activation code)
+            </label>
+            <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={reissueNeverExpires}
+                onChange={(e) => setReissueNeverExpires(e.target.checked)}
+              />
+              Never expires
+            </label>
+            {!reissueNeverExpires && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Code expiry (hours)
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    { label: "24 hours", hours: 24 },
+                    { label: "7 days", hours: 168 },
+                    { label: "30 days", hours: 720 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.hours}
+                      type="button"
+                      onClick={() => setReissueTtlHours(preset.hours)}
+                      className={`px-2 py-1 rounded border text-[11px] font-semibold ${
+                        reissueTtlHours === preset.hours
+                          ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                          : "border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={87600}
+                  value={reissueTtlHours}
+                  onChange={(e) => setReissueTtlHours(Math.max(1, Number(e.target.value) || 24))}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReissueOptionsDialog(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = reissueOptionsDialog;
+                  setReissueOptionsDialog(null);
+                  const path =
+                    target.mode === "rotate"
+                      ? `/admin/counters/${target.counter.id}/token-rotate`
+                      : `/admin/counters/${target.counter.id}/reissue`;
+                  await issueCode(target.counter, path, {
+                    is_single_use: reissueOnceUse,
+                    never_expires: reissueNeverExpires,
+                    ttl_hours: reissueNeverExpires ? null : reissueTtlHours,
+                  });
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold text-white ${
+                  reissueOptionsDialog.mode === "rotate" ? "bg-amber-600" : "bg-indigo-600"
+                }`}
+              >
+                {reissueOptionsDialog.mode === "rotate" ? "Rotate token" : "Re-issue code"}
+              </button>
+            </div>
           </div>
         </Dialog>
       )}

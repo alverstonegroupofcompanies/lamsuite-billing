@@ -134,5 +134,18 @@ class CounterTokenLifecycleTest extends TestCase
         $this->getJson('/api/counter/context', $headers)
             ->assertStatus(401)
             ->assertJsonPath('code', 'counter_token_revoked');
+
+        // Re-issue with multi-use (is_single_use: false) and never_expires: true
+        $reissued = $this->postJson("/api/admin/counters/{$counter->id}/reissue", [
+            'is_single_use' => false,
+            'never_expires' => true,
+        ], ['X-Store-Id' => (string) $this->store->id])->assertStatus(200);
+
+        $multiCode = $reissued->json('code');
+        $this->assertNull($reissued->json('expires_at'));
+
+        // Can be claimed multiple times on the same counter
+        $this->postJson('/api/counters/claim', ['code' => $multiCode, 'device_uuid' => 'dev-c3'])->assertStatus(200);
+        $this->postJson('/api/counters/claim', ['code' => $multiCode, 'device_uuid' => 'dev-c3'])->assertStatus(200);
     }
 }

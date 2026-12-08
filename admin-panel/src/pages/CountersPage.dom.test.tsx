@@ -447,10 +447,14 @@ describe("Admin panel counters page (CNT-009)", () => {
     await renderPage();
 
     await userEvent.click(within(counterCard("Front Counter")).getByRole("button", { name: /re-issue code/i }));
+    const optionsDialog = await screen.findByRole("dialog", { name: /re-issue code/i });
+    await userEvent.click(within(optionsDialog).getByRole("button", { name: /re-issue code/i }));
     const panel = await screen.findByRole("dialog", { name: /activation code/i });
     expect(within(panel).getByText(RAW_CODE)).toBeInTheDocument();
 
-    expect(calls.some((c) => c.method === "POST" && /\/admin\/counters\/3\/reissue$/.test(c.url))).toBe(true);
+    const reissueCall = calls.find((c) => c.method === "POST" && /\/admin\/counters\/3\/reissue$/.test(c.url));
+    expect(reissueCall).toBeTruthy();
+    expect(reissueCall?.body).toMatchObject({ is_single_use: true, never_expires: false, ttl_hours: 24 });
   });
 
   it("revokes an open code from the codes list", async () => {

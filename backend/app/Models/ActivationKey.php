@@ -83,7 +83,19 @@ class ActivationKey extends Model
      */
     public static function generateForCounter(Counter $counter, array $options = []): array
     {
+        $isSingleUse = array_key_exists('is_single_use', $options) ? (bool) $options['is_single_use'] : true;
+        $neverExpires = (bool) ($options['never_expires'] ?? false);
         $ttlHours = max(1, (int) ($options['ttl_hours'] ?? self::DEFAULT_TTL_HOURS));
+
+        $expiresAt = null;
+        if (!$neverExpires) {
+            if (!empty($options['expires_at'])) {
+                $expiresAt = \Illuminate\Support\Carbon::parse($options['expires_at'])->endOfDay();
+            } else {
+                $expiresAt = now()->addHours($ttlHours);
+            }
+        }
+
         $tag = strtoupper((string) preg_replace('/[^A-Z0-9]/', '', $counter->counter_code));
 
         // 128 bits of randomness, in two typed groups.
@@ -100,11 +112,11 @@ class ActivationKey extends Model
             'label' => $options['label'] ?? null,
             'key_hash' => self::hashKey($rawKey),
             'key_prefix' => substr($rawKey, 0, 14) . '****',
-            'max_devices' => 1,
+            'max_devices' => $isSingleUse ? 1 : null,
             'devices_activated_count' => 0,
-            'is_single_use' => true,
-            'ttl_hours' => $ttlHours,
-            'expires_at' => now()->addHours($ttlHours),
+            'is_single_use' => $isSingleUse,
+            'ttl_hours' => $neverExpires ? null : $ttlHours,
+            'expires_at' => $expiresAt,
             'created_by' => $options['created_by'] ?? null,
         ]);
 
@@ -142,12 +154,14 @@ class ActivationKey extends Model
         return $key;
     }
 
-    /** CNT-007: one code binds one device, once. */
+    /** CNT-007: one code binds one device, once (unless multi-use is explicitly chosen). */
     public function markConsumed(?string $deviceUuid = null): void
     {
-        $this->consumed_at = now();
-        $this->consumed_device_uuid = $deviceUuid;
-        $this->save();
+        if ($this->is_single_use) {
+            $this->consumed_at = now();
+            $this->consumed_device_uuid = $deviceUuid;
+            $this->save();
+        }
 
         $this->increment('devices_activated_count');
     }

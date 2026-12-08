@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.6 — 2026-12-08
+
+### Add expiry and one-time-use options on counter code reissue and token rotation
+
+- `POST /api/admin/counters/{id}/reissue` and `POST /api/admin/counters/{id}/token-rotate` now accept `is_single_use`, `ttl_hours`, `expires_at`, and `never_expires`.
+- `ActivationKey::markConsumed()` preserves multi-use keys when `is_single_use` is `false`.
+- Admin Panel `CountersPage` now presents an options dialog on **Re-issue code** and **Rotate token** to configure once-use and expiry presets/hours.
+
 ## 3.2.5 — 2026-12-08
 
 ### Counter token lifecycle, admin expiry/rotation controls, and dashboard bounce fix

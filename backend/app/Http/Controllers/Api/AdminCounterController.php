@@ -710,12 +710,18 @@ class AdminCounterController
 
         $validated = $request->validate([
             'label' => 'nullable|string|max:100',
-            'ttl_hours' => 'nullable|integer|min:1|max:720',
+            'ttl_hours' => 'nullable|integer|min:1|max:87600',
+            'expires_at' => 'nullable|date',
+            'never_expires' => 'nullable|boolean',
+            'is_single_use' => 'nullable|boolean',
         ]);
 
         $result = $claims->reissue($counter, [
             'label' => $validated['label'] ?? null,
             'ttl_hours' => $validated['ttl_hours'] ?? \App\Models\ActivationKey::DEFAULT_TTL_HOURS,
+            'expires_at' => $validated['expires_at'] ?? null,
+            'never_expires' => (bool) ($validated['never_expires'] ?? false),
+            'is_single_use' => array_key_exists('is_single_use', $validated) ? (bool) $validated['is_single_use'] : true,
             'created_by' => $request->user()?->id,
         ]);
 
@@ -809,9 +815,20 @@ class AdminCounterController
                 'revoked_reason' => 'Token rotated by store owner',
             ]);
 
+        $validated = $request->validate([
+            'label' => 'nullable|string|max:100',
+            'ttl_hours' => 'nullable|integer|min:1|max:87600',
+            'expires_at' => 'nullable|date',
+            'never_expires' => 'nullable|boolean',
+            'is_single_use' => 'nullable|boolean',
+        ]);
+
         $result = $claims->reissue($counter, [
-            'label' => $request->input('label'),
-            'ttl_hours' => $request->integer('ttl_hours') ?: \App\Models\ActivationKey::DEFAULT_TTL_HOURS,
+            'label' => $validated['label'] ?? null,
+            'ttl_hours' => $validated['ttl_hours'] ?? \App\Models\ActivationKey::DEFAULT_TTL_HOURS,
+            'expires_at' => $validated['expires_at'] ?? null,
+            'never_expires' => (bool) ($validated['never_expires'] ?? false),
+            'is_single_use' => array_key_exists('is_single_use', $validated) ? (bool) $validated['is_single_use'] : true,
             'created_by' => $request->user()?->id,
         ]);
 
