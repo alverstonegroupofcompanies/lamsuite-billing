@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.4 — 2026-12-08
+
+### Fix Tauri credential vault path, add session diagnostics, and enforce release API URL
+
+- Routed `credential_vault::vault_path()` to `get_app_dir()` so installed builds write `.lamsuite_secure_vault.dat` to the writable app data directory instead of a hardcoded dev path, and skipped rewriting the file when no non-secret fields changed.
+- Added request trace & 401 logging in `transport.ts`, session-expired notice on `StoreSetupPage` when `handleDeviceAuthFailure()` resets a broken session, and a Connection & Session Diagnostics panel in `SettingsPage`.
+- Added production `VITE_API_BASE_URL` validation to `checkReleaseSecurity.cjs` and regression tests across Rust, frontend, and backend.
+
 ## 3.2.3 — 2026-12-08
 
 ### Reset workstation to counter setup when device token is missing

@@ -513,7 +513,7 @@ fn get_device_ipv4() -> Result<String, String> {
     Ok(get_device_ipv4_addr())
 }
 
-fn get_app_dir() -> PathBuf {
+pub(crate) fn get_app_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {

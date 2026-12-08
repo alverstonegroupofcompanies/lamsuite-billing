@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Building2, KeyRound, AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
+import { consumeSessionExpiredNotice } from "../lib/auth/deviceAuthFailure";
 import { getResolvedApiBaseUrl, setApiBaseUrl } from "../config/env";
 import { APP_VERSION } from "../config/version";
 
@@ -26,7 +27,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
   const [isProgressing, setIsProgressing] = useState(false);
   const [progressStep, setProgressStep] = useState("");
   const [progressPercent, setProgressPercent] = useState(0);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState(() => consumeSessionExpiredNotice());
 
   const handleStartSetup = async (e: React.FormEvent) => {
     e.preventDefault();

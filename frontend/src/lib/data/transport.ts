@@ -118,6 +118,48 @@ function buildUrl(base: string, path: string, query?: ApiRequestOptions["query"]
   return url.toString();
 }
 
+export interface RequestTraceEntry {
+  at: number;
+  method: string;
+  path: string;
+  status: number | "NETWORK_ERROR";
+  hasDeviceToken: boolean;
+  error?: string;
+}
+
+const MAX_REQUEST_TRACE = 20;
+const recentRequests: RequestTraceEntry[] = [];
+let lastAuthError: { at: number; status: number; path: string; message: string } | null = null;
+
+function pushRequestTrace(entry: RequestTraceEntry): void {
+  recentRequests.unshift(entry);
+  if (recentRequests.length > MAX_REQUEST_TRACE) {
+    recentRequests.length = MAX_REQUEST_TRACE;
+  }
+  if (entry.status === 401 || entry.status === 403) {
+    lastAuthError = {
+      at: entry.at,
+      status: entry.status,
+      path: entry.path,
+      message: entry.error || `HTTP ${entry.status}`,
+    };
+    console.warn(`[Auth ${entry.status}] ${entry.method} ${entry.path}: ${lastAuthError.message} (tokenPresent=${entry.hasDeviceToken})`);
+  }
+}
+
+export function getRecentRequests(): RequestTraceEntry[] {
+  return [...recentRequests];
+}
+
+export function getLastAuthError(): { at: number; status: number; path: string; message: string } | null {
+  return lastAuthError;
+}
+
+export function clearRequestDiagnostics(): void {
+  recentRequests.length = 0;
+  lastAuthError = null;
+}
+
 /**
  * The transport honours the version gate the way the server does: the till
  * states its build on every call, so a stale install is told before it types a
@@ -127,6 +169,7 @@ export async function apiRequest<T = unknown>(options: ApiRequestOptions): Promi
   const fetchFn = options.fetchFn ?? fetch;
   const now = options.now ?? (() => Date.now());
   const identity = options.identity ?? (await (identityProvider ?? defaultIdentity)());
+  const hasDeviceToken = Boolean(identity.headers["X-Device-Token"] || identity.headers["Authorization"]);
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -157,6 +200,14 @@ export async function apiRequest<T = unknown>(options: ApiRequestOptions): Promi
     const reason = controller.signal.aborted
       ? `The server did not answer within ${Math.round(timeoutMs / 1000)} seconds.`
       : "The server could not be reached.";
+    pushRequestTrace({
+      at: startedAt,
+      method: options.method,
+      path: options.path,
+      status: "NETWORK_ERROR",
+      hasDeviceToken,
+      error: reason,
+    });
     throw new TransportError(reason);
   } finally {
     clearTimeout(timer);
@@ -175,8 +226,24 @@ export async function apiRequest<T = unknown>(options: ApiRequestOptions): Promi
       (typeof body?.error === "string" && body.error) ||
       `The server refused the request (${response.status}).`;
 
+    pushRequestTrace({
+      at: startedAt,
+      method: options.method,
+      path: options.path,
+      status: response.status,
+      hasDeviceToken,
+      error: message,
+    });
     throw new ServerRefusal(message, code, response.status, body, BILLING_BLOCK_CODES.has(code));
   }
+
+  pushRequestTrace({
+    at: startedAt,
+    method: options.method,
+    path: options.path,
+    status: response.status,
+    hasDeviceToken,
+  });
 
   return { body: body as T, status: response.status, latencyMs };
 }

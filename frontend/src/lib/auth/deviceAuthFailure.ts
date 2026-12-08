@@ -46,6 +46,31 @@ export function deviceAuthErrorFrom(status: number, body: unknown): DeviceAuthEr
   );
 }
 
+const SESSION_EXPIRED_KEY = "lamsuite_session_expired_notice";
+
+export function setSessionExpiredNotice(message = "Counter session expired, sign in again"): void {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, message);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function consumeSessionExpiredNotice(): string {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      const msg = sessionStorage.getItem(SESSION_EXPIRED_KEY) || "";
+      if (msg) sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+      return msg;
+    }
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
 /**
  * Asks the one authority that already tells revocation, a suspended store and
  * a paused counter apart, rather than duplicating that judgement at the call
@@ -56,6 +81,10 @@ export async function handleDeviceAuthFailure(): Promise<{ locked: boolean; reas
   const result = await storeDeviceService
     .validateDeviceSession()
     .catch(() => ({ valid: false, locked: false } as { valid: boolean; locked?: boolean; reason?: string }));
+
+  if (result?.locked) {
+    setSessionExpiredNotice("Counter session expired, sign in again");
+  }
 
   return { locked: Boolean(result?.locked), reason: result?.reason };
 }

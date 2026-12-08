@@ -70,6 +70,7 @@ import {
 import { whatsappService } from "../lib/integrations/whatsappService";
 import { generateQrCodeSvg, generateUpiPaymentString } from "../lib/printing/printingEngine";
 import { LoggedInDevicesTable } from "../components/devices/LoggedInDevicesTable";
+import { ConnectionSessionDiagnostics } from "../components/settings/ConnectionSessionDiagnostics";
 import { printingEngine } from "../lib/printing/printingEngine";
 import {
   printerManagerService,
@@ -3268,7 +3269,8 @@ export const SettingsPage: React.FC = () => {
                 <h2 className="text-sm font-bold text-slate-800">Logged-In Devices</h2>
                 <p className="text-xs text-slate-500">Workstation sessions signed in on this store.</p>
               </div>
-              <div className="pt-2">
+              <div className="pt-2 space-y-4">
+                <ConnectionSessionDiagnostics />
                 <LoggedInDevicesTable />
               </div>
             </div>

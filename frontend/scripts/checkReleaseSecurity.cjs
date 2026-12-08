@@ -45,6 +45,19 @@ function scanDir(dir) {
 console.log('--- Running LamSuite Release Security Gate Check ---');
 scanDir(ROOT_SRC);
 
+// Verify production API URL is explicit, HTTPS, and not localhost/127.0.0.1
+const envProdPath = path.join(__dirname, '..', '.env.production');
+let prodApiUrl = (process.env.VITE_API_BASE_URL || '').trim();
+if (!prodApiUrl && fs.existsSync(envProdPath)) {
+  const envContent = fs.readFileSync(envProdPath, 'utf8');
+  const match = envContent.match(/^VITE_API_BASE_URL=(.+)$/m);
+  if (match) prodApiUrl = match[1].trim();
+}
+if (!prodApiUrl || !/^https:\/\//i.test(prodApiUrl) || /localhost|127\.0\.0\.1/i.test(prodApiUrl)) {
+  console.error(`[SECURITY FAILURE] Invalid production VITE_API_BASE_URL ("${prodApiUrl || 'missing'}"). Must be an explicit https:// non-localhost URL.`);
+  hasErrors = true;
+}
+
 if (hasErrors) {
   console.error('\n[ERROR] Production release build security check FAILED.');
   console.error('All activation must go strictly through server verification with no demo fallbacks.');

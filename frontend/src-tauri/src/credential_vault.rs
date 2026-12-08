@@ -137,14 +137,7 @@ impl SecretStore for OsSecretStore {
 }
 
 fn vault_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    let app_dir = PathBuf::from(home)
-        .join(".gemini")
-        .join("antigravity")
-        .join("scratch")
-        .join("lamsuite-billing");
-    let _ = fs::create_dir_all(&app_dir);
-    app_dir.join(".lamsuite_secure_vault.dat")
+    crate::get_app_dir().join(".lamsuite_secure_vault.dat")
 }
 
 fn read_file(path: &Path) -> HashMap<String, String> {
@@ -298,16 +291,24 @@ impl<'a> Vault<'a> {
             self.store.set(name, text)?;
         }
 
+        let mut file_dirty = false;
         match kept {
             Some(clean) => {
-                map.insert(key.to_string(), clean);
+                if map.get(key) != Some(&clean) {
+                    map.insert(key.to_string(), clean);
+                    file_dirty = true;
+                }
             }
             None => {
-                map.remove(key);
+                if map.remove(key).is_some() {
+                    file_dirty = true;
+                }
             }
         }
 
-        write_file(&self.path, &map)?;
+        if file_dirty {
+            write_file(&self.path, &map)?;
+        }
 
         Ok(json!({
             "success": true,
@@ -562,6 +563,24 @@ mod tests {
         assert_eq!(vault.get("store:9:device_token").unwrap(), None);
         assert_eq!(dir.raw(), "");
         assert_eq!(store.get("store:9:profile#device_token").unwrap(), None);
+    }
+
+    #[test]
+    fn token_persists_across_vault_restarts_and_vault_path_matches_app_dir() {
+        assert_eq!(vault_path(), crate::get_app_dir().join(".lamsuite_secure_vault.dat"));
+
+        let dir = TempVault::new("restart");
+        let store = MemStore::default();
+        {
+            let first = Vault::at(&dir.path, &store);
+            first.set("device_token", "lsd_persist_123").unwrap();
+            first.set("store:4:device_token", "lsd_persist_123").unwrap();
+        }
+        assert!(!dir.path.exists());
+
+        let restarted = Vault::at(&dir.path, &store);
+        assert_eq!(restarted.get("device_token").unwrap().as_deref(), Some("lsd_persist_123"));
+        assert_eq!(restarted.get("store:4:device_token").unwrap().as_deref(), Some("lsd_persist_123"));
     }
 
     #[test]
