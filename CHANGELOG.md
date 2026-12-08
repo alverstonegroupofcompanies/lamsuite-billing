@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.3 — 2026-12-08
+
+### Reset workstation to counter setup when device token is missing
+
+- `storeDeviceService.validateDeviceSession()` now calls `lockAndResetWorkstation(false)` when no `device_token` is present in the vault, instead of leaving a broken store active on the dashboard.
+- `DashboardPage` now invokes `handleDeviceAuthFailure()` when `getDashboardMetrics()` fails with a device authentication `ServerRefusal`.
+
 ## 3.2.2 — 2026-12-07
 
 ### Clear counter lock on logout and verify credential persistence on claim

@@ -405,6 +405,7 @@ export class StoreDeviceService {
     }
 
     if (!token) {
+      await this.lockAndResetWorkstation(false);
       return { valid: false, locked: true, reason: "No device token in secure vault" };
     }
 

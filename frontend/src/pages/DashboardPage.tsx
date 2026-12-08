@@ -24,6 +24,8 @@ import {
   PauseCircle,
 } from "lucide-react";
 import { dashboardMetricsService, type DashboardMetricsResult } from "../lib/dashboard/dashboardMetricsService";
+import { ServerRefusal } from "../lib/data/transport";
+import { handleDeviceAuthFailure, isDeviceAuthFailure } from "../lib/auth/deviceAuthFailure";
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -45,6 +47,9 @@ export const DashboardPage: React.FC = () => {
       setMetrics(data);
     } catch (err) {
       console.error("Failed to load dashboard metrics:", err);
+      if (err instanceof ServerRefusal && isDeviceAuthFailure(err.status, err.body)) {
+        await handleDeviceAuthFailure().catch(() => {});
+      }
       setErrorMessage(err instanceof Error ? err.message : "Failed to load database metrics");
     } finally {
       setIsLoading(false);
