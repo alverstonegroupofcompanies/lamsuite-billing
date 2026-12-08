@@ -87,4 +87,26 @@ describe("Device auth transport & 401 handling", () => {
     expect(failure.locked).toBe(true);
     expect(consumeSessionExpiredNotice()).toBe("Counter session expired, sign in again");
   });
+
+  it("keeps the counter signed in when a background request returns 401 unauthenticated", async () => {
+    await invokeCommand("secure_store_set", { key: "device_token", value: "lsd_live_token" });
+    await invokeCommand("secure_store_set", {
+      key: "store_device_profile",
+      value: JSON.stringify({
+        device_id: "cntr_1",
+        device_uuid: "dev_uuid_1",
+        store_id: "1",
+        is_active: true,
+      }),
+    });
+
+    const result = await handleDeviceAuthFailure({
+      background: true,
+      status: 401,
+      body: { code: "unauthenticated", message: "Transient unauthenticated" },
+    });
+
+    expect(result.locked).toBe(false);
+    expect(await invokeCommand("secure_store_get", { key: "device_token" })).toBe("lsd_live_token");
+  });
 });

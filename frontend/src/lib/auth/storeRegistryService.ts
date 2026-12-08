@@ -326,11 +326,11 @@ export class StoreRegistryService {
       value: JSON.stringify(profile),
     }).catch(() => {});
 
+    // Apply the active identity BEFORE saveRegistry() notifies App.tsx, so
+    // DashboardPage and background polls never mount before device_token is mirrored.
     this.registry.active_store_id = profile.store_id;
-    await this.saveRegistry();
-
-    // The claim becomes the credential the till works.
     await this.applyActiveIdentity(profile.store_id, record);
+    await this.saveRegistry();
 
     const persistedToken =
       (await invokeCommand<string | null>("secure_store_get", { key: "device_token" }).catch(() => null)) ||

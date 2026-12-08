@@ -14,6 +14,8 @@ function maskToken(token: string | null): string {
 export const ConnectionSessionDiagnostics: React.FC = () => {
   const [maskedToken, setMaskedToken] = useState<string>("Checking...");
   const [registeredAt, setRegisteredAt] = useState<string>("—");
+  const [tokenExpiryText, setTokenExpiryText] = useState<string>("Never expires");
+  const [expiringSoon, setExpiringSoon] = useState<boolean>(false);
   const [counterLabel, setCounterLabel] = useState<string>("—");
   const [requests, setRequests] = useState<RequestTraceEntry[]>([]);
   const [lastError, setLastError] = useState(getLastAuthError());
@@ -25,6 +27,14 @@ export const ConnectionSessionDiagnostics: React.FC = () => {
     ]);
     setMaskedToken(maskToken(token));
     setRegisteredAt(profile?.registered_at ? new Date(profile.registered_at).toLocaleString() : "—");
+    if (profile?.token_expires_at) {
+      const days = typeof profile.token_remaining_days === "number" ? ` (${profile.token_remaining_days} days left)` : "";
+      setTokenExpiryText(`${new Date(profile.token_expires_at).toLocaleDateString()}${days}`);
+      setExpiringSoon(Boolean(profile.token_expiring_soon));
+    } else {
+      setTokenExpiryText("Never expires");
+      setExpiringSoon(false);
+    }
     setCounterLabel(profile ? `${profile.counter_name} (${profile.counter_code}) · Store ${profile.store_id}` : "Unregistered");
     setRequests(getRecentRequests());
     setLastError(getLastAuthError());
@@ -72,10 +82,21 @@ export const ConnectionSessionDiagnostics: React.FC = () => {
           <div className="font-mono text-slate-800">{maskedToken}</div>
         </div>
         <div className="rounded bg-slate-50 p-2.5">
-          <div className="text-[10px] uppercase text-slate-400 font-semibold">Counter / Claimed At</div>
-          <div className="text-slate-800">{counterLabel} · {registeredAt}</div>
+          <div className="text-[10px] uppercase text-slate-400 font-semibold">Counter / Token Expiry</div>
+          <div className="text-slate-800">{counterLabel} · {tokenExpiryText}</div>
+          <div className="text-[10px] text-slate-500">Claimed: {registeredAt}</div>
         </div>
       </div>
+
+      {expiringSoon && (
+        <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-semibold">Counter Token Expiring Soon</div>
+            <div>This counter&apos;s session expires within 7 days ({tokenExpiryText}). Ask the store owner to extend it in the Admin Panel.</div>
+          </div>
+        </div>
+      )}
 
       {lastError && (
         <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">

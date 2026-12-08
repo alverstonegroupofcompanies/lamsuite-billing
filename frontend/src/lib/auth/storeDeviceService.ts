@@ -43,6 +43,9 @@ export interface StoreDeviceProfile {
   disabled_reason?: string;
   admin_staff_present?: boolean;
   device_token?: string;
+  token_expires_at?: string | null;
+  token_remaining_days?: number | null;
+  token_expiring_soon?: boolean;
 }
 
 /**
@@ -362,6 +365,9 @@ export class StoreDeviceService {
       license_expires_at: data.license_expires_at || "2027-12-31",
       registered_at: Date.now(),
       is_active: true,
+      token_expires_at: data.token_expires_at ?? null,
+      token_remaining_days: typeof data.token_remaining_days === "number" ? data.token_remaining_days : null,
+      token_expiring_soon: Boolean(data.token_expiring_soon),
     };
 
     onProgress?.("Sealing the workstation token in the OS credential store...", 55);
@@ -434,8 +440,12 @@ export class StoreDeviceService {
           return { valid: true, locked: false };
         }
 
+        const code = String(body?.code ?? "");
         const genuinelyRevoked =
+          code === "counter_token_revoked" ||
+          code === "counter_token_expired" ||
           body?.status === "revoked" ||
+          body?.status === "expired" ||
           body?.status === "unrecognized" ||
           (body?.action === "lock_and_reset" && body?.status !== "store_inactive");
 
@@ -459,6 +469,16 @@ export class StoreDeviceService {
           return { valid: false, locked: true, reason: body.message || "Workstation revoked by server." };
         }
         return { valid: false, locked: false, reason: body.message };
+      }
+
+      if (body.token_expires_at !== undefined) {
+        profile.token_expires_at = body.token_expires_at;
+        profile.token_remaining_days = typeof body.token_remaining_days === "number" ? body.token_remaining_days : null;
+        profile.token_expiring_soon = Boolean(body.token_expiring_soon);
+        this.activeProfile = profile;
+        const json = JSON.stringify(profile);
+        await invokeCommand("secure_store_set", { key: "store_device_profile", value: json }).catch(() => {});
+        await invokeCommand("secure_store_set", { key: `store:${profile.store_id}:profile`, value: json }).catch(() => {});
       }
 
       return { valid: true };

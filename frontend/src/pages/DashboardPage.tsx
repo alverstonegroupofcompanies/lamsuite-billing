@@ -48,7 +48,7 @@ export const DashboardPage: React.FC = () => {
     } catch (err) {
       console.error("Failed to load dashboard metrics:", err);
       if (err instanceof ServerRefusal && isDeviceAuthFailure(err.status, err.body)) {
-        await handleDeviceAuthFailure().catch(() => {});
+        await handleDeviceAuthFailure({ status: err.status, body: err.body }).catch(() => {});
       }
       setErrorMessage(err instanceof Error ? err.message : "Failed to load database metrics");
     } finally {

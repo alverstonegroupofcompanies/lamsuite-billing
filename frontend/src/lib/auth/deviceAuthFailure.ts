@@ -12,9 +12,40 @@
 export interface DeviceAuthFailureBody {
   success?: boolean;
   error?: string;
+  code?: string;
   message?: string;
   status?: string;
   action?: string;
+}
+
+export type CounterAuthFailureCode =
+  | "counter_token_expired"
+  | "counter_token_revoked"
+  | "unauthenticated";
+
+export function classifyAuthFailureCode(status: number, body: unknown): CounterAuthFailureCode | null {
+  if (status !== 401 && status !== 403) return null;
+  const answer = (body ?? {}) as DeviceAuthFailureBody;
+  if (answer.code === "counter_token_expired" || answer.status === "expired") {
+    return "counter_token_expired";
+  }
+  if (answer.code === "counter_token_revoked" || answer.status === "revoked") {
+    return "counter_token_revoked";
+  }
+  if (answer.code === "unauthenticated" || status === 401 || answer.error === "DEVICE_AUTH_FAILED") {
+    return "unauthenticated";
+  }
+  return null;
+}
+
+export function authFailureMessageForCode(code: CounterAuthFailureCode): string {
+  if (code === "counter_token_expired") {
+    return "Counter session expired, sign in again";
+  }
+  if (code === "counter_token_revoked") {
+    return "Counter access was revoked or rotated by the store owner. Sign in again.";
+  }
+  return "Authentication check failed. Retrying in the background.";
 }
 
 export class DeviceAuthError extends Error {
@@ -76,15 +107,32 @@ export function consumeSessionExpiredNotice(): string {
  * a paused counter apart, rather than duplicating that judgement at the call
  * site. Returns whether the workstation was reset to the claim screen.
  */
-export async function handleDeviceAuthFailure(): Promise<{ locked: boolean; reason?: string }> {
+export async function handleDeviceAuthFailure(options?: {
+  background?: boolean;
+  status?: number;
+  body?: unknown;
+}): Promise<{ locked: boolean; reason?: string; code?: CounterAuthFailureCode | null }> {
+  const code = options?.status ? classifyAuthFailureCode(options.status, options.body) : null;
+
+  // A background/optional call returning generic "unauthenticated" must NEVER log the counter out.
+  if (options?.background && code === "unauthenticated") {
+    return {
+      locked: false,
+      code,
+      reason: authFailureMessageForCode("unauthenticated"),
+    };
+  }
+
   const { storeDeviceService } = await import("./storeDeviceService");
   const result = await storeDeviceService
     .validateDeviceSession()
     .catch(() => ({ valid: false, locked: false } as { valid: boolean; locked?: boolean; reason?: string }));
 
   if (result?.locked) {
-    setSessionExpiredNotice("Counter session expired, sign in again");
+    const noticeCode: CounterAuthFailureCode =
+      code === "counter_token_revoked" ? "counter_token_revoked" : "counter_token_expired";
+    setSessionExpiredNotice(authFailureMessageForCode(noticeCode));
   }
 
-  return { locked: Boolean(result?.locked), reason: result?.reason };
+  return { locked: Boolean(result?.locked), reason: result?.reason, code };
 }

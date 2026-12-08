@@ -205,7 +205,9 @@ export class CounterSessionService {
       const res = await fetch(`${API_BASE_URL}/api/counter/context`, { method: "GET", headers });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        if (isDeviceAuthFailure(res.status, body)) await handleDeviceAuthFailure();
+        if (isDeviceAuthFailure(res.status, body)) {
+          await handleDeviceAuthFailure({ background: true, status: res.status, body });
+        }
         return null;
       }
       return await this.applyContext((await res.json()) as CounterContextPayload);
@@ -227,7 +229,9 @@ export class CounterSessionService {
       const res = await fetch(`${API_BASE_URL}/api/counter/profile-version`, { method: "GET", headers });
       if (!res.ok) {
         const failure = await res.json().catch(() => null);
-        if (isDeviceAuthFailure(res.status, failure)) await handleDeviceAuthFailure();
+        if (isDeviceAuthFailure(res.status, failure)) {
+          await handleDeviceAuthFailure({ background: true, status: res.status, body: failure });
+        }
         return null;
       }
       const body = await res.json();

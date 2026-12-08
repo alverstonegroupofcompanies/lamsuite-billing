@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.5 — 2026-12-08
+
+### Counter token lifecycle, admin expiry/rotation controls, and dashboard bounce fix
+
+- Added `counter_tokens` table (`expires_at`, `last_used_at`, `revoked_at`) and `stores.default_counter_token_expiry_days`, with `CounterTokenValidator` returning distinct `counter_token_expired`, `counter_token_revoked`, and `unauthenticated` codes.
+- Added admin endpoints (`PUT /api/admin/counters/{id}/token-expiry`, `POST /api/admin/counters/{id}/token-rotate`, `PUT /api/admin/settings/counter-token-expiry`) with audit logging and Admin Panel `CountersPage` UI with 7-day expiry warnings.
+- Fixed `storeRegistryService.registerStore` race (`applyActiveIdentity` before `saveRegistry`), updated `deviceAuthFailure` and background polls so transient `401 unauthenticated` never logs out, and displayed token expiry + 7-day warning in `ConnectionSessionDiagnostics`.
+
 ## 3.2.4 — 2026-12-08
 
 ### Fix Tauri credential vault path, add session diagnostics, and enforce release API URL

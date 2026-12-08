@@ -50,6 +50,9 @@ export interface AdminCounter {
   latency_ms?: number | null;
   last_error_code?: string | null;
   last_error_at?: string | null;
+  token_expires_at?: string | null;
+  token_remaining_days?: number | null;
+  token_expiring_soon?: boolean;
 }
 
 interface ActivationCodeReply {
@@ -236,6 +239,11 @@ export const CountersPage: React.FC = () => {
   const [pinDialog, setPinDialog] = useState<AdminCounter | null>(null);
   const [pinValue, setPinValue] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+
+  const [expiryDialog, setExpiryDialog] = useState<AdminCounter | null>(null);
+  const [expiryDateInput, setExpiryDateInput] = useState("");
+  const [neverExpires, setNeverExpires] = useState(false);
+  const [rotateConfirm, setRotateConfirm] = useState<AdminCounter | null>(null);
 
   const [approvalDialog, setApprovalDialog] = useState<AdminCounter | null>(null);
   const [approvalForm, setApprovalForm] = useState<{ actions: string[]; minutes: number; reason: string }>({
@@ -605,6 +613,22 @@ export const CountersPage: React.FC = () => {
                   <KeyRound className="w-3.5 h-3.5 text-slate-400" />
                   <span>{counter.unlock_pin_set ? "Unlock PIN set" : "No unlock PIN"}</span>
                 </div>
+                {counter.status !== "unclaimed" && (
+                  <div className="flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                    <span>
+                      Token expiry:{" "}
+                      {counter.token_expires_at
+                        ? `${counter.token_expires_at.slice(0, 10)} (${counter.token_remaining_days ?? 0}d left)`
+                        : "Never expires"}
+                    </span>
+                    {counter.token_expiring_soon && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        Expiring soon
+                      </span>
+                    )}
+                  </div>
+                )}
               </dl>
 
               {canEdit && !isAllStores && (
@@ -620,14 +644,34 @@ export const CountersPage: React.FC = () => {
                     </button>
                   )}
                   {counter.status !== "unclaimed" && counter.status !== "revoked" && (
-                    <button
-                      type="button"
-                      onClick={() => issueCode(counter, `/admin/counters/${counter.id}/reissue`)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white flex items-center gap-1"
-                    >
-                      <KeyRound className="w-3 h-3" />
-                      Re-issue code
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => issueCode(counter, `/admin/counters/${counter.id}/reissue`)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white flex items-center gap-1"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        Re-issue code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpiryDialog(counter);
+                          setNeverExpires(!counter.token_expires_at);
+                          setExpiryDateInput(counter.token_expires_at ? counter.token_expires_at.slice(0, 10) : "");
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                      >
+                        Token expiry
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRotateConfirm(counter)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 flex items-center gap-1"
+                      >
+                        Rotate token
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -1065,6 +1109,90 @@ export const CountersPage: React.FC = () => {
           {codes.rows.length === 0 && (
             <p className="text-xs text-slate-500 dark:text-slate-400">No code has been issued for this counter yet.</p>
           )}
+        </Dialog>
+      )}
+
+      {expiryDialog && (
+        <Dialog label={`Token expiry — ${expiryDialog.counter_name}`} onClose={() => setExpiryDialog(null)}>
+          <div className="space-y-3 text-xs">
+            <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={neverExpires}
+                onChange={(e) => setNeverExpires(e.target.checked)}
+              />
+              Never expires
+            </label>
+            {!neverExpires && (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Expiry date</label>
+                <input
+                  type="date"
+                  value={expiryDateInput}
+                  onChange={(e) => setExpiryDateInput(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+            <p className="text-[11px] text-slate-500">
+              Takes effect immediately. Extending does not require re-activating the counter.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setExpiryDialog(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await api.put(`/admin/counters/${expiryDialog.id}/token-expiry`, {
+                      never_expires: neverExpires,
+                      expires_at: neverExpires ? null : expiryDateInput || null,
+                    });
+                    setExpiryDialog(null);
+                    await fetchCounters();
+                  } catch (err: any) {
+                    setError(err?.message || "Failed to update token expiry.");
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white"
+              >
+                Confirm expiry change
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {rotateConfirm && (
+        <Dialog label={`Rotate token for ${rotateConfirm.counter_name}?`} onClose={() => setRotateConfirm(null)}>
+          <p className="text-sm text-slate-700 dark:text-slate-200">
+            Rotating replaces the counter&apos;s token, signs the current workstation out, and issues a new one-time activation code.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRotateConfirm(null)}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const target = rotateConfirm;
+                setRotateConfirm(null);
+                await issueCode(target, `/admin/counters/${target.id}/token-rotate`);
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white"
+            >
+              Rotate token
+            </button>
+          </div>
         </Dialog>
       )}
 

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Counter;
 use App\Models\Device;
 use App\Models\Store;
+use App\Services\Auth\CounterTokenValidator;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,29 +18,17 @@ class AuthenticateDevice
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $token = trim((string) ($request->header('X-Device-Token') ?: $request->input('device_token', '')));
+        $rawToken = $request->header('X-Device-Token') ?: $request->input('device_token', '');
+        $validation = app(CounterTokenValidator::class)->validate(is_string($rawToken) ? $rawToken : '');
 
-        if ($token === '') {
-            return $this->deny('Device authentication token is required.', 401);
+        if (!$validation['ok']) {
+            return $this->deny($validation['message'], $validation['status'], $validation['code']);
         }
 
-        $hash = hash('sha256', $token);
-
-        $device = Device::with('store')->where('device_token_hash', $hash)->first()
-            ?? Device::with('store')->where('device_token', $token)->first();
-
-        $counter = null;
-        if (!$device) {
-            $counter = Counter::with('store')->where('device_token_hash', $hash)->first()
-                ?? Counter::with('store')->where('device_token', $token)->first();
-        }
-
-        if (!$device && !$counter) {
-            return $this->deny('Device token is unrecognized or expired.', 401);
-        }
-
+        $device = $validation['device'];
+        $counter = $validation['counter'];
         $status = $device?->status ?? $counter?->status;
-        $store = $device?->store ?? $counter?->store;
+        $store = $validation['store'];
 
         // CNT-011: the counter is the tenant principal, so an administrator who
         // locks or retires it stops its workstation — even when the device row
@@ -53,7 +42,8 @@ class AuthenticateDevice
         // The workstation's own credential is dead once it is revoked or locked:
         // that is an authentication failure, not a billing decision.
         if ($device && in_array($status, ['revoked', 'locked'], true)) {
-            return $this->deny('This workstation has been revoked or locked by the store administrator.', 403);
+            $code = $status === 'revoked' ? CounterTokenValidator::CODE_REVOKED : 'counter_locked';
+            return $this->deny('This workstation has been revoked or locked by the store administrator.', 403, $code);
         }
 
         if ($status === 'pending_approval') {
@@ -110,11 +100,12 @@ class AuthenticateDevice
         return is_string($requested) && preg_match('/^store_/i', trim($requested)) === 1;
     }
 
-    private function deny(string $message, int $status): Response
+    private function deny(string $message, int $status, string $code = CounterTokenValidator::CODE_UNAUTHENTICATED): Response
     {
         return response()->json([
             'success' => false,
             'error' => 'DEVICE_AUTH_FAILED',
+            'code' => $code,
             'message' => $message,
         ], $status);
     }

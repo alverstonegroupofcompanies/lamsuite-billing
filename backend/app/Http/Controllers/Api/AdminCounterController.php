@@ -729,6 +729,135 @@ class AdminCounterController
         return response()->json(['success' => true] + $result);
     }
 
+    /**
+     * Extend, shorten, or clear ("never expires") the active token expiry for a counter.
+     * Takes effect immediately without re-activation.
+     */
+    public function updateTokenExpiry(Request $request, string $id): JsonResponse
+    {
+        $counter = $this->findCounter($request, $id);
+
+        $validated = $request->validate([
+            'expires_at' => 'nullable|date',
+            'days' => 'nullable|integer|min:1|max:3650',
+            'never_expires' => 'nullable|boolean',
+        ]);
+
+        $newExpiresAt = null;
+        if (!($validated['never_expires'] ?? false)) {
+            if (!empty($validated['expires_at'])) {
+                $newExpiresAt = \Illuminate\Support\Carbon::parse($validated['expires_at'])->endOfDay();
+            } elseif (!empty($validated['days'])) {
+                $newExpiresAt = now()->addDays((int) $validated['days'])->endOfDay();
+            }
+        }
+
+        $activeTokens = \App\Models\CounterToken::where('counter_id', $counter->id)
+            ->whereNull('revoked_at')
+            ->get();
+
+        if ($activeTokens->isEmpty() && $counter->device_token_hash) {
+            $activeTokens = collect([\App\Models\CounterToken::create([
+                'store_id' => $counter->store_id,
+                'counter_id' => $counter->id,
+                'device_id' => $counter->current_device_id,
+                'token_hash' => $counter->device_token_hash,
+                'expires_at' => null,
+                'created_by' => $request->user()?->id,
+            ])]);
+        }
+
+        $oldValues = $activeTokens->map(fn ($t) => $t->expires_at?->toIso8601String())->values()->all();
+
+        foreach ($activeTokens as $token) {
+            $token->update(['expires_at' => $newExpiresAt]);
+        }
+
+        AuditLog::log(
+            'counter_token_expiry_changed',
+            'Counter',
+            (string) $counter->id,
+            ['expires_at' => $oldValues[0] ?? null],
+            ['expires_at' => $newExpiresAt?->toIso8601String(), 'updated_by' => $request->user()?->id],
+            $counter->store_id
+        );
+
+        $latest = $activeTokens->sortByDesc('id')->first();
+
+        return response()->json([
+            'success' => true,
+            'counter_id' => $counter->id,
+            'token_expires_at' => $latest?->expires_at?->toIso8601String(),
+            'token_remaining_days' => $latest?->remainingDays(),
+            'token_expiring_soon' => $latest ? $latest->isExpiringSoon() : false,
+        ]);
+    }
+
+    /**
+     * Rotate a counter's token: revokes active tokens so the device is signed out
+     * and issues a fresh activation code.
+     */
+    public function rotateToken(Request $request, string $id, \App\Services\CounterClaimService $claims): JsonResponse
+    {
+        $counter = $this->findCounter($request, $id);
+        $previousDeviceUuid = $counter->device_uuid;
+
+        \App\Models\CounterToken::where('counter_id', $counter->id)
+            ->whereNull('revoked_at')
+            ->update([
+                'revoked_at' => now(),
+                'revoked_reason' => 'Token rotated by store owner',
+            ]);
+
+        $result = $claims->reissue($counter, [
+            'label' => $request->input('label'),
+            'ttl_hours' => $request->integer('ttl_hours') ?: \App\Models\ActivationKey::DEFAULT_TTL_HOURS,
+            'created_by' => $request->user()?->id,
+        ]);
+
+        AuditLog::log(
+            'counter_token_rotated',
+            'Counter',
+            (string) $counter->id,
+            ['device_uuid' => $previousDeviceUuid],
+            ['revoked_device_uuid' => $result['revoked_device_uuid'], 'key_prefix' => $result['key_prefix']],
+            $counter->store_id
+        );
+
+        return response()->json(['success' => true] + $result);
+    }
+
+    /**
+     * Owner-configurable default expiry (in days, null = never expires) for newly claimed counters.
+     */
+    public function updateDefaultTokenExpiry(Request $request): JsonResponse
+    {
+        $storeId = \App\Support\RequestTenant::requireStoreId($request);
+        $store = \App\Models\Store::findOrFail($storeId);
+
+        $validated = $request->validate([
+            'default_counter_token_expiry_days' => 'nullable|integer|min:1|max:3650',
+        ]);
+
+        $old = $store->default_counter_token_expiry_days;
+        $new = $validated['default_counter_token_expiry_days'] ?? null;
+        $store->forceFill(['default_counter_token_expiry_days' => $new])->save();
+
+        AuditLog::log(
+            'default_counter_token_expiry_changed',
+            'Store',
+            (string) $store->id,
+            ['default_counter_token_expiry_days' => $old],
+            ['default_counter_token_expiry_days' => $new],
+            (int) $store->id
+        );
+
+        return response()->json([
+            'success' => true,
+            'default_counter_token_expiry_days' => $store->default_counter_token_expiry_days,
+        ]);
+    }
+
     /** CNT-009: the store numbers its own counters C01, C02, … when the owner gives no code. */
     private function nextCounterCode(int $storeId): string
     {

@@ -251,7 +251,7 @@ export class DeviceSessionService {
         // connection. The authority that tells a suspended store from a retired
         // counter decides; a 5xx never reaches here.
         if (isDeviceAuthFailure(res.status, body)) {
-          await handleDeviceAuthFailure();
+          await handleDeviceAuthFailure({ background: true, status: res.status, body });
         }
         return false;
       }

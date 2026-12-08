@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ActivationKey;
 use App\Models\AuditLog;
 use App\Models\Counter;
+use App\Models\CounterToken;
 use App\Models\Device;
 use App\Models\DeviceActivationAttempt;
 use App\Models\Notification;
@@ -131,8 +132,11 @@ class CounterClaimService
 
         $rawToken = 'lsd_' . Str::random(40);
         $tokenHash = hash('sha256', $rawToken);
+        $defaultDays = $counter->store->default_counter_token_expiry_days;
+        $expiresAt = $defaultDays ? now()->addDays((int) $defaultDays) : null;
+        $issuedToken = null;
 
-        DB::transaction(function () use ($key, $counter, $deviceUuid, $deviceName, $appVersion, $ip, $tokenHash) {
+        DB::transaction(function () use ($key, $counter, $deviceUuid, $deviceName, $appVersion, $ip, $tokenHash, $expiresAt, &$issuedToken) {
             // A device identity is per store, so one machine can hold a counter in
             // each store without either claim overwriting the other (CNT-008).
             $device = Device::firstOrNew([
@@ -171,6 +175,16 @@ class CounterClaimService
                 'revoke_reason' => null,
             ]);
 
+            $issuedToken = CounterToken::create([
+                'store_id' => $counter->store_id,
+                'counter_id' => $counter->id,
+                'device_id' => $device->id,
+                'token_hash' => $tokenHash,
+                'expires_at' => $expiresAt,
+                'last_used_at' => now(),
+                'created_by' => $key->created_by,
+            ]);
+
             $key->markConsumed($deviceUuid);
 
             // CNT-005: the claim that actually opened the counter is the security event.
@@ -205,6 +219,9 @@ class CounterClaimService
                 'success' => true,
                 'device_token' => $rawToken,
                 'token_stored_as' => 'hash_only',
+                'token_expires_at' => $issuedToken?->expires_at?->toIso8601String(),
+                'token_remaining_days' => $issuedToken?->remainingDays(),
+                'token_expiring_soon' => $issuedToken ? $issuedToken->isExpiringSoon() : false,
                 'numbering' => app(\App\Services\DocumentNumbering\SeriesView::class)->forStore((int) $counter->store_id),
                 'counter' => [
                     'id' => $counter->id,
@@ -253,6 +270,13 @@ class CounterClaimService
                     'device_token' => null,
                 ]);
             }
+
+            CounterToken::where('counter_id', $counter->id)
+                ->whereNull('revoked_at')
+                ->update([
+                    'revoked_at' => now(),
+                    'revoked_reason' => 'Replaced by a re-issued activation code',
+                ]);
 
             ActivationKey::where('counter_id', $counter->id)
                 ->whereNull('consumed_at')

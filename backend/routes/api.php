@@ -532,6 +532,9 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/counters/{id}/activation-codes', [AdminCounterController::class, 'activationCodes'])->middleware('rbac:devices,view');
     Route::post('/counters/{id}/activation-codes/{code}/revoke', [AdminCounterController::class, 'revokeCode'])->middleware('rbac:devices,edit');
     Route::post('/counters/{id}/reissue', [AdminCounterController::class, 'reissue'])->middleware('rbac:devices,edit');
+    Route::put('/counters/{id}/token-expiry', [AdminCounterController::class, 'updateTokenExpiry'])->middleware('rbac:devices,edit');
+    Route::post('/counters/{id}/token-rotate', [AdminCounterController::class, 'rotateToken'])->middleware('rbac:devices,edit');
+    Route::put('/settings/counter-token-expiry', [AdminCounterController::class, 'updateDefaultTokenExpiry'])->middleware('rbac:settings,edit');
     Route::get('/device-sessions', [DeviceSessionController::class, 'index'])->middleware('rbac:devices,view');
     Route::post('/device-sessions/{id}/rename', [DeviceSessionController::class, 'rename'])->middleware('rbac:devices,edit');
     Route::post('/device-sessions/{id}/lock', [DeviceSessionController::class, 'lock'])->middleware('rbac:devices,edit');

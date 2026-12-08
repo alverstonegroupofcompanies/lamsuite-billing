@@ -10,6 +10,7 @@ use App\Models\DeviceActivationAttempt;
 use App\Models\DeviceSession;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Auth\CounterTokenValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -34,49 +35,30 @@ class AuthController
         $token = $request->header('X-Device-Token') ?: $request->input('device_token');
         $deviceUuid = $request->header('X-Device-UUID') ?: $request->input('device_uuid');
 
-        if (empty($token)) {
+        $validation = app(CounterTokenValidator::class)->validate(is_string($token) ? $token : '');
+        if (!$validation['ok']) {
+            $statusMap = [
+                CounterTokenValidator::CODE_REVOKED => 'revoked',
+                CounterTokenValidator::CODE_EXPIRED => 'expired',
+                CounterTokenValidator::CODE_UNAUTHENTICATED => 'unrecognized',
+            ];
+            $action = in_array($validation['code'], [CounterTokenValidator::CODE_REVOKED, CounterTokenValidator::CODE_EXPIRED], true)
+                ? 'lock_and_reset'
+                : 'unauthenticated';
             return response()->json([
                 'valid' => false,
-                'status' => 'unrecognized',
-                'action' => 'lock_and_reset',
-                'message' => 'Missing device token.',
+                'code' => $validation['code'],
+                'status' => $statusMap[$validation['code']] ?? 'unrecognized',
+                'action' => $action,
+                'message' => $validation['message'],
             ], 401);
         }
 
-        $tokenHash = hash('sha256', trim($token));
-
-        // Lookup in devices table
-        $device = Device::where('device_token_hash', $tokenHash)
-            ->orWhere('device_token', $token)
-            ->first();
-
-        // CNT-011: the counter is read on every handshake, not only when no
-        // device matched. A claim writes its token to both rows, so a device
-        // row that still says "active" must never speak for a revoked counter.
-        $counter = Counter::where('device_token_hash', $tokenHash)
-            ->orWhere('device_token', $token)
-            ->first()
-            ?? ($device?->counter_id ? Counter::find($device->counter_id) : null);
-
-        if (!$device && $counter) {
-            // CNT-008: the machine may be registered in other stores; this
-            // counter only ever speaks for its own store's device row.
-            $device = Device::where('store_id', $counter->store_id)
-                ->where('device_uuid', $counter->device_uuid)
-                ->first();
-        }
-
-        if (!$device && !$counter) {
-            return response()->json([
-                'valid' => false,
-                'status' => 'unrecognized',
-                'action' => 'lock_and_reset',
-                'message' => 'Device token is unrecognized or expired.',
-            ], 401);
-        }
-
+        $tokenRow = $validation['token'];
+        $device = $validation['device'];
+        $counter = $validation['counter'];
         $status = $device ? $device->status : $counter->status;
-        $store = $device ? $device->store : $counter->store;
+        $store = $validation['store'];
 
         if (!$store || !$store->is_active) {
             return response()->json([
@@ -156,6 +138,9 @@ class AuthController
         $answered = [
             'valid' => true,
             'status' => 'active',
+            'token_expires_at' => $tokenRow?->expires_at?->toIso8601String(),
+            'token_remaining_days' => $tokenRow?->remainingDays(),
+            'token_expiring_soon' => $tokenRow ? $tokenRow->isExpiringSoon() : false,
             'store_id' => (string)$store->id,
             'store_name' => $store->name,
             'store_code' => $store->code,

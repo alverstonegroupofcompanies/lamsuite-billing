@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\AuditLog;
 use App\Models\Counter;
 use App\Models\CounterProfileException;
+use App\Models\CounterToken;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Services\Counter\CounterPresenceService;
@@ -59,7 +60,16 @@ class CounterController
             ->groupBy('counter_id')
             ->pluck('total', 'counter_id');
 
-        $data = $counters->map(function (Counter $counter) use ($lastBills, $lastSoldBills, $sessions, $operatorNames, $presence, $openExceptions) {
+        $activeTokens = CounterToken::whereIn('counter_id', $counterIds)
+            ->whereNull('revoked_at')
+            ->orderByDesc('id')
+            ->get()
+            ->unique('counter_id')
+            ->keyBy('counter_id');
+
+        $store = Store::find($storeId);
+
+        $data = $counters->map(function (Counter $counter) use ($lastBills, $lastSoldBills, $sessions, $operatorNames, $presence, $openExceptions, $activeTokens) {
             $id = (int) $counter->id;
             $session = $sessions->get('counter:' . $id)
                 ?? ($counter->device_uuid ? $sessions->get('device:' . $counter->device_uuid) : null);
@@ -100,7 +110,12 @@ class CounterController
 
             $lastBillAt = $lastBill?->created_at;
 
+            $tokenRow = $activeTokens->get($id);
             return array_merge($counter->toArray(), [
+                'token_expires_at' => $tokenRow?->expires_at?->toIso8601String(),
+                'token_remaining_days' => $tokenRow?->remainingDays(),
+                'token_expiring_soon' => $tokenRow ? $tokenRow->isExpiringSoon() : false,
+                'token_last_used_at' => $tokenRow?->last_used_at?->toIso8601String(),
                 'is_online' => (bool) $isOnline,
                 // PRF-006: the panel needs to know a PIN exists without ever seeing it.
                 'unlock_pin_set' => $counter->unlock_pin_hash !== null,
@@ -127,6 +142,7 @@ class CounterController
         return response()->json([
             'success' => true,
             'counters' => $data,
+            'default_counter_token_expiry_days' => $store?->default_counter_token_expiry_days,
         ]);
     }
 
