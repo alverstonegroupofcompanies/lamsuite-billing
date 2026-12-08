@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.2.7 — 2026-12-08
+
+### A Windows till finally keeps its counter credential
+
+- `src-tauri/Cargo.toml` builds `keyring` with `windows-native` (Credential Manager) for Windows and
+  `async-secret-service` + `crypto-rust` (Secret Service) for other non-macOS targets, instead of
+  declaring no feature. keyring has no default backend: the released Windows binaries compiled its
+  in-memory mock, whose credentials live only inside the entry they were written to, and
+  `credential_vault.rs` builds a fresh entry per call. Every counter token was therefore accepted and
+  immediately lost, so the till sent device requests with no `X-Device-Token` — the store answers that
+  with *Device authentication token is required* — and the workstation bounced back to activation
+  reading *Counter session expired, sign in again*. macOS is untouched; it already writes through
+  `/usr/bin/security`.
+- `storeRegistryService.registerStore` now writes the token and reads it back **before** the registry is
+  saved, so a vault that cannot return the credential is refused on the activation screen rather than
+  opening a dashboard that cannot bill.
+- `scripts/checkReleaseSecurity.cjs` fails a release in which either non-macOS `keyring` line declares no
+  backend, so a mock-credential build cannot ship again.
+- Tests: `deviceAuthTransport.test.ts` adds the accept-writes-lose-reads vault case (the claim must fail
+  without the store opening), and `deviceCredentialMirror.dom.test.ts` is retargeted onto
+  `getDeviceAuthHeaders()` now that the local engine and `syncRuntime` are gone, restoring its six
+  credential-mirror guards.
+- A till that already bounced needs a re-issued code from Admin Panel → Counters: its token was never
+  stored on that machine, so there is nothing there to recover.
+
 ## 3.2.6 — 2026-12-08
 
 ### Add expiry and one-time-use options on counter code reissue and token rotation
