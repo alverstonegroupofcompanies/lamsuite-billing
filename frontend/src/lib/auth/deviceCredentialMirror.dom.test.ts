@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { storeRegistryService } from "./storeRegistryService";
 import { storeDeviceService, type StoreDeviceProfile } from "./storeDeviceService";
-import { sqliteStorage, getMockDatabase } from "../db/sqliteStorage";
 import { resetMockHandlers, invokeCommand } from "../ipc/ipcBridge";
-import { buildSyncHeaders } from "../sync/syncRuntime";
 
 /**
  * CNT-008: the flat `device_token`/`store_device_profile` pair is only a mirror
@@ -35,8 +33,6 @@ function profileFor(storeId: string, counterCode = "C02"): StoreDeviceProfile {
 describe("The counter credential mirror (CNT-008)", () => {
   beforeEach(() => {
     resetMockHandlers();
-    sqliteStorage.registerMockIpcHandlers();
-    getMockDatabase().reset();
     window.localStorage.clear();
     storeDeviceService.clearProfileCache();
     const reg = storeRegistryService.getRegistry();
@@ -94,7 +90,7 @@ describe("The counter credential mirror (CNT-008)", () => {
     expect(await invokeCommand("secure_store_get", { key: "device_token" })).toBeNull();
   });
 
-  it("takes sync headers from the open store's key when the mirror is missing", async () => {
+  it("takes device auth headers from the open store's key when the mirror is missing", async () => {
     await invokeCommand("secure_store_set", { key: "store:7:device_token", value: "tok_c02" });
     await invokeCommand("secure_store_set", {
       key: "store:7:profile",
@@ -102,21 +98,21 @@ describe("The counter credential mirror (CNT-008)", () => {
     });
     window.localStorage.setItem("lamsuite_active_store_id", "7");
 
-    const headers = await buildSyncHeaders("7");
+    const headers = await storeDeviceService.getDeviceAuthHeaders();
 
     expect(headers["X-Device-Token"]).toBe("tok_c02");
     expect(headers["X-Device-UUID"]).toBe("uuid_7");
     expect(headers["X-Store-Id"]).toBe("7");
   });
 
-  it("takes sync headers from the storeId hint even when localStorage has no active store id", async () => {
+  it("takes device auth headers from the storeId hint even when localStorage has no active store id", async () => {
     await invokeCommand("secure_store_set", { key: "store:7:device_token", value: "tok_c02" });
     await invokeCommand("secure_store_set", {
       key: "store:7:profile",
       value: JSON.stringify(profileFor("7")),
     });
 
-    const headers = await buildSyncHeaders("7");
+    const headers = await storeDeviceService.getDeviceAuthHeaders("7");
 
     expect(headers["X-Device-Token"]).toBe("tok_c02");
     expect(headers["X-Device-UUID"]).toBe("uuid_7");

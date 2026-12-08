@@ -28,8 +28,13 @@ local-ip-address = "0.6"
 # CNT-006: the counter token lives in the OS credential store. macOS goes through
 # the system `security` tool; Windows (Credential Manager) and Linux (Secret
 # Service) through keyring.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-keyring = "3.6.3"
+# keyring has no default backend: without a platform feature it silently uses an
+# in-memory mock that accepts every write and reads nothing back.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+keyring = { version = "3.6.3", features = ["async-secret-service", "crypto-rust"] }
 
 [features]
 default = ["custom-protocol"]

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { apiRequest, clearRequestDiagnostics, getLastAuthError, getRecentRequests, ServerRefusal } from "../data/transport";
-import { invokeCommand, resetMockHandlers } from "../ipc/ipcBridge";
+import { invokeCommand, registerMockHandler, resetMockHandlers } from "../ipc/ipcBridge";
+import { storeRegistryService } from "./storeRegistryService";
 import { storeDeviceService } from "./storeDeviceService";
 import { consumeSessionExpiredNotice, handleDeviceAuthFailure } from "./deviceAuthFailure";
 
@@ -10,6 +11,24 @@ describe("Device auth transport & 401 handling", () => {
     storeDeviceService.clearProfileCache();
     clearRequestDiagnostics();
     vi.restoreAllMocks();
+  });
+
+  it("refuses a claim before opening the store when the vault loses the token", async () => {
+    // The Windows keyring mock: every write succeeds, every read finds nothing.
+    registerMockHandler("secure_store_set", () => ({ success: true }));
+    registerMockHandler("secure_store_get", () => null);
+    const opened = vi.fn();
+    const unsubscribe = storeRegistryService.onRegistryChange(opened);
+
+    await expect(
+      storeRegistryService.registerStore(
+        { store_id: "41", store_name: "Lost Vault", counter_id: "cntr_1", counter_name: "C1" } as any,
+        { deviceToken: "lsd_lost", refreshToken: "" }
+      )
+    ).rejects.toThrow("Could not save the counter credential");
+
+    unsubscribe();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it("attaches X-Device-Token centrally on apiRequest", async () => {

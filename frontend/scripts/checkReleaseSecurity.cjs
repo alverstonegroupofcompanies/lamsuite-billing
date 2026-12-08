@@ -58,6 +58,22 @@ if (!prodApiUrl || !/^https:\/\//i.test(prodApiUrl) || /localhost|127\.0\.0\.1/i
   hasErrors = true;
 }
 
+// keyring without a platform feature compiles to an in-memory mock, so a counter
+// token is accepted and then lost, and the till bounces back to activation.
+const cargoToml = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'Cargo.toml'), 'utf8');
+if (!/^keyring\s*=\s*\{[^}\n]*"windows-native"/m.test(cargoToml)) {
+  console.error('[SECURITY FAILURE] src-tauri/Cargo.toml must enable the keyring "windows-native" feature.');
+  hasErrors = true;
+}
+const linuxKeyringLine = cargoToml
+  .split('\n')
+  .filter((line) => /^\s*keyring\s*=/.test(line))
+  .find((line) => !/windows-native/.test(line));
+if (linuxKeyringLine && !/(async|sync)-secret-service|linux-native/.test(linuxKeyringLine)) {
+  console.error('[SECURITY FAILURE] src-tauri/Cargo.toml keyring needs a Secret Service feature for non-Windows, non-macOS builds.');
+  hasErrors = true;
+}
+
 if (hasErrors) {
   console.error('\n[ERROR] Production release build security check FAILED.');
   console.error('All activation must go strictly through server verification with no demo fallbacks.');

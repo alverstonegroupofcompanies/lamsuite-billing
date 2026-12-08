@@ -276,6 +276,16 @@ export class StoreRegistryService {
       }
     }
 
+    // CNT-008: the credential is written and read back before the registry
+    // changes. saveRegistry() opens the dashboard, so a vault that accepts the
+    // token but cannot return it must be refused here, on the claim screen.
+    const tokenKey = `store:${profile.store_id}:device_token`;
+    await invokeCommand("secure_store_set", { key: tokenKey, value: tokens.deviceToken });
+    const persistedToken = await invokeCommand<string | null>("secure_store_get", { key: tokenKey }).catch(() => null);
+    if (persistedToken !== tokens.deviceToken) {
+      throw new Error("Could not save the counter credential to the workstation vault. Check OS keychain access and try again.");
+    }
+
     const colorPreset = options?.color_badge
       ? STORE_PRESET_COLORS.find((c) => c.badge === options.color_badge) || STORE_PRESET_COLORS[0]
       : STORE_PRESET_COLORS[this.registry.stores.length % STORE_PRESET_COLORS.length];
@@ -314,10 +324,6 @@ export class StoreRegistryService {
 
     // Save per-store tokens and profile securely
     await invokeCommand("secure_store_set", {
-      key: `store:${profile.store_id}:device_token`,
-      value: tokens.deviceToken,
-    });
-    await invokeCommand("secure_store_set", {
       key: `store:${profile.store_id}:refresh_token`,
       value: tokens.refreshToken,
     }).catch(() => {});
@@ -331,15 +337,6 @@ export class StoreRegistryService {
     this.registry.active_store_id = profile.store_id;
     await this.applyActiveIdentity(profile.store_id, record);
     await this.saveRegistry();
-
-    const persistedToken =
-      (await invokeCommand<string | null>("secure_store_get", { key: "device_token" }).catch(() => null)) ||
-      (await invokeCommand<string | null>("secure_store_get", {
-        key: `store:${profile.store_id}:device_token`,
-      }).catch(() => null));
-    if (!persistedToken) {
-      throw new Error("Could not save the counter credential to the workstation vault. Check OS keychain access and try again.");
-    }
 
     return record;
   }
