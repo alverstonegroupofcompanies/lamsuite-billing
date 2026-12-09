@@ -78,6 +78,12 @@ export const createItemTool: ToolDefinition = {
     gst_percent: z.number().min(0).max(28).default(12).describe("GST tax percentage (0, 5, 12, 18, 28)"),
     hsn_sac_code: z.string().default("30049099").describe("HSN/SAC Code (pharma default 30049099)"),
     units_per_pack: z.number().int().positive().default(1).describe("Tablets/units per pack (e.g. 10 or 15)"),
+    unit_name: z.string().optional().describe("Pack unit name (e.g. STRIP, BOX)"),
+    sub_unit_name: z.string().optional().describe("Loose unit name (e.g. TABLET, ML)"),
+    secondary_barcodes: z
+      .array(z.union([z.string(), z.object({ code: z.string(), unit_name: z.string().optional() })]))
+      .optional()
+      .describe("Additional barcodes, optionally linked to a unit"),
     generic_name: z.string().optional().describe("Pharmacological generic name"),
     rack_location: z.string().optional().describe("Rack location in pharmacy"),
     shelf_location: z.string().optional().describe("Shelf location"),
@@ -118,6 +124,9 @@ export const createItemTool: ToolDefinition = {
       gst_percent: args.gst_percent,
       hsn_sac_code: args.hsn_sac_code,
       units_per_pack: args.units_per_pack,
+      ...(args.unit_name ? { unit_name: args.unit_name } : {}),
+      ...(args.sub_unit_name ? { sub_unit_name: args.sub_unit_name } : {}),
+      ...(args.secondary_barcodes ? { secondary_barcodes: args.secondary_barcodes } : {}),
       generic_name: args.generic_name,
       rack_location: args.rack_location,
       shelf_location: args.shelf_location,

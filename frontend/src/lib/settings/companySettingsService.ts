@@ -410,6 +410,10 @@ export interface CompanySettings {
   freight_is_taxable?: boolean;
   /** Batch & expiry capture. Defaults to true for pharmacy stores, false otherwise. */
   batch_required?: boolean;
+  enable_batch_barcodes?: boolean;
+  near_expiry_warning_days?: number;
+  allow_expired_purchase?: boolean;
+  default_mrp_includes_tax?: boolean;
   /** GAP-01 / SPR-006: does a bill have to name the person who sold it. */
   salesperson_on_bill?: "off" | "optional" | "required";
   purchase_columns?: ColumnSetting[];
@@ -878,6 +882,10 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   enable_ptss: false,
   freight_is_taxable: false,
   batch_required: true,
+  enable_batch_barcodes: false,
+  near_expiry_warning_days: 90,
+  allow_expired_purchase: false,
+  default_mrp_includes_tax: true,
   salesperson_on_bill: "required",
   purchase_columns: [...DEFAULT_PURCHASE_COLUMNS],
   purchase_header_fields: [...DEFAULT_PURCHASE_HEADER_FIELDS],

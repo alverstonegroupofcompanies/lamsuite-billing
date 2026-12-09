@@ -11,6 +11,9 @@ class PurchaseItem extends Model
 {
     protected $table = 'purchase_items';
 
+    /** Transient per-line batch metadata carried from controller into PurchasePostingService. */
+    public array $batchMeta = [];
+
     protected $fillable = [
         'purchase_id',
         'product_id',
@@ -24,6 +27,8 @@ class PurchaseItem extends Model
         'free_qty',
         'free_loose_qty',
         'units_per_pack',
+        'unit_name',
+        'sub_unit_name',
         'qty',
         'received_qty',
         'purchase_rate',

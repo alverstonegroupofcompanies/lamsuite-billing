@@ -8,6 +8,7 @@ import { UnitAutocompleteInput } from "./UnitAutocompleteInput";
 interface ConversionModalProps {
   isOpen: boolean;
   line: PosCartLine | null;
+  defaultPersistMaster?: boolean;
   onClose: () => void;
   onSave: (
     lineId: string,
@@ -15,7 +16,7 @@ interface ConversionModalProps {
     packName: string,
     looseName: string,
     persistMaster: boolean
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 interface PresetItem {
@@ -70,6 +71,7 @@ const CATEGORY_PRESETS: { id: string; name: string; icon: any; presets: PresetIt
 export const ConversionModal: React.FC<ConversionModalProps> = ({
   isOpen,
   line,
+  defaultPersistMaster = true,
   onClose,
   onSave,
 }) => {
@@ -79,7 +81,9 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
   const [unitsPerPack, setUnitsPerPack] = useState<number>(line?.product.units_per_pack || 1);
   const [packName, setPackName] = useState<string>(line?.product.unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pack" : "pc"));
   const [looseName, setLooseName] = useState<string>(line?.product.sub_unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pc" : "unit"));
-  const [persistMaster, setPersistMaster] = useState<boolean>(true);
+  const [persistMaster, setPersistMaster] = useState<boolean>(defaultPersistMaster);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [masterUnits, setMasterUnits] = useState<UnitMaster[]>([]);
 
   useEffect(() => {
@@ -94,7 +98,8 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
       setUnitsPerPack(upp);
       setPackName(line.product.unit_name || (upp > 1 ? "pack" : "pc"));
       setLooseName(line.product.sub_unit_name || (upp > 1 ? "pc" : "unit"));
-      setPersistMaster(true);
+      setPersistMaster(defaultPersistMaster);
+      setSaveError(null);
 
       // Auto-select tab based on naming
       if (line.product.unit_name === "strip" || line.product.sub_unit_name === "tab") {
@@ -150,14 +155,22 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
       console.warn("Could not ensure unit exists in master:", err);
     }
 
-    onSave(
-      line.id,
-      upp,
-      finalPack,
-      finalLoose,
-      persistMaster
-    );
-    onClose();
+    setSaveError(null);
+    setIsSaving(true);
+    try {
+      await onSave(
+        line.id,
+        upp,
+        finalPack,
+        finalLoose,
+        persistMaster
+      );
+      onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save unit conversion.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const effectivePrice = line.unit_price;
@@ -336,12 +349,19 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
               </p>
             </div>
           </label>
+
+          {saveError && (
+            <div className="rounded-btn border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {saveError}
+            </div>
+          )}
         </div>
 
         {/* Modal Footer */}
         <div className="px-5 py-3 border-t border-border-main bg-canvas flex items-center justify-end gap-2">
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             className="px-3.5 py-1.5 rounded-btn border border-border-main text-xs font-semibold text-text-muted hover:text-text-main hover:bg-surface transition-colors cursor-pointer"
           >

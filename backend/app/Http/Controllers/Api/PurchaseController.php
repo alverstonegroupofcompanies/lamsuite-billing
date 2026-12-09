@@ -141,6 +141,16 @@ class PurchaseController
             'lines.*.free_qty' => 'nullable|numeric|min:0',
             'lines.*.free_loose_qty' => 'nullable|numeric|min:0',
             'lines.*.units_per_pack' => 'nullable|integer|min:1',
+            'lines.*.unit_name' => 'nullable|string|max:50',
+            'lines.*.sub_unit_name' => 'nullable|string|max:50',
+            'lines.*.scheme_rule' => 'nullable|string|max:50',
+            'lines.*.mrp_includes_tax' => 'nullable|boolean',
+            'lines.*.manufacturer_id' => 'nullable|string|max:64',
+            'lines.*.manufacturer_name' => 'nullable|string|max:150',
+            'lines.*.rack_location' => 'nullable|string|max:50',
+            'lines.*.shelf_location' => 'nullable|string|max:50',
+            'lines.*.batch_barcode' => 'nullable|string|max:100',
+            'lines.*.batch_status' => 'nullable|in:active,blocked,quarantined,expired',
             'lines.*.qty' => 'nullable|numeric|min:0',
             'lines.*.purchase_rate' => 'required|numeric|min:0',
             'lines.*.ptr' => 'nullable|numeric|min:0',
@@ -291,6 +301,7 @@ class PurchaseController
                 ->attach($allocation, 'purchases', (int) $purchase->id);
 
             $itemIdsByLine = [];
+            $createdItems = [];
             foreach ($calcResult['lines'] as $idx => $cLine) {
                 $rawLine = $validated['lines'][$idx];
                 $item = PurchaseItem::create([
@@ -308,6 +319,8 @@ class PurchaseController
                     'free_qty' => $cLine['free_qty'],
                     'free_loose_qty' => $rawLine['free_loose_qty'] ?? 0,
                     'units_per_pack' => $cLine['units_per_pack'],
+                    'unit_name' => $rawLine['unit_name'] ?? null,
+                    'sub_unit_name' => $rawLine['sub_unit_name'] ?? null,
                     // qty is billed PACKS everywhere else in the book; storing units here made the
                     // server stock five times the shelf for a five-a-pack line (PUR-05).
                     'qty' => $cLine['qty'],
@@ -330,7 +343,18 @@ class PurchaseController
                     'total_amount' => $cLine['total_amount'],
                 ]);
 
+                $item->batchMeta = [
+                    'scheme_rule' => $rawLine['scheme_rule'] ?? null,
+                    'mrp_includes_tax' => $rawLine['mrp_includes_tax'] ?? null,
+                    'manufacturer_id' => $rawLine['manufacturer_id'] ?? null,
+                    'manufacturer_name' => $rawLine['manufacturer_name'] ?? null,
+                    'rack_location' => $rawLine['rack_location'] ?? null,
+                    'shelf_location' => $rawLine['shelf_location'] ?? null,
+                    'batch_barcode' => $rawLine['batch_barcode'] ?? null,
+                    'batch_status' => $rawLine['batch_status'] ?? 'active',
+                ];
                 $itemIdsByLine[(string) ($cLine['line_id'] ?? $idx)] = $item->id;
+                $createdItems[] = $item;
             }
 
             // A bill entered on the server is the same debt as one pushed by a till: the shelf,
@@ -339,7 +363,7 @@ class PurchaseController
             $posting->postInward(
                 $purchase,
                 [],
-                PurchaseItem::where('purchase_id', $purchase->id)->get(),
+                $createdItems,
                 0.0,
                 null,
                 $counter,
@@ -649,7 +673,7 @@ class PurchaseController
         unset($pur['id'], $pur['items'], $pur['charges'], $pur['allocations']);
         $pur = array_merge($pur, $request->all());
         unset($pur['id'], $pur['purchase_number'], $pur['document_number']);
-        $pur['external_id'] = $existing->external_id ?: $id;
+        $pur['external_id'] = $existing->external_id ?: null;
         $pur['module_key'] = $existing->module_key ?: 'purchase';
         if (!isset($pur['items']) && isset($pur['lines'])) {
             $pur['items'] = $pur['lines'];
@@ -688,7 +712,7 @@ class PurchaseController
 
         $pur = $existing->toArray();
         unset($pur['items'], $pur['charges'], $pur['allocations'], $pur['id']);
-        $pur['external_id'] = $existing->external_id ?: $id;
+        $pur['external_id'] = $existing->external_id ?: null;
         $pur['status'] = 'cancelled';
         $pur['cancel_reason'] = $validated['reason'] ?? 'Cancelled at the till';
 

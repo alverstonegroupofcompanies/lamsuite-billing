@@ -11,6 +11,7 @@ interface ProductQuickAddModalProps {
   onClose: () => void;
   onProductCreated: (product: ProductItem) => void;
   initialName?: string;
+  initialBarcode?: string;
 }
 
 export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
@@ -18,6 +19,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
   onClose,
   onProductCreated,
   initialName = "",
+  initialBarcode = "",
 }) => {
   useModalEscape(isOpen, onClose);
 
@@ -52,7 +54,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
     setName(initialName);
     setGenericName("");
-    setBarcode("");
+    setBarcode(initialBarcode);
     setHsnSacCode(defaultHsn);
     setMrp("");
     setPurchaseRate("");

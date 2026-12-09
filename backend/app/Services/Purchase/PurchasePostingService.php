@@ -180,6 +180,8 @@ class PurchasePostingService
                 }
             }
 
+            $meta = is_array($line->batchMeta ?? null) ? $line->batchMeta : [];
+
             if (!$batch && $qty > 0) {
                 $batch = ProductBatch::create([
                     'store_id' => $purchase->store_id,
@@ -194,14 +196,55 @@ class PurchasePostingService
                     'purchase_rate' => $line->purchase_rate ?? 0,
                     'selling_rate' => $line->selling_rate ?? 0,
                     'units_per_pack' => max(1, (int) ($line->units_per_pack ?: ($product?->units_per_pack ?: 1))),
+                    'scheme_rule' => $meta['scheme_rule'] ?? null,
+                    'mrp_includes_tax' => $meta['mrp_includes_tax'] ?? true,
+                    'manufacturer_id' => $meta['manufacturer_id'] ?? $product?->manufacturer_id,
+                    'manufacturer_name' => $meta['manufacturer_name'] ?? null,
+                    'status' => $meta['batch_status'] ?? 'active',
+                    'rack_location' => $meta['rack_location'] ?? $product?->rack_location,
+                    'shelf_location' => $meta['shelf_location'] ?? $product?->shelf_location,
+                    'barcode' => $meta['batch_barcode'] ?? null,
+                    'purchase_id' => $purchase->id,
+                    'supplier_id' => $purchase->supplier_id,
+                    'supplier_name' => $purchase->supplier_name,
+                    'supplier_invoice_no' => $purchase->supplier_invoice_no ?? $purchase->invoice_number,
+                    'purchase_entry_no' => $purchase->document_number ?? $purchase->invoice_number,
+                    'purchase_date' => $purchase->invoice_date,
                 ]);
-            } elseif ($batch && !$returning && $qty > 0 && !empty($line->units_per_pack)) {
-                $lineUpp = max(1, (int) $line->units_per_pack);
-                if ((int) ($batch->units_per_pack ?? 0) !== $lineUpp) {
-                    $batch->update([
-                        'units_per_pack' => $lineUpp,
-                        'version' => ((int) $batch->version) + 1,
-                    ]);
+            } elseif ($batch && !$returning) {
+                $updates = [];
+                if (!empty($line->units_per_pack)) {
+                    $lineUpp = max(1, (int) $line->units_per_pack);
+                    if ((int) ($batch->units_per_pack ?? 0) !== $lineUpp) {
+                        $updates['units_per_pack'] = $lineUpp;
+                    }
+                }
+                if (array_key_exists('scheme_rule', $meta) && $meta['scheme_rule'] !== null) {
+                    $updates['scheme_rule'] = $meta['scheme_rule'];
+                }
+                if (array_key_exists('mrp_includes_tax', $meta) && $meta['mrp_includes_tax'] !== null) {
+                    $updates['mrp_includes_tax'] = (bool) $meta['mrp_includes_tax'];
+                }
+                if (!empty($meta['batch_barcode'])) {
+                    $updates['barcode'] = $meta['batch_barcode'];
+                }
+                if (!empty($meta['rack_location'])) {
+                    $updates['rack_location'] = $meta['rack_location'];
+                }
+                if (!empty($meta['shelf_location'])) {
+                    $updates['shelf_location'] = $meta['shelf_location'];
+                }
+                if (!$batch->purchase_id) {
+                    $updates['purchase_id'] = $purchase->id;
+                    $updates['supplier_id'] = $purchase->supplier_id;
+                    $updates['supplier_name'] = $purchase->supplier_name;
+                    $updates['supplier_invoice_no'] = $purchase->supplier_invoice_no ?? $purchase->invoice_number;
+                    $updates['purchase_entry_no'] = $purchase->document_number ?? $purchase->invoice_number;
+                    $updates['purchase_date'] = $purchase->invoice_date;
+                }
+                if ($updates !== []) {
+                    $updates['version'] = ((int) $batch->version) + 1;
+                    $batch->update($updates);
                 }
             }
 

@@ -4,9 +4,11 @@ import { Search, ChevronDown, X, Check, Package } from "lucide-react";
 import {
   productsStore,
   formatExpiryDisplay,
+  isBatchNearExpiry,
   type ProductBatch,
   type ProductItem,
 } from "../lib/masters/productsStore";
+import { companySettingsService } from "../lib/settings/companySettingsService";
 
 export interface BatchComboboxOption {
   batch: ProductBatch;
@@ -172,8 +174,10 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
       const prod = productMap[b.product_id];
       const prodName = prod?.name || "Unknown Product";
       const batchNo = b.batch_no || "";
-      const secBarcodes = prod?.secondary_barcodes ? prod.secondary_barcodes.join(" ") : "";
-      const searchString = `${prodName} ${batchNo} ${prod?.barcode || ""} ${secBarcodes} ${prod?.generic_name || ""} ${prod?.hsn_sac_code || ""}`.toLowerCase();
+      const secBarcodes = prod?.secondary_barcodes
+        ? prod.secondary_barcodes.map((x: any) => (typeof x === "string" ? x : x?.code || "")).join(" ")
+        : "";
+      const searchString = `${prodName} ${batchNo} ${b.barcode || ""} ${prod?.barcode || ""} ${secBarcodes} ${prod?.generic_name || ""} ${prod?.hsn_sac_code || ""}`.toLowerCase();
 
       return {
         batch: b,
@@ -604,6 +608,19 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                           </span>
                           <span>•</span>
                           <span>Exp: {opt.formattedExpiry}</span>
+                          {opt.batch.status && opt.batch.status !== "active" && (
+                            <span className="rounded bg-red-100 px-1.5 py-0.2 text-[10px] font-bold uppercase text-red-700 border border-red-200">
+                              {opt.batch.status}
+                            </span>
+                          )}
+                          {isBatchNearExpiry(
+                            opt.batch,
+                            companySettingsService.getSettings().near_expiry_warning_days ?? 90
+                          ) && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold uppercase text-amber-800 border border-amber-200">
+                              Expiring Soon
+                            </span>
+                          )}
                           {(opt.sellingRate || opt.mrp) && (
                             <>
                               <span>•</span>

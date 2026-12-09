@@ -323,9 +323,30 @@ class AdminMasterController
             'purchase_rate' => 'nullable|numeric|min:0',
             'selling_rate' => 'sometimes|required|numeric|min:0',
             'units_per_pack' => 'nullable|integer|min:1',
+            'scheme_rule' => 'nullable|string|max:50',
+            'mrp_includes_tax' => 'nullable|boolean',
+            'manufacturer_id' => 'nullable|string|max:64',
+            'manufacturer_name' => 'nullable|string|max:150',
+            'status' => 'sometimes|in:active,blocked,quarantined,expired',
+            'status_reason' => 'nullable|string|max:255',
+            'barcode' => 'nullable|string|max:100',
             'rack_location' => 'nullable|string',
             'shelf_location' => 'nullable|string',
         ]);
+
+        if (!empty($validated['barcode'])) {
+            app(\App\Services\Catalog\BarcodeRegistryService::class)
+                ->assertUniqueInStore((int) $batch->store_id, [$validated['barcode']], null, (int) $batch->id);
+        }
+
+        $oldStatus = strtolower((string) ($batch->status ?? 'active'));
+        if (isset($validated['status']) && strtolower($validated['status']) !== $oldStatus) {
+            if (trim((string) ($validated['status_reason'] ?? '')) === '') {
+                throw ValidationException::withMessages([
+                    'status_reason' => ['A reason is required when changing batch status.'],
+                ]);
+            }
+        }
 
         $validated['version'] = $batch->version + 1;
         $oldQty = (float) $batch->stock_qty;
@@ -337,6 +358,16 @@ class AdminMasterController
         });
 
         AuditLog::log('update_batch', 'ProductBatch', (string)$batch->id, $oldData, $batch->toArray(), $batch->store_id);
+        if (isset($validated['status']) && strtolower($validated['status']) !== $oldStatus) {
+            AuditLog::log(
+                'batch_status_changed',
+                'ProductBatch',
+                (string)$batch->id,
+                ['status' => $oldStatus, 'status_reason' => $oldData['status_reason'] ?? null],
+                ['status' => $batch->status, 'status_reason' => $batch->status_reason],
+                $batch->store_id
+            );
+        }
         $this->mastersChanged->notify((int) $batch->store_id, 'product', (string) $batch->product_id, 'batch_updated');
 
         return response()->json($batch->load('product'));
@@ -406,9 +437,21 @@ class AdminMasterController
             'purchase_rate' => 'nullable|numeric|min:0',
             'selling_rate' => 'required|numeric|min:0',
             'units_per_pack' => 'nullable|integer|min:1',
+            'scheme_rule' => 'nullable|string|max:50',
+            'mrp_includes_tax' => 'nullable|boolean',
+            'manufacturer_id' => 'nullable|string|max:64',
+            'manufacturer_name' => 'nullable|string|max:150',
+            'status' => 'nullable|in:active,blocked,quarantined,expired',
+            'status_reason' => 'nullable|string|max:255',
+            'barcode' => 'nullable|string|max:100',
             'rack_location' => 'nullable|string',
             'shelf_location' => 'nullable|string',
         ]);
+
+        if (!empty($validated['barcode'])) {
+            app(\App\Services\Catalog\BarcodeRegistryService::class)
+                ->assertUniqueInStore((int) $product->store_id, [$validated['barcode']]);
+        }
 
         $batch = DB::transaction(function () use ($product, $validated, $request) {
             $batch = ProductBatch::create([
@@ -422,6 +465,13 @@ class AdminMasterController
                 'purchase_rate' => $validated['purchase_rate'] ?? ($validated['mrp'] * 0.7),
                 'selling_rate' => $validated['selling_rate'],
                 'units_per_pack' => max(1, (int) ($validated['units_per_pack'] ?? $product->units_per_pack ?? 1)),
+                'scheme_rule' => $validated['scheme_rule'] ?? null,
+                'mrp_includes_tax' => $validated['mrp_includes_tax'] ?? true,
+                'manufacturer_id' => $validated['manufacturer_id'] ?? $product->manufacturer_id,
+                'manufacturer_name' => $validated['manufacturer_name'] ?? null,
+                'status' => $validated['status'] ?? 'active',
+                'status_reason' => $validated['status_reason'] ?? null,
+                'barcode' => $validated['barcode'] ?? null,
                 'rack_location' => $validated['rack_location'] ?? null,
                 'shelf_location' => $validated['shelf_location'] ?? null,
                 'version' => 1,

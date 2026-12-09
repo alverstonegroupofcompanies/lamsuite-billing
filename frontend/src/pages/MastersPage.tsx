@@ -36,7 +36,8 @@ import {
   type ProductItem,
   type ProductBatch,
 } from "../lib/masters/productsStore";
-import { saveProduct, saveBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
+import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
+import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import {
@@ -737,6 +738,61 @@ export const MastersPage: React.FC = () => {
         showNotification(err?.message || "The server refused the batch", "error");
         return;
       }
+    }
+
+    await productsStore.upsertBatch(batch);
+    showNotification(`Batch "${batch.batch_no}" saved successfully`);
+    setIsBatchModalOpen(false);
+    setEditingBatch(null);
+    loadData();
+  };
+
+  const handleSubmitSharedBatch = async (data: BatchFormSubmitData) => {
+    const batch: ProductBatch = {
+      id: editingBatch ? editingBatch.id : `batch_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+      product_id: data.product_id,
+      batch_no: data.batch_no,
+      mfg_date: data.mfg_date,
+      expiry_date: data.expiry_date,
+      stock_qty: data.stock_qty,
+      mrp: data.mrp,
+      purchase_rate: data.purchase_rate,
+      selling_rate: data.selling_rate,
+      units_per_pack: data.units_per_pack,
+      scheme_rule: data.scheme_rule,
+      mrp_includes_tax: data.mrp_includes_tax,
+      manufacturer_name: data.manufacturer_name,
+      status: data.status,
+      status_reason: data.status_reason,
+      barcode: data.barcode,
+      rack_location: data.rack_location,
+      shelf_location: data.shelf_location,
+    };
+
+    const payload: Record<string, unknown> = {
+      batch_no: data.batch_no,
+      mfg_date: data.mfg_date,
+      expiry_date: data.expiry_date,
+      stock_qty: data.stock_qty,
+      mrp: data.mrp,
+      purchase_rate: data.purchase_rate,
+      selling_rate: data.selling_rate,
+      units_per_pack: data.units_per_pack,
+      scheme_rule: data.scheme_rule,
+      mrp_includes_tax: data.mrp_includes_tax,
+      manufacturer_name: data.manufacturer_name,
+      status: data.status,
+      status_reason: data.status_reason,
+      barcode: data.barcode,
+      rack_location: data.rack_location,
+      shelf_location: data.shelf_location,
+    };
+
+    if (!editingBatch) {
+      const reply = await saveBatch(data.product_id, payload, { key: masterWriteKey("batch") });
+      batch.id = String(reply.id);
+    } else {
+      await updateBatch(data.product_id, editingBatch.id, payload, { key: masterWriteKey("batch") });
     }
 
     await productsStore.upsertBatch(batch);
@@ -2101,116 +2157,24 @@ export const MastersPage: React.FC = () => {
         </div>
       )}
 
-      {/* Batch Modal */}
-      {isBatchModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">
-                {editingBatch ? "Edit Batch" : "Add Product Batch"}
-              </h2>
-              <button
-                onClick={() => setIsBatchModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveBatch} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Product *</label>
-                <select
-                  required
-                  value={batchForm.product_id || ""}
-                  onChange={(e) => setBatchForm({ ...batchForm, product_id: e.target.value })}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
-                >
-                  <option value="">Select Product...</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} ({p.barcode || "No barcode"})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Batch No *</label>
-                  <input
-                    type="text"
-                    required
-                    value={batchForm.batch_no || ""}
-                    onChange={(e) => setBatchForm({ ...batchForm, batch_no: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold uppercase text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                    placeholder="BATCH-123"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Expiry Date (YYYY-MM) *</label>
-                  <input
-                    type="text"
-                    required
-                    pattern="^\d{4}-(0[1-9]|1[0-2])$"
-                    value={batchForm.expiry_date || ""}
-                    onChange={(e) => setBatchForm({ ...batchForm, expiry_date: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                    placeholder="2027-12"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Initial Stock Qty</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={batchForm.stock_qty || 0}
-                    onChange={(e) => setBatchForm({ ...batchForm, stock_qty: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Purchase Rate (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={batchForm.purchase_rate || 0}
-                    onChange={(e) => setBatchForm({ ...batchForm, purchase_rate: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Selling Rate (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={batchForm.selling_rate || 0}
-                    onChange={(e) => setBatchForm({ ...batchForm, selling_rate: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-border-main">
-                <button
-                  type="button"
-                  onClick={() => setIsBatchModalOpen(false)}
-                  className="rounded-btn px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/90 shadow-xs cursor-pointer transition-colors"
-                >
-                  Save Batch
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Shared Batch Modal */}
+      <BatchFormModal
+        isOpen={isBatchModalOpen}
+        mode="masters"
+        product={
+          batchForm.product_id
+            ? products.find((p) => String(p.id) === String(batchForm.product_id)) || null
+            : null
+        }
+        products={products}
+        existingBatches={batches}
+        editingBatch={editingBatch}
+        onClose={() => {
+          setIsBatchModalOpen(false);
+          setEditingBatch(null);
+        }}
+        onSubmit={handleSubmitSharedBatch}
+      />
 
       {/* Party Modal */}
       {isPartyModalOpen && (

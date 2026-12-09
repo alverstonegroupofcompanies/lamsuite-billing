@@ -42,6 +42,7 @@ export interface PurchaseGridRowProps {
   onRemoveLine?: () => void;
   onEditConversion?: () => void;
   onEditBatch?: () => void;
+  onOpenBatchModal?: (batchNo?: string) => void;
 }
 
 export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
@@ -74,6 +75,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   onRemoveLine,
   onEditConversion,
   onEditBatch,
+  onOpenBatchModal,
 }) => {
   // Input refs for keyboard loop across the entry row
   const expiryInputRef = useRef<HTMLInputElement>(null);
@@ -389,9 +391,16 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 productId={line.product_id}
                 allowCustomValue
                 customValue={line.batch_no || ""}
-                onCustomValueChange={(text) => onFieldChange?.("batch_no", text.toUpperCase())}
+                onCustomValueChange={(text) => {
+                  setSelectedBatchId("");
+                  onFieldChange?.("batch_no", text.toUpperCase());
+                }}
                 onChange={applyBatchSelection}
                 onEnter={() => {
+                  if (line.batch_no?.trim() && !selectedBatchId && onOpenBatchModal) {
+                    onOpenBatchModal(line.batch_no.trim().toUpperCase());
+                    return;
+                  }
                   const target = hasColumn("mfg_date") ? mfgInputRef.current : expiryInputRef.current;
                   target?.focus();
                   target?.select();
@@ -417,9 +426,18 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 className="min-w-[130px]"
               />
             ) : line ? (
-              <span className="font-mono text-xs font-semibold text-[var(--color-text)]">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBatchModal?.(line.batch_no);
+                }}
+                className="font-mono text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-accent)] hover:underline"
+                title="Click or press Alt+N to edit batch details"
+              >
                 {line.batch_no || "—"}
-              </span>
+              </button>
             ) : (
               <span className="text-[var(--color-text-muted)] opacity-50">—</span>
             )}

@@ -293,6 +293,8 @@ class InvoiceController
             'items.*.free_qty' => 'nullable|numeric|min:0',
             'items.*.free_loose_qty' => 'nullable|numeric|min:0',
             'items.*.units_per_pack' => 'nullable|integer|min:1',
+            'items.*.unit_name' => 'nullable|string|max:50',
+            'items.*.sub_unit_name' => 'nullable|string|max:50',
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.discount_percent' => 'nullable|numeric|min:0',
             'items.*.discount_amount' => 'nullable|numeric|min:0',
@@ -668,7 +670,20 @@ class InvoiceController
                             'mrp' => $product->mrp ?? $item['unit_price'],
                             'selling_rate' => $item['unit_price'],
                             'units_per_pack' => $unitsPerPack,
+                            'status' => 'active',
                         ]);
+                    } else {
+                        $batchStatus = strtolower((string) ($batch->status ?? 'active'));
+                        if (in_array($batchStatus, ['blocked', 'quarantined', 'expired'], true)) {
+                            throw new BusinessRuleException(
+                                'BATCH_NOT_BILLABLE',
+                                "Batch '{$batch->batch_no}' of '{$product->name}' is {$batchStatus} and cannot be billed.",
+                                'batch_status',
+                                $lineNumber,
+                                'batch_id',
+                                'Select an active batch or change the batch status in Masters.'
+                            );
+                        }
                     }
 
                     // G11-TAX / TAX-02: nothing may be charged above the printed MRP. The
@@ -733,6 +748,8 @@ class InvoiceController
                         'free_qty' => $freeQty,
                         'free_loose_qty' => $freeLooseQty,
                         'units_per_pack' => $unitsPerPack,
+                        'unit_name' => $item['unit_name'] ?? $product->unit_name,
+                        'sub_unit_name' => $item['sub_unit_name'] ?? $product->sub_unit_name,
                         'unit_price' => (float)$item['unit_price'],
                         'mrp' => (float)($item['mrp'] ?? $product->mrp ?? $item['unit_price']),
                         'rate_basis' => $item['rate_basis'] ?? null,
@@ -956,6 +973,8 @@ class InvoiceController
                         'free_qty' => $pItem['free_qty'],
                         'free_loose_qty' => $pItem['free_loose_qty'],
                         'units_per_pack' => $cItem['units_per_pack'],
+                        'unit_name' => $pItem['unit_name'] ?? null,
+                        'sub_unit_name' => $pItem['sub_unit_name'] ?? null,
                         'unit_price' => $cItem['unit_price'],
                         'mrp' => $pItem['mrp'],
                         'rate_basis' => $pItem['rate_basis'],

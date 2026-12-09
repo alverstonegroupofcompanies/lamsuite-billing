@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.10 — 2026-12-09
+
+### Purchase unit persistence, shared BatchFormModal, batch status & barcode rules
+
+- Fixed purchase line `unit_name` / `sub_unit_name` persistence across `ConversionModal`, `PurchaseEntryForm`, `purchaseService`, `PurchaseController`, `SyncController`, `InvoiceController`, and `purchase_items`/`invoice_items`.
+- Added shared `BatchFormModal` (`Alt+N` or unknown batch in Purchase Entry, and reused in Masters) with scheme rules (`10+1`), MRP-includes-tax flag, manufacturer, batch status (`active`/`blocked`/`quarantined`/`expired`) + audited reason, read-only purchase reference, and optional batch-level barcode.
+- Added store-wide barcode uniqueness (`BarcodeRegistryService`), unit-linked secondary barcodes, and `BarcodeNotFoundModal` for attaching or creating products on scan miss, plus Admin Panel and MCP Server parity.
+
 ## 3.2.9 — 2026-12-09
 
 ### Batch-specific pack size and purchase unit / manufacturer / brand fields

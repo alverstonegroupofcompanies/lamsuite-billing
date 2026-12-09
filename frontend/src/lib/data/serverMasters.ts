@@ -135,6 +135,58 @@ export async function updateBatch(
   return { id: id as string | number, raw: record };
 }
 
+/** Attach a secondary barcode (optionally linked to a unit) to an existing product. */
+export async function attachProductBarcode(
+  productId: string | number,
+  barcode: string,
+  unitName?: string,
+  options: SaveMasterDeps & { key?: string } = {},
+): Promise<Record<string, unknown>> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "POST",
+    path: `/api/products/${encodeURIComponent(String(productId))}/barcodes`,
+    body: { barcode, unit_name: unitName || undefined },
+    idempotencyKey: options.key,
+    fetchFn: options.fetchFn,
+    identity: options.identity,
+    timeoutMs: options.timeoutMs,
+  });
+  return response.body ?? {};
+}
+
+/** Resolve a scanned barcode against product barcodes and optional batch barcodes. */
+export async function resolveScannedBarcode(
+  code: string,
+  allowBatchBarcode = true,
+  options: SaveMasterDeps = {},
+): Promise<{
+  found: boolean;
+  barcode: string;
+  unit_name?: string | null;
+  product?: Record<string, unknown>;
+  batch?: Record<string, unknown> | null;
+}> {
+  try {
+    const response = await apiRequest<Record<string, unknown>>({
+      method: "GET",
+      path: `/api/till/barcodes/resolve?code=${encodeURIComponent(code)}&allow_batch_barcode=${allowBatchBarcode ? "1" : "0"}`,
+      fetchFn: options.fetchFn,
+      identity: options.identity,
+      timeoutMs: options.timeoutMs,
+    });
+    const body = response.body ?? {};
+    return {
+      found: Boolean(body.found),
+      barcode: String(body.barcode ?? code),
+      unit_name: (body.unit_name as string | null | undefined) ?? null,
+      product: body.product as Record<string, unknown> | undefined,
+      batch: (body.batch as Record<string, unknown> | null | undefined) ?? null,
+    };
+  } catch {
+    return { found: false, barcode: code };
+  }
+}
+
 /** Deactivation is a server soft delete; the till only mirrors it afterwards. */
 export async function deleteProduct(
   id: string | number,

@@ -56,6 +56,12 @@ export interface PurchaseLineItemInput {
   free_qty?: number; // bonus packs
   free_loose_qty?: number; // bonus loose units
   units_per_pack?: number;
+  scheme_rule?: string;
+  mrp_includes_tax?: boolean;
+  manufacturer_id?: string;
+  rack_location?: string;
+  batch_barcode?: string;
+  batch_status?: "active" | "blocked" | "quarantined" | "expired";
   qty?: number; // legacy alias for pack_qty
   purchase_rate: number; // rate per pack (ex-tax)
   ptr?: number; // trade price to retailer
@@ -505,6 +511,16 @@ export class PurchaseService {
       free_qty: line.free_qty || 0,
       free_loose_qty: line.free_loose_qty || 0,
       units_per_pack: line.units_per_pack,
+      unit_name: line.unit_name,
+      sub_unit_name: line.sub_unit_name,
+      scheme_rule: line.scheme_rule,
+      mrp_includes_tax: line.mrp_includes_tax,
+      manufacturer_id: line.manufacturer_id,
+      manufacturer_name: line.manufacturer_name,
+      rack_location: line.rack_location,
+      shelf_location: line.shelf_location,
+      batch_barcode: line.batch_barcode,
+      batch_status: line.batch_status,
       qty: line.pack_qty ?? line.qty,
       purchase_rate: line.purchase_rate,
       ptr: line.ptr,
@@ -705,6 +721,12 @@ export class PurchaseService {
     mrp?: number;
     discount_percent?: number;
     units_per_pack?: number;
+  scheme_rule?: string;
+  mrp_includes_tax?: boolean;
+  manufacturer_id?: string;
+  rack_location?: string;
+  batch_barcode?: string;
+  batch_status?: "active" | "blocked" | "quarantined" | "expired";
     gst_percent?: number;
     selling_rate?: number;
     hsn_code?: string;

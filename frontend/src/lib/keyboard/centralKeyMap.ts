@@ -79,6 +79,7 @@ export type ShortcutAction =
   | "purchaseRoundOff"
   | "toggleDiscountType"
   | "quickAddProduct"
+  | "addBatchModal"
   | "newPurchase"
   | "findPurchase"
   | "saveDraft"
@@ -206,6 +207,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("purchaseRoundOff", ["Alt+R"], "Round-Off", "purchase", "Purchase"),
   def("toggleDiscountType", ["Alt+Y"], "Toggle Discount % / Amount", "purchase", "Purchase"),
   def("quickAddProduct", ["Ctrl+N"], "Quick Add Product", "purchase", "Purchase"),
+  def("addBatchModal", ["Alt+N"], "Add / Edit Batch", "purchase", "Purchase"),
   def("newPurchase", ["Ctrl+Shift+N", "F2"], "New Purchase Bill", "purchase", "Purchase"),
   def("findPurchase", ["F6"], "Find Purchase Bill", "purchase", "Purchase"),
   def("saveDraft", ["F8"], "Save Draft", "purchase", "Purchase"),

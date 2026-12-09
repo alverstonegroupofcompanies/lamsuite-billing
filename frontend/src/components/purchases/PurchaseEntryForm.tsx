@@ -36,7 +36,7 @@ import {
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { purchaseDraftService, type PurchaseDraftItem } from "../../lib/purchases/purchaseDraftService";
 import { productsStore, type ProductItem, type ProductBatch } from "../../lib/masters/productsStore";
-import { saveProduct, updateBatch, listLookups, masterWriteKey } from "../../lib/data/serverMasters";
+import { saveProduct, updateBatch, listLookups, resolveScannedBarcode, masterWriteKey } from "../../lib/data/serverMasters";
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
@@ -49,6 +49,8 @@ import { PurchasePostSuccessModal } from "./PurchasePostSuccessModal";
 import { BillingColumnsModal } from "../BillingColumnsModal";
 import { KeyboardShortcutsModal } from "../KeyboardShortcutsModal";
 import { ProductQuickAddModal } from "./ProductQuickAddModal";
+import { BatchFormModal, type BatchFormSubmitData } from "../BatchFormModal";
+import { BarcodeNotFoundModal } from "../BarcodeNotFoundModal";
 import { PurchaseDraftsModal } from "./PurchaseDraftsModal";
 import { BarcodePrintModal } from "./BarcodePrintModal";
 import { PrintPreviewModal } from "../PrintPreviewModal";
@@ -296,6 +298,23 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
   // Modals & Action Dialogs
   const [isProductQuickAddOpen, setIsProductQuickAddOpen] = useState(false);
+  const [quickAddInitialBarcode, setQuickAddInitialBarcode] = useState("");
+  const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
+  const [batchModalState, setBatchModalState] = useState<{
+    isOpen: boolean;
+    target: "draft" | number;
+    product: ProductItem | null;
+    batches: ProductBatch[];
+    editingBatch: ProductBatch | null;
+    initialBatchNo: string;
+  }>({
+    isOpen: false,
+    target: "draft",
+    product: null,
+    batches: [],
+    editingBatch: null,
+    initialBatchNo: "",
+  });
   const [isDraftsModalOpen, setIsDraftsModalOpen] = useState(false);
   const [isRoundOffModalOpen, setIsRoundOffModalOpen] = useState(false);
   const [isBillDiscountModalOpen, setIsBillDiscountModalOpen] = useState(false);
@@ -384,6 +403,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             free_qty: it.free_qty,
             free_loose_qty: it.free_loose_qty,
             units_per_pack: it.units_per_pack,
+            unit_name: (it as any).unit_name || undefined,
+            sub_unit_name: (it as any).sub_unit_name || undefined,
             purchase_rate: it.purchase_rate,
             ptr: it.ptr,
             pts: it.pts,
@@ -824,7 +845,35 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         return;
       }
 
-      // Barcode lookup or exact match
+      // Barcode lookup (product primary/secondary + optional batch barcode)
+      const resolved = await resolveScannedBarcode(query, Boolean(appSettings.enable_batch_barcodes));
+      if (resolved.found && resolved.product) {
+        const prod = await productsStore.getProductById(String(resolved.product.id));
+        if (prod) {
+          selectProductForEntry(prod, qty);
+          if (resolved.unit_name) {
+            setDraftLine((prev) => (prev ? { ...prev, unit_name: resolved.unit_name || prev.unit_name } : prev));
+          }
+          if (resolved.batch) {
+            const b = resolved.batch;
+            setDraftLine((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    batch_no: String(b.batch_no ?? prev.batch_no),
+                    expiry_date: b.expiry_date ? String(b.expiry_date).slice(0, 10) : prev.expiry_date,
+                    mrp: b.mrp != null ? Number(b.mrp) : prev.mrp,
+                    purchase_rate: b.purchase_rate != null ? Number(b.purchase_rate) : prev.purchase_rate,
+                    selling_rate: b.selling_rate != null ? Number(b.selling_rate) : prev.selling_rate,
+                    units_per_pack: b.units_per_pack != null ? Number(b.units_per_pack) : prev.units_per_pack,
+                  }
+                : prev
+            );
+          }
+          return;
+        }
+      }
+
       const barcodeMatch = await productsStore.findProductByBarcode(query);
       if (barcodeMatch) {
         selectProductForEntry(barcodeMatch, qty);
@@ -832,8 +881,10 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         const matches = await productsStore.searchProducts(query);
         if (matches.length > 0) {
           selectProductForEntry(matches[0], qty);
+        } else if (/^[0-9A-Za-z_-]{4,}$/.test(query) && /\d/.test(query)) {
+          setNotFoundBarcode(query);
         } else {
-          // Prompt inline product add (Ctrl+N)
+          setQuickAddInitialBarcode("");
           setIsProductQuickAddOpen(true);
         }
       }
@@ -1299,6 +1350,33 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       openPostSummary(true);
       return true;
     },
+    addBatchModal: () => {
+      if (draftLine) {
+        openBatchModalForTarget("draft", draftLine.batch_no);
+      } else if (selectedRowIndex !== null && lines[selectedRowIndex]) {
+        openBatchModalForTarget(selectedRowIndex, lines[selectedRowIndex].batch_no);
+      }
+      return true;
+    },
+  };
+
+  const openBatchModalForTarget = async (target: "draft" | number, initialBatchNo = "") => {
+    const line = target === "draft" ? draftLine : lines[target];
+    if (!line) return;
+    const prod = await productsStore.getProductById(line.product_id);
+    const batches = await productsStore.getBatchesForProduct(line.product_id, true).catch(() => []);
+    const existingMatch =
+      target !== "draft" && line.batch_no
+        ? batches.find((b) => b.batch_no.trim().toLowerCase() === line.batch_no.trim().toLowerCase()) || null
+        : null;
+    setBatchModalState({
+      isOpen: true,
+      target,
+      product: prod,
+      batches,
+      editingBatch: existingMatch,
+      initialBatchNo: initialBatchNo || line.batch_no || "",
+    });
   };
 
   useEffect(() => {
@@ -1903,6 +1981,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                       setSelectedLineForConversion(line);
                       setIsConversionModalOpen(true);
                     }}
+                    onOpenBatchModal={(batchNo) => openBatchModalForTarget(idx, batchNo)}
                   />
                 ))
               )}
@@ -1967,6 +2046,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                     setIsConversionModalOpen(true);
                   }
                 }}
+                onOpenBatchModal={(batchNo) => openBatchModalForTarget("draft", batchNo)}
               />
             </tfoot>
           </table>
@@ -2415,11 +2495,123 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       {/* Quick Add Product Inline Modal (Ctrl+N) */}
       <ProductQuickAddModal
         isOpen={isProductQuickAddOpen}
-        onClose={() => setIsProductQuickAddOpen(false)}
-        initialName={searchQuery}
+        onClose={() => {
+          setIsProductQuickAddOpen(false);
+          setQuickAddInitialBarcode("");
+        }}
+        initialName={quickAddInitialBarcode ? "" : searchQuery}
+        initialBarcode={quickAddInitialBarcode}
         onProductCreated={(newProd) => {
           selectProductForEntry(newProd);
           showNotification(`Created product: ${newProd.name}`, "success");
+        }}
+      />
+
+      {/* Scan-Not-Found Barcode Modal */}
+      <BarcodeNotFoundModal
+        isOpen={Boolean(notFoundBarcode)}
+        scannedBarcode={notFoundBarcode || ""}
+        onClose={() => setNotFoundBarcode(null)}
+        onAttachedToProduct={(prod, unitName) => {
+          selectProductForEntry(prod);
+          if (unitName) {
+            setDraftLine((prev) => (prev ? { ...prev, unit_name: unitName } : prev));
+          }
+          showNotification(`Attached barcode to ${prod.name}`, "success");
+        }}
+        onCreateNewProduct={(code) => {
+          setQuickAddInitialBarcode(code);
+          setIsProductQuickAddOpen(true);
+        }}
+      />
+
+      {/* Shared Batch Form Modal (Alt+N or unknown batch) */}
+      <BatchFormModal
+        isOpen={batchModalState.isOpen}
+        mode="purchase"
+        product={batchModalState.product}
+        existingBatches={batchModalState.batches}
+        editingBatch={batchModalState.editingBatch}
+        initialLine={batchModalState.target === "draft" ? draftLine : lines[batchModalState.target]}
+        initialBatchNo={batchModalState.initialBatchNo}
+        manufacturerName={
+          batchModalState.product?.manufacturer_id
+            ? manufacturerMap[batchModalState.product.manufacturer_id] || ""
+            : ""
+        }
+        purchaseContext={{
+          supplier_name: selectedSupplier?.name,
+          supplier_invoice_no: supplierInvoiceNo || undefined,
+          purchase_entry_no: entryNumber !== "PB-NEW" ? entryNumber : undefined,
+          purchase_date: purchaseDate,
+        }}
+        onClose={() => {
+          setBatchModalState((prev) => ({ ...prev, isOpen: false }));
+          setTimeout(() => {
+            if (batchModalState.target === "draft") {
+              entryProductInputRef.current?.focus();
+            }
+          }, 20);
+        }}
+        onUseExistingBatch={(existing) => {
+          const applyExisting = (l: PurchaseLineItemInput): PurchaseLineItemInput => ({
+            ...l,
+            batch_no: existing.batch_no,
+            expiry_date: String(existing.expiry_date).slice(0, 10),
+            mfg_date: existing.mfg_date ? String(existing.mfg_date).slice(0, 10) : l.mfg_date,
+            mrp: existing.mrp ?? l.mrp,
+            purchase_rate: existing.purchase_rate ?? l.purchase_rate,
+            selling_rate: existing.selling_rate ?? l.selling_rate,
+            units_per_pack: existing.units_per_pack ?? l.units_per_pack,
+            scheme_rule: existing.scheme_rule ?? l.scheme_rule,
+            mrp_includes_tax: existing.mrp_includes_tax ?? l.mrp_includes_tax,
+            rack_location: existing.rack_location ?? l.rack_location,
+            shelf_location: existing.shelf_location ?? l.shelf_location,
+            batch_barcode: existing.barcode ?? l.batch_barcode,
+            batch_status: existing.status ?? l.batch_status,
+          });
+          if (batchModalState.target === "draft") {
+            setDraftLine((prev) => (prev ? applyExisting(prev) : prev));
+          } else {
+            const idx = batchModalState.target;
+            setLines((prev) => prev.map((l, i) => (i === idx ? applyExisting(l) : l)));
+          }
+          setBatchModalState((prev) => ({ ...prev, isOpen: false }));
+        }}
+        onSubmit={(data: BatchFormSubmitData) => {
+          const applyData = (l: PurchaseLineItemInput): PurchaseLineItemInput => ({
+            ...l,
+            batch_no: data.batch_no,
+            expiry_date: data.expiry_date,
+            mfg_date: data.mfg_date,
+            mrp: data.mrp,
+            mrp_includes_tax: data.mrp_includes_tax,
+            purchase_rate: data.purchase_rate,
+            ptr: data.ptr,
+            pts: data.pts,
+            ptss: data.ptss,
+            selling_rate: data.selling_rate,
+            pack_qty: data.pack_qty,
+            free_qty: data.free_qty,
+            unit_name: data.unit_name,
+            units_per_pack: data.units_per_pack,
+            scheme_rule: data.scheme_rule,
+            discount_percent: data.discount_percent,
+            gst_percent: data.gst_percent,
+            hsn_code: data.hsn_code,
+            manufacturer_name: data.manufacturer_name,
+            rack_location: data.rack_location,
+            shelf_location: data.shelf_location,
+            batch_status: data.status,
+            batch_barcode: data.barcode,
+          });
+          if (batchModalState.target === "draft") {
+            setDraftLine((prev) => (prev ? applyData(prev) : prev));
+          } else {
+            const idx = batchModalState.target;
+            setLines((prev) => prev.map((l, i) => (i === idx ? applyData(l) : l)));
+          }
+          setBatchModalState((prev) => ({ ...prev, isOpen: false }));
         }}
       />
 
@@ -2461,6 +2653,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       {selectedLineForConversion && (
         <ConversionModal
           isOpen={isConversionModalOpen}
+          defaultPersistMaster={false}
           onClose={() => {
             setIsConversionModalOpen(false);
             setSelectedLineForConversion(null);
@@ -2472,8 +2665,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 id: selectedLineForConversion.product_id,
                 name: selectedLineForConversion.product_name,
                 units_per_pack: selectedLineForConversion.units_per_pack || 1,
-                unit_name: "STRIP",
-                sub_unit_name: "TABLET",
+                unit_name: selectedLineForConversion.unit_name || "STRIP",
+                sub_unit_name: selectedLineForConversion.sub_unit_name || "TABLET",
               } as any,
               qty: selectedLineForConversion.pack_qty,
               loose_qty: selectedLineForConversion.loose_qty,
@@ -2488,14 +2681,26 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             persistMaster: boolean
           ) => {
             const targetBatchNo = selectedLineForConversion.batch_no;
+            const cleanPackName = packName.trim().toUpperCase();
+            const cleanLooseName = looseName.trim().toUpperCase();
             if (draftLine && selectedLineForConversion === draftLine) {
-              setDraftLine({ ...draftLine, units_per_pack: unitsPerPack });
+              setDraftLine({
+                ...draftLine,
+                units_per_pack: unitsPerPack,
+                unit_name: cleanPackName,
+                sub_unit_name: cleanLooseName,
+              });
             } else {
               setLines((prev) =>
                 prev.map((l) =>
                   l === selectedLineForConversion ||
                   (l.product_id === lineId && l.batch_no === targetBatchNo)
-                    ? { ...l, units_per_pack: unitsPerPack }
+                    ? {
+                        ...l,
+                        units_per_pack: unitsPerPack,
+                        unit_name: cleanPackName,
+                        sub_unit_name: cleanLooseName,
+                      }
                     : l
                 )
               );
@@ -2555,7 +2760,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 );
               } catch (err) {
                 console.warn("Could not save conversion to master:", err);
-                showNotification("Updated conversion for this bill, but failed to save to master DB.", "error");
+                showNotification("Failed to save conversion to master DB.", "error");
+                throw err;
               }
             } else {
               showNotification(

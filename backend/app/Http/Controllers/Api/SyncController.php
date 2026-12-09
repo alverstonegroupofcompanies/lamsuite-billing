@@ -2348,6 +2348,8 @@ class SyncController
                     'free_qty' => $item['free_qty'] ?? 0,
                     'free_loose_qty' => $item['free_loose_qty'] ?? 0,
                     'units_per_pack' => $item['units_per_pack'] ?? 1,
+                    'unit_name' => $item['unit_name'] ?? null,
+                    'sub_unit_name' => $item['sub_unit_name'] ?? null,
                     'qty' => $packQty,
                     'purchase_rate' => $item['purchase_rate'] ?? ($item['unit_price'] ?? 0),
                     'ptr' => $item['ptr'] ?? ($item['purchase_rate'] ?? ($item['unit_price'] ?? 0)),
@@ -2368,6 +2370,17 @@ class SyncController
                     'total_amount' => $item['total_amount'] ?? 0,
                 ]);
 
+                $created->batchMeta = [
+                    'scheme_rule' => $item['scheme_rule'] ?? null,
+                    'mrp_includes_tax' => $item['mrp_includes_tax'] ?? null,
+                    'manufacturer_id' => $item['manufacturer_id'] ?? null,
+                    'manufacturer_name' => $item['manufacturer_name'] ?? null,
+                    'rack_location' => $item['rack_location'] ?? null,
+                    'shelf_location' => $item['shelf_location'] ?? null,
+                    'batch_barcode' => $item['batch_barcode'] ?? null,
+                    'batch_status' => $item['batch_status'] ?? 'active',
+                ];
+                $createdItems[] = $created;
                 $itemIdsByLine[(string) $lineIdx] = $created->id;
             }
         }
@@ -2377,7 +2390,7 @@ class SyncController
         // difference moves. Re-sending a bill that is already cancelled nets to nothing.
         $afterItems = $cancelled
             ? ($wasCancelled ? $heldItems : collect())
-            : ($payloadItems ? PurchaseItem::where('purchase_id', $purchase->id)->get() : $heldItems);
+            : ($payloadItems ? collect($createdItems ?? []) : $heldItems);
 
         $staffUserId = optional($request->user())->id;
 

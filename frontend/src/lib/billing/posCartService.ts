@@ -652,15 +652,16 @@ export class PosCartService {
             { key: masterWriteKey("batch") }
           );
           await productsStore.upsertBatch(updatedBatch);
+          await this.saveProductToMaster(updatedProduct, false);
         } else {
-          await this.saveProductToMaster({ ...updatedProduct, units_per_pack: upp });
+          await this.saveProductToMaster({ ...updatedProduct, units_per_pack: upp }, true);
         }
       }
     }
   }
 
   /** ONL-001: the master change is the server's; the cache mirrors its answer. */
-  private async saveProductToMaster(product: ProductItem): Promise<void> {
+  private async saveProductToMaster(product: ProductItem, includeUnitsPerPack = true): Promise<void> {
     await saveProduct(
       {
         name: product.name,
@@ -674,7 +675,9 @@ export class PosCartService {
         pts: product.pts,
         ptss: product.ptss,
         gst_percent: product.gst_percent,
-        units_per_pack: product.units_per_pack,
+        ...(includeUnitsPerPack ? { units_per_pack: product.units_per_pack } : {}),
+        unit_name: product.unit_name,
+        sub_unit_name: product.sub_unit_name,
         rack_location: product.rack_location,
         shelf_location: product.shelf_location,
         reorder_level: product.reorder_level,

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AuditLog;
 use App\Models\Product;
+use App\Services\Catalog\BarcodeRegistryService;
 use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Stock\StockLedgerService;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +16,8 @@ class ProductController
 {
     public function __construct(
         private StockLedgerService $stockLedger,
-        private MasterSyncNotifier $mastersChanged
+        private MasterSyncNotifier $mastersChanged,
+        private BarcodeRegistryService $barcodes
     ) {
     }
 
@@ -43,13 +46,11 @@ class ProductController
 
         $validated = $request->validate($this->writeRules(onCreate: true));
 
-        if ($existing = Product::where('store_id', $storeId)->where('barcode', $validated['barcode'])->first()) {
-            return response()->json([
-                'message' => "Barcode {$validated['barcode']} is already used by \"{$existing->name}\" in this store.",
-                'errors' => ['barcode' => ["Barcode {$validated['barcode']} is already used by \"{$existing->name}\" in this store."]],
-                'existing_product' => $existing->name,
-            ], 422);
-        }
+        $codes = array_filter([
+            $validated['barcode'] ?? null,
+            ...array_column(BarcodeRegistryService::normalizeSecondary($validated['secondary_barcodes'] ?? null), 'code'),
+        ]);
+        $this->barcodes->assertUniqueInStore($storeId, $codes);
 
         $product = Product::create($validated + ['store_id' => $storeId]);
         $this->mastersChanged->notify($storeId, 'product', (string) $product->id, 'created');
@@ -69,17 +70,11 @@ class ProductController
 
         $validated = $request->validate($this->writeRules());
 
-        if (isset($validated['barcode'])) {
-            $clash = Product::where('store_id', $product->store_id)
-                ->where('barcode', $validated['barcode'])
-                ->where('id', '!=', $product->id)
-                ->first();
-            if ($clash) {
-                throw ValidationException::withMessages([
-                    'barcode' => "Barcode {$validated['barcode']} is already used by \"{$clash->name}\" in this store.",
-                ]);
-            }
-        }
+        $codes = array_filter([
+            $validated['barcode'] ?? null,
+            ...array_column(BarcodeRegistryService::normalizeSecondary($validated['secondary_barcodes'] ?? null), 'code'),
+        ]);
+        $this->barcodes->assertUniqueInStore((int) $product->store_id, $codes, (int) $product->id);
 
         $product->update($validated);
         $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id);
@@ -102,19 +97,34 @@ class ProductController
 
         $validated = $request->validate([
             'batch_no' => 'required|string',
+            'mfg_date' => 'sometimes|nullable|date',
             'expiry_date' => 'required|date',
             'stock_qty' => 'sometimes|numeric|min:0',
             'mrp' => 'sometimes|numeric',
             'purchase_rate' => 'sometimes|numeric',
             'selling_rate' => 'sometimes|numeric',
             'units_per_pack' => 'sometimes|nullable|integer|min:1',
+            'scheme_rule' => 'sometimes|nullable|string|max:50',
+            'mrp_includes_tax' => 'sometimes|boolean',
+            'manufacturer_id' => 'sometimes|nullable|string|max:64',
+            'manufacturer_name' => 'sometimes|nullable|string|max:150',
+            'status' => 'sometimes|in:active,blocked,quarantined,expired',
+            'status_reason' => 'sometimes|nullable|string|max:255',
+            'barcode' => 'sometimes|nullable|string|max:100',
+            'rack_location' => 'sometimes|nullable|string|max:50',
+            'shelf_location' => 'sometimes|nullable|string|max:50',
         ]);
+
+        if (!empty($validated['barcode'])) {
+            $this->barcodes->assertUniqueInStore((int) $product->store_id, [$validated['barcode']]);
+        }
 
         $actor = $request->user();
         $batch = DB::transaction(function () use ($product, $validated, $actor) {
             $batch = $product->batches()->create($validated + [
                 'store_id' => $product->store_id,
                 'units_per_pack' => $validated['units_per_pack'] ?? $product->units_per_pack ?? 1,
+                'status' => $validated['status'] ?? 'active',
             ]);
             $this->stockLedger->postOpeningStock($batch, $actor);
 
@@ -130,20 +140,107 @@ class ProductController
     {
         $product = $this->findScopedProduct($request, $id);
         $batch = $product->batches()->whereKey($batchId)->firstOrFail();
+        $oldStatus = strtolower((string) ($batch->status ?? 'active'));
 
         $validated = $request->validate([
             'units_per_pack' => 'sometimes|nullable|integer|min:1',
             'mrp' => 'sometimes|numeric|min:0',
             'purchase_rate' => 'sometimes|nullable|numeric|min:0',
             'selling_rate' => 'sometimes|numeric|min:0',
-            'rack_location' => 'sometimes|nullable|string',
-            'shelf_location' => 'sometimes|nullable|string',
+            'scheme_rule' => 'sometimes|nullable|string|max:50',
+            'mrp_includes_tax' => 'sometimes|boolean',
+            'manufacturer_id' => 'sometimes|nullable|string|max:64',
+            'manufacturer_name' => 'sometimes|nullable|string|max:150',
+            'status' => 'sometimes|in:active,blocked,quarantined,expired',
+            'status_reason' => 'sometimes|nullable|string|max:255',
+            'barcode' => 'sometimes|nullable|string|max:100',
+            'rack_location' => 'sometimes|nullable|string|max:50',
+            'shelf_location' => 'sometimes|nullable|string|max:50',
         ]);
 
+        if (!empty($validated['barcode'])) {
+            $this->barcodes->assertUniqueInStore((int) $product->store_id, [$validated['barcode']], null, (int) $batch->id);
+        }
+
+        if (isset($validated['status']) && strtolower($validated['status']) !== $oldStatus) {
+            if (trim((string) ($validated['status_reason'] ?? '')) === '') {
+                throw ValidationException::withMessages([
+                    'status_reason' => ['A reason is required when changing batch status.'],
+                ]);
+            }
+        }
+
+        $oldData = $batch->toArray();
         $batch->update($validated + ['version' => ((int) $batch->version) + 1]);
+
+        if (isset($validated['status']) && strtolower($validated['status']) !== $oldStatus) {
+            AuditLog::log(
+                'batch_status_changed',
+                'ProductBatch',
+                (string) $batch->id,
+                ['status' => $oldStatus, 'status_reason' => $oldData['status_reason'] ?? null],
+                ['status' => $batch->status, 'status_reason' => $batch->status_reason],
+                (int) $product->store_id
+            );
+        }
+
         $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_updated');
 
         return response()->json($batch);
+    }
+
+    public function attachBarcode(Request $request, string $id): JsonResponse
+    {
+        $product = $this->findScopedProduct($request, $id);
+        $validated = $request->validate([
+            'barcode' => 'required|string|max:100',
+            'unit_name' => 'nullable|string|max:50',
+        ]);
+
+        $code = trim($validated['barcode']);
+        $unit = isset($validated['unit_name']) && trim($validated['unit_name']) !== ''
+            ? trim($validated['unit_name'])
+            : null;
+
+        $this->barcodes->assertUniqueInStore((int) $product->store_id, [$code], (int) $product->id);
+
+        $existing = BarcodeRegistryService::normalizeSecondary($product->secondary_barcodes);
+        $alreadyOnProduct = strcasecmp((string) $product->barcode, $code) === 0
+            || collect($existing)->contains(fn ($e) => strcasecmp($e['code'], $code) === 0);
+
+        if (!$alreadyOnProduct) {
+            $existing[] = $unit ? ['code' => $code, 'unit_name' => $unit] : $code;
+            $product->update([
+                'secondary_barcodes' => $existing,
+                'version' => ((int) $product->version) + 1,
+            ]);
+            $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'updated');
+        }
+
+        return response()->json($product->fresh('batches'));
+    }
+
+    public function resolveBarcode(Request $request): JsonResponse
+    {
+        $storeId = $this->resolveStoreId($request);
+        $code = trim((string) $request->query('code', ''));
+        $allowBatch = filter_var($request->query('allow_batch_barcode', 'true'), FILTER_VALIDATE_BOOLEAN);
+
+        $resolved = $this->barcodes->resolve($storeId, $code, $allowBatch);
+        if (!$resolved) {
+            return response()->json([
+                'found' => false,
+                'barcode' => $code,
+            ], 404);
+        }
+
+        return response()->json([
+            'found' => true,
+            'barcode' => $code,
+            'unit_name' => $resolved['unit_name'],
+            'product' => $resolved['product']->load('batches'),
+            'batch' => $resolved['batch'],
+        ]);
     }
 
     private function findScopedProduct(Request $request, string $id): Product

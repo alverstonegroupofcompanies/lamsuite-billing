@@ -324,6 +324,8 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::delete('/products/{id}', [ProductController::class, 'destroy'])->middleware(['billing.allowed', 'idempotency']);
     Route::post('/products/{id}/batches', [ProductController::class, 'addBatch'])->middleware(['billing.allowed', 'idempotency']);
     Route::put('/products/{id}/batches/{batchId}', [ProductController::class, 'updateBatch'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/products/{id}/barcodes', [ProductController::class, 'attachBarcode'])->middleware(['billing.allowed', 'idempotency']);
+    Route::get('/till/barcodes/resolve', [ProductController::class, 'resolveBarcode']);
 
     // ONL-006 — the POS type-ahead, timed so ADR 0004 can decide the cache.
     Route::get('/search/products', [SearchController::class, 'products']);

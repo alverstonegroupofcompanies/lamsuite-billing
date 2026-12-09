@@ -63,7 +63,22 @@ const inspectBatch = (b: any): InspectorRequest => ({
           tone: Number(record.days_remaining) < 0 ? "credit" : undefined,
         },
     { label: "Stock on hand", value: formatIndianNumber(record.stock_qty), strong: true },
+    { label: "Pack Size", value: record.units_per_pack ? `1×${record.units_per_pack}` : "—" },
+    { label: "Status", value: (record.status || "active").toUpperCase() },
+    record.status_reason ? { label: "Status Reason", value: record.status_reason } : null,
+    record.scheme_rule ? { label: "Scheme", value: record.scheme_rule } : null,
+    record.manufacturer_name ? { label: "Manufacturer", value: record.manufacturer_name } : null,
+    record.barcode ? { label: "Batch Barcode", value: record.barcode, mono: true } : null,
+    record.purchase_entry_no || record.supplier_name
+      ? {
+          label: "Purchase Ref",
+          value: [record.purchase_entry_no, record.supplier_name, record.supplier_invoice_no]
+            .filter(Boolean)
+            .join(" · "),
+        }
+      : null,
     { label: "MRP", value: record.mrp, money: true },
+    { label: "MRP Incl. Tax", value: record.mrp_includes_tax === false ? "No" : "Yes" },
     { label: "Selling rate", value: record.selling_rate, money: true },
   ].filter(Boolean) as InspectorField[],
   note: "The ledger below is the product's whole movement history — read the Batch column for this batch's rows. Rate, MRP and expiry are corrected on the batch record itself; this row's Reconcile action writes the physical count.",

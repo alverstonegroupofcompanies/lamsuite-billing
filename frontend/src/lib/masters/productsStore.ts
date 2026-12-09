@@ -18,6 +18,8 @@ import {
  * reconciled later: the `upsert*` methods below only fold a row the server already
  * authored into the copy this device is holding.
  */
+export type BatchStatus = "active" | "blocked" | "quarantined" | "expired";
+
 export interface ProductBatch {
   id: string;
   product_id: string;
@@ -30,6 +32,19 @@ export interface ProductBatch {
   landed_cost_rate?: number;
   selling_rate?: number;
   units_per_pack?: number;
+  scheme_rule?: string;
+  mrp_includes_tax?: boolean;
+  manufacturer_id?: string;
+  manufacturer_name?: string;
+  status?: BatchStatus;
+  status_reason?: string;
+  purchase_id?: string;
+  supplier_id?: string;
+  supplier_name?: string;
+  supplier_invoice_no?: string;
+  purchase_entry_no?: string;
+  purchase_date?: string;
+  barcode?: string;
   rack_location?: string;
   shelf_location?: string;
   store_id?: string;
@@ -101,18 +116,36 @@ export const isBatchExpired = (expiryDate: string, referenceDate: Date = new Dat
   return expiryDate < todayStr;
 };
 
-/** A batch can be selected in billing if it is not expired (or override allowed), and out-of-stock batches are allowed when allowNegativeStock is true */
+/** A batch can be selected in billing if its status is active, it is not expired (or override allowed), and out-of-stock batches are allowed when allowNegativeStock is true */
 export const isBatchSelectable = (
   batch: ProductBatch,
   referenceDate: Date = new Date(),
   allowNegativeStock = true,
   allowExpired = false
 ): boolean => {
+  const status = (batch.status || "active").toLowerCase();
+  if (status === "blocked" || status === "quarantined" || status === "expired") return false;
   const isExpired = isBatchExpired(batch.expiry_date, referenceDate);
   if (isExpired && !allowExpired) return false;
   const isOutOfStock = (batch.stock_qty || 0) <= 0;
   if (isOutOfStock && !allowNegativeStock) return false;
   return true;
+};
+
+/** Returns true if a non-expired batch expires within `warningDays` days. */
+export const isBatchNearExpiry = (
+  batch: ProductBatch,
+  warningDays = 90,
+  referenceDate: Date = new Date()
+): boolean => {
+  const expiryDate = parseExpiryDateParts(batch.expiry_date)?.fullDateStr;
+  if (!expiryDate) return false;
+  const todayStr = referenceDate.toISOString().split("T")[0];
+  if (expiryDate < todayStr) return false;
+  const limitDate = new Date(referenceDate.getTime() + Math.max(0, warningDays) * 86400000)
+    .toISOString()
+    .split("T")[0];
+  return expiryDate <= limitDate;
 };
 
 export interface ProductItem {
@@ -228,6 +261,19 @@ function toBatch(row: Record<string, unknown>): ProductBatch {
       row.units_per_pack !== undefined && row.units_per_pack !== null && Number(row.units_per_pack) >= 1
         ? Math.trunc(Number(row.units_per_pack))
         : undefined,
+    scheme_rule: text(row.scheme_rule),
+    mrp_includes_tax: row.mrp_includes_tax === undefined ? undefined : isActive(row.mrp_includes_tax),
+    manufacturer_id: text(row.manufacturer_id),
+    manufacturer_name: text(row.manufacturer_name),
+    status: (text(row.status)?.toLowerCase() as BatchStatus) || "active",
+    status_reason: text(row.status_reason),
+    purchase_id: text(row.purchase_id),
+    supplier_id: text(row.supplier_id),
+    supplier_name: text(row.supplier_name),
+    supplier_invoice_no: text(row.supplier_invoice_no),
+    purchase_entry_no: text(row.purchase_entry_no),
+    purchase_date: text(row.purchase_date),
+    barcode: text(row.barcode),
     rack_location: text(row.rack_location),
     shelf_location: text(row.shelf_location),
     store_id: text(row.store_id),

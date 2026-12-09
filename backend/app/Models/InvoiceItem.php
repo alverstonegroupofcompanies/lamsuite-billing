@@ -21,6 +21,8 @@ class InvoiceItem extends Model
         'free_qty',
         'free_loose_qty',
         'units_per_pack',
+        'unit_name',
+        'sub_unit_name',
         'unit_price',
         'mrp',
         'rate_basis',
