@@ -112,6 +112,29 @@ export async function saveBatch(
   return { id: id as string | number, raw: record };
 }
 
+/** Update an existing batch on a product (e.g. batch-specific units_per_pack). */
+export async function updateBatch(
+  productId: string | number,
+  batchId: string | number,
+  payload: Record<string, unknown>,
+  options: SaveMasterDeps & { key?: string } = {},
+): Promise<MasterReply> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "PUT",
+    path: `/api/products/${encodeURIComponent(String(productId))}/batches/${encodeURIComponent(String(batchId))}`,
+    body: payload,
+    idempotencyKey: options.key,
+    fetchFn: options.fetchFn,
+    identity: options.identity,
+    timeoutMs: options.timeoutMs,
+  });
+
+  const body = response.body ?? {};
+  const record = (body.batch as Record<string, unknown> | undefined) ?? body;
+  const id = record.id ?? body.id ?? batchId;
+  return { id: id as string | number, raw: record };
+}
+
 /** Deactivation is a server soft delete; the till only mirrors it afterwards. */
 export async function deleteProduct(
   id: string | number,

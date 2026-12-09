@@ -131,6 +131,9 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
     if (batch.mrp) onFieldChange?.("mrp", batch.mrp);
     if (batch.purchase_rate) onFieldChange?.("purchase_rate", batch.purchase_rate);
     if (batch.selling_rate) onFieldChange?.("selling_rate", batch.selling_rate);
+    if (batch.units_per_pack && batch.units_per_pack >= 1) {
+      onFieldChange?.("units_per_pack", batch.units_per_pack);
+    }
   };
 
   // Row styling
@@ -264,6 +267,101 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   {line.hsn_code ? <span>HSN: {line.hsn_code}</span> : null}
                 </div>
               </div>
+            ) : (
+              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+            )}
+          </td>
+        );
+
+      case "unit":
+        return (
+          <td
+            key="unit"
+            className={getCellHighlight("unit", "px-2 py-1")}
+            onClick={() => {
+              onSelectRow?.();
+              onCellClick?.("unit");
+            }}
+          >
+            {line ? (
+              isDraft ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={line.unit_name || ""}
+                    onChange={(e) => onFieldChange?.("unit_name", e.target.value.toUpperCase())}
+                    placeholder="STRIP"
+                    className="w-14 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-[11px] font-semibold uppercase text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                    title="Pack unit (e.g. STRIP, BOX, PC)"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEditConversion?.();
+                    }}
+                    className="rounded bg-[var(--color-accent-soft)] px-1 py-0.5 text-[10px] font-mono font-semibold text-[var(--color-accent)] hover:underline"
+                    title="Edit batch pack size (F4)"
+                  >
+                    1×{line.units_per_pack || 1}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditConversion?.();
+                  }}
+                  className="inline-flex items-center gap-1 text-left text-[11px] font-semibold text-[var(--color-text)] hover:text-[var(--color-accent)]"
+                  title="Click or press F4 to edit batch pack size"
+                >
+                  <span>{line.unit_name || "STRIP"}</span>
+                  <span className="rounded bg-[var(--color-accent-soft)] px-1 py-0.2 text-[10px] font-mono text-[var(--color-accent)]">
+                    1×{line.units_per_pack || 1}
+                  </span>
+                </button>
+              )
+            ) : (
+              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+            )}
+          </td>
+        );
+
+      case "brand_mfr":
+        return (
+          <td
+            key="brand_mfr"
+            className={getCellHighlight("brand_mfr", "px-2 py-1")}
+            onClick={() => {
+              onSelectRow?.();
+              onCellClick?.("brand_mfr");
+            }}
+          >
+            {line ? (
+              isDraft ? (
+                <input
+                  type="text"
+                  value={line.manufacturer_name || line.brand_name || ""}
+                  onChange={(e) => onFieldChange?.("manufacturer_name", e.target.value)}
+                  placeholder="Mfr / Brand"
+                  className="w-28 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-[11px] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  title="Manufacturer / Brand"
+                />
+              ) : (
+                <div className="text-[11px] leading-tight truncate max-w-[125px]" title={[line.manufacturer_name, line.brand_name].filter(Boolean).join(" / ")}>
+                  <div className="font-medium text-[var(--color-text)] truncate">
+                    {line.manufacturer_name || line.brand_name || "—"}
+                  </div>
+                  {line.manufacturer_name && line.brand_name && (
+                    <div className="text-[10px] text-[var(--color-text-muted)] truncate">
+                      {line.brand_name}
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
               <span className="text-[var(--color-text-muted)] opacity-50">—</span>
             )}

@@ -44,6 +44,10 @@ export interface PurchaseLineItemInput {
   product_id: string;
   product_name: string;
   hsn_code?: string;
+  unit_name?: string;
+  sub_unit_name?: string;
+  manufacturer_name?: string;
+  brand_name?: string;
   batch_no: string;
   mfg_date?: string;
   expiry_date: string;

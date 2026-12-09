@@ -574,11 +574,45 @@ class InvoiceController
                         ]);
                     }
 
+                    // Batch Resolution with Row-Level Lock
+                    // G1-SEC / SEC-04: every batch lookup is held to this store and
+                    // this line's product; a batch id from elsewhere is refused.
+                    $batch = null;
+                    if (!empty($item['batch_id'])) {
+                        $byId = is_numeric($item['batch_id'])
+                            ? ProductBatch::whereKey($item['batch_id'])
+                            : ProductBatch::where('external_id', $item['batch_id']);
+                        $batch = (clone $byId)
+                            ->where('store_id', $storeId)
+                            ->where('product_id', $product->id)
+                            ->lockForUpdate()
+                            ->first();
+                        if (!$batch && $byId->exists()) {
+                            throw new \DomainException("Line {$lineNumber}: batch " . ($item['batch_no'] ?? $item['batch_id']) . " does not belong to '{$product->name}' in this store.");
+                        }
+                    }
+
+                    if (!$batch && !empty($item['batch_no'])) {
+                        $batch = ProductBatch::where('store_id', $storeId)
+                            ->where('product_id', $product->id)
+                            ->where('batch_no', $item['batch_no'])
+                            ->lockForUpdate()
+                            ->first();
+                    }
+
+                    if (!$batch) {
+                        // Fallback to this store's first batch of the product.
+                        $batch = ProductBatch::where('store_id', $storeId)
+                            ->where('product_id', $product->id)
+                            ->lockForUpdate()
+                            ->first();
+                    }
+
                     $qty = (float)$item['qty'];
                     $looseQty = (float)($item['loose_qty'] ?? 0);
                     $freeQty = (float)($item['free_qty'] ?? 0);
                     $freeLooseQty = (float)($item['free_loose_qty'] ?? 0);
-                    $unitsPerPack = (int)($item['units_per_pack'] ?? $product->units_per_pack ?: 1);
+                    $unitsPerPack = (int)($item['units_per_pack'] ?? $batch?->units_per_pack ?? $product->units_per_pack ?: 1);
                     $unitsPerPack = max(1, $unitsPerPack);
                     // Bonus units are not billed but still leave stock.
                     $totalBaseUnits = (($qty + $freeQty) * $unitsPerPack) + $looseQty + $freeLooseQty;
@@ -624,40 +658,6 @@ class InvoiceController
                         );
                     }
 
-                    // Batch Resolution with Row-Level Lock
-                    // G1-SEC / SEC-04: every batch lookup is held to this store and
-                    // this line's product; a batch id from elsewhere is refused.
-                    $batch = null;
-                    if (!empty($item['batch_id'])) {
-                        $byId = is_numeric($item['batch_id'])
-                            ? ProductBatch::whereKey($item['batch_id'])
-                            : ProductBatch::where('external_id', $item['batch_id']);
-                        $batch = (clone $byId)
-                            ->where('store_id', $storeId)
-                            ->where('product_id', $product->id)
-                            ->lockForUpdate()
-                            ->first();
-                        if (!$batch && $byId->exists()) {
-                            throw new \DomainException("Line {$lineNumber}: batch " . ($item['batch_no'] ?? $item['batch_id']) . " does not belong to '{$product->name}' in this store.");
-                        }
-                    }
-
-                    if (!$batch && !empty($item['batch_no'])) {
-                        $batch = ProductBatch::where('store_id', $storeId)
-                            ->where('product_id', $product->id)
-                            ->where('batch_no', $item['batch_no'])
-                            ->lockForUpdate()
-                            ->first();
-                    }
-
-                    if (!$batch) {
-                        // Fallback to this store's first batch of the product.
-                        $batch = ProductBatch::where('store_id', $storeId)
-                            ->where('product_id', $product->id)
-                            ->lockForUpdate()
-                            ->first();
-                    }
-
                     if (!$batch) {
                         $batch = ProductBatch::create([
                             'store_id' => $storeId,
@@ -667,6 +667,7 @@ class InvoiceController
                             'stock_qty' => 0,
                             'mrp' => $product->mrp ?? $item['unit_price'],
                             'selling_rate' => $item['unit_price'],
+                            'units_per_pack' => $unitsPerPack,
                         ]);
                     }
 

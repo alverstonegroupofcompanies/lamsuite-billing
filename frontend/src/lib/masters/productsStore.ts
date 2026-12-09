@@ -29,6 +29,7 @@ export interface ProductBatch {
   purchase_rate?: number;
   landed_cost_rate?: number;
   selling_rate?: number;
+  units_per_pack?: number;
   rack_location?: string;
   shelf_location?: string;
   store_id?: string;
@@ -123,6 +124,7 @@ export interface ProductItem {
   hsn_sac_code?: string;
   category_id?: string;
   brand_id?: string;
+  manufacturer_id?: string;
   unit_id?: string;
   mrp: number;
   sel_rate: number;
@@ -181,6 +183,7 @@ function toProduct(row: Record<string, unknown>): ProductItem {
     hsn_sac_code: text(row.hsn_sac_code),
     category_id: text(row.category_id),
     brand_id: text(row.brand_id),
+    manufacturer_id: text(row.manufacturer_id),
     unit_id: text(row.unit_id),
     mrp: num(row.mrp),
     sel_rate: num(row.sel_rate),
@@ -221,10 +224,22 @@ function toBatch(row: Record<string, unknown>): ProductBatch {
     purchase_rate: row.purchase_rate === undefined ? undefined : num(row.purchase_rate),
     landed_cost_rate: row.landed_cost_rate === undefined ? undefined : num(row.landed_cost_rate),
     selling_rate: row.selling_rate === undefined ? undefined : num(row.selling_rate),
+    units_per_pack:
+      row.units_per_pack !== undefined && row.units_per_pack !== null && Number(row.units_per_pack) >= 1
+        ? Math.trunc(Number(row.units_per_pack))
+        : undefined,
     rack_location: text(row.rack_location),
     shelf_location: text(row.shelf_location),
     store_id: text(row.store_id),
   };
+}
+
+/** Effective pack size: batch-level units_per_pack wins over the product default. */
+export function resolveBatchUnitsPerPack(
+  product?: Pick<ProductItem, "units_per_pack"> | null,
+  batch?: Pick<ProductBatch, "units_per_pack"> | null
+): number {
+  return Math.max(1, Number(batch?.units_per_pack) || Number(product?.units_per_pack) || 1);
 }
 
 /** A product carries the typed term in more than one place, and a scanner has no patience. */

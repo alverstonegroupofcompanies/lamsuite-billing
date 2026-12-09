@@ -36,7 +36,7 @@ import {
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { purchaseDraftService, type PurchaseDraftItem } from "../../lib/purchases/purchaseDraftService";
 import { productsStore, type ProductItem, type ProductBatch } from "../../lib/masters/productsStore";
-import { saveProduct, masterWriteKey } from "../../lib/data/serverMasters";
+import { saveProduct, updateBatch, listLookups, masterWriteKey } from "../../lib/data/serverMasters";
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
@@ -138,6 +138,22 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   const [purchaseHeaders, setPurchaseHeaders] = useState<HeaderFieldSetting[]>(() => companySettingsService.getPurchaseHeaderFields());
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [manufacturerMap, setManufacturerMap] = useState<Record<string, string>>({});
+  const [brandMap, setBrandMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    Promise.all([
+      listLookups("manufacturer").catch(() => []),
+      listLookups("brand").catch(() => []),
+    ]).then(([mRows, bRows]) => {
+      const mMap: Record<string, string> = {};
+      for (const r of mRows) mMap[String(r.id)] = r.name;
+      const bMap: Record<string, string> = {};
+      for (const r of bRows) bMap[String(r.id)] = r.name;
+      setManufacturerMap(mMap);
+      setBrandMap(bMap);
+    });
+  }, []);
 
   // Bill Document Identification
   const [entryNumber, setEntryNumber] = useState("Loading...");
@@ -521,6 +537,10 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       product_id: entryDraftProduct.id,
       product_name: entryDraftProduct.name,
       hsn_code: entryDraftProduct.hsn_sac_code || "",
+      unit_name: entryDraftProduct.unit_name || "STRIP",
+      sub_unit_name: entryDraftProduct.sub_unit_name || "",
+      manufacturer_name: manufacturerMap[entryDraftProduct.manufacturer_id || ""] || "",
+      brand_name: brandMap[entryDraftProduct.brand_id || ""] || "",
       batch_no: "",
       expiry_date: "",
       pack_qty: 1,
@@ -2467,14 +2487,19 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             looseName: string,
             persistMaster: boolean
           ) => {
-            if (draftLine && draftLine.product_id === lineId) {
+            const targetBatchNo = selectedLineForConversion.batch_no;
+            if (draftLine && selectedLineForConversion === draftLine) {
               setDraftLine({ ...draftLine, units_per_pack: unitsPerPack });
+            } else {
+              setLines((prev) =>
+                prev.map((l) =>
+                  l === selectedLineForConversion ||
+                  (l.product_id === lineId && l.batch_no === targetBatchNo)
+                    ? { ...l, units_per_pack: unitsPerPack }
+                    : l
+                )
+              );
             }
-            setLines((prev) =>
-              prev.map((l) =>
-                l.product_id === lineId ? { ...l, units_per_pack: unitsPerPack } : l
-              )
-            );
 
             if (persistMaster) {
               try {
@@ -2485,25 +2510,51 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               }
 
               try {
+                const existingBatches = await productsStore.getBatchesForProduct(lineId, true);
+                const matchingBatch = targetBatchNo
+                  ? existingBatches.find(
+                      (b) => b.batch_no.trim().toLowerCase() === targetBatchNo.trim().toLowerCase()
+                    )
+                  : undefined;
+
+                if (matchingBatch?.id) {
+                  await updateBatch(
+                    lineId,
+                    matchingBatch.id,
+                    { units_per_pack: unitsPerPack },
+                    { key: masterWriteKey("batch") }
+                  );
+                  await productsStore.upsertBatch({
+                    ...matchingBatch,
+                    units_per_pack: unitsPerPack,
+                  });
+                }
+
                 const existing = await productsStore.getProductById(lineId);
                 if (existing) {
-                  await saveProduct(
-                    { units_per_pack: unitsPerPack },
-                    { id: existing.id, key: masterWriteKey("product") }
-                  );
+                  const unitPayload: Record<string, unknown> = {
+                    unit_name: packName,
+                    sub_unit_name: looseName,
+                  };
+                  if (!matchingBatch) {
+                    unitPayload.units_per_pack = unitsPerPack;
+                  }
+                  await saveProduct(unitPayload, { id: existing.id, key: masterWriteKey("product") });
                   await productsStore.upsertProduct({
                     ...existing,
-                    units_per_pack: unitsPerPack,
+                    ...(matchingBatch ? {} : { units_per_pack: unitsPerPack }),
                     unit_name: packName,
                     sub_unit_name: looseName,
                   });
                 }
                 showNotification(
-                  `Updated conversion: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Master)`,
+                  matchingBatch
+                    ? `Updated batch ${matchingBatch.batch_no} pack size: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Batch)`
+                    : `Updated conversion: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Master)`,
                   "success"
                 );
               } catch (err) {
-                console.warn("Could not save product conversion to master:", err);
+                console.warn("Could not save conversion to master:", err);
                 showNotification("Updated conversion for this bill, but failed to save to master DB.", "error");
               }
             } else {

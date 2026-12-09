@@ -43,6 +43,7 @@ import { loyaltyService, type LoyaltyProgramInfo } from "../lib/loyalty/loyaltyS
 import { combineBillDiscount, computePointsDiscount, netBaseAmount } from "../lib/loyalty/promotionMath";
 import {
   productsStore,
+  resolveBatchUnitsPerPack,
   isBatchExpired,
   isBatchSelectable,
   type ProductItem,
@@ -904,7 +905,7 @@ export const PosBillingPage: React.FC = () => {
           hsn_code: l.product.hsn_sac_code,
           qty: l.qty,
           loose_qty: l.loose_qty,
-          units_per_pack: l.product.units_per_pack || 1,
+          units_per_pack: resolveBatchUnitsPerPack(l.product, l.selectedBatch),
           unit_price: l.unit_price,
           discount_percent: l.discount_percent,
           discount_amount: l.discount_amount,
@@ -958,7 +959,7 @@ export const PosBillingPage: React.FC = () => {
           hsn_code: l.product.hsn_sac_code,
           qty: l.qty,
           loose_qty: l.loose_qty,
-          units_per_pack: l.product.units_per_pack || 1,
+          units_per_pack: resolveBatchUnitsPerPack(l.product, l.selectedBatch),
           unit_price: l.unit_price,
           discount_percent: l.discount_percent,
           discount_amount: l.discount_amount,
@@ -1310,10 +1311,11 @@ export const PosBillingPage: React.FC = () => {
   const handleToggleUnitRateForSelectedLine = () => {
     if (selectedRowIndex === null || !lines[selectedRowIndex]) return;
     const line = lines[selectedRowIndex];
-    if (line.product.units_per_pack <= 1) return;
+    const upp = resolveBatchUnitsPerPack(line.product, line.selectedBatch);
+    if (upp <= 1) return;
     const nextBasis = line.rate_basis === "loose_rate" ? "sel_rate" : "loose_rate";
     const newPrice = nextBasis === "loose_rate"
-      ? calculateDerivedLooseRate(line.product.sel_rate, line.product.units_per_pack, line.product.loose_selling_rate)
+      ? calculateDerivedLooseRate(line.selectedBatch.selling_rate || line.product.sel_rate, upp, line.product.loose_selling_rate)
       : (line.selectedBatch.selling_rate || line.product.sel_rate);
     posCartService.updateLinePrice(line.id, newPrice, nextBasis);
     refreshCartState();

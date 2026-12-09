@@ -504,7 +504,9 @@ export const BUILTIN_BILLING_PRESETS: BillingScreenPreset[] = [
 export const DEFAULT_PURCHASE_COLUMNS: ColumnSetting[] = [
   { id: "idx", label: "#", visible: true, width: 40, order: 1, required: true },
   { id: "product_name", label: "Product", visible: true, width: 240, order: 2, required: true },
-  { id: "batch_no", label: "Batch", visible: true, width: 105, order: 3, required: true },
+  { id: "unit", label: "Unit", visible: true, width: 95, order: 3 },
+  { id: "brand_mfr", label: "Mfr / Brand", visible: true, width: 130, order: 4 },
+  { id: "batch_no", label: "Batch", visible: true, width: 105, order: 5, required: true },
   { id: "expiry_date", label: "Expiry (MM/YY)", visible: true, width: 95, order: 4, required: true },
   { id: "mfg_date", label: "Mfg Date", visible: false, width: 95, order: 5 },
   { id: "qty", label: "Quantity", visible: true, width: 140, order: 6, required: true },
@@ -548,7 +550,7 @@ export const BUILTIN_PURCHASE_PRESETS: BillingScreenPreset[] = [
     isBuiltin: true,
     columns: DEFAULT_PURCHASE_COLUMNS.map((c) => ({
       ...c,
-      visible: ["idx", "product_name", "batch_no", "expiry_date", "qty", "free_qty", "mrp", "purchase_rate", "discount", "gst", "selling_rate", "margin", "taxable_value", "total", "actions"].includes(c.id),
+      visible: ["idx", "product_name", "unit", "brand_mfr", "batch_no", "expiry_date", "qty", "free_qty", "mrp", "purchase_rate", "discount", "gst", "selling_rate", "margin", "taxable_value", "total", "actions"].includes(c.id),
     })),
     headerFields: DEFAULT_PURCHASE_HEADER_FIELDS.map((h) => ({ ...h, visible: true })),
   },

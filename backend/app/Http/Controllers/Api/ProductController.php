@@ -107,11 +107,15 @@ class ProductController
             'mrp' => 'sometimes|numeric',
             'purchase_rate' => 'sometimes|numeric',
             'selling_rate' => 'sometimes|numeric',
+            'units_per_pack' => 'sometimes|nullable|integer|min:1',
         ]);
 
         $actor = $request->user();
         $batch = DB::transaction(function () use ($product, $validated, $actor) {
-            $batch = $product->batches()->create($validated + ['store_id' => $product->store_id]);
+            $batch = $product->batches()->create($validated + [
+                'store_id' => $product->store_id,
+                'units_per_pack' => $validated['units_per_pack'] ?? $product->units_per_pack ?? 1,
+            ]);
             $this->stockLedger->postOpeningStock($batch, $actor);
 
             return $batch;
@@ -120,6 +124,26 @@ class ProductController
         $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_added');
 
         return response()->json($batch, 201);
+    }
+
+    public function updateBatch(Request $request, string $id, string $batchId): JsonResponse
+    {
+        $product = $this->findScopedProduct($request, $id);
+        $batch = $product->batches()->whereKey($batchId)->firstOrFail();
+
+        $validated = $request->validate([
+            'units_per_pack' => 'sometimes|nullable|integer|min:1',
+            'mrp' => 'sometimes|numeric|min:0',
+            'purchase_rate' => 'sometimes|nullable|numeric|min:0',
+            'selling_rate' => 'sometimes|numeric|min:0',
+            'rack_location' => 'sometimes|nullable|string',
+            'shelf_location' => 'sometimes|nullable|string',
+        ]);
+
+        $batch->update($validated + ['version' => ((int) $batch->version) + 1]);
+        $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_updated');
+
+        return response()->json($batch);
     }
 
     private function findScopedProduct(Request $request, string $id): Product

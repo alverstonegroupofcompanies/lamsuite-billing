@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.9 — 2026-12-09
+
+### Batch-specific pack size and purchase unit / manufacturer / brand fields
+
+- Made `units_per_pack` batch-specific on `product_batches` (falling back to `products.units_per_pack`) across purchase posting, batch CRUD, POS billing, invoice validation, sync, and inter-store transfers.
+- Updated Purchase Entry (`PurchaseEntryForm`, `PurchaseGridRow`) and POS (`posCartService`, `PosBillingPage`) to read and persist `units_per_pack` per batch rather than overwriting the product master.
+- Added Pack Unit, Loose Unit, Manufacturer, and Brand fields to `ProductQuickAddModal` and `Unit` / `Mfr / Brand` columns to the Purchase Entry grid.
+
 ## 3.2.8 — 2026-12-08
 
 ### Cache active device token in memory and remove post-claim loadRegistry race

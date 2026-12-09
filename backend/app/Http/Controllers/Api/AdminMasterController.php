@@ -85,6 +85,8 @@ class AdminMasterController
             'brand_id' => 'nullable|string',
             'manufacturer_id' => 'nullable|string',
             'unit_id' => 'nullable|string',
+            'unit_name' => 'nullable|string|max:50',
+            'sub_unit_name' => 'nullable|string|max:50',
             'mrp' => 'required|numeric|min:0',
             'sel_rate' => 'required|numeric|min:0',
             'ptr' => 'nullable|numeric|min:0',
@@ -101,6 +103,7 @@ class AdminMasterController
             'initial_batch.mfg_date' => 'nullable|date',
             'initial_batch.expiry_date' => 'nullable|date',
             'initial_batch.stock_qty' => 'nullable|numeric|min:0',
+            'initial_batch.units_per_pack' => 'nullable|integer|min:1',
         ]);
 
         $validated['version'] = 1;
@@ -144,6 +147,7 @@ class AdminMasterController
                     'mrp' => $validated['mrp'],
                     'purchase_rate' => $validated['ptr'] ?? ($validated['mrp'] * 0.7),
                     'selling_rate' => $validated['sel_rate'],
+                    'units_per_pack' => max(1, (int) ($batchData['units_per_pack'] ?? $validated['units_per_pack'] ?? 1)),
                     'rack_location' => $validated['rack_location'] ?? null,
                     'shelf_location' => $validated['shelf_location'] ?? null,
                     'version' => 1,
@@ -184,7 +188,10 @@ class AdminMasterController
             'hsn_sac_code' => 'sometimes|required|string|max:20',
             'category_id' => 'nullable|string',
             'brand_id' => 'nullable|string',
+            'manufacturer_id' => 'nullable|string',
             'unit_id' => 'nullable|string',
+            'unit_name' => 'nullable|string|max:50',
+            'sub_unit_name' => 'nullable|string|max:50',
             'mrp' => 'sometimes|required|numeric|min:0',
             'sel_rate' => 'sometimes|required|numeric|min:0',
             'ptr' => 'nullable|numeric|min:0',
@@ -315,6 +322,7 @@ class AdminMasterController
             'mrp' => 'sometimes|required|numeric|min:0',
             'purchase_rate' => 'nullable|numeric|min:0',
             'selling_rate' => 'sometimes|required|numeric|min:0',
+            'units_per_pack' => 'nullable|integer|min:1',
             'rack_location' => 'nullable|string',
             'shelf_location' => 'nullable|string',
         ]);
@@ -397,6 +405,7 @@ class AdminMasterController
             'mrp' => 'required|numeric|min:0',
             'purchase_rate' => 'nullable|numeric|min:0',
             'selling_rate' => 'required|numeric|min:0',
+            'units_per_pack' => 'nullable|integer|min:1',
             'rack_location' => 'nullable|string',
             'shelf_location' => 'nullable|string',
         ]);
@@ -412,6 +421,7 @@ class AdminMasterController
                 'mrp' => $validated['mrp'],
                 'purchase_rate' => $validated['purchase_rate'] ?? ($validated['mrp'] * 0.7),
                 'selling_rate' => $validated['selling_rate'],
+                'units_per_pack' => max(1, (int) ($validated['units_per_pack'] ?? $product->units_per_pack ?? 1)),
                 'rack_location' => $validated['rack_location'] ?? null,
                 'shelf_location' => $validated['shelf_location'] ?? null,
                 'version' => 1,

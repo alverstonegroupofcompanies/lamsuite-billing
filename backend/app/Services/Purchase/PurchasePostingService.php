@@ -193,7 +193,16 @@ class PurchasePostingService
                     'mrp' => $line->mrp ?? 0,
                     'purchase_rate' => $line->purchase_rate ?? 0,
                     'selling_rate' => $line->selling_rate ?? 0,
+                    'units_per_pack' => max(1, (int) ($line->units_per_pack ?: ($product?->units_per_pack ?: 1))),
                 ]);
+            } elseif ($batch && !$returning && $qty > 0 && !empty($line->units_per_pack)) {
+                $lineUpp = max(1, (int) $line->units_per_pack);
+                if ((int) ($batch->units_per_pack ?? 0) !== $lineUpp) {
+                    $batch->update([
+                        'units_per_pack' => $lineUpp,
+                        'version' => ((int) $batch->version) + 1,
+                    ]);
+                }
             }
 
             if ($batch) {

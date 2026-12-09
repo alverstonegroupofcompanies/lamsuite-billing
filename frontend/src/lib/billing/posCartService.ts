@@ -1,4 +1,4 @@
-import { productsStore, type ProductItem, type ProductBatch } from "../masters/productsStore";
+import { productsStore, resolveBatchUnitsPerPack, type ProductItem, type ProductBatch } from "../masters/productsStore";
 import {
   calculateLineTotals,
   calculateInvoiceTotals,
@@ -12,7 +12,7 @@ import { storeRegistryService } from "../auth/storeRegistryService";
 import { storeDeviceService } from "../auth/storeDeviceService";
 // billingBlockStore replaces readOnlyMode
 import { writeResolver, SaveInProgressError } from "../data/writeResolver";
-import { saveProduct, masterWriteKey } from "../data/serverMasters";
+import { saveProduct, updateBatch, masterWriteKey } from "../data/serverMasters";
 import { connectionStore, OFFLINE_BANNER_TEXT } from "../data/connectionStore";
 import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import type { Command } from "../data/types";
@@ -257,8 +257,8 @@ export class PosCartService {
     return { name: this.priceListName, productCount: Object.keys(this.priceListItems).length };
   }
 
-  private stockBaseUnits(line: Pick<PosCartLine, "qty" | "loose_qty" | "free_qty" | "free_loose_qty" | "product">): number {
-    const unitsPerPack = Math.max(1, Number(line.product?.units_per_pack) || 1);
+  private stockBaseUnits(line: Pick<PosCartLine, "qty" | "loose_qty" | "free_qty" | "free_loose_qty" | "product" | "selectedBatch">): number {
+    const unitsPerPack = resolveBatchUnitsPerPack(line.product, line.selectedBatch);
     const billed = Math.max(0, Number(line.qty) || 0);
     const loose = Math.max(0, Number(line.loose_qty) || 0);
     const free = Math.max(0, Number(line.free_qty) || 0);
@@ -266,8 +266,8 @@ export class PosCartService {
     return (billed + free) * unitsPerPack + loose + freeLoose;
   }
 
-  private effectiveQty(line: Pick<PosCartLine, "qty" | "loose_qty" | "product">): number {
-    const unitsPerPack = Math.max(1, Number(line.product?.units_per_pack) || 1);
+  private effectiveQty(line: Pick<PosCartLine, "qty" | "loose_qty" | "product" | "selectedBatch">): number {
+    const unitsPerPack = resolveBatchUnitsPerPack(line.product, line.selectedBatch);
     return Math.max(0, Number(line.qty) || 0) + Math.max(0, Number(line.loose_qty) || 0) / unitsPerPack;
   }
 
@@ -348,7 +348,7 @@ export class PosCartService {
     const input: BillingLineInput = {
       qty: line.qty,
       loose_qty: line.loose_qty,
-      units_per_pack: line.product.units_per_pack,
+      units_per_pack: resolveBatchUnitsPerPack(line.product, line.selectedBatch),
       unit_price: line.unit_price,
       mrp: line.product.mrp,
       ptr: line.product.ptr,
@@ -416,6 +416,7 @@ export class PosCartService {
         free_qty: existing.free_qty,
         free_loose_qty: existing.free_loose_qty,
         product,
+        selectedBatch: existing.selectedBatch,
       });
 
       const isNegative = requestedBaseUnits > availableStock || availableStock <= 0;
@@ -438,7 +439,7 @@ export class PosCartService {
       return { success: true, line: updatedLine };
     }
 
-    const unitsPerPack = Math.max(1, Number(product.units_per_pack) || 1);
+    const unitsPerPack = resolveBatchUnitsPerPack(product, batch);
     const requestedBaseUnits = qty * unitsPerPack + looseQty;
     const isNegative = requestedBaseUnits > availableStock || availableStock <= 0;
     const shortage = Math.max(0, requestedBaseUnits - Math.max(0, availableStock));
@@ -497,22 +498,23 @@ export class PosCartService {
       return { addedCount: 1 };
     }
 
-    const unitsPerPack = Math.max(1, Number(product.units_per_pack) || 1);
-    let remainingBaseUnits = requestedQty * unitsPerPack + Math.max(0, looseQty);
+    const initialUpp = resolveBatchUnitsPerPack(product, batches[0]);
+    let remainingBaseUnits = requestedQty * initialUpp + Math.max(0, looseQty);
     let added = 0;
 
-    const toPacksAndLoose = (baseUnits: number) => ({
-      packs: Math.floor(baseUnits / unitsPerPack),
-      loose: baseUnits % unitsPerPack,
+    const toPacksAndLoose = (baseUnits: number, upp: number) => ({
+      packs: Math.floor(baseUnits / upp),
+      loose: baseUnits % upp,
     });
 
     for (let i = 0; i < batches.length; i++) {
       const b = batches[i];
       const available = Math.max(0, b.stock_qty || 0);
+      const batchUpp = resolveBatchUnitsPerPack(product, b);
 
       if (i === batches.length - 1) {
         // Last batch absorbs all remaining quantity (even if negative)
-        const { packs, loose } = toPacksAndLoose(remainingBaseUnits);
+        const { packs, loose } = toPacksAndLoose(remainingBaseUnits, batchUpp);
         this.addProductToCart(product, b, packs, loose);
         added++;
         break;
@@ -520,7 +522,7 @@ export class PosCartService {
 
       if (available > 0) {
         const allocBaseUnits = Math.min(remainingBaseUnits, available);
-        const { packs, loose } = toPacksAndLoose(allocBaseUnits);
+        const { packs, loose } = toPacksAndLoose(allocBaseUnits, batchUpp);
         this.addProductToCart(product, b, packs, loose);
         remainingBaseUnits -= allocBaseUnits;
         added++;
@@ -605,14 +607,18 @@ export class PosCartService {
     if (index >= 0) {
       const line = this.lines[index];
       const upp = Math.max(1, Number(unitsPerPack) || 1);
+      const updatedBatch: ProductBatch = {
+        ...line.selectedBatch,
+        units_per_pack: upp,
+      };
       const updatedProduct: ProductItem = {
         ...line.product,
-        units_per_pack: upp,
         unit_name: packName || line.product.unit_name || "strip",
         sub_unit_name: looseName || (upp > 1 ? "tab" : "unit"),
         allow_loose_sale: upp > 1,
       };
 
+      line.selectedBatch = updatedBatch;
       line.product = updatedProduct;
 
       // Re-normalize loose qty if needed
@@ -638,7 +644,17 @@ export class PosCartService {
       line.calculated = this.calculateLine(line);
 
       if (persistToProductMaster) {
-        await this.saveProductToMaster(updatedProduct);
+        if (!line.isAdhocBatch && updatedBatch.id) {
+          await updateBatch(
+            updatedProduct.id,
+            updatedBatch.id,
+            { units_per_pack: upp },
+            { key: masterWriteKey("batch") }
+          );
+          await productsStore.upsertBatch(updatedBatch);
+        } else {
+          await this.saveProductToMaster({ ...updatedProduct, units_per_pack: upp });
+        }
       }
     }
   }
@@ -917,7 +933,7 @@ export class PosCartService {
     const billingLines: BillingLineInput[] = this.lines.map((l) => ({
       qty: l.qty,
       loose_qty: l.loose_qty,
-      units_per_pack: l.product.units_per_pack,
+      units_per_pack: resolveBatchUnitsPerPack(l.product, l.selectedBatch),
       unit_price: l.unit_price,
       mrp: l.product.mrp,
       ptr: l.product.ptr,
@@ -1103,7 +1119,7 @@ export class PosCartService {
           loose_qty: line.loose_qty,
           free_qty: Math.max(0, Number(line.free_qty) || 0),
           free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
-          units_per_pack: line.product.units_per_pack,
+          units_per_pack: resolveBatchUnitsPerPack(line.product, line.selectedBatch),
           unit_price: line.unit_price,
           mrp: line.product.mrp,
           discount_percent: line.discount_percent,

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Package, X, AlertCircle, Check } from "lucide-react";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
-import { saveProduct, masterWriteKey } from "../../lib/data/serverMasters";
+import { saveProduct, listLookups, createLookup, masterWriteKey, type ServerLookup } from "../../lib/data/serverMasters";
+import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService } from "../../lib/settings/companySettingsService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 
@@ -32,7 +33,13 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
   const [selRate, setSelRate] = useState("");
   const [gstRate, setGstRate] = useState("12");
   const [unit, setUnit] = useState("STRIP");
+  const [subUnit, setSubUnit] = useState("TABLET");
   const [packSize, setPackSize] = useState("10");
+  const [manufacturerName, setManufacturerName] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [unitOptions, setUnitOptions] = useState<string[]>([]);
+  const [manufacturerLookups, setManufacturerLookups] = useState<ServerLookup[]>([]);
+  const [brandLookups, setBrandLookups] = useState<ServerLookup[]>([]);
   const [isScheduleH, setIsScheduleH] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,10 +59,23 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
     setSelRate("");
     setGstRate("12");
     setUnit("STRIP");
+    setSubUnit("TABLET");
     setPackSize("10");
+    setManufacturerName("");
+    setBrandName("");
     setIsScheduleH(false);
     setIsSubmitting(false);
     setError(null);
+
+    Promise.all([
+      unitsStore.getAllUnits().catch(() => []),
+      listLookups("manufacturer").catch(() => []),
+      listLookups("brand").catch(() => []),
+    ]).then(([uRows, mRows, bRows]) => {
+      setUnitOptions(uRows.map((u) => u.name));
+      setManufacturerLookups(mRows);
+      setBrandLookups(bRows);
+    });
 
     const focusTarget = initialName.trim() ? purchaseRateRef.current : nameRef.current;
     const timer = setTimeout(() => focusTarget?.focus(), 30);
@@ -82,6 +102,37 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
       const numMrp = Number(mrp) || 0;
       const numPurchaseRate = Number(purchaseRate) || 0;
       const numSelRate = Number(selRate) || (numMrp > 0 ? numMrp : numPurchaseRate * 1.2);
+      const cleanUnit = unit.trim().toUpperCase() || "STRIP";
+      const cleanSubUnit = subUnit.trim().toUpperCase() || "TABLET";
+
+      const resolveOrCreateLookup = async (
+        rawName: string,
+        type: "manufacturer" | "brand",
+        existing: ServerLookup[]
+      ): Promise<string | undefined> => {
+        const trimmed = rawName.trim();
+        if (!trimmed) return undefined;
+        const found = existing.find((r) => r.name.trim().toLowerCase() === trimmed.toLowerCase());
+        if (found) return String(found.id);
+        try {
+          const created = await createLookup({ type, name: trimmed }, { key: masterWriteKey(type) });
+          return String(created.id);
+        } catch {
+          return undefined;
+        }
+      };
+
+      const [manufacturerId, brandId] = await Promise.all([
+        resolveOrCreateLookup(manufacturerName, "manufacturer", manufacturerLookups),
+        resolveOrCreateLookup(brandName, "brand", brandLookups),
+      ]);
+
+      try {
+        await unitsStore.ensureUnitExists(cleanUnit);
+        if (cleanSubUnit) await unitsStore.ensureUnitExists(cleanSubUnit);
+      } catch {
+        // Non-blocking: unit_name/sub_unit_name still save on the product.
+      }
 
       // ONL-001: the server authors the product; the till caches the row it returns.
       const reply = await saveProduct(
@@ -96,6 +147,10 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
           sel_rate: numSelRate,
           gst_percent: Number(gstRate) || 12,
           units_per_pack: Number(packSize) || 1,
+          unit_name: cleanUnit,
+          sub_unit_name: cleanSubUnit,
+          manufacturer_id: manufacturerId,
+          brand_id: brandId,
         },
         { key: masterWriteKey("product") }
       );
@@ -111,7 +166,10 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
         ptr: numPurchaseRate,
         sel_rate: numSelRate,
         gst_percent: Number(gstRate) || 12,
-        unit_name: unit.trim().toUpperCase() || "STRIP",
+        unit_name: cleanUnit,
+        sub_unit_name: cleanSubUnit,
+        manufacturer_id: manufacturerId,
+        brand_id: brandId,
         units_per_pack: Number(packSize) || 1,
         loose_selling_rate: (Number(packSize) || 1) > 1 ? numSelRate / (Number(packSize) || 1) : numSelRate,
         schedule_type: isScheduleH ? "H" : "NONE",
@@ -189,6 +247,83 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
+              <label className="font-semibold text-slate-700 block mb-1">Pack Unit</label>
+              <input
+                type="text"
+                list="quick-add-unit-options"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                placeholder="STRIP"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none uppercase"
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Loose Unit</label>
+              <input
+                type="text"
+                list="quick-add-unit-options"
+                value={subUnit}
+                onChange={(e) => setSubUnit(e.target.value)}
+                placeholder="TABLET"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none uppercase"
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Pack Size (Loose Qty)</label>
+              <input
+                type="number"
+                min="1"
+                value={packSize}
+                onChange={(e) => setPackSize(e.target.value)}
+                placeholder="10"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <datalist id="quick-add-unit-options">
+            {unitOptions.map((u) => (
+              <option key={u} value={u} />
+            ))}
+          </datalist>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Manufacturer</label>
+              <input
+                type="text"
+                list="quick-add-mfr-options"
+                value={manufacturerName}
+                onChange={(e) => setManufacturerName(e.target.value)}
+                placeholder="e.g. Cipla, Sun Pharma"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              />
+              <datalist id="quick-add-mfr-options">
+                {manufacturerLookups.map((m) => (
+                  <option key={m.id} value={m.name} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Brand</label>
+              <input
+                type="text"
+                list="quick-add-brand-options"
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                placeholder="e.g. Augmentin, Dolo"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              />
+              <datalist id="quick-add-brand-options">
+                {brandLookups.map((b) => (
+                  <option key={b.id} value={b.name} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
               <label className="font-semibold text-slate-700 block mb-1">HSN Code</label>
               <input
                 type="text"
@@ -211,17 +346,6 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 <option value="18">18% (Supplements/Devices)</option>
                 <option value="28">28% (Luxury)</option>
               </select>
-            </div>
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Pack Size (Loose Qty)</label>
-              <input
-                type="number"
-                min="1"
-                value={packSize}
-                onChange={(e) => setPackSize(e.target.value)}
-                placeholder="10"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
-              />
             </div>
           </div>
 

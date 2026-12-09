@@ -1,4 +1,4 @@
-import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
+import { productsStore, resolveBatchUnitsPerPack, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { storeService, type BranchStore } from "../masters/storeService";
 import { round2 } from "../billing/billingCalculations";
 import { normalizePackLoose } from "../billing/unitConversion";
@@ -214,7 +214,7 @@ export class InterStoreTransferService {
     igst_amount: number;
     total_amount: number;
   } {
-    const upp = Math.max(1, product.units_per_pack || 1);
+    const upp = resolveBatchUnitsPerPack(product, batch);
     const normalized = normalizePackLoose(transferPacks, transferLoose, upp);
     const totalQty = normalized.packs * upp + normalized.loose;
 
@@ -304,7 +304,7 @@ export class InterStoreTransferService {
     gstTreatment: TransferGstTreatment = "intra_state",
     referenceDate = new Date()
   ): Promise<InterStoreTransferLine> {
-    const upp = Math.max(1, product.units_per_pack || 1);
+    const upp = resolveBatchUnitsPerPack(product, batch);
     const availTotal = Math.max(0, batch.stock_qty || 0);
     const availPacks = Math.floor(availTotal / upp);
     const availLoose = round2(availTotal % upp);

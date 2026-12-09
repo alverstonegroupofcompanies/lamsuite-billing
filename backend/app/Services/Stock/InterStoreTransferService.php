@@ -334,6 +334,7 @@ class InterStoreTransferService
                         'mrp' => $sourceBatch?->mrp ?? $destProduct->mrp,
                         'purchase_rate' => $sourceBatch?->purchase_rate ?? 0,
                         'selling_rate' => $sourceBatch?->selling_rate ?? $destProduct->sel_rate,
+                        'units_per_pack' => $sourceBatch?->units_per_pack,
                         'version' => 1,
                     ]
                 );

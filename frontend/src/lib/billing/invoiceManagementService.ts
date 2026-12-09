@@ -6,6 +6,7 @@ import { ServerRefusal, apiRequest } from "../data/transport";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
 import type { PosCartLine } from "./posCartService";
+import { resolveBatchUnitsPerPack } from "../masters/productsStore";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
 import {
@@ -552,7 +553,7 @@ export class InvoiceManagementService {
     const billingLines: BillingLineInput[] = payload.lines.map((l) => ({
       qty: l.qty,
       loose_qty: l.loose_qty,
-      units_per_pack: l.product.units_per_pack,
+      units_per_pack: resolveBatchUnitsPerPack(l.product, l.selectedBatch),
       unit_price: l.unit_price,
       mrp: l.product.mrp,
       discount_percent: l.discount_percent,
@@ -592,7 +593,7 @@ export class InvoiceManagementService {
       loose_qty: line.loose_qty,
       free_qty: Math.max(0, Number(line.free_qty) || 0),
       free_loose_qty: Math.max(0, Number(line.free_loose_qty) || 0),
-      units_per_pack: line.product.units_per_pack,
+      units_per_pack: resolveBatchUnitsPerPack(line.product, line.selectedBatch),
       unit_price: line.unit_price,
       mrp: line.product.mrp,
       discount_percent: line.discount_percent,

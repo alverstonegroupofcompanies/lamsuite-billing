@@ -1420,7 +1420,7 @@ class SyncController
                     ->first()
                 : null;
 
-            $unitsPerPack = max(1, (int) ($item['units_per_pack'] ?? $product->units_per_pack ?? 1));
+            $unitsPerPack = max(1, (int) ($item['units_per_pack'] ?? $batch?->units_per_pack ?? $product->units_per_pack ?? 1));
             $cap = MrpCeiling::rateCap($product, $batch, $item, $unitsPerPack);
 
             if (MrpCeiling::isBreach((float) ($item['unit_price'] ?? $item['rate'] ?? 0), $cap)) {

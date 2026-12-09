@@ -23,6 +23,7 @@ class ProductBatch extends Model
         'mrp',
         'purchase_rate',
         'selling_rate',
+        'units_per_pack',
         'rack_location',
         'shelf_location',
         'landed_cost_rate',
@@ -37,6 +38,7 @@ class ProductBatch extends Model
         'mrp' => 'decimal:2',
         'purchase_rate' => 'decimal:2',
         'selling_rate' => 'decimal:2',
+        'units_per_pack' => 'integer',
         'landed_cost_rate' => 'decimal:4',
         'version' => 'integer',
     ];
