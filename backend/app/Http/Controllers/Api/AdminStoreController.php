@@ -224,14 +224,20 @@ class AdminStoreController
     {
         $store = Store::findOrFail($id);
 
-        $expectedPhrase = 'RESET STORE ' . strtoupper($store->name);
+        // mb_strtoupper (not strtoupper) so accented names like "Lamé" become
+        // "LAMÉ", matching JS toUpperCase() in the admin panel. Both sides are
+        // NFC-normalised so a decomposed "É" typed on macOS still matches.
+        $normalize = static fn (string $s): string => class_exists(\Normalizer::class)
+            ? (\Normalizer::normalize($s, \Normalizer::FORM_C) ?: $s)
+            : $s;
+        $expectedPhrase = $normalize('RESET STORE ' . mb_strtoupper($store->name, 'UTF-8'));
 
         $request->validate([
             'confirmation_phrase' => 'required|string',
             'reason' => 'required|string|min:5',
         ]);
 
-        if (trim($request->input('confirmation_phrase')) !== $expectedPhrase) {
+        if ($normalize(trim((string) $request->input('confirmation_phrase'))) !== $expectedPhrase) {
             return response()->json([
                 'message' => "Confirmation phrase mismatch. You must type exactly: '{$expectedPhrase}'",
             ], 422);

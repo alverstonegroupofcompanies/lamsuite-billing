@@ -63,6 +63,29 @@ class AdminStoreResetTest extends TestCase
         ]);
     }
 
+    public function test_reset_store_accepts_accented_name_in_composed_or_decomposed_form(): void
+    {
+        $this->store->update(['name' => 'Lamé Cosmetics']);
+
+        // Composed "É" (U+00C9), as JS toUpperCase() produces it.
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/stores/{$this->store->id}/reset", [
+                'confirmation_phrase' => "RESET STORE LAM\u{00C9} COSMETICS",
+                'reason' => 'Resetting for fresh start',
+                'options' => ['reset_invoices' => true],
+            ])
+            ->assertOk();
+
+        // Decomposed "E" + combining acute (U+0301), as some keyboards type it.
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/stores/{$this->store->id}/reset", [
+                'confirmation_phrase' => "RESET STORE LAME\u{0301} COSMETICS",
+                'reason' => 'Resetting for fresh start',
+                'options' => ['reset_invoices' => true],
+            ])
+            ->assertOk();
+    }
+
     public function test_reset_store_granular_options_wipes_selected_data_and_zeros_stock(): void
     {
         // 1. Create items & batches

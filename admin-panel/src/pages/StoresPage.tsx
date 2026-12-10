@@ -126,7 +126,7 @@ export const StoresPage: React.FC = () => {
     if (!resetModalStore) return;
 
     const expectedPhrase = `RESET STORE ${resetModalStore.name.toUpperCase()}`;
-    if (resetPhrase.trim() !== expectedPhrase) {
+    if (resetPhrase.trim().normalize("NFC") !== expectedPhrase.normalize("NFC")) {
       setResetAlert({
         type: "error",
         message: `Confirmation phrase mismatch! You must type exactly: "${expectedPhrase}"`,
@@ -985,7 +985,8 @@ export const StoresPage: React.FC = () => {
                   disabled={
                     isResetting ||
                     !Object.values(resetOptions).some(Boolean) ||
-                    resetPhrase.trim() !== `RESET STORE ${resetModalStore.name.toUpperCase()}` ||
+                    resetPhrase.trim().normalize("NFC") !==
+                      `RESET STORE ${resetModalStore.name.toUpperCase()}`.normalize("NFC") ||
                     resetReason.trim().length < 5
                   }
                   className="px-5 py-2 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-500 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 transition-all cursor-pointer"
