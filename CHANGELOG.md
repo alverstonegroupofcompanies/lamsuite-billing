@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.12 — 2026-12-10
+
+### Purchase Entry cell editing keeps every digit typed
+
+- Fixed editing a posted line's cell in Purchase Entry (purchase rate, MRP, PTR/PTS, qty, free qty, discount, GST, HSN, selling rate, expiry): the field re-selected its whole value on every keystroke, so each new digit replaced the last. It now selects once on focus, and typing appends.
+
 ## 3.2.11 — 2026-12-10
 
 ### Company and customer details on printed bills

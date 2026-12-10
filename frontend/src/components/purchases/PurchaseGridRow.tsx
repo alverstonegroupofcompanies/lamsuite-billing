@@ -558,7 +558,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
               <input
                 type="text"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.expiry_date || ""}
                 onChange={(e) => onFieldChange?.("expiry_date", e.target.value)}
                 onBlur={() => {
@@ -624,7 +624,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="1"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.pack_qty ?? line.qty ?? 0}
                 onChange={(e) => onFieldChange?.("pack_qty", Math.max(0, parseFloat(e.target.value) || 0))}
                 onKeyDown={handleCellKeyDown}
@@ -677,7 +677,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   type="number"
                   autoFocus
                   min="0"
-                  ref={(el) => el?.select()}
+                  onFocus={(e) => e.currentTarget.select()}
                   value={line.free_qty || ""}
                   onChange={(e) => onFieldChange?.("free_qty", Math.max(0, parseFloat(e.target.value) || 0))}
                   onKeyDown={handleCellKeyDown}
@@ -746,7 +746,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="0.01"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.mrp || ""}
                 onChange={(e) => onFieldChange?.("mrp", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
@@ -798,7 +798,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="0.01"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.purchase_rate || ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
@@ -857,7 +857,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="0.01"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={stored ?? ""}
                 placeholder={derived.toFixed(2)}
                 onChange={(e) =>
@@ -911,7 +911,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="0.01"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.purchase_rate || ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
@@ -985,7 +985,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   step="0.1"
                   min="0"
                   autoFocus
-                  ref={(el) => el?.select()}
+                  onFocus={(e) => e.currentTarget.select()}
                   value={
                     line.discount_type === "amount"
                       ? line.discount_amount || 0
@@ -1075,7 +1075,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="1"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.gst_percent ?? 0}
                 onChange={(e) => onFieldChange?.("gst_percent", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
@@ -1142,7 +1142,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="text"
                 inputMode="numeric"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.hsn_code || ""}
                 onChange={(e) =>
                   onFieldChange?.("hsn_code", e.target.value.replace(/\D/g, "").slice(0, 8))
@@ -1200,7 +1200,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 type="number"
                 step="0.01"
                 autoFocus
-                ref={(el) => el?.select()}
+                onFocus={(e) => e.currentTarget.select()}
                 value={line.selling_rate || ""}
                 onChange={(e) => onFieldChange?.("selling_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
