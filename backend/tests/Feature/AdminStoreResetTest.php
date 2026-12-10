@@ -86,6 +86,28 @@ class AdminStoreResetTest extends TestCase
             ->assertOk();
     }
 
+    public function test_reset_stock_wipes_transfers_sent_and_received_but_not_unrelated_ones(): void
+    {
+        $other = Store::create(['name' => 'Other', 'code' => 'OTH-01', 'state_code' => '32', 'is_active' => true, 'version' => 1]);
+        $third = Store::create(['name' => 'Third', 'code' => 'THR-01', 'state_code' => '32', 'is_active' => true, 'version' => 1]);
+
+        $sent = \App\Models\StockTransfer::create(['from_store_id' => $this->store->id, 'to_store_id' => $other->id, 'transfer_number' => 'T-1']);
+        $received = \App\Models\StockTransfer::create(['from_store_id' => $other->id, 'to_store_id' => $this->store->id, 'transfer_number' => 'T-2']);
+        $unrelated = \App\Models\StockTransfer::create(['from_store_id' => $other->id, 'to_store_id' => $third->id, 'transfer_number' => 'T-3']);
+
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/stores/{$this->store->id}/reset", [
+                'confirmation_phrase' => 'RESET STORE METRO SUPERMARKET',
+                'reason' => 'Resetting demo test data',
+                'options' => ['reset_stock' => true],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('stock_transfers', ['id' => $sent->id]);
+        $this->assertDatabaseMissing('stock_transfers', ['id' => $received->id]);
+        $this->assertDatabaseHas('stock_transfers', ['id' => $unrelated->id]);
+    }
+
     public function test_reset_store_granular_options_wipes_selected_data_and_zeros_stock(): void
     {
         // 1. Create items & batches

@@ -284,7 +284,7 @@ class AdminStoreController
 
             // 3. Reset Stock & Inventory Ledgers
             if ($resetStock) {
-                $transferIds = StockTransfer::where('source_store_id', $store->id)->orWhere('destination_store_id', $store->id)->pluck('id');
+                $transferIds = StockTransfer::where('from_store_id', $store->id)->orWhere('to_store_id', $store->id)->pluck('id');
                 StockTransferItem::whereIn('stock_transfer_id', $transferIds)->delete();
                 StockTransfer::whereIn('id', $transferIds)->delete();
 
