@@ -146,6 +146,8 @@ final class CounterActionRegistry
         // --- store settings the till may write ------------------------------
         'POST settings' => ['action' => 'settings.change', 'settings' => true],
         'PUT settings' => ['action' => 'settings.change', 'settings' => true],
+        // The Document Sequences screen: the same gate as the rest of Settings.
+        'POST numbering/series' => ['action' => 'settings.change', 'settings' => true],
         'PUT store' => ['action' => 'store.update'],
 
         // --- parties --------------------------------------------------------

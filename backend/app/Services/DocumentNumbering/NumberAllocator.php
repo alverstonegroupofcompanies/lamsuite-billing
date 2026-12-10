@@ -67,7 +67,7 @@ class NumberAllocator
         }
 
         $serial = (int) $row->next_number;
-        $number = $this->formatter->render((string) $row->prefix, $serial, (int) $row->padding, (bool) $row->pad_zeros);
+        $number = $this->formatter->render((string) $row->prefix, $serial, (int) $row->padding, (bool) $row->pad_zeros, (string) ($row->suffix ?? ''));
         $this->formatter->assertLength($number);
 
         $now = now();
@@ -147,6 +147,7 @@ class NumberAllocator
             'prefix' => $this->settings->renderedPrefix($storeId, $docType, $financialYear),
             'padding' => $series['padding'],
             'pad_zeros' => $series['pad_zeros'],
+            'suffix' => $series['suffix'],
             'start_number' => $series['start'],
             'next_number' => $series['start'],
             'locked_at' => null,

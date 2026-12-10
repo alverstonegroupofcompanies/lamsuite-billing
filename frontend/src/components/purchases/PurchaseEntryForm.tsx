@@ -1951,7 +1951,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               ) : (
                 lines.map((line, idx) => (
                   <PurchaseGridRow
-                    key={`${line.product_id}_${line.batch_no}_${idx}`}
+                    key={`${line.product_id}_${idx}`}
                     idx={idx}
                     line={line}
                     isSelected={selectedRowIndex === idx && (focusContext === "grid" || focusContext === "cell_edit")}

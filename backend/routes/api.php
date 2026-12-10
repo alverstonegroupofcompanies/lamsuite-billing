@@ -126,6 +126,9 @@ Route::middleware(['device.auth', 'counter.profile', 'app.version'])->group(func
     // DOC-001 / DOC-012: the store's series, display only. Every counter sees the
     // same series; the number is assigned when the server commits the document.
     Route::get('/numbering/series', [\App\Http\Controllers\Api\NumberingSeriesController::class, 'index']);
+    // The till's Document Sequences screen: the one counter write that moves the store's series.
+    Route::post('/numbering/series', [\App\Http\Controllers\Api\NumberingSeriesController::class, 'update'])
+        ->middleware(['billing.allowed', 'idempotency']);
     // ONL-012: a counter joins its own store's private notice channel.
     Route::post('/broadcasting/auth', [\App\Http\Controllers\Api\DeviceBroadcastAuthController::class, 'auth']);
     // PRF-007: this counter's own drawer. The device token says which counter,

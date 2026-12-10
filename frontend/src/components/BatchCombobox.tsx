@@ -97,6 +97,8 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // True from the first key typed on the closed trigger until the dropdown closes again.
+  const typingOpenRef = useRef(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   // Fallback internal data if props are not provided
@@ -301,10 +303,16 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
 
   // Focus search input when dropdown opens
   useEffect(() => {
+    if (!isOpen) typingOpenRef.current = false;
     if (isOpen) {
       updatePosition();
       setTimeout(() => {
-        searchInputRef.current?.focus();
+        const input = searchInputRef.current;
+        if (!input) return;
+        input.focus();
+        // Caret at the end, nothing selected: the next key must append to what was typed.
+        const end = input.value.length;
+        input.setSelectionRange(end, end);
       }, 20);
     }
   }, [isOpen, updatePosition]);
@@ -386,8 +394,13 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
     }
 
     // Direct alphanumeric typing opens dropdown and sets initial search character
+    // Keys that land here before focus reaches the search box (fast typing, a scanner) append
+    // to what is already typed instead of replacing it.
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      setSearchQuery(e.key);
+      e.preventDefault();
+      const append = isOpen || typingOpenRef.current;
+      typingOpenRef.current = true;
+      setSearchQuery((prev) => (append ? prev + e.key : e.key));
       setIsOpen(true);
     }
   };

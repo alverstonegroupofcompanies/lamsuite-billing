@@ -7,6 +7,7 @@ use App\Models\CompanySetting;
 use App\Models\FinancialYear;
 use App\Models\GstLockPeriod;
 use App\Models\Store;
+use App\Services\DocumentNumbering\SeriesEditor;
 use App\Services\Webhook\WebhookOutboxService;
 use App\Support\GstStateCodes;
 use App\Support\RequestTenant;
@@ -173,6 +174,16 @@ class AdminSettingController
             // bare serial, and a counter's own series rule (counter_sequences.numbering) wins over it.
             'numbering' => [],
         ], $sequences);
+
+        // What the Document Sequences screen shows is the series documents are numbered from.
+        try {
+            $live = app(SeriesEditor::class)->forTill((int) $store->id);
+            $sequencesFull = array_merge($sequencesFull, $live);
+            $invoicePrefix = $live['invoicePrefix'] ?? $invoicePrefix;
+            $nextInvoiceNumber = (int) ($live['nextInvoiceNumber'] ?? $nextInvoiceNumber);
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         $printingFull = array_merge([
             'paperSize' => 'thermal_80mm',
@@ -381,11 +392,24 @@ class AdminSettingController
         // SET-03: document numbering belongs to the counter's own series
         // (CNT-014), never to a device's settings document. A paired till may
         // still save the rest of its Settings screen.
+        // The till edits numbering on purpose through POST /api/numbering/series.
         if (RequestTenant::isCounter($request)) {
             unset($input['sequences'], $input['next_invoice_number'], $input['invoice_prefix']);
         }
 
         $this->assertStoreIdentity($request, $store);
+
+        // The panel's numbering edit goes to the live series, before anything else saves,
+        // so a refused series (a start number already issued) saves nothing.
+        if (isset($input['sequences']) && is_array($input['sequences'])) {
+            $sequencesEdit = $input['sequences'];
+            foreach (['invoice_prefix' => 'invoice_prefix', 'next_invoice_number' => 'next_invoice_number'] as $top => $key) {
+                if (array_key_exists($top, $input) && !array_key_exists($key, $sequencesEdit)) {
+                    $sequencesEdit[$key] = $input[$top];
+                }
+            }
+            app(SeriesEditor::class)->apply((int) $storeId, $sequencesEdit, $request->user()?->id, 'the admin panel');
+        }
 
         // 1. Update Store model columns
         $storeUpdates = [];

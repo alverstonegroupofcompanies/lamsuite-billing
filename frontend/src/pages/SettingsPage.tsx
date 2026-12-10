@@ -342,8 +342,16 @@ export const SettingsPage: React.FC = () => {
         .map((s) => s.trim())
         .filter((s) => s.length > 0);
 
+      // Document Sequences go to the store's live series on their own door; the routine
+      // settings save never carries numbering (the server ignores it from a till).
+      const stored = companySettingsService.getSettings();
+      if (JSON.stringify(settings.sequences) !== JSON.stringify(stored.sequences)) {
+        await companySettingsService.saveDocumentSequences(settings.sequences);
+      }
+      const { sequences: _sequences, invoice_prefix: _invoicePrefix, next_invoice_number: _nextInvoice, ...rest } = settings;
+
       const updated = await companySettingsService.saveStoreSettings({
-        ...settings,
+        ...rest,
         drug_license_numbers: licenses,
       });
 

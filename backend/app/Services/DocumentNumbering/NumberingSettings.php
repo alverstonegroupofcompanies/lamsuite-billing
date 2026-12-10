@@ -52,7 +52,7 @@ class NumberingSettings
         return $this->cache[$storeId];
     }
 
-    /** @return array{prefix:string,padding:int,pad_zeros:bool,start:int} */
+    /** @return array{prefix:string,padding:int,pad_zeros:bool,suffix:string,start:int} */
     public function series(int $storeId, string $docType): array
     {
         $docType = DocumentTypes::normalize($docType) ?? $docType;
@@ -62,6 +62,7 @@ class NumberingSettings
             'prefix' => DocumentTypes::defaultPrefixTemplate($docType),
             'padding' => (int) config('numbering.default_padding', 6),
             'pad_zeros' => true,
+            'suffix' => '',
             'start' => 1,
         ];
     }
@@ -99,13 +100,15 @@ class NumberingSettings
                 : [];
 
             $padding = $given['padding'] ?? $rule['width'] ?? $rule['serial_width'] ?? null;
-            $padZeros = $given['pad_zeros'] ?? $rule['pad'] ?? $rule['pad_zeros'] ?? null;
+            $padZeros = $given['pad_zeros'] ?? $rule['padZeros'] ?? $rule['pad'] ?? $rule['pad_zeros'] ?? null;
             $startNumber = $given['start'] ?? 1;
+            $suffix = $given['suffix'] ?? $rule['suffix'] ?? $rule['serial_suffix'] ?? '';
 
             $series[$type] = [
                 'prefix' => $prefix ?: DocumentTypes::defaultPrefixTemplate($type),
                 'padding' => is_numeric($padding) && (int) $padding > 0 ? (int) $padding : (int) config('numbering.default_padding', 6),
                 'pad_zeros' => $padZeros === null ? true : filter_var($padZeros, FILTER_VALIDATE_BOOLEAN),
+                'suffix' => is_scalar($suffix) ? trim((string) $suffix) : '',
                 'start' => is_numeric($startNumber) && (int) $startNumber > 0 ? (int) $startNumber : 1,
             ];
         }

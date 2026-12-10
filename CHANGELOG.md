@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.13 — 2026-12-10
+
+### Purchase Entry typing everywhere, and Document Sequences that number documents
+
+- Purchase Entry: the batch picker no longer drops characters typed before its search box takes focus (fast typing or a scanner kept only the last character), and editing a line's batch no longer remounts the row on every keystroke. MRP, rate and selling rate in the entry row keep a leading zero, so 0.85 types as 0.85.
+- Document Sequences saved from the POS Settings screen now reach the server through a dedicated, permission-gated endpoint (`POST /api/numbering/series`) and move the store's live series: prefix, start number, digits, zero fill and the new suffix. The next invoice, return, purchase, quotation, adjustment and transfer is numbered exactly as Settings previews. Saves from the admin panel do the same.
+- A start number cannot go back onto a serial already issued in the financial year, prefixes and suffixes are limited to the characters GST allows, numbers longer than 16 characters are refused, and every change is recorded in `document_sequence_changes`. The next financial year opens in the saved shape.
+- Settings now shows the live series the server numbers from, instead of stored values that numbering ignored.
+- New migration: `document_sequences.suffix`.
+
 ## 3.2.12 — 2026-12-10
 
 ### Purchase Entry cell editing keeps every digit typed

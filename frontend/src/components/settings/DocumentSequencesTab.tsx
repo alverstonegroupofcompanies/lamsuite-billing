@@ -77,15 +77,16 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
         <h2 className="text-sm font-bold text-slate-800">Document Prefix & Sequential Numbering</h2>
         <p className="text-xs text-slate-500">
           Numbers print as PREFIX-SERIAL then the suffix: the serial is the start number, zero-filled to the digit
-          width when padding is on. Leading zeros belong in Digits, not in the start number. Bills already issued keep
-          their numbers, and a counter with its own series on the server prints that series for its own bills.
+          width when padding is on. Leading zeros belong in Digits, not in the start number. Saving stores these on the
+          server, and every counter numbers its next documents from them. Bills already issued keep their numbers, and a
+          start number cannot go back onto one already issued this financial year.
         </p>
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 bg-slate-50 px-3 py-2">
           <span className="text-xs font-bold text-slate-800">Store numbering defaults</span>
-          <span className="ml-2 text-[10px] text-slate-500">what this store prints, unless a counter overrides it</span>
+          <span className="ml-2 text-[10px] text-slate-500">the live series every counter numbers from</span>
         </div>
         <table className="w-full text-[11px]">
           <thead className="bg-slate-100/70 text-left text-slate-600">

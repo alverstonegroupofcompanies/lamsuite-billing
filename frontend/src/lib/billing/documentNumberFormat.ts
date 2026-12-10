@@ -110,11 +110,15 @@ export function formatSerial(number: number | string, rule: NumberingRule | null
   return `${sign}${padded}${suffix}`;
 }
 
-/** `PREFIX-SERIAL`, the join every document number in this app uses. */
+/**
+ * `PREFIX-SERIAL`, the join the server prints. A prefix that already ends in a separator
+ * (`INV/2627/`) is joined as it stands, exactly as the server renders it.
+ */
 export function formatDocumentNumber(rule: SerialRule | null | undefined, number: number | string): string {
   const prefix = rule?.prefix?.trim().replace(/-+$/, "");
   const serial = formatSerial(number, rule);
-  return prefix ? `${prefix}-${serial}` : serial;
+  if (!prefix) return serial;
+  return prefix.endsWith("/") ? `${prefix}${serial}` : `${prefix}-${serial}`;
 }
 
 /**
@@ -177,7 +181,7 @@ export function numberingFor(
 ): { prefix: string; searchPrefix: string; next: number; rule: NumberingRule } {
   const read = readSeries(sequences, series);
   const prefix = read.prefix.replace(/-+$/, "");
-  return { prefix, searchPrefix: `${prefix}-`, next: read.next, rule: read.rule };
+  return { prefix, searchPrefix: prefix.endsWith("/") ? prefix : `${prefix}-`, next: read.next, rule: read.rule };
 }
 
 /**

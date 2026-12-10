@@ -72,8 +72,10 @@ class StoreSettingsDbSyncTest extends TestCase
                 'gstin' => '32ABCDE1234F1Z5',
                 'tax_mode' => 'inclusive',
                 'gst_type' => 'regular',
-                'invoice_prefix' => 'INV-CH',
             ]);
+
+        // The invoice prefix shown is the live series' (the store has none configured yet).
+        $this->assertStringStartsWith('INV/', $response->json('invoice_prefix'));
     }
 
     public function test_billing_and_taxes_settings_are_saved_to_db(): void

@@ -37,7 +37,7 @@ class NumberFormatter
         return $financialYear;
     }
 
-    public function render(string $prefix, int $serial, int $padding, bool $padZeros): string
+    public function render(string $prefix, int $serial, int $padding, bool $padZeros, string $suffix = ''): string
     {
         $digits = (string) max(0, $serial);
 
@@ -45,7 +45,7 @@ class NumberFormatter
             $digits = str_pad($digits, $padding, '0', STR_PAD_LEFT);
         }
 
-        return $prefix . $digits;
+        return $prefix . $digits . $suffix;
     }
 
     public function assertLength(string $number): void
@@ -71,10 +71,10 @@ class NumberFormatter
      *
      * @return array{prefix:string,number:string,length:int,fits:bool}
      */
-    public function preview(string $prefixTemplate, string $financialYear, int $padding, bool $padZeros, int $serial = 1): array
+    public function preview(string $prefixTemplate, string $financialYear, int $padding, bool $padZeros, int $serial = 1, string $suffix = ''): array
     {
         $prefix = $this->renderPrefix($prefixTemplate, $financialYear);
-        $number = $this->render($prefix, $serial, $padding, $padZeros);
+        $number = $this->render($prefix, $serial, $padding, $padZeros, $suffix);
 
         return [
             'prefix' => $prefix,

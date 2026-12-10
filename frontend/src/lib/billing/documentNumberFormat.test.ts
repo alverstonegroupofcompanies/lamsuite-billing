@@ -17,6 +17,11 @@ import {
  * because shortening it would hand out a serial the book already holds.
  */
 describe("document number formatting (TALLY-01)", () => {
+  it("joins a prefix that ends in a slash as the server prints it", () => {
+    expect(formatDocumentNumber({ prefix: "INV/2627/", width: 6, padZeros: true }, 1)).toBe("INV/2627/000001");
+    expect(formatDocumentNumber({ prefix: "KL-", width: 4, padZeros: true, suffix: "/A" }, 12)).toBe("KL-0012/A");
+  });
+
   it("leaves the serial alone when no rule is set", () => {
     expect(formatSerial(1001, {})).toBe("1001");
     expect(formatDocumentNumber({ prefix: "INV" }, 1001)).toBe("INV-1001");

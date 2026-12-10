@@ -211,7 +211,8 @@ class CounterNumberingTest extends TestCase
             ->assertOk()
             ->json('sequences');
 
-        $this->assertSame(['invoice' => ['width' => 6, 'pad' => true]], $sequences['numbering']);
-        $this->assertSame('INV', $sequences['invoicePrefix']);
+        // The till is shown the live series the next invoice is numbered from.
+        $this->assertSame(['suffix' => '', 'width' => 6, 'padZeros' => true], $sequences['numbering']['invoice']);
+        $this->assertStringStartsWith('INV/', $sequences['invoicePrefix']);
     }
 }

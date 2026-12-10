@@ -24,7 +24,7 @@ class SeriesView
     }
 
     /**
-     * @return array{financial_year:string, items:list<array{doc_type:string,financial_year:string,prefix:string,padding:int,next_serial:int,next_number:string,locked:bool}>}
+     * @return array{financial_year:string, items:list<array{doc_type:string,financial_year:string,prefix:string,padding:int,pad_zeros:bool,suffix:string,next_serial:int,next_number:string,locked:bool}>}
      */
     public function forStore(int $storeId, CarbonInterface|string|null $date = null): array
     {
@@ -45,6 +45,7 @@ class SeriesView
                 $prefix = (string) $row->prefix;
                 $padding = (int) $row->padding;
                 $padZeros = (bool) $row->pad_zeros;
+                $suffix = (string) ($row->suffix ?? '');
                 $next = (int) $row->next_number;
                 $locked = $row->locked_at !== null;
             } else {
@@ -52,6 +53,7 @@ class SeriesView
                 $prefix = $this->settings->renderedPrefix($storeId, $type, $financialYear);
                 $padding = (int) $series['padding'];
                 $padZeros = (bool) $series['pad_zeros'];
+                $suffix = (string) $series['suffix'];
                 $next = (int) $series['start'];
                 $locked = false;
             }
@@ -61,8 +63,10 @@ class SeriesView
                 'financial_year' => $financialYear,
                 'prefix' => $prefix,
                 'padding' => $padding,
+                'pad_zeros' => $padZeros,
+                'suffix' => $suffix,
                 'next_serial' => $next,
-                'next_number' => $this->formatter->render($prefix, $next, $padding, $padZeros),
+                'next_number' => $this->formatter->render($prefix, $next, $padding, $padZeros, $suffix),
                 'locked' => $locked,
             ];
         }

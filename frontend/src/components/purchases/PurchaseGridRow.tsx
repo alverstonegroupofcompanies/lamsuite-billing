@@ -729,7 +729,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 ref={mrpInputRef}
                 type="number"
                 step="0.01"
-                value={line.mrp || ""}
+                value={line.mrp ?? ""}
                 onChange={(e) => onFieldChange?.("mrp", parseFloat(e.target.value) || 0)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -747,7 +747,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 step="0.01"
                 autoFocus
                 onFocus={(e) => e.currentTarget.select()}
-                value={line.mrp || ""}
+                value={line.mrp ?? ""}
                 onChange={(e) => onFieldChange?.("mrp", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
                 className="w-18 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
@@ -780,7 +780,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
               <input
                 type="number"
                 step="0.01"
-                value={line.purchase_rate || ""}
+                value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -799,7 +799,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 step="0.01"
                 autoFocus
                 onFocus={(e) => e.currentTarget.select()}
-                value={line.purchase_rate || ""}
+                value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
                 className="w-20 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
@@ -894,7 +894,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 ref={rateInputRef}
                 type="number"
                 step="0.01"
-                value={line.purchase_rate || ""}
+                value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -912,7 +912,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 step="0.01"
                 autoFocus
                 onFocus={(e) => e.currentTarget.select()}
-                value={line.purchase_rate || ""}
+                value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
                 className="w-20 font-mono font-bold text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
@@ -1184,7 +1184,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 ref={sellRateInputRef}
                 type="number"
                 step="0.01"
-                value={line.selling_rate || ""}
+                value={line.selling_rate ?? ""}
                 onChange={(e) => onFieldChange?.("selling_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -1201,7 +1201,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 step="0.01"
                 autoFocus
                 onFocus={(e) => e.currentTarget.select()}
-                value={line.selling_rate || ""}
+                value={line.selling_rate ?? ""}
                 onChange={(e) => onFieldChange?.("selling_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
                 className="w-18 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"

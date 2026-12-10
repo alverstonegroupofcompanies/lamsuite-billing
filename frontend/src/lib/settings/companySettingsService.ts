@@ -1345,6 +1345,50 @@ export class CompanySettingsService {
     return { ...this.currentSettings };
   }
 
+  /**
+   * The Document Sequences screen, saved on purpose to the store's live series
+   * (POST /api/numbering/series). The routine settings save never carries
+   * numbering, so this is the only way an edit here reaches the numbers bills get.
+   * The server answers with the series as stored, which replaces what was typed.
+   */
+  async saveDocumentSequences(sequences: DocumentSequenceConfig): Promise<CompanySettings> {
+    const storeId = String(this.currentSettings.store_id || "1");
+    const baseUrl = getResolvedApiBaseUrl();
+    const { storeDeviceService } = await import("../auth/storeDeviceService");
+
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api/numbering/series`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Store-Id": storeId,
+          "Store-Id": storeId,
+          "X-Idempotency-Key": `sequences-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+          ...(await storeDeviceService.getDeviceAuthHeaders()),
+        },
+        body: JSON.stringify({ sequences }),
+      });
+    } catch {
+      throw new SettingsNotSavedError();
+    }
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.message || `Document sequences were not saved (HTTP ${res.status}).`);
+    }
+
+    const live = (json.sequences || {}) as DocumentSequenceConfig & Record<string, any>;
+    this.currentSettings = {
+      ...this.currentSettings,
+      sequences: { ...this.currentSettings.sequences, ...live },
+      invoice_prefix: live.invoicePrefix ?? this.currentSettings.invoice_prefix,
+      next_invoice_number: live.nextInvoiceNumber ?? this.currentSettings.next_invoice_number,
+    };
+    return { ...this.currentSettings };
+  }
+
   /** The subset of `updates` that differs from what this device holds now. */
   private changedKeys(updates: Partial<CompanySettings>): Record<string, unknown> {
     const current = this.currentSettings as unknown as Record<string, unknown>;
