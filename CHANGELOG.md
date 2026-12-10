@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.11 — 2026-12-10
+
+### Company and customer details on printed bills
+
+- Sale bills (A4 HTML/PDF, half-A4, thermal 80/58 mm, ESC/POS) now always print the store GSTIN, and print drug licence numbers whenever the store has them (still switchable per template), no longer only for pharmacy store types.
+- Bills now print the customer's address and GSTIN alongside name and phone; POS takes the address from the selected customer and reprints from the customer record returned with the invoice.
+- A4 PDF customer box and page planning grow to fit the extra customer rows.
+- Admin store reset uses `from_store_id` / `to_store_id` for stock transfers, and the reset confirmation phrase check is fixed.
+
 ## 3.2.10 — 2026-12-09
 
 ### Purchase unit persistence, shared BatchFormModal, batch status & barcode rules

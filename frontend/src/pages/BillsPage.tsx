@@ -528,7 +528,8 @@ export const BillsPage: React.FC = () => {
       place_of_supply: invoice.place_of_supply || stateLabel(companySettingsService.getSettings().state_code),
       customer_name: invoice.customer_name || "Walk-in Customer",
       customer_phone: invoice.customer_phone || (invoice as any).customer?.phone || "",
-      customer_gstin: invoice.customer_gstin || undefined,
+      customer_gstin: invoice.customer_gstin || (invoice as any).customer?.gstin || undefined,
+      customer_address: invoice.customer_address || (invoice as any).customer?.address || undefined,
       payment_mode: invoice.payment_mode || "Cash",
       payment_status: (invoice as any).payment_status || "Paid",
       lines: items.map((it) => ({

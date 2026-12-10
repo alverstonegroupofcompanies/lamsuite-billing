@@ -51,6 +51,7 @@ export interface InvoiceRecord {
   customer_name?: string;
   customer_phone?: string;
   customer_gstin?: string;
+  customer_address?: string;
   place_of_supply?: string;
   store_state_code?: string;
   tax_type?: "intra_state" | "inter_state" | string;

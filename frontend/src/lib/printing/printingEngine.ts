@@ -713,9 +713,13 @@ export function calculateInvoicePageChunks(
     });
 
     const pageMap = new Map<number, number>();
+    // Same first-page offset the bill header adds for customer address / GSTIN rows.
+    const customerExtraRows =
+      (data.customer_address ? Math.min(2, (doc.splitTextToSize(`Address: ${data.customer_address}`, (210 - marginX * 2) / 2 + 4) as string[]).length) : 0) +
+      (data.customer_gstin ? 1 : 0);
 
     autoTable(doc, {
-      startY: 53.5,
+      startY: 53.5 + customerExtraRows * 4,
       margin: { left: marginX, right: marginX, bottom: 22 },
       head: [activeColumns.map((c) => c.label)],
       body: tableRows,
@@ -1011,7 +1015,8 @@ export class PrintingEngine {
     
     const showHsn = !isCompositionOrNoTax && options?.showHsnSummary !== false;
     const showClinical = isPharmacy && options?.showDoctorPatient !== false;
-    const showLicenses = isPharmacy && options?.showDrugLicenses !== false;
+    // DL numbers print whenever the store has them, unless the template turns them off.
+    const showLicenses = options?.showDrugLicenses !== false;
     const showTerms = options?.showTerms !== false;
     const copyMarker = options?.copyMarker;
     const isDuplicate = options?.isDuplicate;
@@ -1254,15 +1259,15 @@ export class PrintingEngine {
         <div class="header">
           <div class="store-name">${data.store_name}</div>
           <div class="store-sub">${data.store_address || ""}${data.store_phone ? ` • Phone: ${data.store_phone}` : ""}</div>
-          ${
-            showLicenses
-              ? `<div class="store-licenses">
-            ${data.store_gstin ? `GSTIN: ${data.store_gstin}` : ""}
-            ${data.drug_license_numbers?.length ? `  |  DL: ${data.drug_license_numbers.join(", ")}` : ""}
-            ${data.fssai_no ? `  |  FSSAI: ${data.fssai_no}` : ""}
-          </div>`
-              : ""
-          }
+          ${data.store_email ? `<div class="store-sub">Email: ${data.store_email}</div>` : ""}
+          ${(() => {
+            const parts = [
+              data.store_gstin ? `GSTIN: ${data.store_gstin}` : "",
+              showLicenses && data.drug_license_numbers?.length ? `DL: ${data.drug_license_numbers.join(", ")}` : "",
+              showLicenses && data.fssai_no ? `FSSAI: ${data.fssai_no}` : "",
+            ].filter(Boolean);
+            return parts.length ? `<div class="store-licenses">${parts.join("  |  ")}</div>` : "";
+          })()}
           <div class="tax-badge">${data.document_title || "TAX INVOICE"}</div>
           ${copyMarker ? `<div class="copy-marker">[ ${copyMarker} ]</div>` : ""}
           ${isDuplicate ? `<div class="duplicate-watermark">DUPLICATE</div>` : ""}
@@ -1272,6 +1277,8 @@ export class PrintingEngine {
           <div class="meta-col">
             <div><strong>Billed To:</strong> ${data.customer_name || "Walk-in Customer"}</div>
             <div>Mobile: ${data.customer_phone || "Not specified"}</div>
+            ${data.customer_address ? `<div>Address: ${data.customer_address}</div>` : ""}
+            ${data.customer_gstin ? `<div>GSTIN: ${data.customer_gstin}</div>` : ""}
             ${showClinical && data.patient_name ? `<div>Patient: ${data.patient_name} ${data.patient_age ? `(${data.patient_age} yrs)` : ""}${data.patient_gender ? ` / ${data.patient_gender}` : ""}</div>` : ""}
             ${showClinical && data.doctor_name ? `<div>Doctor: ${data.doctor_name} ${data.doctor_reg_no ? `[Reg: ${data.doctor_reg_no}]` : ""}</div>` : ""}
           </div>
@@ -1533,7 +1540,8 @@ export class PrintingEngine {
     const isCompositionOrNoTax = data.gst_type === "composition" || data.gst_type === "no_tax" || companySettingsService.getSettings()?.gst_type === "composition" || companySettingsService.getSettings()?.gst_type === "no_tax";
     
     const showClinical = isPharmacy && options?.showDoctorPatient !== false;
-    const showLicenses = isPharmacy && options?.showDrugLicenses !== false;
+    // DL numbers print whenever the store has them, unless the template turns them off.
+    const showLicenses = options?.showDrugLicenses !== false;
     const showTerms = options?.showTerms !== false;
     const copyMarker = options?.copyMarker;
 
@@ -1624,7 +1632,7 @@ export class PrintingEngine {
     <div class="center bold" style="font-size: ${is58 ? "13px" : "15px"};">${data.store_name}</div>
     ${data.store_address ? `<div class="center" style="font-size: ${is58 ? "8.5px" : "9.5px"}; color: #334155;">${data.store_address}</div>` : ""}
     ${data.store_phone ? `<div class="center" style="font-size: ${is58 ? "8.5px" : "9.5px"};">Tel: ${data.store_phone}</div>` : ""}
-    ${showLicenses && data.store_gstin ? `<div class="center" style="font-size: 8.5px;">GSTIN: ${data.store_gstin}</div>` : ""}
+    ${data.store_gstin ? `<div class="center" style="font-size: 8.5px;">GSTIN: ${data.store_gstin}</div>` : ""}
     ${showLicenses && data.drug_license_numbers?.length ? `<div class="center" style="font-size: 8px;">DL: ${data.drug_license_numbers.join(", ")}</div>` : ""}
 
     <div class="divider"></div>
@@ -1636,6 +1644,8 @@ export class PrintingEngine {
     <div class="flex-between"><span>Date:</span><span>${data.invoice_date}${data.invoice_time ? ` ${data.invoice_time}` : ""}</span></div>
     <div class="flex-between"><span>Customer:</span><span class="bold">${data.customer_name || "Walk-in"}</span></div>
     ${data.customer_phone ? `<div class="flex-between"><span>Mobile:</span><span>${data.customer_phone}</span></div>` : ""}
+    ${data.customer_address ? `<div style="font-size: ${is58 ? "8.5px" : "9.5px"};">Addr: ${data.customer_address}</div>` : ""}
+    ${data.customer_gstin ? `<div class="flex-between"><span>Cust GSTIN:</span><span>${data.customer_gstin}</span></div>` : ""}
     ${showClinical && data.patient_name ? `<div class="flex-between"><span>Patient:</span><span>${data.patient_name}</span></div>` : ""}
     ${showClinical && data.doctor_name ? `<div class="flex-between"><span>Doctor:</span><span>${data.doctor_name}</span></div>` : ""}
     <div class="flex-between"><span>Pay Mode:</span><span class="bold">${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})</span></div>
@@ -1728,7 +1738,8 @@ export class PrintingEngine {
     const amountWords = data.amount_in_words || numberToWordsIndian(data.grand_total);
     const activeStoreType = data.store_type || companySettingsService.getSettings()?.store_type;
     const isPharmacy = isClinicalSupported(activeStoreType);
-    const showLicenses = isPharmacy && options?.showDrugLicenses !== false;
+    // DL numbers print whenever the store has them, unless the template turns them off.
+    const showLicenses = options?.showDrugLicenses !== false;
     const copyMarker = options?.copyMarker;
 
     const activeUpi = companySettingsService.getActiveUpi();
@@ -1792,7 +1803,8 @@ export class PrintingEngine {
     <div>
       <div style="font-size: 14px; font-weight: 800; color: #0f172a;">${data.store_name}</div>
       <div style="font-size: 8px; color: #475569;">${data.store_address || ""} • Tel: ${data.store_phone || ""}</div>
-      ${showLicenses && data.store_gstin ? `<div style="font-size: 8px; font-weight: 700;">GSTIN: ${data.store_gstin}</div>` : ""}
+      ${data.store_gstin ? `<div style="font-size: 8px; font-weight: 700;">GSTIN: ${data.store_gstin}</div>` : ""}
+      ${showLicenses && data.drug_license_numbers?.length ? `<div style="font-size: 8px; font-weight: 700;">DL: ${data.drug_license_numbers.join(", ")}</div>` : ""}
     </div>
     <div style="text-align: right;">
       <div style="font-size: 11px; font-weight: 800; color: #1d4ed8;">${data.document_title || "TAX INVOICE"}</div>
@@ -1803,7 +1815,7 @@ export class PrintingEngine {
   </div>
 
   <div class="meta-bar">
-    <div><strong>Customer:</strong> ${data.customer_name || "Walk-in"} ${data.customer_phone ? `(${data.customer_phone})` : ""}</div>
+    <div><strong>Customer:</strong> ${data.customer_name || "Walk-in"} ${data.customer_phone ? `(${data.customer_phone})` : ""}${data.customer_address ? `<br/>${data.customer_address}` : ""}${data.customer_gstin ? `<br/>GSTIN: ${data.customer_gstin}` : ""}</div>
     <div>Pay Mode: <strong>${data.payment_mode || "Cash"}</strong> (${data.payment_status || "Paid"})</div>
   </div>
 
@@ -1918,7 +1930,15 @@ export class PrintingEngine {
 
     // Metadata Grid (Customer / Patient / Doctor / Invoice Info)
     const metaBoxY = 31.5;
-    const metaBoxHeight = 19;
+    // Customer address and GSTIN take extra rows in the left column when present.
+    const customerExtraRows: string[] = [];
+    if (data.customer_address) {
+      const addr = doc.splitTextToSize(`Address: ${data.customer_address}`, contentWidth / 2 + 4) as string[];
+      customerExtraRows.push(...addr.slice(0, 2));
+    }
+    if (data.customer_gstin) customerExtraRows.push(`GSTIN: ${data.customer_gstin}`);
+    const metaExtraHeight = customerExtraRows.length * 4;
+    const metaBoxHeight = 19 + metaExtraHeight;
     doc.setFillColor(248, 250, 252);
     doc.rect(marginX, metaBoxY, contentWidth, metaBoxHeight, "F");
     doc.setDrawColor(226, 232, 240);
@@ -1948,6 +1968,7 @@ export class PrintingEngine {
       const doctorInfo = `Doctor: ${data.doctor_name}${data.doctor_reg_no ? ` [Reg: ${data.doctor_reg_no}]` : ""}`;
       doc.text(doctorInfo, leftX, metaBoxY + 16.5);
     }
+    customerExtraRows.forEach((row, i) => doc.text(row, leftX, metaBoxY + 20.5 + i * 4));
 
     // Right Column
     doc.setFont("Roboto", "bold");
@@ -2000,7 +2021,7 @@ export class PrintingEngine {
     });
 
     autoTable(doc, {
-      startY: 53.5,
+      startY: 53.5 + metaExtraHeight,
       margin: { left: marginX, right: marginX, bottom: 22 },
       head: [activeColumns.map((c) => c.label)],
       body: tableRows,
@@ -4039,6 +4060,7 @@ export class PrintingEngine {
     if (data.store_address) pushStr(`${data.store_address}\n`);
     if (data.store_phone) pushStr(`Tel: ${data.store_phone}\n`);
     if (data.store_gstin) pushStr(`GSTIN: ${data.store_gstin}\n`);
+    if (data.drug_license_numbers?.length) pushStr(`DL: ${data.drug_license_numbers.join(", ")}\n`);
 
     const divider = "-".repeat(maxCols);
     pushStr(`${divider}\n`);
@@ -4050,6 +4072,9 @@ export class PrintingEngine {
     pushStr(`Inv No: #${data.invoice_number}\n`);
     pushStr(`Date  : ${data.invoice_date} ${data.invoice_time || ""}\n`);
     pushStr(`Cust  : ${data.customer_name || "Walk-in"}\n`);
+    if (data.customer_phone) pushStr(`Mob   : ${data.customer_phone}\n`);
+    if (data.customer_address) pushStr(`Addr  : ${data.customer_address}\n`);
+    if (data.customer_gstin) pushStr(`GSTIN : ${data.customer_gstin}\n`);
     pushStr(`Pay   : ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})\n`);
     pushStr(`${divider}\n`);
 

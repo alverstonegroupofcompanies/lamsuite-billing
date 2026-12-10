@@ -3418,6 +3418,7 @@ export const PosBillingPage: React.FC = () => {
       customer_name: customerName || "Walk-in Customer",
       customer_phone: customerPhone || "",
       customer_gstin: customerGstin?.trim().toUpperCase() || undefined,
+      customer_address: selectedCustomer?.address || undefined,
       doctor_name: doctorName || undefined,
       patient_name: patientName || undefined,
       payment_mode: tenders.length > 1 ? "Split" : (tenders[0]?.mode || "Cash"),

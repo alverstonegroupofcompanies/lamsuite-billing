@@ -172,6 +172,10 @@ function asBill(row: Record<string, unknown>, timeZone?: string): InvoiceRecord 
     customer_name: text("customer_name") || "Walk-in Customer",
     customer_phone: text("customer_phone") || text("phone"),
     customer_gstin: text("customer_gstin"),
+    customer_address:
+      row.customer && typeof row.customer === "object" && (row.customer as Record<string, unknown>).address
+        ? String((row.customer as Record<string, unknown>).address)
+        : text("customer_address") || undefined,
     place_of_supply: text("place_of_supply") || undefined,
     tax_type: text("tax_type") || undefined,
     subtotal: num("subtotal"),
