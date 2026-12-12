@@ -1,7 +1,7 @@
 {
   "name": "LamSuite Billing keyboard shortcuts",
-  "version": "2.1.1",
-  "updated": "2026-12-07",
+  "version": "3.2.13",
+  "updated": "2026-12-12",
   "rule": "A screen scope always wins over the global scope. Two bindings in the same scope are a conflict and fail CI.",
   "scopePriority": [
     "modal",
@@ -12,13 +12,13 @@
     "purchase",
     "salesReturns",
     "stock",
-    "masters",
+    "interStore",
     "login",
     "global"
   ],
   "counts": {
-    "total": 91,
-    "advertised": 90,
+    "total": 100,
+    "advertised": 99,
     "conflicts": 0
   },
   "shortcuts": [
@@ -99,6 +99,16 @@
       "group": "Navigation",
       "keys": [
         "Shift+F3"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "navInterStore",
+      "label": "Inter-Store Inbox",
+      "scope": "global",
+      "group": "Navigation",
+      "keys": [
+        "Alt+Shift+I"
       ],
       "hidden": false
     },
@@ -494,6 +504,16 @@
       "hidden": false
     },
     {
+      "action": "sendToStore",
+      "label": "Send Bill to Linked Store",
+      "scope": "bills",
+      "group": "Bills",
+      "keys": [
+        "Alt+Shift+S"
+      ],
+      "hidden": false
+    },
+    {
       "action": "cancelEdit",
       "label": "Cancel Invoice Edit",
       "scope": "edit",
@@ -604,6 +624,16 @@
       "hidden": false
     },
     {
+      "action": "addBatchModal",
+      "label": "Add / Edit Batch",
+      "scope": "purchase",
+      "group": "Purchase",
+      "keys": [
+        "Alt+N"
+      ],
+      "hidden": false
+    },
+    {
       "action": "newPurchase",
       "label": "New Purchase Bill",
       "scope": "purchase",
@@ -661,6 +691,67 @@
       "group": "Purchase",
       "keys": [
         "Shift+F12"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreAcceptAll",
+      "label": "Accept All Lines",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Alt+A"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreReject",
+      "label": "Reject Document",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Alt+X"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreSaveDecision",
+      "label": "Save Partial Decision",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Ctrl+Enter"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreMapLine",
+      "label": "Map Product On Line",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Enter",
+        "Alt+M"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreLineUp",
+      "label": "Previous Line",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Up"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreLineDown",
+      "label": "Next Line",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Down"
       ],
       "hidden": false
     },

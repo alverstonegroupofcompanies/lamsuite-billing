@@ -345,3 +345,26 @@ Spec home: `cr/2026-11-28-delta-sync/spec-delta.md`; protocol sections live in `
 | `ACC-003` | Credit control reports (overdue, aging, blocks/overrides, reminders, collection efficiency) + CSV/Excel/PDF | `modules/admin-credit-control.md` | W6 | `AdminCreditControlController` | Verified |
 | `NFR-CRD-01..04` | 100k scale, paisa-exact reconciliation, store TZ (`StoreClock`), API/Admin/POS/MCP parity | `cr/2026-12-07-credit-period-control/spec-delta.md` | W2–W8 | `CreditControlScaleTest`, `CreditControlTenantIsolationTest` | Verified |
 | `P-CREDIT-CONTROL R1..R4` | Store-scoped credit data, immutable commit due date, server commit enforcement, versioned/audited changes | `constitution.md` | W1–W8 | `CreditControlSchemaTest`, `CreditControlTenantIsolationTest`, `CreditBlockServerEnforcementTest`, `CreditOverrideTest` | Verified |
+
+## Inter-Store Trading (CR 2026-12-12)
+
+| Requirement ID | Module / Description | Spec Source | Implementation Wave | Verification Test | Status |
+|---|---|---|---|---|:---:|
+| `IST-001` | Store-pair linking, auto-created counterparties with GSTIN/address/state, unlink blocked while pending | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W1 | `StoreTradingLinkTest` | In progress |
+| `IST-002` | Pair settings: enabled, send/accept profile gates, auto-accept (off), buyer rate rule, tolerance (0), notification prefs | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W1, W4 | `StoreTradingLinkTest`, `InterStorePermissionTest` | In progress |
+| `IST-003` | Mapping manager CRUD on shared pair mappings, CSV/Excel dry-run import, unmapped view | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStoreMappingImportTest`, `TradingMappingsPage.dom.test.tsx` | Planned |
+| `IST-004` | Monitoring: statuses/age/amounts/mismatches, filters+export, audit trail, resend/cancel/reassign, reconciliation | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | `InterStoreMonitoringTest`, `TradingDocumentsPage.dom.test.tsx` | Planned |
+| `IST-005` | Inter-store sales & purchases report by pair and period | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | `InterStoreMonitoringTest` | Planned |
+| `IST-006` | Seller send-once with line snapshot, keyboard action, cancel/return propagation | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2 | `InterStoreSendTest`, `BillsPage.sendToStore.dom.test.tsx` | Planned |
+| `IST-007` | Buyer inbox with badge/notification, full line detail, sent→received | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2–W3 | `InterStoreSendTest`, `InterStoreInbox.dom.test.tsx` | Planned |
+| `IST-008` | Auto-match saved→barcode→HSN+name, mapping popup, create-from-seller, saved per pair, unit conversion note | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStoreMappingTest`, `InterStoreReview.dom.test.tsx` | Planned |
+| `IST-009` | Accept all/partial/reject, prefilled editable purchase, batch merge/create, rate after discount, negative-margin warning | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W4 | `InterStoreDecideTest`, `PurchaseEntryInterStore.dom.test.tsx` | Planned |
+| `IST-010` | Shared TaxEngine CGST/SGST vs IGST, paisa-exact match banner, exact difference, reason beyond tolerance | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W4 | `InterStoreConversionTotalsTest` | Planned |
+| `IST-011` | One-transaction normal purchase posting, dual-store status update, seller notification, admin same-path post | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W4 | `InterStorePostingTest` | Planned |
+| `IST-012` | Counter profile gates (view/map/accept/send), restricted-drug rule unchanged, purchase_entry still required | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W1, W4 | `InterStorePermissionTest` | Planned |
+| `IST-013` | Send-once + post-once (unique source/target), idempotency replay, retry opens existing purchase | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2, W4 | `InterStoreSendTest`, `InterStorePostingTest` | Planned |
+| `IST-014` | Linked return requests both directions, normal return posting reverses stock/ledgers, posted never deleted | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | `InterStoreReturnTest` | Planned |
+| `IST-015` | Credit payable/receivable via normal posting; payment on one side → "please confirm" on the other, nothing silent | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | `InterStorePaymentNoticeTest` | Planned |
+| `IST-016` | Audit every transition, API+MCP parity with one payload, tenant isolation | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W1–W6 | `InterStoreIsolationTest`, mcp apiParity suite | Planned |
+| `IST-017` | Keyboard-only inbox→review→map→accept→post, central key map no conflicts, loading/empty/error states | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3–W6 | `InterStoreKeyboardFlow.dom.test.tsx`, `publishedKeyMap.test` | Planned |
+| `NFR-IST-01..03` | Paisa exactness (CGST/SGST + IGST), POS/admin/MCP payload parity, fail-closed route coverage | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2–W6 | `InterStoreConversionTotalsTest`, `InterStoreIsolationTest`, `RouteAuthAllowlistTest` | Planned |

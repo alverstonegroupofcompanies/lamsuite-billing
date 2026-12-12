@@ -1010,6 +1010,12 @@ class SyncController
             'is_revision' => $previousGrandTotal !== null,
         ]);
 
+        // IST-014: a synced return takes its original invoice's inter-store
+        // document along, the same as a return booked on the server.
+        if (in_array(strtolower((string) $invoice->module_key), ['credit_note', 'sales_return'], true)) {
+            app(\App\Services\Trading\InterStoreDocumentService::class)->propagateSalesReturn($invoice, $request->user()?->id);
+        }
+
         return $invoice;
     }
 
@@ -2534,6 +2540,12 @@ class SyncController
             $pur,
             ['document' => $purchase]
         );
+
+        // IST-014: a synced debit note against a converted purchase asks the
+        // sending store to take the goods back, same as a server-booked return.
+        if ($isReturn && $against && !$cancelled) {
+            app(\App\Services\Trading\InterStoreDocumentService::class)->propagatePurchaseReturn($purchase, $against, optional($request->user())->id);
+        }
 
         return $purchase;
     }

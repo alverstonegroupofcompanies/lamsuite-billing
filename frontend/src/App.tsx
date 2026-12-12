@@ -15,6 +15,8 @@ import { PurchaseReturnPage } from "./pages/PurchaseReturnPage";
 import { CustomerDebitNotePage } from "./pages/CustomerDebitNotePage";
 import { ExpensesPage } from "./pages/ExpensesPage";
 import { InterStoreTransferPage } from "./pages/InterStoreTransferPage";
+import { InterStoreInboxPage } from "./pages/InterStoreInboxPage";
+import { InterStoreReviewPage } from "./pages/InterStoreReviewPage";
 import { CounterStatusPage } from "./pages/CounterStatusPage";
 import { UncertainSavesPanel } from "./components/UncertainSavesPanel";
 import { StoreSetupPage } from "./pages/StoreSetupPage";
@@ -318,6 +320,8 @@ export const App: React.FC = () => {
           <Route path="/purchases" element={<AccessGate menu="purchases"><PurchasesPage /></AccessGate>} />
           <Route path="/stock" element={<AccessGate menu="stock"><StockLedgerPage /></AccessGate>} />
           <Route path="/stock/transfers" element={<AccessGate menu="stock_transfers"><InterStoreTransferPage /></AccessGate>} />
+          <Route path="/inter-store" element={<AccessGate menu="inter_store"><InterStoreInboxPage /></AccessGate>} />
+          <Route path="/inter-store/:id" element={<AccessGate menu="inter_store"><InterStoreReviewPage /></AccessGate>} />
           <Route path="/reports" element={<AccessGate menu="reports"><ReportsPage /></AccessGate>} />
           <Route path="/masters/:tab?" element={<AccessGate menu="masters"><MastersPage /></AccessGate>} />
           <Route path="/settings" element={<AccessGate menu="settings"><SettingsPage /></AccessGate>} />

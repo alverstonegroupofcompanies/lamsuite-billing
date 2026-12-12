@@ -10,6 +10,7 @@ export type ShortcutScope =
   | "salesReturns"
   | "stock"
   | "masters"
+  | "interStore"
   | "edit"
   | "modal"
   | "preview"
@@ -25,6 +26,7 @@ export type ShortcutAction =
   | "navPurchaseReturns"
   | "navStock"
   | "navTransfers"
+  | "navInterStore"
   | "navReports"
   | "navMasters"
   | "navBills"
@@ -66,6 +68,7 @@ export type ShortcutAction =
   | "periodPrev"
   | "filterPayment"
   | "filterStatus"
+  | "sendToStore"
   // edit mode
   | "cancelEdit"
   // purchase
@@ -86,6 +89,13 @@ export type ShortcutAction =
   | "recallDraft"
   | "postPurchase"
   | "postPurchasePrint"
+  // inter-store trading (buyer inbox / review)
+  | "interStoreAcceptAll"
+  | "interStoreReject"
+  | "interStoreSaveDecision"
+  | "interStoreMapLine"
+  | "interStoreLineUp"
+  | "interStoreLineDown"
   // sales returns
   | "newSalesReturn"
   // stock
@@ -149,6 +159,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("navPurchaseReturns", ["Shift+F2"], "Purchase Returns", "global", "Navigation"),
   def("navStock", ["F3"], "Stock Ledger", "global", "Navigation"),
   def("navTransfers", ["Shift+F3"], "Inter-Store Transfers", "global", "Navigation"),
+  def("navInterStore", ["Alt+Shift+I"], "Inter-Store Inbox", "global", "Navigation"),
   def("navReports", ["F4"], "Reports & GST", "global", "Navigation"),
   def("navMasters", ["F5"], "Masters", "global", "Navigation"),
   def("navBills", ["F6"], "Past Bills", "global", "Navigation"),
@@ -192,6 +203,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("periodPrev", ["Alt+Left"], "Previous Period", "bills", "Bills"),
   def("filterPayment", ["Alt+Shift+P"], "Cycle Payment Filter", "bills", "Bills"),
   def("filterStatus", ["Alt+S"], "Cycle Status Filter", "bills", "Bills"),
+  def("sendToStore", ["Alt+Shift+S"], "Send Bill to Linked Store", "bills", "Bills"),
 
   // --- Invoice edit -------------------------------------------------------
   def("cancelEdit", ["Ctrl+Q"], "Cancel Invoice Edit", "edit", "Edit"),
@@ -214,6 +226,16 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("recallDraft", ["F9"], "Recall Draft", "purchase", "Purchase"),
   def("postPurchase", ["F12"], "Post Purchase", "purchase", "Purchase"),
   def("postPurchasePrint", ["Shift+F12"], "Post & Print Labels", "purchase", "Purchase"),
+
+  // --- Inter-store trading (buyer review) ----------------------------------
+  // Plain Up/Down/Enter belong to the line table only while no popup is open;
+  // the handlers hand the keys back while a cell is being typed into.
+  def("interStoreAcceptAll", ["Alt+A"], "Accept All Lines", "interStore", "Inter-Store"),
+  def("interStoreReject", ["Alt+X"], "Reject Document", "interStore", "Inter-Store"),
+  def("interStoreSaveDecision", ["Ctrl+Enter"], "Save Partial Decision", "interStore", "Inter-Store"),
+  def("interStoreMapLine", ["Enter", "Alt+M"], "Map Product On Line", "interStore", "Inter-Store"),
+  def("interStoreLineUp", ["Up"], "Previous Line", "interStore", "Inter-Store"),
+  def("interStoreLineDown", ["Down"], "Next Line", "interStore", "Inter-Store"),
 
   // --- Sales returns ------------------------------------------------------
   def("newSalesReturn", ["F7"], "New Sales Return", "salesReturns", "Sales Returns"),

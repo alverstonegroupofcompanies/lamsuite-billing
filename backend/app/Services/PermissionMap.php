@@ -36,6 +36,7 @@ class PermissionMap
         'sync' => ['view', 'edit'],
         'audit' => ['view', 'export'],
         'notifications' => ['view'],
+        'trading' => ['view', 'create', 'edit', 'delete', 'post', 'export'],
     ];
 
     /**

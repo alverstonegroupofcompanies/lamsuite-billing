@@ -28,6 +28,7 @@ import {
   FileSpreadsheet,
   Link2,
   Wallet,
+  ArrowLeftRight,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -101,6 +102,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
           icon: ToggleLeft,
           shortcut: "Alt+4",
           visible: hasPermission("features", "view"),
+        },
+      ],
+    },
+    {
+      // Store Trading grows here: add new pages (inbox, documents, reports)
+      // as items of this section rather than scattering them elsewhere.
+      id: "store_trading",
+      titleKey: "nav.section.store_trading",
+      items: [
+        {
+          id: "trading_links",
+          nameKey: "nav.trading_links",
+          path: "/trading/links",
+          icon: ArrowLeftRight,
+          shortcut: "Alt+T",
+          visible: hasPermission("trading", "view"),
         },
       ],
     },

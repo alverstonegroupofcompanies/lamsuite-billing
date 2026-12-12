@@ -61,6 +61,7 @@ class Store extends Model
         'dashboard', 'pos', 'bills', 'sales_returns', 'customer_debit_notes',
         'purchases', 'purchase_returns', 'expenses', 'stock', 'stock_transfers',
         'reports', 'masters', 'import_export', 'settings', 'counters',
+        'inter_store',
     ];
 
     /**

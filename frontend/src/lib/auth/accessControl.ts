@@ -29,6 +29,9 @@ export const MENU_PERMISSIONS: Record<string, MenuPermission> = {
   customer_debit_notes: { module: "sales", action: "edit" },
   purchases: { module: "purchases", action: "view" },
   purchase_returns: { module: "purchases", action: "edit" },
+  // Inter-store trading inbox/review is a purchase surface: the buyer turns a
+  // linked seller's invoice into its own purchase, so purchases.view guards it.
+  inter_store: { module: "purchases", action: "view" },
   expenses: { module: "billing", action: "create" },
   stock: { module: "inventory", action: "view" },
   stock_transfers: { module: "inventory", action: "edit" },

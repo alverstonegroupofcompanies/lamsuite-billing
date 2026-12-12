@@ -54,6 +54,12 @@ final class CounterActionRegistry
         'transfer.view' => ['control' => 'modules', 'module' => 'stock_transfers'],
         'transfer.dispatch' => ['control' => 'transfers', 'module' => 'stock_transfers'],
         'transfer.receive' => ['control' => 'transfers', 'module' => 'stock_transfers'],
+        // IST-012: inter-store trading. Sending is a bills-screen action; the
+        // inbox, mapping and acceptance answer to the inter_store screen.
+        'ist.view' => ['control' => 'modules', 'module' => 'inter_store'],
+        'ist.send' => ['control' => 'inter_store', 'module' => 'bills'],
+        'ist.map' => ['control' => 'inter_store', 'module' => 'inter_store'],
+        'ist.accept' => ['control' => 'inter_store', 'module' => 'inter_store'],
         'report.view' => ['control' => 'reports', 'module' => 'reports'],
         'dashboard.view' => ['control' => 'modules', 'module' => 'dashboard'],
         'sales_order.manage' => ['control' => 'modules', 'module' => 'bills'],
@@ -248,6 +254,19 @@ final class CounterActionRegistry
         'POST stock/transfers/{id}/cancel' => ['action' => 'transfer.dispatch'],
         'GET stock/batches/near-expiry' => ['action' => 'stock.view'],
         'GET stock/products/low-stock' => ['action' => 'stock.view'],
+
+        // --- inter-store trading (IST, CR 2026-12-12) ------------------------
+        // The pair list serves the seller's customer picker and the buyer's
+        // inbox, so either screen carries it.
+        'GET inter-store/links' => ['action' => 'ist.view', 'modules' => ['inter_store', 'bills', 'purchases']],
+        'GET inter-store/documents' => ['action' => 'ist.view'],
+        'GET inter-store/documents/{id}' => ['action' => 'ist.view'],
+        'POST invoices/{id}/send-to-store' => ['action' => 'ist.send'],
+        'POST inter-store/documents/{id}/map' => ['action' => 'ist.map'],
+        'POST inter-store/documents/{id}/decide' => ['action' => 'ist.accept'],
+        'GET inter-store/documents/{id}/purchase-payload' => ['action' => 'ist.accept'],
+        'POST inter-store/documents/{id}/cancel' => ['action' => 'ist.send'],
+        'POST inter-store/documents/{id}/resend' => ['action' => 'ist.send'],
 
         // --- reports --------------------------------------------------------
         // T1.8: one door for the counter's reports; the report is the {key}.

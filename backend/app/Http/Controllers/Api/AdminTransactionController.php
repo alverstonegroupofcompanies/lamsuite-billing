@@ -572,6 +572,10 @@ class AdminTransactionController
             return $invoice->load(['items', 'charges']);
         });
 
+        // IST-014: a return against an invoice that travelled to a linked store
+        // takes its inter-store document along.
+        app(\App\Services\Trading\InterStoreDocumentService::class)->propagateSalesReturn($result, $request->user()?->id);
+
         return response()->json([
             'success' => true,
             'credit_note_number' => $result->invoice_number,
@@ -1419,6 +1423,9 @@ class AdminTransactionController
 
             return $return;
         });
+
+        // IST-014: returning converted goods asks the sending store to take them back.
+        app(\App\Services\Trading\InterStoreDocumentService::class)->propagatePurchaseReturn($return, $original, $userId);
 
         return response()->json([
             'success' => true,

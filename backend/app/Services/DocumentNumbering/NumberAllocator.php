@@ -140,21 +140,27 @@ class NumberAllocator
         $series = $this->settings->series($storeId, $docType);
         $now = now();
 
-        DB::table('document_sequences')->insertOrIgnore([
+        $row = [
             'store_id' => $storeId,
             'doc_type' => $docType,
             'financial_year' => $financialYear,
             'prefix' => $this->settings->renderedPrefix($storeId, $docType, $financialYear),
             'padding' => $series['padding'],
             'pad_zeros' => $series['pad_zeros'],
-            'suffix' => $series['suffix'],
             'start_number' => $series['start'],
             'next_number' => $series['start'],
             'locked_at' => null,
             'version' => 0,
             'created_at' => $now,
             'updated_at' => $now,
-        ]);
+        ];
+
+        // A server that has not yet run the suffix migration must still be able to issue numbers.
+        if (\Illuminate\Support\Facades\Schema::hasColumn('document_sequences', 'suffix')) {
+            $row['suffix'] = $series['suffix'];
+        }
+
+        DB::table('document_sequences')->insertOrIgnore($row);
     }
 
     private function assertYearOpen(int $storeId, string $financialYear): void

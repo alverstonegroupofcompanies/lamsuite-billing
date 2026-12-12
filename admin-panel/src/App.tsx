@@ -28,6 +28,7 @@ import { PortalAccessPage } from "./pages/PortalAccessPage";
 import { InventoryPage } from "./pages/InventoryPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { CreditControlPage } from "./pages/CreditControlPage";
+import { TradingLinksPage } from "./pages/TradingLinksPage";
 import { SavesHealthPage } from "./pages/SavesHealthPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
@@ -86,6 +87,7 @@ const ProtectedRoutes: React.FC = () => {
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/credit-control" element={<CreditControlPage />} />
+        <Route path="/trading/links" element={<TradingLinksPage />} />
         <Route path="/writes" element={<SavesHealthPage />} />
         <Route path="/sync" element={<Navigate to="/writes" replace />} />
         <Route path="/settings" element={<SettingsPage />} />

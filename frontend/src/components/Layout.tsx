@@ -60,6 +60,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     "expenses",
     "stock",
     "stock_transfers",
+    "inter_store",
     "reports",
     "masters",
     "import_export",
@@ -144,6 +145,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
         navPurchaseReturns: nav("/returns/purchases"),
         navStock: nav("/stock"),
         navTransfers: nav("/stock/transfers"),
+        navInterStore: nav("/inter-store"),
         navReports: nav("/reports"),
         navMasters: nav("/masters"),
         navBills: nav("/bills"),
@@ -209,6 +211,9 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           setEnabledMenus([
             ...new Set([
               ...cfg.enabled_menu_items,
+              // Inter-store trading has no store menu switch; the counter's
+              // permission document and AccessGate decide who opens it.
+              "inter_store",
               ...(cfg.allow_data_migration === false ? [] : ["migration"]),
             ]),
           ]);

@@ -34,6 +34,7 @@ class CounterProfile
         'expenses',
         'stock',
         'stock_transfers',
+        'inter_store',
         'reports',
         'masters',
         'import_export',
@@ -77,6 +78,9 @@ class CounterProfile
         'returns' => ['allowed' => 'bool', 'approval_value_limit' => 'amount'],
         'stock_adjustments' => ['allowed' => 'bool', 'approval_limit_qty' => 'amount'],
         'transfers' => ['dispatch' => 'bool', 'receive' => 'bool'],
+        // IST-012: who may send an invoice to a linked store, map its products,
+        // and accept/post the resulting purchase.
+        'inter_store' => ['send' => 'bool', 'map' => 'bool', 'accept' => 'bool'],
         'printers' => ['profile' => 'string', 'paper_sizes' => 'list', 'default' => 'string'],
         'salesperson' => ['manage' => 'bool'],
     ];
@@ -97,6 +101,7 @@ class CounterProfile
             'purchase_entry' => true,
             'stock_adjustments' => ['allowed' => true, 'approval_limit_qty' => null],
             'transfers' => ['dispatch' => true, 'receive' => true],
+            'inter_store' => ['send' => true, 'map' => true, 'accept' => true],
             'reports' => ['*'],
             'settings_editable' => self::SETTINGS,
             'printers' => ['profile' => 'thermal_80mm', 'paper_sizes' => ['80mm'], 'default' => 'thermal_80mm'],

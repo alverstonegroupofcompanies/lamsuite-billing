@@ -21,10 +21,16 @@ import {
   X,
   LucideIcon,
   Layers,
+  Inbox,
 } from "lucide-react";
 import { APP_FULL_VERSION } from "../config/version";
 import { useI18n } from "../lib/i18n/I18nContext";
 import { counterSessionService } from "../lib/auth/counterSessionService";
+import {
+  getPendingIncomingCount,
+  startPendingIncomingWatch,
+  subscribePendingIncomingCount,
+} from "../lib/sales/interStoreInboxService";
 
 export interface NavChildItem {
   id: string;
@@ -71,6 +77,18 @@ export const TopNav: React.FC<TopNavProps> = ({ enabledMenus, onOpenShortcutsHel
   const buttonRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const [, redrawForCounterDocument] = useState(0);
+  const [interStorePending, setInterStorePending] = useState<number>(() => getPendingIncomingCount());
+
+  // The inbox badge: one shared poll for the shell, refreshed whenever the
+  // inbox page itself fetches the register.
+  useEffect(() => {
+    const unsubscribe = subscribePendingIncomingCount(setInterStorePending);
+    const stopWatch = startPendingIncomingWatch();
+    return () => {
+      unsubscribe();
+      stopWatch();
+    };
+  }, []);
 
   // PRF-001: the counter's document, not a signed-in person, decides the nav.
   useEffect(
@@ -172,6 +190,13 @@ export const TopNav: React.FC<TopNavProps> = ({ enabledMenus, onOpenShortcutsHel
           description: t("nav.stock_transfers.desc"),
         },
       ],
+    },
+    {
+      id: "inter_store",
+      name: t("nav.inter_store"),
+      path: "/inter-store",
+      key: "Alt+Shift+I",
+      icon: Inbox,
     },
     {
       id: "reports",
@@ -400,6 +425,14 @@ export const TopNav: React.FC<TopNavProps> = ({ enabledMenus, onOpenShortcutsHel
             >
               <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />
               <span>{item.name}</span>
+              {item.id === "inter_store" && interStorePending > 0 && (
+                <span
+                  aria-label={`${interStorePending} pending inter-store documents`}
+                  className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
+                >
+                  {interStorePending}
+                </span>
+              )}
               {item.key && (
                 <kbd className="ml-0.5 hidden rounded-[5px] bg-black/40 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#C9D8D3] shadow-inner 2xl:inline-block">
                   {item.key}

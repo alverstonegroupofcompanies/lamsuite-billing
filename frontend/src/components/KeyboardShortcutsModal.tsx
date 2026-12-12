@@ -33,6 +33,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ 
     { category: "Sales Returns & Credit Notes", shortcuts: toShortcuts("salesReturns") },
     { category: "Supplier Bill Charges (Alt+F)", shortcuts: toShortcuts("modal") },
     { category: "Stock Adjustment", shortcuts: toShortcuts("stock") },
+    { category: "Inter-Store Trading", shortcuts: toShortcuts("interStore") },
     { category: "Masters", shortcuts: toShortcuts("masters") },
     { category: "Navigation & Global", shortcuts: toShortcuts("global") },
   ];

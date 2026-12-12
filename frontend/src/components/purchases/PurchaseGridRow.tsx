@@ -89,6 +89,55 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
 
   const hasColumn = (id: string) => visibleCols.some((c) => c.id === id);
 
+  // The entry row's keyboard loop walks whatever fields the operator has switched on, in the order
+  // the columns are laid out. A hidden column is simply not in the row, so Enter never stops on it,
+  // and Enter on the last field adds the line to the bill.
+  const rowRef = useRef<HTMLTableRowElement>(null);
+  const entryFields = (): HTMLElement[] => {
+    const row = rowRef.current;
+    if (!row) return [];
+    return Array.from(
+      row.querySelectorAll<HTMLElement>('input, select, textarea, [role="combobox"]')
+    ).filter(
+      (el) =>
+        el.getAttribute("tabindex") !== "-1" &&
+        !(el as HTMLInputElement).disabled &&
+        (el as HTMLInputElement).type !== "hidden" &&
+        !el.closest('[data-entry-skip="true"]')
+    );
+  };
+  const focusEntryField = (el: HTMLElement) => {
+    el.focus();
+    if (el instanceof HTMLInputElement && el.type !== "checkbox") el.select();
+  };
+  const focusNextEntryField = (from: Element | null = document.activeElement) => {
+    const fields = entryFields();
+    const at = from ? fields.findIndex((f) => f === from || f.contains(from)) : -1;
+    if (at < 0) {
+      // Not from a field of this row (a popup's own input): never add the line on a stray Enter.
+      if (fields[0]) focusEntryField(fields[0]);
+      return;
+    }
+    const next = fields[at + 1];
+    if (next) {
+      focusEntryField(next);
+    } else {
+      onCommitDraft?.();
+    }
+  };
+
+  // A product picked into the entry row starts the loop at its first switched-on field.
+  useEffect(() => {
+    if (!isDraft || !line?.product_id) return;
+    const timer = setTimeout(() => {
+      const row = rowRef.current;
+      if (!row || row.contains(document.activeElement)) return;
+      const first = entryFields()[0];
+      if (first) focusEntryField(first);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [isDraft, line?.product_id]);
+
   // Compute live calculations
   const calc = line ? purchaseService.calculateLineTotals(line, isInterstate) : null;
   const marginInfo = line
@@ -401,9 +450,8 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     onOpenBatchModal(line.batch_no.trim().toUpperCase());
                     return;
                   }
-                  const target = hasColumn("mfg_date") ? mfgInputRef.current : expiryInputRef.current;
-                  target?.focus();
-                  target?.select();
+                  // The picker's search box sits in a popup outside the row, so step on from the cell.
+                  focusNextEntryField(document.getElementById(`purchase-batch-${idx}`));
                 }}
                 autoFocus={!line.batch_no}
                 required={batchRequired}
@@ -467,8 +515,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    expiryInputRef.current?.focus();
-                    expiryInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 max={line.expiry_date || undefined}
@@ -529,11 +576,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                       if (res.isValid) {
                         onFieldChange?.("expiry_date", res.isoDate);
                       }
-                      const qtyPack = document.getElementById(
-                        `purchase-qty-${idx}-pack`
-                      ) as HTMLInputElement | null;
-                      qtyPack?.focus();
-                      qtyPack?.select();
+                      focusNextEntryField(e.currentTarget);
                     }
                   }}
                   placeholder="MM/YY"
@@ -614,10 +657,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onFieldChange?.("pack_qty", packs);
                   onFieldChange?.("loose_qty", loose);
                 }}
-                onEnter={() => {
-                  mrpInputRef.current?.focus();
-                  mrpInputRef.current?.select();
-                }}
+                onEnter={() => focusNextEntryField()}
               />
             ) : isCellEditing && line ? (
               <input
@@ -666,10 +706,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onFieldChange?.("free_qty", packs);
                   onFieldChange?.("free_loose_qty", loose);
                 }}
-                onEnter={() => {
-                  mrpInputRef.current?.focus();
-                  mrpInputRef.current?.select();
-                }}
+                onEnter={() => focusNextEntryField()}
               />
             ) : isCellEditing && line ? (
               <div className="flex items-center gap-1 justify-center">
@@ -734,8 +771,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    rateInputRef.current?.focus();
-                    rateInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 placeholder="MRP"
@@ -785,8 +821,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    rateInputRef.current?.focus();
-                    rateInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 placeholder="PTR"
@@ -845,8 +880,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    rateInputRef.current?.focus();
-                    rateInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 className="w-18 text-right font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
@@ -899,8 +933,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    discInputRef.current?.focus();
-                    discInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 placeholder="Rate"
@@ -967,8 +1000,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      gstInputRef.current?.focus();
-                      gstInputRef.current?.select();
+                      focusNextEntryField(e.currentTarget);
                     }
                   }}
                   className="w-12 text-center font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
@@ -1059,13 +1091,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    if (hasColumn("hsn")) {
-                      hsnInputRef.current?.focus();
-                      hsnInputRef.current?.select();
-                    } else {
-                      sellRateInputRef.current?.focus();
-                      sellRateInputRef.current?.select();
-                    }
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 className="w-12 text-center font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
@@ -1124,8 +1150,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    sellRateInputRef.current?.focus();
-                    sellRateInputRef.current?.select();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 placeholder="HSN 4/6/8"
@@ -1189,7 +1214,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    onCommitDraft?.();
+                    focusNextEntryField(e.currentTarget);
                   }
                 }}
                 placeholder="Sell"
@@ -1298,7 +1323,24 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   };
 
   return (
-    <tr className={rowClass} role="row" aria-selected={isSelected}>
+    <tr
+      ref={rowRef}
+      className={rowClass}
+      role="row"
+      aria-selected={isSelected}
+      onKeyDown={
+        isDraft && line
+          ? (e) => {
+              // A field with no Enter of its own (unit, scheme…) still moves the loop on.
+              if (e.key !== "Enter" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+              const target = e.target as HTMLElement;
+              if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+              e.preventDefault();
+              focusNextEntryField(target);
+            }
+          : undefined
+      }
+    >
       {visibleCols.map((col) => renderCellContent(col.id))}
     </tr>
   );

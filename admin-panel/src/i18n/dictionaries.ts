@@ -1,6 +1,7 @@
 export const en = {
   "nav.section.overview": "Overview",
   "nav.section.stores": "Stores & Fleet",
+  "nav.section.store_trading": "Store Trading",
   "nav.section.staff": "Identity & Staff",
   "nav.section.operations": "Catalog & Operations",
   "nav.section.payments": "Payments & Reconciliation",
@@ -12,6 +13,7 @@ export const en = {
   "nav.devices": "Devices / Counters",
   "nav.counters": "Counters",
   "nav.features": "Menu & Feature Control",
+  "nav.trading_links": "Trading Links",
   "nav.users": "Users & Roles",
   "nav.salespeople": "Salespeople",
   "nav.masters": "Master Data",
@@ -76,6 +78,7 @@ export type TranslationKey = keyof typeof en;
 export const ml: Record<TranslationKey, string> = {
   "nav.section.overview": "അവലോകനം",
   "nav.section.stores": "സ്റ്റോറുകളും ഫ്ലീറ്റും",
+  "nav.section.store_trading": "സ്റ്റോർ ട്രേഡിംഗ്",
   "nav.section.staff": "ഐഡന്റിറ്റിയും ജീവനക്കാരും",
   "nav.section.operations": "കാറ്റലോഗും പ്രവർത്തനങ്ങളും",
   "nav.section.payments": "പേയ്മെന്റുകളും റീകൺസിലിയേഷനും",
@@ -87,6 +90,7 @@ export const ml: Record<TranslationKey, string> = {
   "nav.devices": "ഉപകരണങ്ങൾ / കൗണ്ടറുകൾ",
   "nav.counters": "കൗണ്ടറുകൾ",
   "nav.features": "മെനുവും ഫീച്ചർ നിയന്ത്രണവും",
+  "nav.trading_links": "ട്രേഡിംഗ് ലിങ്കുകൾ",
   "nav.users": "ഉപയോക്താക്കളും റോളുകളും",
   "nav.salespeople": "വിൽപ്പനക്കാർ",
   "nav.masters": "മാസ്റ്റർ ഡാറ്റ",

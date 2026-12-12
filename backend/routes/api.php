@@ -72,6 +72,10 @@ use App\Http\Controllers\Api\StaffAuthController;
 use App\Http\Controllers\Api\DeviceSessionController;
 use App\Http\Controllers\Api\WhatsAppController;
 use App\Http\Controllers\Api\UserPreferenceController;
+use App\Http\Controllers\Api\AdminTradingController;
+use App\Http\Controllers\Api\AdminTradingDocumentController;
+use App\Http\Controllers\Api\AdminTradingMappingController;
+use App\Http\Controllers\Api\InterStoreController;
 
 /*
 |--------------------------------------------------------------------------
@@ -408,6 +412,18 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::post('/stock/transfers/{id}/cancel', [StockController::class, 'cancelTransfer'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/stock/batches/near-expiry', [StockController::class, 'nearExpiry']);
     Route::get('/stock/products/low-stock', [StockController::class, 'lowStock']);
+
+    // IST (CR 2026-12-12): inter-store trading — the counter's pairs, inbox,
+    // review and send. Writes carry the till's command id like every other door.
+    Route::get('/inter-store/links', [InterStoreController::class, 'links']);
+    Route::get('/inter-store/documents', [InterStoreController::class, 'documents']);
+    Route::get('/inter-store/documents/{id}', [InterStoreController::class, 'showDocument']);
+    Route::post('/invoices/{id}/send-to-store', [InterStoreController::class, 'sendInvoice'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/inter-store/documents/{id}/map', [InterStoreController::class, 'mapLines'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/inter-store/documents/{id}/decide', [InterStoreController::class, 'decide'])->middleware(['billing.allowed', 'idempotency']);
+    Route::get('/inter-store/documents/{id}/purchase-payload', [InterStoreController::class, 'purchasePayload']);
+    Route::post('/inter-store/documents/{id}/cancel', [InterStoreController::class, 'cancelDocument'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/inter-store/documents/{id}/resend', [InterStoreController::class, 'resend'])->middleware(['billing.allowed', 'idempotency']);
 
 
 
@@ -848,6 +864,29 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/data-exchange/templates/{type}', [DataExchangeController::class, 'template'])->middleware('rbac:masters,view');
     Route::get('/data-exchange/export/{type}', [DataExchangeController::class, 'export'])->middleware('rbac:masters,view');
     Route::get('/data-exchange/history', [DataExchangeController::class, 'history'])->middleware('rbac:audit,view');
+
+    // Module 17: Inter-Store Trading (IST, CR 2026-12-12)
+    Route::get('/trading/links', [AdminTradingController::class, 'index'])->middleware('rbac:trading,view');
+    Route::post('/trading/links', [AdminTradingController::class, 'store'])->middleware('rbac:trading,create');
+    Route::get('/trading/links/{id}', [AdminTradingController::class, 'show'])->middleware('rbac:trading,view');
+    Route::put('/trading/links/{id}', [AdminTradingController::class, 'update'])->middleware('rbac:trading,edit');
+    Route::delete('/trading/links/{id}', [AdminTradingController::class, 'destroy'])->middleware('rbac:trading,delete');
+
+    Route::get('/trading/mappings', [AdminTradingMappingController::class, 'index'])->middleware('rbac:trading,view');
+    Route::post('/trading/mappings', [AdminTradingMappingController::class, 'store'])->middleware('rbac:trading,edit');
+    Route::post('/trading/mappings/import', [AdminTradingMappingController::class, 'import'])->middleware('rbac:trading,edit');
+    Route::get('/trading/mappings/unmapped', [AdminTradingMappingController::class, 'unmapped'])->middleware('rbac:trading,view');
+    Route::put('/trading/mappings/{id}', [AdminTradingMappingController::class, 'update'])->middleware('rbac:trading,edit');
+    Route::delete('/trading/mappings/{id}', [AdminTradingMappingController::class, 'destroy'])->middleware('rbac:trading,delete');
+
+    Route::get('/trading/documents', [AdminTradingDocumentController::class, 'index'])->middleware('rbac:trading,view');
+    Route::get('/trading/reconciliation', [AdminTradingDocumentController::class, 'reconciliation'])->middleware('rbac:trading,view');
+    Route::get('/reports/inter-store', [AdminTradingDocumentController::class, 'report'])->middleware('rbac:trading,export');
+    Route::get('/trading/documents/{id}', [AdminTradingDocumentController::class, 'show'])->middleware('rbac:trading,view');
+    Route::post('/trading/documents/{id}/resend', [AdminTradingDocumentController::class, 'resend'])->middleware('rbac:trading,edit');
+    Route::post('/trading/documents/{id}/cancel', [AdminTradingDocumentController::class, 'cancel'])->middleware('rbac:trading,delete');
+    Route::post('/trading/documents/{id}/reassign', [AdminTradingDocumentController::class, 'reassign'])->middleware('rbac:trading,edit');
+    Route::post('/trading/documents/{id}/post', [AdminTradingDocumentController::class, 'post'])->middleware('rbac:trading,post');
 
     // Module 16: Data Migration Engine
     // MIG-01: a bundle is uploaded and referenced, never named by server path, so no

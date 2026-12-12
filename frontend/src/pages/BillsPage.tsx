@@ -23,6 +23,7 @@ import {
   CreditCard,
   PlusCircle,
   Check,
+  Send,
 } from "lucide-react";
 import {
   invoiceManagementService,
@@ -68,6 +69,11 @@ import {
   type BillsPeriod,
 } from "../lib/billing/billsFilterService";
 import type { InvoiceApprovalGrant } from "../lib/billing/invoiceApprovalService";
+import {
+  listSellerSendTargets,
+  sendInvoiceToStore,
+  type InterStoreLink,
+} from "../lib/sales/interStoreSendService";
 
 const formatComplianceDate = (value?: string): string => {
   if (!value) return "—";
@@ -178,6 +184,14 @@ export const BillsPage: React.FC = () => {
   } | null>(null);
 
   const [isWhatsAppDialogOpen, setIsWhatsAppDialogOpen] = useState(false);
+
+  // Send to Store (inter-store trading, seller side)
+  const sendLinksCacheRef = useRef<InterStoreLink[] | null>(null);
+  const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
+  const [sendTargets, setSendTargets] = useState<InterStoreLink[]>([]);
+  const [sendTargetId, setSendTargetId] = useState<number | null>(null);
+  const [isLoadingSendTargets, setIsLoadingSendTargets] = useState(false);
+  const [isSendingToStore, setIsSendingToStore] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tableRef = useRef<HTMLTableSectionElement>(null);
@@ -765,6 +779,96 @@ export const BillsPage: React.FC = () => {
       showNotification(err instanceof Error ? err.message : "Error cancelling bill", "error");
     }
   };
+
+  // Send the selected bill to a linked buyer store. Send-once is the server's rule:
+  // a retry answers 200 with the same document and is shown as "already sent".
+  const handleOpenSendToStore = async () => {
+    if (!selectedInvoice) return;
+    if (selectedInvoice.module_key === "quotation" || selectedInvoice.status === "cancelled") return;
+    if (isLoadingSendTargets || isSendingToStore) return;
+    setIsLoadingSendTargets(true);
+    try {
+      let targets = sendLinksCacheRef.current;
+      if (!targets) {
+        targets = await listSellerSendTargets();
+        sendLinksCacheRef.current = targets;
+      }
+      if (targets.length === 0) {
+        showNotification(
+          "No linked stores to send bills to. Ask the owner to link this store with a buyer store in the admin panel.",
+          "error"
+        );
+        return;
+      }
+      setSendTargets(targets);
+      setSendTargetId(targets[0].counterpart.store_id);
+      setIsSendDialogOpen(true);
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "Could not load linked stores", "error");
+    } finally {
+      setIsLoadingSendTargets(false);
+    }
+  };
+
+  const handleConfirmSendToStore = async () => {
+    if (!selectedInvoice || sendTargetId === null || isSendingToStore) return;
+    const target = sendTargets.find((t) => t.counterpart.store_id === sendTargetId);
+    if (!target) return;
+    const invoiceServerId = selectedInvoice.server_id ?? Number(selectedInvoice.id);
+    if (!Number.isFinite(invoiceServerId) || invoiceServerId <= 0) {
+      showNotification("This bill is not on the store's book yet, so it cannot be sent to another store.", "error");
+      return;
+    }
+    setIsSendingToStore(true);
+    try {
+      const outcome = await sendInvoiceToStore(
+        invoiceServerId,
+        target.counterpart.store_id,
+        selectedInvoice.external_id || selectedInvoice.id
+      );
+      const storeName = outcome.document?.buyer_store?.name || target.counterpart.name;
+      if (outcome.alreadySent) {
+        showNotification(`Already sent to ${storeName} — status ${outcome.document?.status || "sent"}`, "success");
+      } else {
+        showNotification(`Sent ${selectedInvoice.invoice_number} to ${storeName}`, "success");
+      }
+      setIsSendDialogOpen(false);
+    } catch (err) {
+      showNotification(err instanceof Error ? err.message : "The store refused the send.", "error");
+    } finally {
+      setIsSendingToStore(false);
+    }
+  };
+
+  // The send chord lives in the bills scope but only claims the key while the
+  // detail modal is open and no other overlay sits on top of it.
+  useEffect(() => {
+    return shortcutDispatcher.register({
+      id: "bills-detail-send",
+      scope: "bills",
+      isActive: () =>
+        isDetailModalOpen &&
+        !isApprovalModalOpen &&
+        !isReceivePaymentModalOpen &&
+        !isSendDialogOpen,
+      handlers: {
+        sendToStore: () => {
+          void handleOpenSendToStore();
+          return true;
+        },
+      },
+    });
+  }, [
+    isDetailModalOpen,
+    isApprovalModalOpen,
+    isReceivePaymentModalOpen,
+    isSendDialogOpen,
+    selectedInvoice,
+    isLoadingSendTargets,
+    isSendingToStore,
+    sendTargets,
+    sendTargetId,
+  ]);
 
   return (
     <div className="flex h-full flex-col gap-3 font-sans">
@@ -1666,6 +1770,15 @@ export const BillsPage: React.FC = () => {
                 ) : selectedInvoice.status !== "cancelled" ? (
                   <>
                     <button
+                      onClick={() => void handleOpenSendToStore()}
+                      disabled={isLoadingSendTargets}
+                      className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors disabled:opacity-50"
+                      title={`Send this bill to a linked buyer store (${shortcutLabel("sendToStore", "bills")})`}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>{isLoadingSendTargets ? "Loading stores..." : "Send to Store"}</span>
+                    </button>
+                    <button
                       onClick={() => {
                         setIsDetailModalOpen(false);
                         navigate(`/returns/sales?invoiceId=${selectedInvoice.id}`);
@@ -1810,6 +1923,118 @@ export const BillsPage: React.FC = () => {
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{isSubmittingReceipt ? "Recording..." : "Record Payment Receipt"}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalLayer>
+
+      {/* Send to Store confirm dialog (inter-store trading) */}
+      <ModalLayer
+        isOpen={isSendDialogOpen && Boolean(selectedInvoice)}
+        onClose={() => {
+          if (!isSendingToStore) setIsSendDialogOpen(false);
+        }}
+        ariaLabel="Send to store"
+        className="fixed inset-0 flex items-center justify-center bg-black/50 p-4 font-sans"
+      >
+        {selectedInvoice && (
+          <div
+            className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal overflow-hidden border border-[var(--color-border)]"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isSendingToStore) {
+                e.preventDefault();
+                void handleConfirmSendToStore();
+              }
+            }}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5 bg-[var(--color-canvas)]">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-1.5">
+                  <Send className="h-4 w-4 text-[var(--color-accent)]" />
+                  <span>Send to Store - #{selectedInvoice.invoice_number}</span>
+                </h3>
+                <p className="text-[11px] text-[var(--color-text-muted)]">
+                  The buyer store converts this bill into a purchase. A bill can be sent only once.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSendDialogOpen(false)}
+                disabled={isSendingToStore}
+                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] p-1 rounded-btn hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <XCircle className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] px-3 py-2.5">
+                <div>
+                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Invoice</span>
+                  <p className="font-mono font-bold text-[var(--color-text)] mt-0.5">{selectedInvoice.invoice_number}</p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Grand Total</span>
+                  <p className="font-mono font-bold text-[var(--color-accent)] tabular-nums mt-0.5">
+                    ₹ {Number(selectedInvoice.grand_total || 0).toFixed(2)}
+                  </p>
+                </div>
+              </div>
+
+              {sendTargets.length > 1 ? (
+                <div>
+                  <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                    Buyer Store
+                  </label>
+                  <select
+                    value={sendTargetId ?? ""}
+                    onChange={(e) => setSendTargetId(Number(e.target.value))}
+                    className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  >
+                    {sendTargets.map((link) => (
+                      <option key={link.id} value={link.counterpart.store_id}>
+                        {link.counterpart.name}
+                        {link.counterpart.gstin ? ` (${link.counterpart.gstin})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {(() => {
+                const target = sendTargets.find((t) => t.counterpart.store_id === sendTargetId);
+                if (!target) return null;
+                return (
+                  <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+                    <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Sending To</span>
+                    <p className="font-bold text-[var(--color-text)] mt-0.5">{target.counterpart.name}</p>
+                    <p className="font-mono text-[11px] text-[var(--color-text-muted)] mt-0.5">
+                      GSTIN: {target.counterpart.gstin || "Unregistered"}
+                    </p>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="border-t border-[var(--color-border)] bg-[var(--color-canvas)] px-5 py-3 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsSendDialogOpen(false)}
+                disabled={isSendingToStore}
+                className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSendingToStore || sendTargetId === null}
+                onClick={() => void handleConfirmSendToStore()}
+                className="flex items-center gap-1.5 rounded-[8px] bg-[var(--color-accent)] px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title={`Confirm send (Enter)`}
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{isSendingToStore ? "Sending..." : "Send Bill"}</span>
               </button>
             </div>
           </div>

@@ -992,6 +992,9 @@ export const PurchasesPage: React.FC = () => {
             setIsEntryFormOpen(false);
             setEditingPurchaseId(null);
             setPoToConvert(null);
+            // A bill posted in the form may never pass through the success popup's close
+            // (Esc, F6, back, "New bill" then leave), so the register is read again on every exit.
+            loadAllData();
           }}
           onSuccess={() => {
             loadAllData();

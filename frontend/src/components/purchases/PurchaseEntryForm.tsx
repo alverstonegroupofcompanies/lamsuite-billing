@@ -627,10 +627,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     }
   }, [chargeRows, chargeHeads, placeOfSupply]);
 
-  // Compute Totals from committed lines only. The entry row is a line being typed; the row
-  // itself shows its value until Enter adds it to the bill (PUR-03).
+  // A product picked into the entry row counts in the bill's figures at once, so the totals bar and
+  // the supplier-total check move as the operator keys the line. It still has to be added with Enter
+  // (batch and expiry checked) before F12 will post (PUR-03).
+  const billLines = useMemo(
+    () => (draftLine && draftLine.product_name ? [...lines, draftLine] : lines),
+    [lines, draftLine]
+  );
+
   const computedTotals = useMemo(() => {
-    const totals = purchaseService.calculateDocumentTotals(lines, isInterstate, {
+    const totals = purchaseService.calculateDocumentTotals(billLines, isInterstate, {
       bill_discount_type: billDiscountType,
       bill_discount_value: billDiscountValue,
       round_off: manualRoundOff,
@@ -647,7 +653,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       billDiscountAmount: totals.billDiscountAmount,
       roundOff: totals.roundOff,
       grandTotal: totals.grandTotal,
-      itemCount: lines.length,
+      itemCount: billLines.length,
       totalUnits: totals.totalUnits,
       // What the engine put into the payable, what it left outside, and the rupees it landed on
       // stock — the same three figures the grid's footer shows (CR-C-11).
@@ -661,7 +667,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       engine: totals.engine,
     };
   }, [
-    lines,
+    billLines,
     isInterstate,
     manualRoundOff,
     billDiscountType,

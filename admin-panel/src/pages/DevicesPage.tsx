@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
 import { formatDateTime } from "../utils/formatters";
 import { useAuth } from "../context/AuthContext";
@@ -118,6 +118,20 @@ export const DevicesPage: React.FC = () => {
     require_manager_pin: false,
     printer_type: "thermal_80mm",
   });
+  /**
+   * IST-012: inter-store trading controls live in the counter's permission
+   * profile document, not the legacy settings payload. Null until the profile
+   * has been read, so a failed read never saves guessed permissions.
+   */
+  const [interStoreForm, setInterStoreForm] = useState<{
+    inbox: boolean;
+    send: boolean;
+    map: boolean;
+    accept: boolean;
+  } | null>(null);
+  /** The profile's full modules list; the server replaces lists whole on save. */
+  const [profileModules, setProfileModules] = useState<string[]>([]);
+  const settingsCounterIdRef = useRef<number | null>(null);
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -285,6 +299,37 @@ export const DevicesPage: React.FC = () => {
       )
     );
     setIsSettingsModalOpen(true);
+
+    // Read the live profile so the inter-store checkboxes start from what the
+    // counter actually has, not from defaults.
+    settingsCounterIdRef.current = c.id;
+    setInterStoreForm(null);
+    setProfileModules([]);
+    api
+      .get<{
+        profile?: {
+          permissions?: {
+            modules?: string[];
+            inter_store?: { send?: boolean; map?: boolean; accept?: boolean };
+          };
+        };
+      }>(`/admin/counters/${c.id}/profile`)
+      .then((res) => {
+        if (settingsCounterIdRef.current !== c.id) return;
+        const perms = res.profile?.permissions;
+        if (!perms) return;
+        const modules = Array.isArray(perms.modules) ? perms.modules : [];
+        setProfileModules(modules);
+        setInterStoreForm({
+          inbox: modules.includes("inter_store"),
+          send: perms.inter_store?.send !== false,
+          map: perms.inter_store?.map !== false,
+          accept: perms.inter_store?.accept !== false,
+        });
+      })
+      .catch(() => {
+        // Profile unreadable: keep the fieldset hidden rather than save guesses.
+      });
   };
 
   const saveSettings = async () => {
@@ -305,6 +350,24 @@ export const DevicesPage: React.FC = () => {
           auto_print: true,
         },
       });
+      if (interStoreForm) {
+        // Nested objects merge key-by-key server-side, but 'modules' is a list
+        // and replaces whole — resend the full current set with the inbox
+        // screen added or removed.
+        const modules = interStoreForm.inbox
+          ? Array.from(new Set([...profileModules, "inter_store"]))
+          : profileModules.filter((m) => m !== "inter_store");
+        await api.put(`/admin/counters/${selectedCounter.id}/profile`, {
+          profile: {
+            inter_store: {
+              send: interStoreForm.send,
+              map: interStoreForm.map,
+              accept: interStoreForm.accept,
+            },
+            modules,
+          },
+        });
+      }
       setIsSettingsModalOpen(false);
       await fetchCounters();
       alert(`Settings saved for counter ${selectedCounter.counter_code}.`);
@@ -1026,6 +1089,53 @@ export const DevicesPage: React.FC = () => {
                   </label>
                 </div>
               </div>
+
+              {/* IST-012: Inter-store trading controls from the permission profile */}
+              {interStoreForm && (
+                <fieldset className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <legend className="font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Inter-store trading
+                  </legend>
+                  <div className="space-y-2.5 bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={interStoreForm.inbox}
+                        onChange={(e) => setInterStoreForm({ ...interStoreForm, inbox: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Show inter-store inbox</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={interStoreForm.send}
+                        onChange={(e) => setInterStoreForm({ ...interStoreForm, send: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>May send invoices to linked stores</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={interStoreForm.map}
+                        onChange={(e) => setInterStoreForm({ ...interStoreForm, map: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>May map products</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={interStoreForm.accept}
+                        onChange={(e) => setInterStoreForm({ ...interStoreForm, accept: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>May accept and post purchases</span>
+                    </label>
+                  </div>
+                </fieldset>
+              )}
 
               {/* Printer Profile */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">

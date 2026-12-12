@@ -1159,7 +1159,7 @@ export const MastersPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => {
-                              setEditingProduct(p);
+                              setEditingProduct({ ...p, hsn_sac_code: p.hsn_sac_code || "30049099" });
                               setIsProductModalOpen(true);
                             }}
                             className="p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-950/40 rounded-lg"
@@ -1707,7 +1707,8 @@ export const MastersPage: React.FC = () => {
                   <input
                     type="text"
                     required
-                    value={editingProduct.hsn_sac_code || "30049099"}
+                    value={editingProduct.hsn_sac_code ?? ""}
+                    placeholder="30049099"
                     onChange={(e) => setEditingProduct({ ...editingProduct, hsn_sac_code: e.target.value })}
                     className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />

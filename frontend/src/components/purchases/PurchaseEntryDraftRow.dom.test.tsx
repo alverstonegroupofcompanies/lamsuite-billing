@@ -8,9 +8,9 @@ import { sqliteStorage } from "../../lib/db/sqliteStorage";
 /**
  * G3-PURCHASE-UI (QA round 3).
  *
- * PUR-03: the entry row at the foot of the grid is a line being typed, not a line on the bill. The
- * totals bar, the supplier-total check and the post must all agree on that, so what the operator
- * checks against the paper invoice is exactly what posts.
+ * PUR-03: a product picked into the entry row counts in the totals bar and the supplier-total check
+ * at once, but F12 will not post until Enter has added the line (batch and expiry checked), so what
+ * posts is exactly what the operator checked against the paper invoice.
  *
  * PUR-02: picking an existing batch in the entry row must carry its batch number (and the rest of
  * the batch's details) into the line, so Enter on Sell commits it.
@@ -138,26 +138,26 @@ async function keyBillNumber(value: string) {
   fireEvent.change(document.activeElement as HTMLInputElement, { target: { value } });
 }
 
-describe("Purchase entry row is not on the bill until committed (PUR-03)", () => {
+describe("Purchase entry row counts in the totals but posts only once added (PUR-03)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mockCatalogue();
   });
 
-  it("totals and the supplier-total check exclude a line still in the entry row", async () => {
+  it("totals and the supplier-total check count a product as soon as it is picked into the entry row", async () => {
     setup();
     await waitFor(() => expect(screen.getByText(rupee(COMMITTED_TOTAL))).toBeInTheDocument());
 
     await scanIntoEntryRow();
 
-    // The entry row holds a ₹60 + 12% line; the payable must not move until it is committed.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByText(rupee(COMMITTED_TOTAL))).toBeInTheDocument();
-    expect(screen.queryByText(rupee(COMMITTED_TOTAL + 67.2))).not.toBeInTheDocument();
+    // The entry row holds a ₹60 + 12% line; the payable moves the moment the product is picked.
+    await waitFor(() => expect(screen.getByText(rupee(COMMITTED_TOTAL + 67.2))).toBeInTheDocument());
 
     press("i", { altKey: true });
     await waitFor(() => expect(document.activeElement?.id).toBe("supplier-invoice-total-input"));
-    fireEvent.change(document.activeElement as HTMLInputElement, { target: { value: String(COMMITTED_TOTAL) } });
+    fireEvent.change(document.activeElement as HTMLInputElement, {
+      target: { value: String(COMMITTED_TOTAL + 67.2) },
+    });
     expect(await screen.findByText("✓ Match")).toBeInTheDocument();
   });
 

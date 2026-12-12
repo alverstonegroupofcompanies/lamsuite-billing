@@ -39,6 +39,8 @@ class StoreNotice implements ShouldBroadcast, ShouldDispatchAfterCommit
         \App\Models\SupplierPayment::class => ['document.committed', 'supplier_payment'],
         \App\Models\Expense::class => ['document.committed', 'expense'],
         \App\Models\CustomerDebitNote::class => ['document.committed', 'customer_debit_note'],
+        \App\Models\InterStoreDocument::class => ['document.committed', 'inter_store_document'],
+        \App\Models\StoreTradingLink::class => ['settings.changed', 'trading_link'],
         \App\Models\Product::class => ['master.changed', 'product'],
         \App\Models\Party::class => ['master.changed', 'party'],
         \App\Models\Salesperson::class => ['master.changed', 'salesperson'],

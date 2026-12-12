@@ -31,6 +31,7 @@ const DEFAULT_PRIORITY: Record<ShortcutScope, number> = {
   salesReturns: 60,
   stock: 60,
   masters: 60,
+  interStore: 60,
   global: 10,
 };
 

@@ -12,6 +12,13 @@ interface ProductQuickAddModalProps {
   onProductCreated: (product: ProductItem) => void;
   initialName?: string;
   initialBarcode?: string;
+  /** Optional prefill from a seller's line (inter-store review). */
+  initialHsn?: string;
+  initialMrp?: number | string;
+  initialGstPercent?: number | string;
+  initialPackSize?: number | string;
+  initialUnit?: string;
+  initialSubUnit?: string;
 }
 
 export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
@@ -20,6 +27,12 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
   onProductCreated,
   initialName = "",
   initialBarcode = "",
+  initialHsn,
+  initialMrp,
+  initialGstPercent,
+  initialPackSize,
+  initialUnit,
+  initialSubUnit,
 }) => {
   useModalEscape(isOpen, onClose);
 
@@ -55,14 +68,14 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
     setName(initialName);
     setGenericName("");
     setBarcode(initialBarcode);
-    setHsnSacCode(defaultHsn);
-    setMrp("");
+    setHsnSacCode(initialHsn?.trim() || defaultHsn);
+    setMrp(initialMrp !== undefined && initialMrp !== null && initialMrp !== "" ? String(initialMrp) : "");
     setPurchaseRate("");
     setSelRate("");
-    setGstRate("12");
-    setUnit("STRIP");
-    setSubUnit("TABLET");
-    setPackSize("10");
+    setGstRate(initialGstPercent !== undefined && initialGstPercent !== null && initialGstPercent !== "" ? String(initialGstPercent) : "12");
+    setUnit(initialUnit?.trim().toUpperCase() || "STRIP");
+    setSubUnit(initialSubUnit?.trim().toUpperCase() || "TABLET");
+    setPackSize(initialPackSize !== undefined && initialPackSize !== null && initialPackSize !== "" ? String(initialPackSize) : "10");
     setManufacturerName("");
     setBrandName("");
     setIsScheduleH(false);
@@ -236,8 +249,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Barcode / SKU (Optional)</label>
+              <label htmlFor="product-quick-add-barcode" className="font-semibold text-slate-700 block mb-1">Barcode / SKU (Optional)</label>
               <input
+                id="product-quick-add-barcode"
                 type="text"
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
@@ -271,8 +285,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Pack Size (Loose Qty)</label>
+              <label htmlFor="product-quick-add-pack-size" className="font-semibold text-slate-700 block mb-1">Pack Size (Loose Qty)</label>
               <input
+                id="product-quick-add-pack-size"
                 type="number"
                 min="1"
                 value={packSize}
@@ -326,8 +341,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">HSN Code</label>
+              <label htmlFor="product-quick-add-hsn" className="font-semibold text-slate-700 block mb-1">HSN Code</label>
               <input
+                id="product-quick-add-hsn"
                 type="text"
                 value={hsnSacCode}
                 onChange={(e) => setHsnSacCode(e.target.value)}
@@ -336,8 +352,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">GST Slab (%)</label>
+              <label htmlFor="product-quick-add-gst" className="font-semibold text-slate-700 block mb-1">GST Slab (%)</label>
               <select
+                id="product-quick-add-gst"
                 value={gstRate}
                 onChange={(e) => setGstRate(e.target.value)}
                 className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
@@ -347,6 +364,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 <option value="12">12% (Standard Pharma)</option>
                 <option value="18">18% (Supplements/Devices)</option>
                 <option value="28">28% (Luxury)</option>
+                {!["0", "5", "12", "18", "28"].includes(gstRate) && (
+                  <option value={gstRate}>{gstRate}%</option>
+                )}
               </select>
             </div>
           </div>
@@ -379,8 +399,9 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">MRP (₹)</label>
+              <label htmlFor="product-quick-add-mrp" className="font-semibold text-slate-700 block mb-1">MRP (₹)</label>
               <input
+                id="product-quick-add-mrp"
                 type="number"
                 step="0.01"
                 min="0"

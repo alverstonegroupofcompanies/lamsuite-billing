@@ -116,6 +116,14 @@ class InvoiceCancellationService
                 (int) $invoice->store_id,
                 $cancelledBy
             );
+
+            // IST-014: the linked store's copy of this bill follows it — an
+            // unposted document is cancelled, a posted one gets a return request.
+            app(\App\Services\Trading\InterStoreDocumentService::class)->propagateInvoiceCancellation(
+                $invoice,
+                $reason,
+                $cancelledBy
+            );
         });
 
         app(WebhookOutboxService::class)->enqueue(

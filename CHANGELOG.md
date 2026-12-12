@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.14 — 2026-12-12
+
+### Purchase Entry: Enter walks the visible fields, live totals, and the bill list refreshes
+
+- Enter in the entry row now moves to the next field that is switched on, in column order, and Enter on the last field adds the line. A hidden column can no longer leave Enter stuck, fields that ignored Enter (Unit and the like) move on, and the cursor lands on the first visible field once a product is picked. Pack and loose quantity are separate stops.
+- A product picked into the entry row counts in the totals bar, item count and supplier-total check straight away. F12 still asks for Enter on the line first, so batch and expiry are checked before posting.
+- The purchase bill list reloads whenever the bill entry screen closes, so a newly created bill is there without switching screens.
+
 ## 3.2.13 — 2026-12-10
 
 ### Purchase Entry typing everywhere, and Document Sequences that number documents

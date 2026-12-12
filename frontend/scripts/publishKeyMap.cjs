@@ -13,7 +13,7 @@ const { join } = require("node:path");
 const MAP = join(__dirname, "..", "src", "lib", "keyboard", "centralKeyMap.ts");
 const OUT = join(__dirname, "..", "..", "specs", "keyboard-shortcuts.json");
 
-const SCOPE_PRIORITY = ["modal", "preview", "edit", "pos", "bills", "purchase", "salesReturns", "stock", "login", "global"];
+const SCOPE_PRIORITY = ["modal", "preview", "edit", "pos", "bills", "purchase", "salesReturns", "stock", "interStore", "login", "global"];
 
 async function main() {
   const out = await build({

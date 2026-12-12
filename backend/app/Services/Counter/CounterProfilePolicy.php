@@ -91,6 +91,7 @@ final class CounterProfilePolicy
                 'This counter is not allowed to adjust stock.',
                 'An adjustment of that size needs an approver\'s grant.'),
             'transfers' => $this->transfer($profile, $action),
+            'inter_store' => $this->interStore($profile, $action),
             'reports' => $this->reports($profile, $context),
             'salesperson' => $this->salesperson($profile, $action),
             'sell_beyond_stock' => $this->sellBeyondStock($profile, $context),
@@ -325,6 +326,26 @@ final class CounterProfilePolicy
             return $this->deny($action, $leg === 'receive'
                 ? 'This counter is not allowed to receive stock transfers.'
                 : 'This counter is not allowed to send stock transfers.');
+        }
+
+        return $this->allow($action);
+    }
+
+    /** IST-012: send / map / accept are three booleans the owner sets per counter. */
+    private function interStore(array $profile, string $action): array
+    {
+        $leg = match ($action) {
+            'ist.send' => 'send',
+            'ist.map' => 'map',
+            default => 'accept',
+        };
+
+        if (($profile['inter_store'][$leg] ?? true) === false) {
+            return $this->deny($action, match ($leg) {
+                'send' => 'This counter is not allowed to send invoices to linked stores.',
+                'map' => 'This counter is not allowed to map inter-store products.',
+                default => 'This counter is not allowed to accept or post inter-store purchases.',
+            });
         }
 
         return $this->allow($action);
