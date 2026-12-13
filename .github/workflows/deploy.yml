@@ -53,6 +53,9 @@ jobs:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
           DB_CONNECTION: sqlite
           DB_DATABASE: ${{ runner.temp }}/fresh-seed.sqlite
+          # Seeding announces store changes; with no .env here the queue would
+          # default to the database driver, which has no jobs table.
+          QUEUE_CONNECTION: sync
         run: |
           cd backend
           rm -f "$DB_DATABASE" && touch "$DB_DATABASE"
