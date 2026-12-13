@@ -214,7 +214,12 @@ class DeviceActivationSecurityTest extends TestCase
         $this->postJson('/api/devices/validate', [
             'device_token' => 'fake_lsd_unrecognized_token_123',
             'device_uuid' => 'fake_uuid',
-        ])->assertStatus(401)->assertJson(['valid' => false, 'action' => 'lock_and_reset']);
+        ])->assertStatus(401)->assertJson([
+            'valid' => false,
+            'code' => 'unauthenticated',
+            'status' => 'unrecognized',
+            'action' => 'unauthenticated',
+        ]);
 
         $issued = ActivationKey::generateForCounter($this->counter);
         $token = $this->claim($issued['raw_key'])->assertOk()->json('device_token');
@@ -232,7 +237,12 @@ class DeviceActivationSecurityTest extends TestCase
         $this->postJson('/api/devices/validate', [
             'device_token' => $token,
             'device_uuid' => 'dev-uuid-1',
-        ])->assertStatus(403)->assertJson(['valid' => false, 'status' => 'revoked', 'action' => 'lock_and_reset']);
+        ])->assertStatus(401)->assertJson([
+            'valid' => false,
+            'code' => 'counter_token_revoked',
+            'status' => 'revoked',
+            'action' => 'lock_and_reset',
+        ]);
     }
 
     public function test_attempt_rows_never_carry_the_code_itself(): void

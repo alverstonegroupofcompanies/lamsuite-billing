@@ -88,7 +88,8 @@ class CounterOneDeviceTest extends TestCase
         // The old workstation is refused from its very next call.
         $this->withHeaders(['X-Device-Token' => $token])
             ->getJson('/api/held-bills')
-            ->assertStatus(403);
+            ->assertStatus(401)
+            ->assertJson(['error' => 'DEVICE_AUTH_FAILED', 'code' => 'counter_token_revoked']);
 
         $counter = $this->counter->fresh();
         $this->assertSame(Counter::STATUS_UNCLAIMED, $counter->status);

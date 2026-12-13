@@ -90,7 +90,7 @@ class ProductStoreScopingApiTest extends TestCase
                 'name' => 'New Item A Copy', 'barcode' => 'NEW-1', 'mrp' => 10, 'sel_rate' => 9, 'gst_percent' => 5,
             ])
             ->assertStatus(422)
-            ->assertJsonFragment(['existing_product' => 'New Item A']);
+            ->assertJsonPath('errors.barcode.0', 'Barcode NEW-1 is already used by "New Item A" in this store.');
 
         // A store_id in the payload cannot re-scope the write to another store.
         // G1-SEC: naming a store the person cannot reach is refused, not followed

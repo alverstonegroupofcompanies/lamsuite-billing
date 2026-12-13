@@ -97,12 +97,12 @@ class DeviceAuthHardeningTest extends TestCase
 
         $this->withHeaders($this->headers())
             ->getJson('/api/held-bills')
-            ->assertStatus(403)
-            ->assertJson(['error' => 'DEVICE_AUTH_FAILED']);
+            ->assertStatus(401)
+            ->assertJson(['error' => 'DEVICE_AUTH_FAILED', 'code' => 'counter_token_revoked']);
 
         $this->withHeaders($this->headers())
             ->postJson('/api/sync/push/staff', ['staff' => []])
-            ->assertStatus(403);
+            ->assertStatus(401);
     }
 
     public function test_sync_push_requires_a_device_token(): void
