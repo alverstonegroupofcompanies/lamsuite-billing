@@ -41,6 +41,8 @@ import {
   resolvePrintColumns,
   AVAILABLE_PRINT_COLUMNS,
 } from "../lib/printing/printingEngine";
+import { buildThermalPrintJob, clampTearOffMm } from "../lib/printing/thermalRaster";
+import { TearOffLengthInput } from "./TearOffLengthInput";
 import { whatsappService } from "../lib/integrations/whatsappService";
 import { WhatsAppDispatchDialog } from "./WhatsAppDispatchDialog";
 import {
@@ -516,7 +518,14 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       printerName: selectedPrinterName,
       columns: customColumns,
     };
-    return printingEngine.renderDocumentHtml(docType, data, options);
+    const html = printingEngine.renderDocumentHtml(docType, data, options);
+    if (!paperSize.startsWith("thermal")) return html;
+    // Printing through the OS dialog feeds the tear-off length as bottom padding.
+    const tearOff = clampTearOffMm(printerProfile?.thermalTearOffMm);
+    return html.replace(
+      "</head>",
+      `<style>@media print { .thermal-paper { padding-bottom: ${tearOff + 3}mm !important; } }</style></head>`
+    );
   }, [
     isOpen,
     docType,
@@ -623,13 +632,18 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             } else {
               setPreviewPageCount(1);
             }
-            const scrollHeight = Math.max(
-              d.body?.scrollHeight || 0,
-              d.documentElement?.scrollHeight || 0,
-              d.body?.offsetHeight || 0
-            );
+            // The root's scrollHeight is never below the frame's current height,
+            // so a receipt is measured by its body to keep the paper exact.
+            const thermal = Boolean(d.querySelector(".thermal-paper"));
+            const scrollHeight = thermal
+              ? d.body?.offsetHeight || 0
+              : Math.max(
+                  d.body?.scrollHeight || 0,
+                  d.documentElement?.scrollHeight || 0,
+                  d.body?.offsetHeight || 0
+                );
             if (scrollHeight > 100) {
-              setIframeHeight(`${scrollHeight + 30}px`);
+              setIframeHeight(`${thermal ? scrollHeight : scrollHeight + 30}px`);
             }
           } catch {
             // cross-origin
@@ -747,10 +761,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       let pdfBytes: Uint8Array | undefined;
 
       if (isThermal) {
-        rawEscPosBytes = printingEngine.generateEscPosReceiptBytes(data as InvoicePrintData, {
-          paperWidthMm: paperSize === "thermal_58mm" ? 58 : 80,
+        rawEscPosBytes = await buildThermalPrintJob(renderedHtml, paperSize === "thermal_58mm" ? 58 : 80, {
           autoCut: printerProfile?.enableAutoCut ?? true,
           cashDrawer: printerProfile?.enableCashDrawerKick ?? true,
+          tearOffMm: printerProfile?.thermalTearOffMm,
         });
       } else if (isDot) {
         const cols = getDotMatrixColumns(paperSize);
@@ -884,13 +898,21 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
         rawBytes = encoder.encode(text);
       }
 
+      const testHtml = printingEngine.generateInvoiceHtml(testData, { paperSize });
+      if (paperSize.startsWith("thermal")) {
+        rawBytes = await buildThermalPrintJob(testHtml, paperSize === "thermal_58mm" ? 58 : 80, {
+          autoCut: printerProfile?.enableAutoCut ?? true,
+          tearOffMm: printerProfile?.thermalTearOffMm,
+        });
+      }
+
       const res = await printerManagerService.executePrintJob({
         printerName: selectedPrinterName,
         paperSize,
         docType: "test_print",
         docNumber: "TEST-01",
         copies: 1,
-        htmlContent: printingEngine.generateInvoiceHtml(testData, { paperSize }),
+        htmlContent: testHtml,
         rawEscPosBytes: rawBytes,
       });
 
@@ -1168,7 +1190,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                     ? "175mm"
                     : "230mm"
                   : "215mm",
-                minHeight: isThermal ? "120mm" : paperSize === "a5" ? "210mm" : "297mm",
+                minHeight: isThermal ? undefined : paperSize === "a5" ? "210mm" : "297mm",
               }}
             >
               <iframe
@@ -1177,10 +1199,19 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 className="w-full border-0 pointer-events-auto bg-transparent"
                 style={{
                   height: iframeHeight,
-                  minHeight: isThermal ? "120mm" : paperSize === "a5" ? "210mm" : "297mm",
+                  minHeight: isThermal ? undefined : paperSize === "a5" ? "210mm" : "297mm",
                 }}
                 sandbox="allow-same-origin allow-scripts allow-modals"
               />
+              {isThermal && (
+                <div
+                  data-testid="tear-off-preview"
+                  className="w-full flex items-end justify-center bg-white border-b-2 border-dashed border-slate-400 text-[9px] text-slate-400"
+                  style={{ height: `${clampTearOffMm(printerProfile?.thermalTearOffMm)}mm` }}
+                >
+                  {clampTearOffMm(printerProfile?.thermalTearOffMm) >= 5 && "tear-off"}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1379,6 +1410,19 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       })}
                     </div>
                   </div>
+
+                  {isThermal && (
+                    <TearOffLengthInput
+                      value={printerProfile?.thermalTearOffMm}
+                      disabled={!printerProfile}
+                      onChange={(mm) => {
+                        if (!printerProfile) return;
+                        const updated = { ...printerProfile, thermalTearOffMm: mm };
+                        setPrinterProfile(updated);
+                        printerManagerService.saveProfile(updated);
+                      }}
+                    />
+                  )}
 
                   {/* Dot Matrix Specific Controls */}
                   {isDotMatrixPaper(paperSize) && (

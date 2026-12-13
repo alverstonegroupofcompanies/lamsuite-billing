@@ -118,7 +118,17 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" aria-label="Map product">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      aria-label="Map product"
+      onKeyDown={(e) => {
+        // Keyboard-only: Ctrl+Enter saves the pick from anywhere in the popup.
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && picked && !saving) {
+          e.preventDefault();
+          void handleSave();
+        }
+      }}
+    >
       <div className="w-full max-w-xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden text-xs">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
           <div className="flex items-center gap-2">

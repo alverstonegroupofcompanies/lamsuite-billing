@@ -161,7 +161,9 @@ class AdminTransactionController
      */
     public function storeSalesReturn(Request $request): JsonResponse
     {
-        $storeId = $request->get('active_store_id')
+        // G1-SEC: a counter's device store wins over anything the body or header names.
+        $storeId = \App\Support\RequestTenant::storeId($request)
+            ?: $request->get('active_store_id')
             ?: $request->header('X-Store-Id')
             ?: $request->user()?->store_id;
         $store = $storeId ? Store::find($storeId) : null;
@@ -2146,6 +2148,16 @@ class AdminTransactionController
 
             DB::commit();
 
+            // IST-021: a receipt from a linked store is that store's payment too — ask it to confirm.
+            app(\App\Services\Trading\InterStoreDocumentService::class)->noticePayment(
+                (int) $validated['store_id'],
+                $customer,
+                (float) $validated['amount'],
+                (string) ($validated['payment_mode'] ?? $validated['mode'] ?? 'payment'),
+                (string) $payment->document_number,
+                $request->user()?->id
+            );
+
             // ONL-004: the ledger points at the receipt it numbered, so a status read
             // after a lost answer finds the document. The till's mirror reads the
             // settled balance and the bills this money actually reached off this answer.
@@ -2275,6 +2287,16 @@ class AdminTransactionController
             );
 
             DB::commit();
+
+            // IST-021: a payment to a linked store is that store's receipt too — ask it to confirm.
+            app(\App\Services\Trading\InterStoreDocumentService::class)->noticePayment(
+                (int) $validated['store_id'],
+                $supplier,
+                (float) $validated['amount'],
+                (string) ($validated['payment_mode'] ?? $validated['mode'] ?? 'payment'),
+                (string) $payment->document_number,
+                $request->user()?->id
+            );
 
             // ONL-004: name the payment the key filed, and carry the settled balance
             // and allocations so the till mirrors what the server actually applied.

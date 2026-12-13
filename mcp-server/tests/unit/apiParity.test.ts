@@ -283,9 +283,9 @@ describe("API parity: new tools are registered", () => {
     for (const name of [...newReadTools, ...newWriteTools]) {
       expect(names).toContain(name);
     }
-    expect(ALL_READ_TOOLS.length).toBe(36);
-    expect(ALL_WRITE_TOOLS.length).toBe(23);
-    expect(names.length).toBe(59);
+    expect(ALL_READ_TOOLS.length).toBe(40);
+    expect(ALL_WRITE_TOOLS.length).toBe(30);
+    expect(names.length).toBe(70);
   });
 
   it("hides the new write tools in read-only mode", () => {

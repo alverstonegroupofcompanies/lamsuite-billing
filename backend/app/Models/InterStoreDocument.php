@@ -29,6 +29,7 @@ class InterStoreDocument extends Model
         'source_invoice_id',
         'source_purchase_id',
         'target_purchase_id',
+        'target_return_id',
         'original_document_id',
         'status',
         'seller_invoice_number',

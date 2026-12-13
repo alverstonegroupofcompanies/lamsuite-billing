@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+## 3.2.15 — 2026-12-13
+
+### Thermal receipts print as previewed, with an adjustable tear-off
+
+- 80 mm and 58 mm receipts print as an image of the previewed bill; if rendering fails, a plain text slip is printed instead.
+- The tear-off length fed after a receipt can be set per printer, and the preview shows it.
+
+### Saving Document Sequences no longer fails
+
+- Fixed a server error when saving several series at once.
+- The POS shows the server's start numbers and sends only the fields you edit. Check every series after updating: earlier failed saves may already have raised start numbers.
+
+### Data migration brings every product in as active
+
+- A product flagged inactive on the old site is now imported as active. Running the import again also reactivates products switched off since the last run.
+
+### Inter-store trading: completing the sales-invoice → purchase conversion
+
+- Buying store: "Create purchase" opens Purchase Entry prefilled from the accepted document (supplier, bill number and date, batches with expiry and MRP, free quantity, charges). A banner shows "Matches the sales invoice" or the exact difference; a difference beyond the pair's tolerance needs a reason (Alt+M) before posting. Opening a document that already has a purchase opens that purchase. Scheduled drugs ask for the pharmacist's PIN. A missing expiry must be entered, never invented.
+- Returns and payments: a return the buying or selling store books can be linked to the open return request, which sets both documents to returned; a payment to or from a trading partner notifies the other store to confirm. Nothing is created on the other side silently.
+- Selling store: the Bills list and detail show "Sent · <store>" and its status.
+- Admin panel (Store Trading): Product Mappings (add, delete, CSV or pasted-Excel import with a preview, unmapped products), Inter-Store Documents (filters, export, audit trail, resend, cancel, reassign, post), reconciliation, and the Inter-store sales and purchases report. Hotkeys Alt+T, Alt+I, Alt+J.
+- MCP: 11 tools cover every inter-store action with the API's own payloads (`lamsuite_ist_*`), behind new `trading:read` / `trading:write` permissions.
+- Keyboard: Alt+P creates the purchase from a reviewed document; Ctrl+Enter saves a mapping. The admin "post" door now requires an idempotency key.
+- New migration: `inter_store_documents.target_return_id`.
+
 ## 3.2.14 — 2026-12-12
 
 ### Purchase Entry: Enter walks the visible fields, live totals, and the bill list refreshes

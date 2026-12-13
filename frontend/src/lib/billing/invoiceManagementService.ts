@@ -72,6 +72,10 @@ export interface InvoiceRecord {
   status: "issued" | "cancelled" | "converted";
   cancel_reason?: string;
   is_revised?: boolean | number;
+  /** IST-018: set once the bill was sent to a linked store; the document's own status. */
+  inter_store_status?: string;
+  inter_store_to_store?: string;
+  inter_store_document_id?: number;
   user_counter?: string;
   sync_state?: string;
   patient_name?: string;

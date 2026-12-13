@@ -490,4 +490,29 @@ describe("inter-store review", () => {
     });
     expect(await screen.findByRole("button", { name: "Create purchase" })).toBeInTheDocument();
   });
+  it("IST-017: the whole review runs from the keyboard — map, accept, create purchase", async () => {
+    shortcutDispatcher.install();
+    vi.spyOn(productsStore, "searchProducts").mockResolvedValue([BUYER_PRODUCT]);
+    const server = reviewServer();
+    server.install();
+    renderReview();
+    await screen.findByText("Dolo 650 Tablet");
+
+    // Enter opens the mapping popup on the selected (unmapped) line.
+    fireEvent.keyDown(window, { key: "Enter" });
+    const search = await screen.findByLabelText("Search this store's products");
+    fireEvent.change(search, { target: { value: "dolo" } });
+    await screen.findByRole("button", { name: /Dolo 650 15s \(Our\)/ });
+    // Enter picks the highlighted result, Ctrl+Enter saves the mapping.
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.keyDown(screen.getByLabelText("Map product"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(server.calls.filter((c) => c.path.endsWith("/map"))).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText("Map Product — Dolo 650 Tablet")).toBeNull());
+
+    // Alt+A accepts, then Alt+P opens the prefilled purchase entry.
+    fireEvent.keyDown(window, { key: "A", altKey: true });
+    await screen.findByRole("button", { name: "Create purchase" });
+    fireEvent.keyDown(window, { key: "P", altKey: true });
+    expect(await screen.findByText("Purchase entry for document 501")).toBeInTheDocument();
+  });
 });

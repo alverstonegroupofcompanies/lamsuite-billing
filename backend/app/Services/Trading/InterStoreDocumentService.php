@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\MasterLookup;
 use App\Models\Notification;
 use App\Models\Party;
+use App\Models\ProductBatch;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\StoreTradingLink;
@@ -107,8 +108,18 @@ class InterStoreDocumentService
                 ->get()
                 ->keyBy('id');
 
+            // IST-022: the seller's own batch is the source of the manufacturing
+            // and expiry dates; an invoice line only remembers the batch number.
+            $batches = ProductBatch::where('store_id', $invoice->store_id)
+                ->whereIn('product_id', $invoice->items->pluck('product_id')->filter()->all())
+                ->get()
+                ->groupBy('product_id');
+
             foreach ($invoice->items as $item) {
                 $product = $products->get($item->product_id);
+                $batch = trim((string) $item->batch_no) !== ''
+                    ? ($batches->get($item->product_id)?->firstWhere('batch_no', $item->batch_no))
+                    : null;
 
                 InterStoreDocumentLine::create([
                     'document_id' => $document->id,
@@ -118,7 +129,8 @@ class InterStoreDocumentService
                     'seller_barcode' => $product?->barcode,
                     'seller_hsn' => $product?->hsn_sac_code,
                     'batch_no' => $item->batch_no,
-                    'expiry_date' => $item->expiry_date?->toDateString(),
+                    'expiry_date' => ($item->expiry_date ?? $batch?->expiry_date)?->toDateString(),
+                    'mfg_date' => $batch?->mfg_date?->toDateString(),
                     'mrp' => (float) $item->mrp,
                     'qty' => (float) $item->qty,
                     'free_qty' => (float) $item->free_qty,
@@ -326,7 +338,7 @@ class InterStoreDocumentService
     }
 
     /** A return request mirrors the original snapshot; the other store reverses it through its normal return path. */
-    public function openReturnRequest(InterStoreDocument $original, string $reason, ?User $user, bool $fromBuyer = false): InterStoreDocument
+    public function openReturnRequest(InterStoreDocument $original, string $reason, ?User $user, bool $fromBuyer = false, ?int $sourcePurchaseId = null): InterStoreDocument
     {
         $existing = InterStoreDocument::where('original_document_id', $original->id)
             ->where('kind', 'return_request')
@@ -336,12 +348,15 @@ class InterStoreDocumentService
             return $existing;
         }
 
-        return DB::transaction(function () use ($original, $reason, $user, $fromBuyer) {
+        return DB::transaction(function () use ($original, $reason, $user, $fromBuyer, $sourcePurchaseId) {
             $return = InterStoreDocument::create([
                 'link_id' => $original->link_id,
                 'kind' => 'return_request',
                 'original_document_id' => $original->id,
                 'source_invoice_id' => null,
+                // A request the buyer opened names the buyer's return; the seller acts on it.
+                'source_purchase_id' => $fromBuyer ? $sourcePurchaseId : null,
+                'target_return_id' => $fromBuyer ? $sourcePurchaseId : null,
                 'status' => 'sent',
                 'seller_invoice_number' => $original->seller_invoice_number,
                 'seller_invoice_date' => $original->seller_invoice_date?->toDateString(),
@@ -380,6 +395,166 @@ class InterStoreDocumentService
             );
 
             return $return;
+        });
+    }
+
+
+    /**
+     * IST-021: money recorded against a party that is a linked store is only one
+     * side's word. The other store is asked to confirm; no payment row is ever
+     * created for it. Returns true when a notice went out.
+     */
+    public function noticePayment(int $storeId, Party $party, float $amount, string $mode, string $reference, ?int $userId): bool
+    {
+        $partner = (int) (is_array($party->meta) ? ($party->meta['trading_partner_store_id'] ?? 0) : 0);
+        if ($partner <= 0) {
+            return false;
+        }
+
+        $link = StoreTradingLink::where('status', 'active')
+            ->where(fn ($q) => $q
+                ->where(fn ($w) => $w->where('seller_store_id', $storeId)->where('buyer_store_id', $partner)->where('seller_party_id', $party->id))
+                ->orWhere(fn ($w) => $w->where('buyer_store_id', $storeId)->where('seller_store_id', $partner)->where('buyer_party_id', $party->id)))
+            ->first();
+        if (!$link) {
+            return false;
+        }
+
+        $iAmSeller = (int) $link->seller_store_id === $storeId;
+        $mine = $iAmSeller ? $link->sellerStore : $link->buyerStore;
+        $text = sprintf(
+            '%s recorded %s of ₹%s (%s). Please confirm in your books — nothing was entered for you.',
+            $mine?->name ?? 'The linked store',
+            $iAmSeller ? 'a receipt' : 'a payment',
+            number_format($amount, 2),
+            $reference !== '' ? $reference : $mode
+        );
+
+        AuditLog::log(
+            'ist_payment_notice',
+            'StoreTradingLink',
+            (string) $link->id,
+            null,
+            ['amount' => $amount, 'mode' => $mode, 'reference' => $reference, 'recorded_by_seller' => $iAmSeller],
+            $storeId,
+            $userId
+        );
+
+        if ($link->notify_on_post) {
+            $this->notify(
+                $iAmSeller ? (int) $link->buyer_store_id : (int) $link->seller_store_id,
+                'inter_store_payment_confirm',
+                'Please confirm payment: ₹' . number_format($amount, 2),
+                $text,
+                null,
+                $link
+            );
+        }
+
+        return true;
+    }
+
+    /** The store that must book the return for this request: the seller when the buyer asked, else the buyer. */
+    public function returnReceiverStoreId(InterStoreDocument $request): int
+    {
+        $link = $request->link;
+
+        return $request->source_purchase_id !== null
+            ? (int) $link->seller_store_id
+            : (int) $link->buyer_store_id;
+    }
+
+    /**
+     * IST-020: the receiving store has booked its normal return (purchase return
+     * for the buyer, sales return for the seller). This links it to the request,
+     * marks the request posted and — when the whole bill is back — the original
+     * `returned`. Nothing is created here: the stock and ledger reversal already
+     * happened in the normal return path.
+     */
+    public function postReturnRequest(InterStoreDocument $request, int $storeId, int $returnId, ?User $user): InterStoreDocument
+    {
+        if ($request->kind !== 'return_request') {
+            throw ValidationException::withMessages(['document' => ['This is not a return request.']]);
+        }
+        if (!in_array($request->status, InterStoreDocument::PENDING_STATUSES, true)) {
+            throw ValidationException::withMessages(['document' => ['This return request is already closed.']]);
+        }
+        if ($this->returnReceiverStoreId($request) !== $storeId) {
+            throw ValidationException::withMessages(['document' => ['Only the store that was asked to take the goods back can answer this request.']]);
+        }
+
+        $original = InterStoreDocument::find($request->original_document_id);
+        if (!$original) {
+            throw ValidationException::withMessages(['document' => ['The original document is missing.']]);
+        }
+        $link = $request->link;
+        $buyerActs = $storeId === (int) $link->buyer_store_id;
+
+        if ($buyerActs) {
+            $return = Purchase::where('store_id', $storeId)->whereKey($returnId)
+                ->where('module_key', 'purchase_return')->first();
+            if (!$return
+                || (int) $return->supplier_id !== (int) $link->buyer_party_id
+                || trim((string) $return->supplier_invoice_no) !== trim((string) $original->seller_invoice_number)) {
+                throw ValidationException::withMessages(['return_id' => ['That purchase return is not against this seller invoice.']]);
+            }
+            $returnTotal = (float) $return->grand_total;
+        } else {
+            $return = Invoice::where('store_id', $storeId)->whereKey($returnId)
+                ->where('module_key', 'credit_note')
+                ->where('original_invoice_id', $original->source_invoice_id)->first();
+            if (!$return) {
+                throw ValidationException::withMessages(['return_id' => ['That sales return is not against the invoice that was sent.']]);
+            }
+            $returnTotal = abs((float) $return->grand_total);
+        }
+
+        $answered = InterStoreDocument::where('kind', 'return_request')
+            ->where('target_return_id', $returnId)->where('status', 'posted')
+            ->where('id', '!=', $request->id)
+            ->whereHas('link', fn ($q) => $q->whereKey($request->link_id))->exists();
+        if ($answered) {
+            throw ValidationException::withMessages(['return_id' => ['That return already answers another request.']]);
+        }
+
+        return DB::transaction(function () use ($request, $original, $returnId, $returnTotal, $storeId, $user) {
+            $request->update([
+                'status' => 'posted',
+                'target_return_id' => $returnId,
+                'posted_by' => $user?->id,
+                'posted_at' => now(),
+                'buyer_grand_total' => $returnTotal,
+            ]);
+
+            $fullyReturned = $returnTotal + 0.009 >= (float) $original->seller_grand_total;
+            if ($fullyReturned && $original->status === 'posted') {
+                $original->update(['status' => 'returned']);
+            }
+
+            AuditLog::log(
+                'ist_return_request_posted',
+                'InterStoreDocument',
+                (string) $request->id,
+                ['status' => 'sent'],
+                ['status' => 'posted', 'return_id' => $returnId, 'return_total' => $returnTotal, 'original_status' => $original->fresh()->status],
+                $storeId,
+                $user?->id
+            );
+
+            $link = $request->link;
+            if ($link->notify_on_return) {
+                $other = $storeId === (int) $link->buyer_store_id ? (int) $link->seller_store_id : (int) $link->buyer_store_id;
+                $this->notify(
+                    $other,
+                    'inter_store_return_posted',
+                    'Return booked: ' . $original->seller_invoice_number,
+                    sprintf('The return of ₹%s against %s has been booked.', number_format($returnTotal, 2), $original->seller_invoice_number),
+                    $request,
+                    $link
+                );
+            }
+
+            return $request->fresh();
         });
     }
 
@@ -437,7 +612,7 @@ class InterStoreDocumentService
         $user = $userId ? User::find($userId) : null;
         $note = 'Purchase return ' . $return->invoice_number . ' by the receiving store against invoice ' . $document->seller_invoice_number;
 
-        $this->openReturnRequest($document, $note, $user, true);
+        $this->openReturnRequest($document, $note, $user, true, (int) $return->id);
     }
 
     /**
@@ -842,6 +1017,9 @@ class InterStoreDocumentService
         return [
             'document_id' => $document->id,
             'status' => $document->status,
+            // IST-013: a converted document opens its purchase instead of a second one.
+            'target_purchase_id' => $document->target_purchase_id,
+            'buyer_purchase_number' => $document->buyer_purchase_number,
             'supplier' => $supplier ? [
                 'id' => $supplier->id,
                 'name' => $supplier->name,
@@ -912,7 +1090,7 @@ class InterStoreDocumentService
         );
     }
 
-    private function notify(int $storeId, string $type, string $title, string $message, InterStoreDocument $document, StoreTradingLink $link): void
+    private function notify(int $storeId, string $type, string $title, string $message, ?InterStoreDocument $document, StoreTradingLink $link): void
     {
         Notification::create([
             'store_id' => $storeId,
@@ -920,11 +1098,11 @@ class InterStoreDocumentService
             'title' => $title,
             'message' => $message,
             'data' => [
-                'document_id' => $document->id,
+                'document_id' => $document?->id,
                 'link_id' => $link->id,
-                'kind' => $document->kind,
+                'kind' => $document?->kind,
                 'seller_store_id' => (int) $link->seller_store_id,
-                'invoice_number' => $document->seller_invoice_number,
+                'invoice_number' => $document?->seller_invoice_number,
             ],
         ]);
     }

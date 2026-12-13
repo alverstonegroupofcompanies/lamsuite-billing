@@ -74,6 +74,14 @@ import { shortcutDispatcher, type ShortcutHandler } from "../../lib/keyboard/sho
 import { registerNavigationGuard } from "../../lib/keyboard/navigationGuard";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 import { purchaseImportService } from "../../lib/purchases/purchaseImportService";
+import { getPurchasePayload, refreshPendingIncomingCount } from "../../lib/sales/interStoreInboxService";
+import { checkInterStoreTotals, seedFromPayload, type InterStoreEntrySeed } from "../../lib/purchases/interStorePrefill";
+import { PharmacistConfirmationDialog } from "../PharmacistConfirmationDialog";
+import {
+  PharmacistConfirmationRequiredError,
+  pharmacistFields,
+  type PharmacistCredential,
+} from "../../lib/billing/pharmacistGate";
 
 interface PurchaseEntryFormProps {
   onClose: () => void;
@@ -85,6 +93,10 @@ interface PurchaseEntryFormProps {
     lines: PurchaseLineItemInput[];
   } | null;
   editPurchaseId?: string | null;
+  /** IST-009: open prefilled from a sent inter-store invoice (the server builds the payload). */
+  interStoreDocumentId?: number | null;
+  /** IST-013: the document already has its purchase — the page opens that instead. */
+  onInterStoreAlreadyPosted?: (purchaseId: number) => void;
 }
 
 /**
@@ -106,6 +118,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   onSuccess,
   initialPoData,
   editPurchaseId,
+  interStoreDocumentId,
+  onInterStoreAlreadyPosted,
 }) => {
   useModalEscape(true, () => {
     if (isEditingCell) {
@@ -172,6 +186,14 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   const [isInterstate, setIsInterstate] = useState(false);
   const [poGrnLink, setPoGrnLink] = useState(initialPoData?.po_id || "");
   const [remarks, setRemarks] = useState("");
+
+  // IST-009/010: the seller's invoice this bill converts, the reason a differing total needs,
+  // and the pharmacist prompt a scheduled drug raises. The PIN lives for one retry only.
+  const [interStoreSeed, setInterStoreSeed] = useState<InterStoreEntrySeed | null>(null);
+  const [mismatchReason, setMismatchReason] = useState("");
+  const mismatchReasonRef = useRef<HTMLInputElement | null>(null);
+  const [pharmacistPrompt, setPharmacistPrompt] = useState<PharmacistConfirmationRequiredError | null>(null);
+  const pharmacistCredentialRef = useRef<PharmacistCredential | null>(null);
 
   // Grid Lines & Draft Inline Entry Row
   const [lines, setLines] = useState<PurchaseLineItemInput[]>(initialPoData?.lines || []);
@@ -438,6 +460,41 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         setLines(initialPoData.lines || []);
       }
 
+      // IST-009: converting a sent invoice. The server priced every line; this only seats them.
+      if (interStoreDocumentId) {
+        try {
+          const payload = await getPurchasePayload(interStoreDocumentId);
+          if (payload.target_purchase_id) {
+            onInterStoreAlreadyPosted?.(payload.target_purchase_id);
+            return;
+          }
+          const seed = seedFromPayload(payload);
+          setInterStoreSeed(seed);
+          setSupplierInvoiceNo(seed.invoiceNumber);
+          if (seed.invoiceDate) setPurchaseDate(seed.invoiceDate.slice(0, 10));
+          setPurchaseType(payload.payment_type === "credit" ? "credit" : "cash");
+          setIsInterstate(seed.isInterstate);
+          if (seed.placeOfSupply) setPlaceOfSupply(seed.placeOfSupply);
+          setLines(seed.lines);
+          setChargeRows(seed.charges.map((c) => chargeRowToDraft(c as Parameters<typeof chargeRowToDraft>[0])));
+          try {
+            const sups = await supplierLedgerService.getAllSuppliers();
+            const sup = sups.find((x) => String(x.id) === seed.supplierId) || null;
+            if (sup) handleSupplierSelection(sup, false);
+            else showNotification("The selling store is not in this store's supplier book. Ask the owner to re-link the stores.", "error");
+          } catch (err) {
+            showNotification(err instanceof Error ? err.message : "The supplier book could not be read", "error");
+          }
+          if (seed.unmappedCount > 0) {
+            showNotification(`${seed.unmappedCount} line(s) are not mapped to a product of this store yet. Map them in the inbox review first.`, "error");
+          } else if (seed.missingChargeHeads.length > 0) {
+            showNotification(`Create the charge head(s) ${seed.missingChargeHeads.join(", ")} before posting this bill.`, "error");
+          }
+        } catch (err) {
+          showNotification(err instanceof Error ? err.message : "The inter-store invoice could not be opened", "error");
+        }
+      }
+
       // Warm up and ensure master catalog is loaded
       productsStore.getAllProducts().catch(() => {});
 
@@ -690,6 +747,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       isShort: diff < -0.05,
     };
   }, [supplierInvoiceTotal, computedTotals.grandTotal]);
+
+  // IST-010: the converted bill against the seller's invoice, to the paisa.
+  const interStoreCheck = useMemo(
+    () =>
+      interStoreSeed
+        ? checkInterStoreTotals(interStoreSeed.sellerGrandTotal, computedTotals.grandTotal, interStoreSeed.tolerancePaise)
+        : null,
+    [interStoreSeed, computedTotals.grandTotal]
+  );
 
   // Commit Entry Row into lines
   const commitEntryRow = () => {
@@ -1172,6 +1238,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         return;
       }
 
+      // Alt+M : jump to the reason for a total that differs from the seller's invoice (IST-010)
+      if (e.altKey && !isCmdOrCtrl && key === "m" && mismatchReasonRef.current) {
+        e.preventDefault();
+        mismatchReasonRef.current.focus();
+        return;
+      }
+
       // Alt+R : Open Round-off Modal
       if (e.altKey && key === "r") {
         e.preventDefault();
@@ -1425,6 +1498,12 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       return;
     }
 
+    if (interStoreCheck?.reasonRequired && !mismatchReason.trim()) {
+      showNotification(`${interStoreCheck.message}. Enter the reason for the difference (Alt+M) before posting.`, "error");
+      mismatchReasonRef.current?.focus();
+      return;
+    }
+
     // The entry row is a line being typed, not a line on the bill. Posting around it would drop
     // it silently; posting it without the operator's Enter would put an unconfirmed line on the
     // bill. Either way the posted total stops matching the screen, so ask (PUR-03).
@@ -1570,7 +1649,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         bill_discount: billDiscountValue,
         notes: remarks.trim() || undefined,
         po_id: poGrnLink || undefined,
+        ...(interStoreSeed
+          ? {
+              inter_store_document_id: interStoreSeed.documentId,
+              mismatch_reason: mismatchReason.trim() || undefined,
+              ...pharmacistFields(pharmacistCredentialRef.current),
+            }
+          : {}),
       };
+      pharmacistCredentialRef.current = null;
 
       let result;
       if (editingDoc) {
@@ -1592,6 +1679,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
         // Only a server-accepted bill is reported as posted. A bill still on the queue — or
         // one the server refused — says so at the counter instead of claiming success (PUR-01).
+        if (interStoreSeed) void refreshPendingIncomingCount().catch(() => {});
         if (result.syncState === "synced") {
           showNotification(`Purchase bill ${result.purchaseNumber} posted to the server`, "success");
         } else if (result.syncMessage) {
@@ -1604,7 +1692,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         }
       }
     } catch (err) {
-      showNotification(err instanceof Error ? err.message : "Failed to post purchase bill", "error");
+      // IST-019: a scheduled drug waits for the pharmacist; the dialog hands one credential back.
+      if (err instanceof PharmacistConfirmationRequiredError) {
+        setIsPostSummaryModalOpen(false);
+        setPharmacistPrompt(err);
+      } else {
+        showNotification(err instanceof Error ? err.message : "Failed to post purchase bill", "error");
+      }
     } finally {
       setIsPosting(false);
     }
@@ -1810,6 +1904,34 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               className="w-full font-mono text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
             />
           </div>
+
+          {/* IST-010: the converted bill against the seller's invoice */}
+          {interStoreSeed && interStoreCheck && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`min-w-[15rem] flex-1 rounded-[10px] border px-2 py-1 text-[11px] ${
+                interStoreCheck.matches
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : "border-amber-300 bg-amber-50 text-amber-900"
+              }`}
+            >
+              <div className="font-bold">
+                From invoice {interStoreSeed.invoiceNumber} · {interStoreCheck.matches ? "✓ " : ""}
+                {interStoreCheck.message}
+              </div>
+              {!interStoreCheck.matches && (
+                <input
+                  ref={mismatchReasonRef}
+                  value={mismatchReason}
+                  onChange={(e) => setMismatchReason(e.target.value)}
+                  placeholder={interStoreCheck.reasonRequired ? "Reason for the difference (Alt+M) — required to post" : "Reason for the difference (optional)"}
+                  aria-label="Reason for the difference from the sales invoice"
+                  className="mt-1 w-full rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] text-slate-800 focus:outline-none"
+                />
+              )}
+            </div>
+          )}
 
           {/* Purchase Type (Cash/Credit) */}
           <div className="w-28">
@@ -2791,6 +2913,18 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         totals={computedTotals.engine}
         onApply={applyCharges}
         onClose={() => setIsChargesModalOpen(false)}
+      />
+
+      {/* IST-019: a scheduled drug waits for the pharmacist who holds a registration. */}
+      <PharmacistConfirmationDialog
+        open={pharmacistPrompt !== null}
+        refusal={pharmacistPrompt}
+        onClose={() => setPharmacistPrompt(null)}
+        onConfirmed={(credential) => {
+          setPharmacistPrompt(null);
+          pharmacistCredentialRef.current = credential;
+          void handleConfirmPost();
+        }}
       />
 
       {/* Post Purchase Summary & Verification Modal (F12) */}

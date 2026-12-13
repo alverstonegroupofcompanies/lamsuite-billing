@@ -168,6 +168,9 @@ class PurchaseController
             // invoice. The document must belong to this store's buying leg.
             'inter_store_document_id' => 'nullable|integer',
             'mismatch_reason' => 'nullable|string|max:500',
+            // IST-019: the pharmacist who vouches for scheduled drugs on a converted bill.
+            'pharmacist_id' => 'nullable',
+            'pharmacist_pin' => 'nullable|string|max:20',
         ]);
 
         // The till's ids are its own (`sup_…`, product external ids); numeric ids name a

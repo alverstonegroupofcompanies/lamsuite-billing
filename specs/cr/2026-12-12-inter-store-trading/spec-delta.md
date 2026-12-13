@@ -151,6 +151,41 @@ No new principle. `P-STORE-SCOPE` is respected: products, batches and parties st
   - Inbox → review → mapping popup → accept → create purchase → post is completable without a mouse; shortcuts live in the central key map with no conflicts (published-map drift test passes).
   - Every screen has explicit loading, empty and error states; server refusals surface their message verbatim.
 
+### 3.7 Completion amendments (added 2026-12-12, plan approved)
+
+#### [IST-018] / FR-IST-18 — Seller send status
+- **AC:**
+  - **Given** an invoice sent to a linked store, **when** the invoice is read (list or detail), **then** the payload carries `inter_store_status`, `inter_store_document_id` and the target store name, and the POS shows "Sent to <store>" with the document status.
+  - **Given** an invoice never sent, **then** those fields are null; send stays once-only (IST-006).
+
+#### [IST-019] / FR-IST-19 — Buyer restricted-drug rule
+- **AC:**
+  - **Given** a converted purchase containing a restricted (scheduled) line, **when** it posts, **then** the same approval rule used for scheduled drugs elsewhere is enforced on the server; without it the post is refused with a named reason and nothing is written.
+
+#### [IST-020] / FR-IST-20 — Return request posting
+- **AC:**
+  - **Given** an open `return_request` on the receiving side, **when** the user with `inter_store.accept` posts it, **then** the normal return path runs (buyer: purchase return; seller: sales return), stock and ledgers reverse, the request becomes `posted`, and the original document becomes `returned` when fully returned (else keeps `posted`).
+  - Nothing is posted automatically; the receiving side must act.
+
+#### [IST-021] / FR-IST-21 — Payment confirm notice
+- **AC:**
+  - **Given** a supplier/customer payment saved against a party that is a trading partner, **then** the other store gets a "please confirm" notification (audited); no payment row is created on the other side.
+
+#### [IST-022] / FR-IST-22 — Batch snapshot completeness
+- **AC:**
+  - **Given** a sent invoice line, **then** the snapshot carries batch number, expiry, MRP and manufacturing date from the seller's batch; a missing expiry is never silently replaced by a made-up date (the buyer must enter it).
+  - Posting merges into a buyer batch of the same number, else creates one with the snapshot values (IST-009).
+
+#### [IST-023] / FR-IST-23 — Admin monitoring UI
+- **AC:**
+  - **Given** `trading.view`, **then** the admin panel offers mappings (CRUD, CSV/Excel dry-run import, unmapped), documents (server filters, export, audit trail, resend/cancel/reassign/post), reconciliation and the "Inter-store sales and purchases" report, all through the IST-003/004/005 endpoints.
+
+#### [IST-024] / FR-IST-24 — MCP parity
+- **AC:**
+  - **Given** the MCP server, **then** each IST action (links, settings, mappings, documents, send, map, decide, purchase-payload, cancel/resend/reassign/post, return post, reconciliation, report) has a tool using the same path and payload as the API; write tools exist only in write mode.
+
+*Note (IST-012):* counter profile controls are `inter_store.send|map|accept`; the server action-registry keys are `ist.view|send|map|accept` — one maps to the other, no behaviour change.
+
 ---
 
 ## 4. Non-functional

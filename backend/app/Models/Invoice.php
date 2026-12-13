@@ -128,6 +128,24 @@ class Invoice extends Model
         return $this->hasMany(InvoiceItem::class);
     }
 
+    /** IST-018: the document this invoice travelled on, when it was sent to a linked store. */
+    public function interStoreDocument(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(InterStoreDocument::class, 'source_invoice_id')->where('kind', 'invoice');
+    }
+
+    /** Flatten the sent-to-store link onto the read payload (null when never sent). */
+    public function decorateInterStore(): static
+    {
+        $doc = $this->relationLoaded('interStoreDocument') ? $this->interStoreDocument : $this->interStoreDocument()->with('link.buyerStore:id,name')->first();
+        $this->setAttribute('inter_store_status', $doc?->status);
+        $this->setAttribute('inter_store_document_id', $doc?->id);
+        $this->setAttribute('inter_store_to_store', $doc?->link?->buyerStore?->name);
+        $this->unsetRelation('interStoreDocument');
+
+        return $this;
+    }
+
     /** EXP-02: the income ledgers billed on this invoice, in the order they were keyed. */
     public function charges(): HasMany
     {

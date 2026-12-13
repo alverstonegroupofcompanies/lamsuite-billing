@@ -79,6 +79,7 @@ export type ShortcutAction =
   | "focusPurchaseType"
   | "toggleCharges"
   | "focusBillTotal"
+  | "purchaseMismatchReason"
   | "purchaseRoundOff"
   | "toggleDiscountType"
   | "quickAddProduct"
@@ -96,6 +97,7 @@ export type ShortcutAction =
   | "interStoreMapLine"
   | "interStoreLineUp"
   | "interStoreLineDown"
+  | "interStoreCreatePurchase"
   // sales returns
   | "newSalesReturn"
   // stock
@@ -216,6 +218,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("focusPurchaseType", ["Alt+T"], "Purchase Type", "purchase", "Purchase"),
   def("toggleCharges", ["Alt+F"], "Bill Charges", "purchase", "Purchase"),
   def("focusBillTotal", ["Alt+I"], "Supplier Bill Total", "purchase", "Purchase"),
+  def("purchaseMismatchReason", ["Alt+M"], "Reason For Difference From Sales Invoice", "purchase", "Purchase"),
   def("purchaseRoundOff", ["Alt+R"], "Round-Off", "purchase", "Purchase"),
   def("toggleDiscountType", ["Alt+Y"], "Toggle Discount % / Amount", "purchase", "Purchase"),
   def("quickAddProduct", ["Ctrl+N"], "Quick Add Product", "purchase", "Purchase"),
@@ -236,6 +239,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("interStoreMapLine", ["Enter", "Alt+M"], "Map Product On Line", "interStore", "Inter-Store"),
   def("interStoreLineUp", ["Up"], "Previous Line", "interStore", "Inter-Store"),
   def("interStoreLineDown", ["Down"], "Next Line", "interStore", "Inter-Store"),
+  def("interStoreCreatePurchase", ["Alt+P"], "Create Purchase From Document", "interStore", "Inter-Store"),
 
   // --- Sales returns ------------------------------------------------------
   def("newSalesReturn", ["F7"], "New Sales Return", "salesReturns", "Sales Returns"),

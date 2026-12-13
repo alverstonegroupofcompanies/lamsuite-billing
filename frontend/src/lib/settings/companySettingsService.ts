@@ -1349,12 +1349,24 @@ export class CompanySettingsService {
    * The Document Sequences screen, saved on purpose to the store's live series
    * (POST /api/numbering/series). The routine settings save never carries
    * numbering, so this is the only way an edit here reaches the numbers bills get.
+   * Only the edited fields are sent: the server keeps what is left out, and an
+   * untouched start number may be behind what other counters have since billed.
    * The server answers with the series as stored, which replaces what was typed.
    */
   async saveDocumentSequences(sequences: DocumentSequenceConfig): Promise<CompanySettings> {
     const storeId = String(this.currentSettings.store_id || "1");
     const baseUrl = getResolvedApiBaseUrl();
     const { storeDeviceService } = await import("../auth/storeDeviceService");
+
+    const held = (this.currentSettings.sequences || {}) as unknown as Record<string, any>;
+    const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+    const { numbering = {}, ...fields } = sequences as DocumentSequenceConfig & Record<string, any>;
+    const edited: Record<string, unknown> = Object.fromEntries(
+      Object.entries(fields).filter(([key, value]) => differs(value, held[key]))
+    );
+    edited.numbering = Object.fromEntries(
+      Object.entries(numbering).filter(([series, rule]) => differs(rule, held.numbering?.[series]))
+    );
 
     let res: Response;
     try {
@@ -1368,7 +1380,7 @@ export class CompanySettingsService {
           "X-Idempotency-Key": `sequences-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
           ...(await storeDeviceService.getDeviceAuthHeaders()),
         },
-        body: JSON.stringify({ sequences }),
+        body: JSON.stringify({ sequences: edited }),
       });
     } catch {
       throw new SettingsNotSavedError();
@@ -1589,12 +1601,13 @@ export class CompanySettingsService {
       : (billing.round_off_enabled !== undefined ? Boolean(billing.round_off_enabled) : this.currentSettings.round_off_enabled);
     const defaultRateBasis = payload.default_rate_basis || billing.default_rate_basis || this.currentSettings.default_rate_basis;
 
-    // Sequences (monotonically non-decreasing to prevent duplicate document numbers)
+    // Sequences. The server numbers every document, so its start numbers replace this till's,
+    // even lower ones: a till default kept over them would be saved back as an edit.
     const sequences = payload.sequences || {};
     const invoicePrefix = sequences.invoicePrefix || sequences.invoice_prefix || payload.invoice_prefix || this.currentSettings.invoice_prefix;
     const remoteNextInv = Number(sequences.nextInvoiceNumber || sequences.next_invoice_number || payload.next_invoice_number || 0);
     const localNextInv = Number(this.currentSettings.sequences?.nextInvoiceNumber || this.currentSettings.next_invoice_number || 1001);
-    const resolvedNextInvoiceNumber = Math.max(localNextInv, remoteNextInv);
+    const resolvedNextInvoiceNumber = remoteNextInv || localNextInv;
 
     const mergedSequences = {
       ...this.currentSettings.sequences,
@@ -1602,30 +1615,15 @@ export class CompanySettingsService {
       invoicePrefix,
       nextInvoiceNumber: resolvedNextInvoiceNumber,
       returnPrefix: sequences.returnPrefix || sequences.return_prefix || this.currentSettings.sequences?.returnPrefix || "SR",
-      nextReturnNumber: Math.max(
-        Number(this.currentSettings.sequences?.nextReturnNumber || 1),
-        Number(sequences.nextReturnNumber || sequences.next_return_number || 0)
-      ),
+      nextReturnNumber: Number(sequences.nextReturnNumber || sequences.next_return_number || this.currentSettings.sequences?.nextReturnNumber || 1),
       purchasePrefix: sequences.purchasePrefix || sequences.purchase_prefix || this.currentSettings.sequences?.purchasePrefix || "PUR",
-      nextPurchaseNumber: Math.max(
-        Number(this.currentSettings.sequences?.nextPurchaseNumber || 201),
-        Number(sequences.nextPurchaseNumber || sequences.next_purchase_number || 0)
-      ),
+      nextPurchaseNumber: Number(sequences.nextPurchaseNumber || sequences.next_purchase_number || this.currentSettings.sequences?.nextPurchaseNumber || 201),
       quotationPrefix: sequences.quotationPrefix || sequences.quotation_prefix || this.currentSettings.sequences?.quotationPrefix || "QUO",
-      nextQuotationNumber: Math.max(
-        Number(this.currentSettings.sequences?.nextQuotationNumber || 101),
-        Number(sequences.nextQuotationNumber || sequences.next_quotation_number || 0)
-      ),
+      nextQuotationNumber: Number(sequences.nextQuotationNumber || sequences.next_quotation_number || this.currentSettings.sequences?.nextQuotationNumber || 101),
       adjustmentPrefix: sequences.adjustmentPrefix || sequences.adjustment_prefix || this.currentSettings.sequences?.adjustmentPrefix || "ADJ",
-      nextAdjustmentNumber: Math.max(
-        Number(this.currentSettings.sequences?.nextAdjustmentNumber || 401),
-        Number(sequences.nextAdjustmentNumber || sequences.next_adjustment_number || 0)
-      ),
+      nextAdjustmentNumber: Number(sequences.nextAdjustmentNumber || sequences.next_adjustment_number || this.currentSettings.sequences?.nextAdjustmentNumber || 401),
       transferPrefix: sequences.transferPrefix || sequences.transfer_prefix || this.currentSettings.sequences?.transferPrefix || "TRF",
-      nextTransferNumber: Math.max(
-        Number(this.currentSettings.sequences?.nextTransferNumber || 501),
-        Number(sequences.nextTransferNumber || sequences.next_transfer_number || 0)
-      ),
+      nextTransferNumber: Number(sequences.nextTransferNumber || sequences.next_transfer_number || this.currentSettings.sequences?.nextTransferNumber || 501),
       // A panel rule wins for the series it configures; a series it never mentions keeps the rule
       // this till saved, because `sequences` is written back whole.
       numbering: mergeNumberingRules(

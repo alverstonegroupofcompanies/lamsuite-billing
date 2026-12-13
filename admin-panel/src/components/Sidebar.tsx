@@ -29,6 +29,8 @@ import {
   Link2,
   Wallet,
   ArrowLeftRight,
+  FileText,
+  GitMerge,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -117,6 +119,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
           path: "/trading/links",
           icon: ArrowLeftRight,
           shortcut: "Alt+T",
+          visible: hasPermission("trading", "view"),
+        },
+        {
+          id: "trading_documents",
+          nameKey: "nav.trading_documents",
+          path: "/trading/documents",
+          icon: FileText,
+          shortcut: "Alt+I",
+          visible: hasPermission("trading", "view"),
+        },
+        {
+          id: "trading_mappings",
+          nameKey: "nav.trading_mappings",
+          path: "/trading/mappings",
+          icon: GitMerge,
+          shortcut: "Alt+J",
           visible: hasPermission("trading", "view"),
         },
       ],

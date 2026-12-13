@@ -266,6 +266,7 @@ final class CounterActionRegistry
         'POST inter-store/documents/{id}/decide' => ['action' => 'ist.accept'],
         'GET inter-store/documents/{id}/purchase-payload' => ['action' => 'ist.accept'],
         'POST inter-store/documents/{id}/cancel' => ['action' => 'ist.send'],
+        'POST inter-store/documents/{id}/post-return' => ['action' => 'ist.accept'],
         'POST inter-store/documents/{id}/resend' => ['action' => 'ist.send'],
 
         // --- reports --------------------------------------------------------

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Truck,
   Plus,
@@ -54,6 +54,7 @@ type ActiveTab = "bills" | "orders" | "ledger" | "reports";
 
 export const PurchasesPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeTab, setActiveTab] = useState<ActiveTab>("bills");
 
   // Inward Bills State
@@ -68,6 +69,9 @@ export const PurchasesPage: React.FC = () => {
   const [editingPurchaseId, setEditingPurchaseId] = useState<string | null>(null);
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(null);
   const [poToConvert, setPoToConvert] = useState<any | null>(null);
+  // IST-009: the sent invoice this bill converts. Read from the router handoff or the URL, so a
+  // reload of the entry screen still knows which document it was opened for.
+  const [interStoreDocumentId, setInterStoreDocumentId] = useState<number | null>(null);
 
   // Purchase Orders State
   const [ordersList, setOrdersList] = useState<PurchaseOrderRecord[]>([]);
@@ -97,6 +101,20 @@ export const PurchasesPage: React.FC = () => {
 
   // A register the store refused to answer, stated until the next read works.
   const [listError, setListError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fromState = (location.state as { interStoreDocumentId?: number } | null)?.interStoreDocumentId;
+    const fromUrl = Number(new URLSearchParams(location.search).get("inter_store"));
+    const id = Number(fromState) || (Number.isFinite(fromUrl) && fromUrl > 0 ? fromUrl : 0);
+    if (!id) return;
+    setInterStoreDocumentId(id);
+    setEditingPurchaseId(null);
+    setPoToConvert(null);
+    setIsEntryFormOpen(true);
+    // The handoff is spent: leave the id in the URL only until the form has it.
+    navigate("/purchases", { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
 
   useEffect(() => {
     loadAllData();
@@ -992,6 +1010,7 @@ export const PurchasesPage: React.FC = () => {
             setIsEntryFormOpen(false);
             setEditingPurchaseId(null);
             setPoToConvert(null);
+            setInterStoreDocumentId(null);
             // A bill posted in the form may never pass through the success popup's close
             // (Esc, F6, back, "New bill" then leave), so the register is read again on every exit.
             loadAllData();
@@ -1003,6 +1022,14 @@ export const PurchasesPage: React.FC = () => {
           }}
           initialPoData={poToConvert}
           editPurchaseId={editingPurchaseId}
+          interStoreDocumentId={interStoreDocumentId}
+          onInterStoreAlreadyPosted={(purchaseId) => {
+            // IST-013: one invoice converts once — open the purchase it already became.
+            setIsEntryFormOpen(false);
+            setInterStoreDocumentId(null);
+            setSelectedPurchaseId(String(purchaseId));
+            showNotification("This invoice was already booked as a purchase — opened it.");
+          }}
         />
       )}
 

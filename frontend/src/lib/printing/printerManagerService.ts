@@ -1,6 +1,7 @@
 import { isTauri, invokeCommand, registerMockHandler } from "../ipc/ipcBridge";
 import { prefs } from "../prefs";
 import { dotMatrixRenderer, type DotMatrixPaperWidth } from "./dotMatrixRenderer";
+import { thermalTrailerBytes } from "./thermalRaster";
 
 export type PrinterStatus = "ready" | "offline" | "paper_out" | "error" | "busy" | "unknown";
 export type PaperSize =
@@ -378,6 +379,7 @@ export interface PrinterProfileConfig {
   currencySymbolFormat: "rupee_symbol" | "rs_text"; // "₹" vs "Rs."
   // Thermal POS specifics
   thermalWidthMm?: 58 | 80;
+  thermalTearOffMm?: number; // paper fed after a receipt, in mm
   enableAutoCut?: boolean;
   cutCommand?: "full_cut" | "partial_cut" | "none";
   feedLinesBeforeCut?: number;
@@ -1187,13 +1189,17 @@ export class PrinterManagerService {
 
     let rawEscPosBytes: Uint8Array | undefined;
     if (isThermal) {
+      const profile = await this.getProfileForPrinter(printerName);
       const encoder = new TextEncoder();
       const text = "\x1B@\x1Ba\x01LamSuite Hardware Calibration Test\n" +
         "Printer: " + printerName + "\n" +
         "Date: " + new Date().toLocaleString() + "\n" +
         "Status: SPOOLER READY\n" +
-        "--------------------------------\n\n\n\x1DV\x42\x00";
-      rawEscPosBytes = encoder.encode(text);
+        "--------------------------------\n";
+      rawEscPosBytes = new Uint8Array([
+        ...encoder.encode(text),
+        ...thermalTrailerBytes({ autoCut: profile.enableAutoCut ?? true, tearOffMm: profile.thermalTearOffMm }),
+      ]);
     } else if (isDot) {
       // Exactly 3 lines, no form feed, stops immediately
       const cols = getDotMatrixColumns(paperSize);

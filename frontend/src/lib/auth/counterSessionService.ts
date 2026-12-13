@@ -36,6 +36,7 @@ export const PROFILE_CONTROLS = [
   "payment_modes_allowed",
   "salesperson",
   "approval_methods",
+  "inter_store",
 ];
 
 export type CounterProfileControls = Record<string, unknown>;
@@ -136,6 +137,16 @@ export class CounterSessionService {
     const reports = list(this.current.document?.reports);
     if (reports === null) return true;
     return reports.includes("*") || reports.includes(reportId);
+  }
+
+  /**
+   * IST-012: send / map / accept are three booleans the owner sets per counter. The till only
+   * hides what the server would refuse — the server stays the gate. No document, no restriction.
+   */
+  allowsInterStore(leg: "send" | "map" | "accept"): boolean {
+    const control = this.current.document?.inter_store;
+    if (!control || typeof control !== "object") return true;
+    return (control as Record<string, unknown>)[leg] !== false;
   }
 
   /** Forgets the document without touching what is stored — a restart, not a revocation. */

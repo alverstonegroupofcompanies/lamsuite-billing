@@ -14,6 +14,7 @@ import { formatExpiryDisplay } from "../masters/productsStore";
 import * as QRCodeModule from "qrcode";
 import { ROBOTO_REGULAR_BASE64, ROBOTO_BOLD_BASE64 } from "./embeddedFonts";
 import { dotMatrixRenderer, DotMatrixOptions } from "./dotMatrixRenderer";
+import { buildThermalPrintJob, thermalTrailerBytes } from "./thermalRaster";
 
 const QRCode = (QRCodeModule as any).default || QRCodeModule;
 
@@ -921,13 +922,36 @@ export class PrintingEngine {
   }
 
   async printThermalReceipt(data: InvoicePrintData, printerName?: string): Promise<{ success: boolean; job_id?: string; error?: string }> {
-    const targetPrinter = printerName || (await printerManagerService.getDefaultPrinterForPaperSize("thermal_80mm"));
-    const html = this.generateInvoiceHtml(data, { paperSize: "thermal_80mm" });
-    const rawEscPos = this.generateEscPosReceiptBytes(data, { paperWidthMm: 80, autoCut: true, cashDrawer: true });
+    const printing = companySettingsService.getSettings()?.printing;
+    const widthMm: 80 | 58 = printing?.paperSize === "thermal_58mm" ? 58 : 80;
+    const paperSize = widthMm === 58 ? "thermal_58mm" : "thermal_80mm";
+    const targetPrinter = printerName || (await printerManagerService.getDefaultPrinterForPaperSize(paperSize));
+    const profile = await printerManagerService.getProfileForPrinter(targetPrinter);
+    const copyMarker = printing?.defaultCopyMarker || "Original for Recipient";
+    const html = this.generateInvoiceHtml(data, {
+      paperSize,
+      copyMarker: copyMarker === "None" ? undefined : copyMarker,
+      showUpiQr: printing?.printUpiQrCode ?? true,
+      showDoctorPatient: printing?.printDoctorDetails ?? true,
+      showDrugLicenses: printing?.printDrugLicenses ?? true,
+    });
+    const jobOptions = {
+      autoCut: profile.enableAutoCut ?? true,
+      cashDrawer: profile.enableCashDrawerKick ?? true,
+      tearOffMm: profile.thermalTearOffMm,
+    };
+    let rawEscPos: Uint8Array;
+    try {
+      rawEscPos = await buildThermalPrintJob(html, widthMm, jobOptions);
+    } catch (e) {
+      // A plain text slip is better than no receipt at the counter.
+      console.warn("Receipt image rendering failed, sending a text slip:", e);
+      rawEscPos = this.generateEscPosReceiptBytes(data, { paperWidthMm: widthMm, ...jobOptions });
+    }
 
     const res = await printerManagerService.executePrintJob({
       printerName: targetPrinter,
-      paperSize: "thermal_80mm",
+      paperSize,
       docType: "tax_invoice",
       docNumber: data.invoice_number,
       htmlContent: html,
@@ -1593,7 +1617,7 @@ export class PrintingEngine {
     @media print {
       @page { size: ${widthMm}mm auto; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; width: ${widthMm}mm !important; background: #fff !important; }
-      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 1.5mm" : "3mm 2.5mm"} !important; min-height: auto !important; margin: 0 !important; }
+      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 5mm" : "3mm 4mm"} !important; min-height: auto !important; margin: 0 !important; }
       .no-print { display: none !important; }
     }
     * { box-sizing: border-box; }
@@ -1614,7 +1638,7 @@ export class PrintingEngine {
       max-width: 100%;
       min-height: auto;
       background: #ffffff;
-      padding: ${is58 ? "2.5mm 2mm" : "4.5mm 3.5mm"};
+      padding: ${is58 ? "2.5mm 5mm" : "4.5mm 4mm"};
       box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
       border: 1px solid #e2e8f0;
       border-radius: 2px;
@@ -1625,6 +1649,8 @@ export class PrintingEngine {
     .divider { border-top: 1px dashed #475569; margin: 5px 0; }
     .double-divider { border-top: 2px dashed #0f172a; margin: 6px 0; }
     .flex-between { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+    /* A thermal head prints black or nothing, so the preview does too. */
+    .thermal-paper, .thermal-paper * { color: #000 !important; border-color: #000 !important; }
   </style>
 </head>
 <body>
@@ -2863,7 +2889,7 @@ export class PrintingEngine {
     @media print {
       @page { size: ${widthMm}mm auto; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; width: ${widthMm}mm !important; background: #fff !important; }
-      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 1.5mm" : "3mm 2.5mm"} !important; min-height: auto !important; margin: 0 !important; }
+      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 5mm" : "3mm 4mm"} !important; min-height: auto !important; margin: 0 !important; }
       .no-print { display: none !important; }
     }
     * { box-sizing: border-box; }
@@ -2884,7 +2910,7 @@ export class PrintingEngine {
       max-width: 100%;
       min-height: auto;
       background: #ffffff;
-      padding: ${is58 ? "2.5mm 2mm" : "4.5mm 3.5mm"};
+      padding: ${is58 ? "2.5mm 5mm" : "4.5mm 4mm"};
       box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
       border: 1px solid #e2e8f0;
       border-radius: 2px;
@@ -2895,6 +2921,8 @@ export class PrintingEngine {
     .divider { border-top: 1px dashed #475569; margin: 5px 0; }
     .double-divider { border-top: 2px dashed #0f172a; margin: 6px 0; }
     .flex-between { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+    /* A thermal head prints black or nothing, so the preview does too. */
+    .thermal-paper, .thermal-paper * { color: #000 !important; border-color: #000 !important; }
   </style>
 </head>
 <body>
@@ -3013,7 +3041,7 @@ export class PrintingEngine {
     @media print {
       @page { size: ${widthMm}mm auto; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; width: ${widthMm}mm !important; background: #fff !important; }
-      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 1.5mm" : "3mm 2.5mm"} !important; min-height: auto !important; margin: 0 !important; }
+      .thermal-paper { box-shadow: none !important; border: none !important; width: ${widthMm}mm !important; padding: ${is58 ? "2mm 5mm" : "3mm 4mm"} !important; min-height: auto !important; margin: 0 !important; }
       .no-print { display: none !important; }
     }
     * { box-sizing: border-box; }
@@ -3034,7 +3062,7 @@ export class PrintingEngine {
       max-width: 100%;
       min-height: auto;
       background: #ffffff;
-      padding: ${is58 ? "2.5mm 2mm" : "4.5mm 3.5mm"};
+      padding: ${is58 ? "2.5mm 5mm" : "4.5mm 4mm"};
       box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
       border: 1px solid #e2e8f0;
       border-radius: 2px;
@@ -3045,6 +3073,8 @@ export class PrintingEngine {
     .divider { border-top: 1px dashed #475569; margin: 5px 0; }
     .double-divider { border-top: 2px dashed #0f172a; margin: 6px 0; }
     .flex-between { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+    /* A thermal head prints black or nothing, so the preview does too. */
+    .thermal-paper, .thermal-paper * { color: #000 !important; border-color: #000 !important; }
   </style>
 </head>
 <body>
@@ -4026,7 +4056,7 @@ export class PrintingEngine {
   /**
    * Generates ESC/POS byte sequence for thermal slip printing with cut & cash drawer commands.
    */
-  generateEscPosReceiptBytes(data: InvoicePrintData, options?: { paperWidthMm?: 58 | 80; autoCut?: boolean; cashDrawer?: boolean }): Uint8Array {
+  generateEscPosReceiptBytes(data: InvoicePrintData, options?: { paperWidthMm?: 58 | 80; autoCut?: boolean; cashDrawer?: boolean; tearOffMm?: number }): Uint8Array {
     const is58 = options?.paperWidthMm === 58;
     const maxCols = is58 ? 32 : 42;
     const bytes: number[] = [];
@@ -4112,11 +4142,7 @@ export class PrintingEngine {
       pushStr(`${data.terms_and_conditions.substring(0, maxCols)}\n`);
     }
 
-    pushStr("\n\n\n");
-
-    if (options?.autoCut !== false) {
-      bytes.push(0x1D, 0x56, 0x41, 0x03);
-    }
+    for (const b of thermalTrailerBytes(options)) bytes.push(b);
 
     return new Uint8Array(bytes);
   }

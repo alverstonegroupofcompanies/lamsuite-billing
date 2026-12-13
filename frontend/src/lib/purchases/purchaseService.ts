@@ -17,6 +17,7 @@ import { uncertainSavesStore } from "../data/uncertainSavesStore";
 import { listStorePurchases, readLastInward, readStorePurchase } from "../data/serverPurchases";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
+import { isPharmacistRefusal, PharmacistConfirmationRequiredError } from "../billing/pharmacistGate";
 
 /** Document totals the purchase screens read. `engine` is the same pass in full detail. */
 export interface PurchaseDocumentTotals {
@@ -118,6 +119,13 @@ export interface PurchaseDocumentInput {
   bill_discount?: number;
   notes?: string;
   po_id?: string;
+  /** IST-011/013: files this bill as the conversion of a sent inter-store invoice. */
+  inter_store_document_id?: number;
+  /** IST-010: why the total differs from the sales invoice beyond the pair's tolerance. */
+  mismatch_reason?: string;
+  /** IST-019: the pharmacist who vouches for scheduled drugs on a converted bill. */
+  pharmacist_id?: string;
+  pharmacist_pin?: string;
 }
 
 export interface PurchaseDocumentRecord {
@@ -493,6 +501,14 @@ export class PurchaseService {
       freight_charges: doc.freight_charges,
       round_off: doc.round_off,
       notes: doc.notes,
+      ...(doc.inter_store_document_id
+        ? {
+            inter_store_document_id: doc.inter_store_document_id,
+            mismatch_reason: doc.mismatch_reason,
+            pharmacist_id: doc.pharmacist_id,
+            pharmacist_pin: doc.pharmacist_pin,
+          }
+        : {}),
       charges: chargePayload(charges),
       lines: doc.lines.map((line) => this.serverLine(line)),
     };
@@ -561,6 +577,8 @@ export class PurchaseService {
 
     if (outcome.status === "not_saved") {
       const rule = parseBusinessRuleError(outcome.body ?? null);
+      // IST-019: a scheduled drug on a converted bill is a prompt, not a dead end.
+      if (rule && isPharmacistRefusal(rule.code)) throw new PharmacistConfirmationRequiredError(rule, key);
       throw new Error(rule ? formatBusinessRuleError(rule) : (outcome.reason || "The server refused the purchase."));
     }
 

@@ -423,6 +423,7 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     Route::post('/inter-store/documents/{id}/decide', [InterStoreController::class, 'decide'])->middleware(['billing.allowed', 'idempotency']);
     Route::get('/inter-store/documents/{id}/purchase-payload', [InterStoreController::class, 'purchasePayload']);
     Route::post('/inter-store/documents/{id}/cancel', [InterStoreController::class, 'cancelDocument'])->middleware(['billing.allowed', 'idempotency']);
+    Route::post('/inter-store/documents/{id}/post-return', [InterStoreController::class, 'postReturn'])->middleware(['billing.allowed', 'idempotency']);
     Route::post('/inter-store/documents/{id}/resend', [InterStoreController::class, 'resend'])->middleware(['billing.allowed', 'idempotency']);
 
 
@@ -886,7 +887,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/trading/documents/{id}/resend', [AdminTradingDocumentController::class, 'resend'])->middleware('rbac:trading,edit');
     Route::post('/trading/documents/{id}/cancel', [AdminTradingDocumentController::class, 'cancel'])->middleware('rbac:trading,delete');
     Route::post('/trading/documents/{id}/reassign', [AdminTradingDocumentController::class, 'reassign'])->middleware('rbac:trading,edit');
-    Route::post('/trading/documents/{id}/post', [AdminTradingDocumentController::class, 'post'])->middleware('rbac:trading,post');
+    Route::post('/trading/documents/{id}/post', [AdminTradingDocumentController::class, 'post'])->middleware(['rbac:trading,post', 'idempotency']);
 
     // Module 16: Data Migration Engine
     // MIG-01: a bundle is uploaded and referenced, never named by server path, so no

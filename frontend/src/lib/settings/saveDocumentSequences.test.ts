@@ -35,7 +35,7 @@ describe("saveDocumentSequences", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toMatch(/\/api\/numbering\/series$/);
-    expect(calls[0].body.sequences.nextInvoiceNumber).toBe(1001);
+    expect(calls[0].body.sequences.invoicePrefix).toBe("kl");
     expect(updated.sequences.invoicePrefix).toBe("KL");
     expect(updated.invoice_prefix).toBe("KL");
     expect(companySettingsService.previewNextInvoiceNumber()).toBe("KL-01001/A");
@@ -55,5 +55,50 @@ describe("saveDocumentSequences", () => {
     await expect(
       companySettingsService.saveDocumentSequences({ ...companySettingsService.getSettings().sequences, nextInvoiceNumber: 5 })
     ).rejects.toThrow(/Start at 13 or higher/);
+  });
+
+  // A till with nothing saved holds default start numbers (201, 101, ...) above a new store's.
+  it("shows the server's start numbers, not this till's higher defaults", async () => {
+    await companySettingsService.updateLocalFromRemote({
+      sequences: {
+        invoicePrefix: "INV",
+        nextInvoiceNumber: 1,
+        nextReturnNumber: 1,
+        nextPurchaseNumber: 1,
+        nextPurchaseReturnNumber: 1,
+        nextQuotationNumber: 1,
+        nextAdjustmentNumber: 1,
+        nextTransferNumber: 1,
+      },
+    });
+
+    const { sequences, next_invoice_number } = companySettingsService.getSettings();
+    expect(sequences.nextInvoiceNumber).toBe(1);
+    expect(sequences.nextPurchaseNumber).toBe(1);
+    expect(sequences.nextQuotationNumber).toBe(1);
+    expect(sequences.nextAdjustmentNumber).toBe(1);
+    expect(sequences.nextTransferNumber).toBe(1);
+    expect(next_invoice_number).toBe(1);
+  });
+
+  // Sending untouched series moves them, or is refused once another counter has billed.
+  it("posts only what was edited", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, changed: ["purchase_bill"], sequences: {} }),
+    } as Response);
+    const stored = companySettingsService.getSettings().sequences;
+
+    await companySettingsService.saveDocumentSequences({
+      ...stored,
+      purchasePrefix: "PB",
+      numbering: { ...stored.numbering, purchase: { width: 4, padZeros: true } },
+    });
+
+    expect(JSON.parse(String(fetched.mock.calls[0][1]?.body)).sequences).toEqual({
+      purchasePrefix: "PB",
+      numbering: { purchase: { width: 4, padZeros: true } },
+    });
   });
 });

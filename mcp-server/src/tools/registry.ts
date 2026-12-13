@@ -85,6 +85,22 @@ import {
   updateStockAdjustmentPolicyTool,
 } from "./write/stockAdjustments.js";
 
+import {
+  listTradingLinksTool,
+  listTradingDocumentsTool,
+  listTradingMappingsTool,
+  tradingReconciliationTool,
+} from "./read/interStore.js";
+import {
+  manageTradingLinkTool,
+  manageTradingMappingsTool,
+  sendInvoiceToStoreTool,
+  mapTradingLinesTool,
+  decideTradingDocumentTool,
+  storeDocumentActionTool,
+  adminDocumentActionTool,
+} from "./write/interStore.js";
+
 export const ALL_READ_TOOLS: ToolDefinition[] = [
   getImportTemplateTool,
   exportDataTool,
@@ -122,6 +138,10 @@ export const ALL_READ_TOOLS: ToolDefinition[] = [
   getAdminDashboardTool,
   getDashboardMetricsTool,
   listDeviceSessionsTool,
+  listTradingLinksTool,
+  listTradingDocumentsTool,
+  listTradingMappingsTool,
+  tradingReconciliationTool,
 ];
 
 export const ALL_WRITE_TOOLS: ToolDefinition[] = [
@@ -148,6 +168,13 @@ export const ALL_WRITE_TOOLS: ToolDefinition[] = [
   approveStockAdjustmentTool,
   rejectStockAdjustmentTool,
   updateStockAdjustmentPolicyTool,
+  manageTradingLinkTool,
+  manageTradingMappingsTool,
+  sendInvoiceToStoreTool,
+  mapTradingLinesTool,
+  decideTradingDocumentTool,
+  storeDocumentActionTool,
+  adminDocumentActionTool,
 ];
 
 export class ToolRegistry {

@@ -96,6 +96,8 @@ export interface InterStoreDocumentLine {
 export interface InterStorePurchasePayload {
   document_id: number;
   status: string;
+  target_purchase_id: number | null;
+  buyer_purchase_number: string | null;
   supplier: { id: number; name: string; gstin: string | null; state_code: string | null };
   supplier_gstin: string | null;
   invoice_number: string;

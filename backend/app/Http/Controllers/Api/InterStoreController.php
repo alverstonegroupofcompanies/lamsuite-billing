@@ -207,6 +207,18 @@ class InterStoreController
         return response()->json($service->purchasePayload($document, $storeId));
     }
 
+    /** IST-020: link the return this store has booked to the request it answers. */
+    public function postReturn(Request $request, int $id, InterStoreDocumentService $service): JsonResponse
+    {
+        $storeId = RequestTenant::requireStoreId($request);
+        $document = $this->findForStore($id, $storeId);
+        $data = $request->validate(['return_id' => ['required', 'integer']]);
+
+        $service->postReturnRequest($document, $storeId, (int) $data['return_id'], $request->user());
+
+        return response()->json(['document' => $this->summary($document->fresh()->load('link.sellerStore', 'link.buyerStore'))]);
+    }
+
     public function cancelDocument(Request $request, int $id, InterStoreDocumentService $service): JsonResponse
     {
         $storeId = RequestTenant::requireStoreId($request);
@@ -263,6 +275,9 @@ class InterStoreController
             'seller_tax_total' => (float) $document->seller_tax_total,
             'seller_grand_total' => (float) $document->seller_grand_total,
             'buyer_purchase_number' => $document->buyer_purchase_number,
+            'target_purchase_id' => $document->target_purchase_id,
+            'target_return_id' => $document->target_return_id,
+            'return_receiver_store_id' => $document->kind === 'return_request' && $link ? app(InterStoreDocumentService::class)->returnReceiverStoreId($document) : null,
             'buyer_grand_total' => $document->buyer_grand_total !== null ? (float) $document->buyer_grand_total : null,
             'mismatch_paise' => $document->mismatch_paise,
             'mismatch_reason' => $document->mismatch_reason,

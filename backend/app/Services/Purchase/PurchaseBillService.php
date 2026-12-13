@@ -9,6 +9,9 @@ use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\Store;
 use App\Services\DocumentNumbering\NumberAllocator;
+use App\Services\Sales\PharmacistGate;
+use App\Support\RestrictedDrugResolver;
+use Illuminate\Validation\ValidationException;
 use App\Services\Tax\TaxEngine;
 use App\Services\Trading\InterStoreDocumentService;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +51,10 @@ class PurchaseBillService
         $chargeService = $this->chargeService;
         $posting = $this->posting;
 
-        return DB::transaction(function () use ($validated, $supplierId, $productIds, $externalId, $storeId, $storeStateCode, $chargeService, $posting, $counter, $userId, $interStoreDocument, $mismatchReason) {
+        $pharmacist = null;
+        $restrictedLines = [];
+
+        return DB::transaction(function () use (&$pharmacist, &$restrictedLines, $validated, $supplierId, $productIds, $externalId, $storeId, $storeStateCode, $chargeService, $posting, $counter, $userId, $interStoreDocument, $mismatchReason) {
             $engineLines = $chargeService->engineLines($validated['lines']);
 
             $freightCharges = round((float)($validated['freight_charges'] ?? 0), 2);
@@ -99,6 +105,37 @@ class PurchaseBillService
                     $storeId,
                     $grandTotal,
                     $mismatchReason
+                );
+
+                // IST-022: a converted batch carries the seller's expiry; the posting
+                // path would otherwise invent one a year out. The buyer must say so.
+                foreach ($validated['lines'] as $i => $l) {
+                    if (trim((string) ($l['batch_no'] ?? '')) !== '' && trim((string) ($l['expiry_date'] ?? '')) === '') {
+                        throw ValidationException::withMessages([
+                            "lines.$i.expiry_date" => ['Enter the expiry date for batch ' . $l['batch_no'] . ' — the seller did not send one.'],
+                        ]);
+                    }
+                }
+
+                // IST-019: a scheduled drug is received over the same pharmacist
+                // registration that governs selling it.
+                $restrictedLines = RestrictedDrugResolver::forLines($storeId, array_map(
+                    fn ($l, $i) => [
+                        'product_id' => $productIds[$i] ?? null,
+                        'product_name' => $l['product_name'] ?? '',
+                        'batch_no' => $l['batch_no'] ?? null,
+                        'qty' => (float) ($l['pack_qty'] ?? $l['qty'] ?? 0),
+                    ],
+                    $validated['lines'],
+                    array_keys($validated['lines'])
+                ));
+                $pharmacist = PharmacistGate::require(
+                    $storeId,
+                    $counter?->id,
+                    $restrictedLines,
+                    $validated['pharmacist_id'] ?? null,
+                    $validated['pharmacist_pin'] ?? null,
+                    'purchase'
                 );
             }
 
@@ -255,6 +292,18 @@ class PurchaseBillService
             // IST-011/013: the conversion is stamped inside the same transaction,
             // so a purchase and its "posted" status commit together or not at all.
             if ($interStoreDocument) {
+                if ($pharmacist !== null) {
+                    PharmacistGate::record(
+                        $storeId,
+                        $counter?->id,
+                        'inter_store_purchase',
+                        (string) $purchase->id,
+                        (string) $purchase->document_number,
+                        $pharmacist,
+                        $restrictedLines
+                    );
+                }
+
                 app(InterStoreDocumentService::class)->markPosted(
                     $interStoreDocument,
                     $purchase,

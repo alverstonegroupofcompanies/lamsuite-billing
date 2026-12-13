@@ -115,7 +115,7 @@ class InvoiceController
         $totalStoreInvoices = Invoice::where('store_id', $storeId)->count();
 
         $builder = Invoice::where('store_id', $storeId)
-            ->with(['items', 'payments', 'charges.allocations', 'customer'])
+            ->with(['items', 'payments', 'charges.allocations', 'customer', 'interStoreDocument.link.buyerStore:id,name'])
             ->orderBy('id', 'desc');
 
         // invoice_date is TEXT and the till has written both a bare 'YYYY-MM-DD' and a full
@@ -210,7 +210,7 @@ class InvoiceController
         $paginated = $builder->paginate($perPage);
 
         $compliance = app(ComplianceService::class);
-        $paginated->getCollection()->transform(fn (Invoice $invoice) => $compliance->decorate($invoice));
+        $paginated->getCollection()->transform(fn (Invoice $invoice) => $compliance->decorate($invoice->decorateInterStore()));
 
         $response = $paginated->toArray();
         $response['total_store_invoices'] = $totalStoreInvoices;
@@ -1162,6 +1162,7 @@ class InvoiceController
     {
         $invoice = $this->findStoreInvoice($request, $id, ['items', 'payments', 'charges.allocations', 'customer']);
         app(ComplianceService::class)->decorate($invoice);
+        $invoice->decorateInterStore();
         $invoice->setAttribute('history', $this->editTrail($invoice));
 
         return response()->json($invoice);

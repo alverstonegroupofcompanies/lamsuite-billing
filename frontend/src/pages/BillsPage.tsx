@@ -1222,6 +1222,15 @@ export const BillsPage: React.FC = () => {
                               Revised
                             </span>
                           ) : null}
+                          {inv.inter_store_status ? (
+                            <span
+                              data-testid="inter-store-badge"
+                              title={`Sent to ${inv.inter_store_to_store || "a linked store"} — ${inv.inter_store_status}`}
+                              className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-bold text-sky-800 uppercase border border-sky-200"
+                            >
+                              Sent{inv.inter_store_to_store ? ` · ${inv.inter_store_to_store}` : ""}
+                            </span>
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-slate-600">
@@ -1769,9 +1778,17 @@ export const BillsPage: React.FC = () => {
                   ) : null
                 ) : selectedInvoice.status !== "cancelled" ? (
                   <>
+                    {selectedInvoice.inter_store_status ? (
+                      <span
+                        data-testid="inter-store-sent-note"
+                        className="rounded-[10px] border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-800"
+                      >
+                        Sent to {selectedInvoice.inter_store_to_store || "linked store"} · {selectedInvoice.inter_store_status.replace(/_/g, " ")}
+                      </span>
+                    ) : null}
                     <button
                       onClick={() => void handleOpenSendToStore()}
-                      disabled={isLoadingSendTargets}
+                      disabled={isLoadingSendTargets || !counterSessionService.allowsInterStore("send")}
                       className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors disabled:opacity-50"
                       title={`Send this bill to a linked buyer store (${shortcutLabel("sendToStore", "bills")})`}
                     >

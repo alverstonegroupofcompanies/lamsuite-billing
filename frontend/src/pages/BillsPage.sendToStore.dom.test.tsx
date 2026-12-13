@@ -120,6 +120,36 @@ describe("the bill drawer sends a posted bill to a linked store", () => {
     expect(button.getAttribute("title")).toContain("Alt+Shift+S");
   });
 
+  it("shows which store a bill was sent to, in the list and in the drawer (IST-018)", async () => {
+    server = servedStore({
+      bills: [
+        billRow({
+          id: 84,
+          external_id: "till_key_send",
+          invoice_number: "INV/2627/08801",
+          invoice_date: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+          customer_name: "QA Send Customer",
+          customer_phone: "9876543210",
+          subtotal: 446.43,
+          taxable_subtotal: 446.43,
+          tax_total: 53.57,
+          grand_total: 500,
+          paid_amount: 500,
+          items: [billLine({ id: 901, qty: 2, unit_price: 30, total_amount: 60 })],
+          inter_store_status: "received",
+          inter_store_to_store: "Buyer Mart",
+          inter_store_document_id: 501,
+        } as never),
+      ],
+    });
+    await openBillDrawer();
+
+    expect(screen.getAllByTestId("inter-store-badge")[0].textContent).toContain("Buyer Mart");
+    const note = await screen.findByTestId("inter-store-sent-note");
+    expect(note.textContent).toContain("Sent to Buyer Mart");
+    expect(note.textContent).toContain("received");
+  });
+
   it("does not offer Send to Store on a cancelled bill", async () => {
     server = servedStore({
       bills: [

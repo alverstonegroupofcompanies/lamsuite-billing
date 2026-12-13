@@ -367,4 +367,11 @@ Spec home: `cr/2026-11-28-delta-sync/spec-delta.md`; protocol sections live in `
 | `IST-015` | Credit payable/receivable via normal posting; payment on one side → "please confirm" on the other, nothing silent | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | `InterStorePaymentNoticeTest` | Planned |
 | `IST-016` | Audit every transition, API+MCP parity with one payload, tenant isolation | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W1–W6 | `InterStoreIsolationTest`, mcp apiParity suite | Planned |
 | `IST-017` | Keyboard-only inbox→review→map→accept→post, central key map no conflicts, loading/empty/error states | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3–W6 | `InterStoreKeyboardFlow.dom.test.tsx`, `publishedKeyMap.test` | Planned |
+| `IST-018` | Seller send status on invoice read payload and POS list/detail | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2 | `InterStoreSendTest`, `BillsPage.sendToStore.dom.test.tsx` | Verified |
+| `IST-019` | Buyer-side restricted-drug rule on converted purchase | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStorePostingTest` | Verified |
+| `IST-020` | Return request posting on the receiving side, both documents linked | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStoreReturnTest` | Verified |
+| `IST-021` | Payment "please confirm" notice, nothing silent | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStorePaymentNoticeTest` | Verified |
+| `IST-022` | Batch snapshot completeness (mfg/expiry/MRP), merge or create | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W3 | `InterStorePostingTest` | Verified |
+| `IST-023` | Admin mappings/documents/reconciliation/report pages | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W4 | `TradingMappingsPage.dom.test.tsx`, `TradingDocumentsPage.dom.test.tsx` | Verified |
+| `IST-024` | MCP tools for every IST action, same payloads | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W5 | mcp `apiParity` suite | Verified |
 | `NFR-IST-01..03` | Paisa exactness (CGST/SGST + IGST), POS/admin/MCP payload parity, fail-closed route coverage | `cr/2026-12-12-inter-store-trading/spec-delta.md` | W2–W6 | `InterStoreConversionTotalsTest`, `InterStoreIsolationTest`, `RouteAuthAllowlistTest` | Planned |

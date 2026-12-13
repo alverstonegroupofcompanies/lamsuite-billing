@@ -72,7 +72,9 @@ class NumberingSeriesController
             AuditLog::log(
                 'update_document_sequences',
                 'DocumentSequence',
-                implode(',', $changed),
+                // The store whose numbering moved. The series go in new_values:
+                // joined, they overflow entity_id's 50 characters.
+                (string) $storeId,
                 null,
                 ['doc_types' => $changed, 'counter_id' => $counter->id],
                 $storeId

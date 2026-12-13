@@ -84,6 +84,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         } else if (e.key.toLowerCase() === "n") {
           e.preventDefault();
           navigate("/salespeople");
+        } else if (e.key.toLowerCase() === "t") {
+          e.preventDefault();
+          navigate("/trading/links");
+        } else if (e.key.toLowerCase() === "i") {
+          e.preventDefault();
+          navigate("/trading/documents");
+        } else if (e.key.toLowerCase() === "j") {
+          e.preventDefault();
+          navigate("/trading/mappings");
         }
       }
     };

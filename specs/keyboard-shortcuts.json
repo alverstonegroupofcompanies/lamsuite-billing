@@ -1,6 +1,6 @@
 {
   "name": "LamSuite Billing keyboard shortcuts",
-  "version": "3.2.13",
+  "version": "3.2.15",
   "updated": "2026-12-12",
   "rule": "A screen scope always wins over the global scope. Two bindings in the same scope are a conflict and fail CI.",
   "scopePriority": [
@@ -17,8 +17,8 @@
     "global"
   ],
   "counts": {
-    "total": 100,
-    "advertised": 99,
+    "total": 102,
+    "advertised": 101,
     "conflicts": 0
   },
   "shortcuts": [
@@ -594,6 +594,16 @@
       "hidden": false
     },
     {
+      "action": "purchaseMismatchReason",
+      "label": "Reason For Difference From Sales Invoice",
+      "scope": "purchase",
+      "group": "Purchase",
+      "keys": [
+        "Alt+M"
+      ],
+      "hidden": false
+    },
+    {
       "action": "purchaseRoundOff",
       "label": "Round-Off",
       "scope": "purchase",
@@ -752,6 +762,16 @@
       "group": "Inter-Store",
       "keys": [
         "Down"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "interStoreCreatePurchase",
+      "label": "Create Purchase From Document",
+      "scope": "interStore",
+      "group": "Inter-Store",
+      "keys": [
+        "Alt+P"
       ],
       "hidden": false
     },

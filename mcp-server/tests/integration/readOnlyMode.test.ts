@@ -15,7 +15,7 @@ describe("Read-Only Mode Enforcement", () => {
       expect(writeToolNames).not.toContain(tool.name);
       expect(tool.annotations.readOnlyHint).toBe(true);
     }
-    expect(listed.length).toBe(36); // All 36 read tools (dashboard, device-session and stock-adjustment reads included)
+    expect(listed.length).toBe(40); // All 40 read tools (dashboard, device-session and stock-adjustment reads included)
   });
 
   it("in read-only mode, calling a write tool is safely rejected", async () => {
@@ -42,7 +42,7 @@ describe("Read-Only Mode Enforcement", () => {
     registry.init(false); // readOnly = false
 
     const listed = registry.listTools();
-    expect(listed.length).toBe(59); // 36 read + 23 write = 59 tools
+    expect(listed.length).toBe(70); // 40 read + 30 write = 70 tools
 
     const createInvoice = listed.find((t) => t.name === "lamsuite_create_invoice");
     expect(createInvoice).toBeDefined();

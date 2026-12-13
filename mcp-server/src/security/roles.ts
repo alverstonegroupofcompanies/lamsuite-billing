@@ -22,7 +22,9 @@ export type Permission =
   | "reports:read"
   | "reports:financial"
   | "store:read"
-  | "store:write";
+  | "store:write"
+  | "trading:read"
+  | "trading:write";
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [
@@ -48,6 +50,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "reports:financial",
     "store:read",
     "store:write",
+    "trading:read",
+    "trading:write",
   ],
   manager: [
     "items:read",
@@ -71,6 +75,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "reports:read",
     "reports:financial",
     "store:read",
+    "trading:read",
   ],
   pharmacist: [
     "items:read",
@@ -112,6 +117,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "reports:read",
     "reports:financial",
     "store:read",
+    "trading:read",
   ],
 };
 

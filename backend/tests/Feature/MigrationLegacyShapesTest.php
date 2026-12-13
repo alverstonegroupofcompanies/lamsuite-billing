@@ -548,4 +548,14 @@ class MigrationLegacyShapesTest extends TestCase
     {
         return (new MigrationReconciliationService())->reconcile($migration, $source);
     }
+
+    public function test_a_product_flagged_inactive_on_the_old_site_is_imported_active(): void
+    {
+        $source = $this->legacySource();
+        $source['products'][0]['is_active'] = 0;
+
+        $this->migrate($source);
+
+        $this->assertTrue(Product::where('store_id', $this->store->id)->where('barcode', '8901111222233')->sole()->is_active);
+    }
 }

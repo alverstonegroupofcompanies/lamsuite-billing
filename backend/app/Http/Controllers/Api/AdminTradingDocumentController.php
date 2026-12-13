@@ -205,7 +205,12 @@ class AdminTradingDocumentController
             abort(403, 'You need access to the receiving store to post its purchase.');
         }
 
-        $validated = $request->validate(['mismatch_reason' => 'nullable|string|max:500']);
+        $validated = $request->validate([
+            'mismatch_reason' => 'nullable|string|max:500',
+            // IST-019: scheduled drugs still need the pharmacist's own PIN, whoever presses post.
+            'pharmacist_id' => 'nullable',
+            'pharmacist_pin' => 'nullable|string|max:20',
+        ]);
 
         if ($document->target_purchase_id) {
             $existing = Purchase::find($document->target_purchase_id);
@@ -245,6 +250,8 @@ class AdminTradingDocumentController
             'place_of_supply' => $payload['place_of_supply'],
             'lines' => $payload['lines'],
             'charges' => $payload['charges'],
+            'pharmacist_id' => $validated['pharmacist_id'] ?? null,
+            'pharmacist_pin' => $validated['pharmacist_pin'] ?? null,
         ];
         if ($supplierId !== null) {
             $bill['supplier_id'] = $supplierId;

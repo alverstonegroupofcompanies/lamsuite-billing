@@ -78,6 +78,25 @@ class SequenceSettingsTest extends TestCase
         $this->assertSame(1, DB::table('document_sequence_changes')->where('doc_type', 'sales_invoice')->count());
     }
 
+    /** `audit_logs.entity_id` holds 50 characters; MySQL fails the request past that. */
+    public function test_saving_every_series_at_once_succeeds(): void
+    {
+        $this->saveFromTill([
+            'invoicePrefix' => 'A',
+            'returnPrefix' => 'B',
+            'purchaseReturnPrefix' => 'C',
+            'purchasePrefix' => 'D',
+            'quotationPrefix' => 'E',
+            'adjustmentPrefix' => 'F',
+            'transferPrefix' => 'G',
+        ])->assertOk()->assertJsonCount(7, 'changed');
+
+        $audit = DB::table('audit_logs')->where('action', 'update_document_sequences')->sole();
+        // SQLite ignores column widths, so the width is asserted here.
+        $this->assertLessThanOrEqual(50, strlen((string) $audit->entity_id));
+        $this->assertCount(7, json_decode($audit->new_values, true)['doc_types']);
+    }
+
     public function test_the_settings_read_shows_the_live_series(): void
     {
         $this->saveFromTill(['purchasePrefix' => 'PB', 'nextPurchaseNumber' => 40])->assertOk();

@@ -224,9 +224,12 @@ export const InterStoreReviewPage: React.FC = () => {
 
   // Keyboard-first: the review screen owns the interStore scope while no popup
   // is open. Plain arrows/Enter hand the key back while a cell is being typed.
+  const canCreatePurchaseRef = useRef(false);
+  canCreatePurchaseRef.current = canCreatePurchase;
   const actionsRef = useRef({
     handleAcceptAll,
     handleSaveDecision,
+    createPurchase: () => {},
     openMapping,
     selectedLine,
     lineCount: lines.length,
@@ -235,6 +238,7 @@ export const InterStoreReviewPage: React.FC = () => {
   actionsRef.current = {
     handleAcceptAll,
     handleSaveDecision,
+    createPurchase: () => createPurchase(),
     openMapping,
     selectedLine,
     lineCount: lines.length,
@@ -273,6 +277,11 @@ export const InterStoreReviewPage: React.FC = () => {
           actionsRef.current.openMapping(actionsRef.current.selectedLine);
           return true;
         },
+        interStoreCreatePurchase: () => {
+          if (!canCreatePurchaseRef.current) return false;
+          actionsRef.current.createPurchase();
+          return true;
+        },
         interStoreLineUp: (event) => {
           if (isTyping(event)) return false;
           setSelectedLine((prev) => Math.max(0, prev - 1));
@@ -290,7 +299,7 @@ export const InterStoreReviewPage: React.FC = () => {
   const createPurchase = () => {
     if (!document_) return;
     // The purchase-entry prefill reads this handoff on the purchases screen.
-    navigate("/purchases", { state: { interStoreDocumentId: document_.id } });
+    navigate(`/purchases?inter_store=${document_.id}`, { state: { interStoreDocumentId: document_.id } });
   };
 
   if (loading) {
@@ -345,6 +354,7 @@ export const InterStoreReviewPage: React.FC = () => {
           {canCreatePurchase && (
             <button
               onClick={createPurchase}
+              title="Create purchase (Alt+P)"
               className="rounded-lg bg-emerald-600 px-4 py-1.5 font-bold text-white shadow-xs hover:bg-emerald-700"
             >
               Create purchase

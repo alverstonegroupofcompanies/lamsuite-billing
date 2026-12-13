@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { PrinterTearOffSetting } from "../components/TearOffLengthInput";
 import { TabBar, tabPanelProps } from "../components/ui/TabBar";
 import { Link } from "react-router-dom";
 import {
@@ -2353,6 +2354,10 @@ export const SettingsPage: React.FC = () => {
                     </select>
                   </div>
                 </div>
+
+                {selectedTestPaper.startsWith("thermal") && selectedTestPrinter && (
+                  <PrinterTearOffSetting printerName={selectedTestPrinter} />
+                )}
 
                 {/* Profile & Driver Pairing Compatibility Warnings */}
                 {(() => {

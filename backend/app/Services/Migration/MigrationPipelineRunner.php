@@ -639,7 +639,8 @@ class MigrationPipelineRunner
                 'shelf_location' => $p['shelf_location'] ?? null,
                 'reorder_level' => $this->normalizer->number($p, ['reorder_level'], 10),
                 'current_stock' => $this->normalizer->number($p, ['current_stock', 'stock', 'stock_qty']),
-                'is_active' => (bool)($p['is_active'] ?? true),
+                // Every migrated product arrives sellable, whatever the old site flagged.
+                'is_active' => true,
                 'external_id' => (string)($p['external_id'] ?? $oldId),
             ];
 
