@@ -1007,7 +1007,8 @@ class InvoiceController
                         'reference_id' => (string)$invoice->id,
                         'is_reconciled_negative' => $pItem['is_negative'],
                         'balance_after' => $pItem['batch_ref']->stock_qty,
-                        'idempotency_key' => $externalId ? "stk_{$externalId}_{$pItem['batch_ref']->id}" : null,
+                        // Per line, not per batch: one bill may sell a batch on two lines.
+                        'idempotency_key' => $externalId ? "stk_{$externalId}_{$pItem['batch_ref']->id}_{$cIdx}" : null,
                     ]);
                 }
 
@@ -1151,6 +1152,9 @@ class InvoiceController
             // all-credit bill), so it must reach the till as a 422 with field messages.
             throw $e;
         } catch (\Throwable $e) {
+            // The retry middleware replaces a 500's body, so the log is the only place the cause survives.
+            report($e);
+
             return response()->json([
                 'success' => false,
                 'error' => 'Server transaction failure: ' . $e->getMessage(),

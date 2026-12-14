@@ -87,6 +87,24 @@ class InvoiceQuantityContractTest extends TestCase
             ]);
     }
 
+    public function test_one_bill_may_sell_the_same_batch_on_two_lines(): void
+    {
+        [$product, $batch] = $this->productWithStock(unitsPerPack: 1, stock: 30);
+        $line = ['product_id' => $product->id, 'batch_id' => $batch->id, 'unit_price' => 18.00, 'qty' => 1];
+
+        $this->withHeader('X-Store-Id', $this->store->id)
+            ->postJson('/api/invoices', [
+                'counter_code' => 'C01',
+                'customer_name' => 'Walk-in Customer',
+                'external_id' => 'ext_two_lines',
+                'idempotency_key' => 'ext_two_lines',
+                'items' => [$line, $line],
+            ])
+            ->assertStatus(201);
+
+        $this->assertEquals(28, $batch->fresh()->stock_qty);
+    }
+
     public function test_loose_only_line_is_accepted_and_deducts_base_units(): void
     {
         [$product, $batch] = $this->productWithStock(unitsPerPack: 10, stock: 30);

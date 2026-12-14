@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 3.2.16 — 2026-12-14
+
+### A bill can sell one batch on two lines
+
+- Saving such a bill no longer fails with a server error.
+- When a bill save fails, the server log now records why.
+
+### No more refused Inter-Store checks
+
+- A counter whose profile leaves out Inter-Store no longer asks the server for incoming documents.
+
 ## 3.2.15 — 2026-12-13
 
 ### Thermal receipts print as previewed, with an adjustable tear-off

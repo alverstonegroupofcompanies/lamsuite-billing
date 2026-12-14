@@ -1,3 +1,4 @@
+import { counterSessionService } from "../auth/counterSessionService";
 import { apiRequest } from "../data/transport";
 
 /**
@@ -240,6 +241,11 @@ export function subscribePendingIncomingCount(listener: (count: number) => void)
 }
 
 export async function refreshPendingIncomingCount(): Promise<number> {
+  // A counter without the screen is refused the register, so it does not ask.
+  if (!counterSessionService.allowsModule("inter_store")) {
+    publishPendingIncomingCount(0);
+    return 0;
+  }
   const docs = await listIncomingDocuments(INTER_STORE_PENDING_STATUSES.join(","));
   publishPendingIncomingCount(docs.length);
   return docs.length;
