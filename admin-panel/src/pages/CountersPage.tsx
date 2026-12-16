@@ -3,6 +3,7 @@ import * as QRCodeModule from "qrcode";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { formatDateTime } from "../utils/formatters";
+import { ApprovalRulesForm } from "./ApprovalRulesForm";
 import {
   Plus,
   QrCode,
@@ -257,6 +258,7 @@ export const CountersPage: React.FC = () => {
     minutes: 10,
     reason: "",
   });
+  const [rulesCounter, setRulesCounter] = useState<AdminCounter | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [approvalIssued, setApprovalIssued] = useState<{
     counter: AdminCounter;
@@ -728,6 +730,15 @@ export const CountersPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => setRulesCounter(counter)}
+                        title="Choose when this counter needs an approver, or switch approval off"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        Approval rules
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openApprovalDialog(counter)}
                         title="Issue a one-time PIN that authorises one save above the counter's threshold"
                         className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 flex items-center gap-1"
@@ -934,6 +945,21 @@ export const CountersPage: React.FC = () => {
               </button>
             </div>
           </form>
+        </Dialog>
+      )}
+
+      {rulesCounter && (
+        <Dialog
+          label={`Approval rules for ${rulesCounter.counter_name}`}
+          onClose={() => setRulesCounter(null)}
+        >
+          <ApprovalRulesForm
+            counter={rulesCounter}
+            others={counters.filter(
+              (c) => c.id !== rulesCounter.id && c.store_id === rulesCounter.store_id && c.status !== "revoked"
+            )}
+            onSaved={() => setRulesCounter(null)}
+          />
         </Dialog>
       )}
 
