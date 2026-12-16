@@ -17,6 +17,7 @@
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
+const { LEGACY_BUILDS, findLegacyPackage } = require('./legacy-platforms.cjs');
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const GITHUB_REPOSITORY = process.env.GITHUB_REPOSITORY;
@@ -202,7 +203,7 @@ async function verifyRelease() {
     { name: 'Windows NSIS Update Archive (.nsis.zip)', test: (n) => /\.nsis\.zip$/i.test(n) && !n.includes('legacy') },
     { name: 'Windows Updater Signature (.sig)', test: (n) => /\.nsis\.zip\.sig$/i.test(n) && !n.includes('legacy') },
     { name: 'Updater Manifest (latest.json)', test: (n) => n === 'latest.json' },
-    { name: 'Windows Legacy Setup (.exe)', test: (n) => /windows-legacy.*\.exe$/i.test(n) },
+    { name: 'Windows Legacy Setup (.exe)', test: (n) => /windows-legacy-x64-.*\.exe$/i.test(n) },
   ];
 
   for (const item of requiredAssetPatterns) {
@@ -303,16 +304,22 @@ async function verifyRelease() {
         errors.push(`Version mismatch in latest-legacy-win7.json: expected "${expectedTagVersion}", got "${legacyManifest.version}"`);
       }
 
-      const legacyPlat = legacyManifest.platforms?.['windows-x86_64'];
-      if (!legacyPlat || !legacyPlat.url || !legacyPlat.signature) {
-        errors.push('latest-legacy-win7.json missing windows-x86_64 entry or signature.');
-      } else {
+      for (const build of LEGACY_BUILDS) {
+        // A build that did not publish a package owes the feed nothing.
+        if (!build.required && !findLegacyPackage(assets, build.tag)) continue;
+
+        const legacyPlat = legacyManifest.platforms?.[build.platform];
+        if (!legacyPlat || !legacyPlat.url || !legacyPlat.signature) {
+          errors.push(`latest-legacy-win7.json missing ${build.platform} entry or signature.`);
+          continue;
+        }
         if (legacyPlat.url.includes('untagged')) {
           errors.push(`latest-legacy-win7.json URL points to draft untagged endpoint: ${legacyPlat.url}`);
         }
         const legacyFilename = decodeURIComponent(new URL(legacyPlat.url).pathname.split('/').pop());
-        const matchingLegacyAsset = assets.find(a => a.name === legacyFilename);
-        if (!matchingLegacyAsset) {
+        if (!legacyFilename.includes(`windows-legacy-${build.tag}-`)) {
+          errors.push(`latest-legacy-win7.json ${build.platform} points at the wrong build: "${legacyFilename}".`);
+        } else if (!assets.find(a => a.name === legacyFilename)) {
           errors.push(`latest-legacy-win7.json references asset "${legacyFilename}" not found on release.`);
         } else {
           console.log(`  Testing legacy download resolution for: ${legacyPlat.url}`);

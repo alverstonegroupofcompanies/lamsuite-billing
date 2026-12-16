@@ -71,7 +71,7 @@ From the **Select Store Gateway**:
 
 If your billing counter or dispensary operates on a legacy Windows 7 SP1 or Windows 8.1 PC:
 
-1. **Installer**: Use the dedicated **Windows Legacy Installer**: `LamSuite-Billing-windows-legacy-x64-setup.exe` (bundled with WebView2 Fixed Version Runtime 109). Do not use the standard Windows 10/11 installer.
+1. **Installer**: Use the dedicated **Windows Legacy Installer**: `LamSuite-Billing-windows-legacy-x64-setup.exe`, or `LamSuite-Billing-windows-legacy-x86-setup.exe` on 32-bit Windows (both bundled with WebView2 Fixed Version Runtime 109). Do not use the standard Windows 10/11 installer.
 2. **Mandatory Operating System Prerequisites**:
    - **Service Pack 1 (SP1)**: Windows 7 must be running SP1 (Build 7601).
    - **KB4474419**: SHA-2 code signing update.

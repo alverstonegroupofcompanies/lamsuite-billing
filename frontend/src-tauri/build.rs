@@ -1,25 +1,23 @@
 use std::path::{Path, PathBuf};
 
-fn find_obj(dir: &Path) -> Option<PathBuf> {
+/// Every compiled shim object: the C file, plus the 32-bit import table on x86.
+fn find_objs(dir: &Path, found: &mut Vec<PathBuf>) {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if let Some(found) = find_obj(&path) {
-                    return Some(found);
-                }
+                find_objs(&path, found);
             } else if let Some(ext) = path.extension() {
                 if (ext == "obj" || ext == "o")
                     && path
                         .file_name()
                         .map_or(false, |n| n.to_string_lossy().contains("win7_compat_shim"))
                 {
-                    return Some(path);
+                    found.push(path);
                 }
             }
         }
     }
-    None
 }
 
 fn main() {
@@ -31,11 +29,20 @@ fn main() {
             .file("src/win7_compat_shim.c")
             .compile("win7_compat_shim");
 
+        let is_x86 = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default() == "x86";
+        if is_x86 && target_env == "msvc" {
+            cc::Build::new()
+                .file("src/win7_compat_shim_x86.asm")
+                .compile("win7_compat_shim_x86");
+        }
+
         if target_env == "msvc" {
             let out_dir = std::env::var("OUT_DIR").unwrap();
             let out_path = Path::new(&out_dir);
 
-            if let Some(obj) = find_obj(out_path) {
+            let mut objs = Vec::new();
+            find_objs(out_path, &mut objs);
+            for obj in objs {
                 println!("cargo:rustc-link-arg={}", obj.display());
             }
 

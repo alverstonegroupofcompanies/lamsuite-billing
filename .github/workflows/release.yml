@@ -218,10 +218,24 @@ jobs:
           args: '--target x86_64-pc-windows-msvc --bundles nsis,updater'
 
   # ----------------------------------------------------------------------------
-  # Job 4: Isolated Legacy Windows 7/8.1 Build (windows-legacy-x64)
+  # Job 4: Isolated Legacy Windows 7/8.1 Builds (x64 and x86)
   # ----------------------------------------------------------------------------
   build-windows-legacy:
-    name: Build Windows Legacy (Win 7/8.1 x64)
+    name: Build Windows Legacy (Win 7/8.1 ${{ matrix.arch }})
+    # 32-bit is new: if it fails, the release still ships without it.
+    continue-on-error: ${{ matrix.arch == 'x86' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            release_dir: target/release
+            target_args: ''
+          - arch: x86
+            rust_target: i686-pc-windows-msvc
+            release_dir: target/i686-pc-windows-msvc/release
+            target_args: --target i686-pc-windows-msvc
     needs: [validate-and-gate, create-release]
     permissions:
       contents: write
@@ -240,13 +254,13 @@ jobs:
       - name: Install Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: ${{ matrix.rust_target }}
 
       - name: Cache Rust Build Artifacts
         uses: swatinem/rust-cache@v2
         with:
           workspaces: frontend/src-tauri -> target
-          key: win7-legacy-toolchain-v3
+          key: win7-legacy-toolchain-v3-${{ matrix.arch }}
 
       - name: Install Frontend Dependencies
         working-directory: frontend
@@ -262,7 +276,7 @@ jobs:
       - name: Stage Fixed WebView2 Runtime 109
         shell: bash
         run: |
-          node scripts/prepare-webview2-fixed-runtime.cjs
+          node scripts/prepare-webview2-fixed-runtime.cjs ${{ matrix.arch }}
 
       - name: Prepare & Verify Tauri Signing Key
         env:
@@ -277,8 +291,8 @@ jobs:
       - name: Build Legacy Windows Executable & Apply Windows 7 Import Compatibility
         working-directory: frontend/src-tauri
         run: |
-          cargo build --release
-          node ../../scripts/patch-win7-binary-imports.cjs target/release
+          cargo build --release ${{ matrix.target_args }}
+          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }}
 
       - name: Build Legacy Windows NSIS Bundle
         working-directory: frontend
@@ -289,29 +303,29 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_KEY_STRING }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAURI_VERIFIED_KEY_PASSWORD }}
         run: |
-          npx tauri build --config src-tauri/tauri.legacy.conf.json --bundles nsis,updater
+          npx tauri build --config src-tauri/tauri.legacy.conf.json ${{ matrix.target_args }} --bundles nsis,updater
 
       - name: Package Legacy Windows Artifacts & Checksums
         shell: bash
         run: |
           mkdir -p dist-legacy
-          find frontend/src-tauri/target/release/bundle/nsis -type f -name "*.exe" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.exe \;
-          find frontend/src-tauri/target/release/bundle/nsis -type f -name "*.nsis.zip" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.nsis.zip \;
-          find frontend/src-tauri/target/release/bundle/nsis -type f -name "*.nsis.zip.sig" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.nsis.zip.sig \;
-          if [ ! -f dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.exe ]; then
-            find frontend/src-tauri/target -type f -name "*.exe" | grep -i "nsis" | while read -r exe; do
-              cp "$exe" dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.exe
+          find frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis -type f -name "*.exe" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.exe \;
+          find frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis -type f -name "*.nsis.zip" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.nsis.zip \;
+          find frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis -type f -name "*.nsis.zip.sig" -exec cp {} dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.nsis.zip.sig \;
+          if [ ! -f dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.exe ]; then
+            find frontend/src-tauri/${{ matrix.release_dir }} -type f -name "*.exe" | grep -i "nsis" | while read -r exe; do
+              cp "$exe" dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.exe
             done
           fi
-          node scripts/patch-win7-binary-imports.cjs dist-legacy frontend/src-tauri/target/release
-          sha256sum dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.exe > dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.exe.sha256
-          if [ -f dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.nsis.zip ]; then
-            sha256sum dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.nsis.zip > dist-legacy/LamSuite-Billing-windows-legacy-x64-setup.nsis.zip.sha256
+          node scripts/patch-win7-binary-imports.cjs dist-legacy frontend/src-tauri/${{ matrix.release_dir }}
+          sha256sum dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.exe > dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.exe.sha256
+          if [ -f dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.nsis.zip ]; then
+            sha256sum dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.nsis.zip > dist-legacy/LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup.nsis.zip.sha256
           fi
 
       - name: Verify Windows 7 Binary Imports (Automated Zero Win8+ Entry Points Gate)
         run: |
-          node scripts/verify-win7-binary-imports.cjs "frontend/src-tauri/target/release" dist-legacy
+          node scripts/verify-win7-binary-imports.cjs "frontend/src-tauri/${{ matrix.release_dir }}" dist-legacy
 
       - name: Upload Legacy Assets to Draft Release
         uses: actions/github-script@v7

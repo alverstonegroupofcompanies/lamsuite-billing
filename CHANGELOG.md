@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.2.18 — 2026-12-16
+
+### 32-bit legacy installer
+
+- Windows 7 and 8.1 machines that are 32-bit get their own installer and updates.
+
 ## 3.2.17 — 2026-12-16
 
 ### Purchases, returns and printing

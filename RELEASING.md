@@ -155,7 +155,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - `macos-latest` (Apple Silicon) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `macos-latest` (Intel) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `ubuntu-22.04` (Linux) -> `.AppImage`, `.deb`, `.rpm`, `.AppImage.tar.gz`, and `.sig`.
-4. **`build-windows-legacy`**: Compiles an isolated Windows 7/8.1 64-bit binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName` and `GetSystemTimePreciseAsFileTime` imports), bundles **WebView2 Fixed Version Runtime 109**, verifies zero banned entry points via `verify-win7-binary-imports.cjs`, and packages `LamSuite-Billing-windows-legacy-x64-setup.exe`.
+4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName` and `GetSystemTimePreciseAsFileTime` imports), bundles **WebView2 Fixed Version Runtime 109**, verifies zero banned entry points via `verify-win7-binary-imports.cjs`, and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
 5. **`publish-release`**: Consolidates all platform signatures into `latest.json` and legacy channel `latest-legacy-win7.json`, and changes release status from Draft to Published.
 6. **`verify-release`**: **The release quality gate.** It:
    - Confirms all required assets (modern installer, legacy installer, updater signatures, manifests) are attached to the release.
@@ -196,7 +196,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 > Microsoft ceased all security updates for Windows 7 (Jan 2020) and Windows 8.1 (Jan 2023). WebView2 runtime 109 is the final supported build and contains known unpatched Chromium CVEs. Windows 7 must have Service Pack 1 and essential updates installed prior to running the legacy installer.
 
 #### VM Environment Setup:
-1. **Clean Virtual Machine**: Windows 7 SP1 x64 (Build 7601) or Windows 8.1 x64.
+1. **Clean Virtual Machine**: Windows 7 SP1 (Build 7601) or Windows 8.1, both x64 and x86.
 2. **Mandatory Updates**:
    - **KB4474419**: SHA-2 code signing support (mandatory for driver and installer validation).
    - **KB4490628**: Servicing Stack Update (SSU).
@@ -206,7 +206,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 4. **Root Certificate Installation**:
    - Import `isrgrootx1.der` (ISRG Root X1 / Let's Encrypt CA) into the Local Machine **Trusted Root Certification Authorities** store using `certmgr.msc` or `certutil -addstore -f "ROOT" isrgrootx1.der`.
 5. **Install & Verify**:
-   - Run `LamSuite-Billing-windows-legacy-x64-setup.exe`.
+   - Run `LamSuite-Billing-windows-legacy-x64-setup.exe` (`-x86-` on a 32-bit machine).
    - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName` or `KERNEL32.dll` missing-entry-point dialogs.
    - Confirm bundled WebView2 Fixed Version 109 initializes the POS interface.
    - Log in with staff PIN, sync master catalogue from `https://api.lamstonehealthcare.com`, and execute test bills.

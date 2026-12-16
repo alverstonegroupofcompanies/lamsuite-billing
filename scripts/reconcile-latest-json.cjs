@@ -16,6 +16,7 @@ const fs = require('fs');
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
+const { LEGACY_BUILDS, findLegacyPackage } = require('./legacy-platforms.cjs');
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const GITHUB_REPOSITORY = process.env.GITHUB_REPOSITORY;
@@ -248,35 +249,40 @@ async function run() {
   });
 
   // Reconcile and upload dedicated legacy manifest (latest-legacy-win7.json)
-  const legacyZipAsset = assets.find(a => /windows-legacy.*\.nsis\.zip$/i.test(a.name) || /windows-legacy.*\.zip$/i.test(a.name));
-  const legacySetupAsset = legacyZipAsset || assets.find(a => /windows-legacy.*\.exe$/i.test(a.name));
-  const legacySigAsset = assets.find(a => /windows-legacy.*\.sig$/i.test(a.name));
   const existingLegacyLatest = assets.find(a => a.name === 'latest-legacy-win7.json');
+  const legacyPlatforms = {};
 
-  if (legacySetupAsset) {
-    console.log(`\nReconciling latest-legacy-win7.json for ${legacySetupAsset.name}...`);
+  for (const build of LEGACY_BUILDS) {
+    const found = findLegacyPackage(assets, build.tag);
+    if (!found) continue;
+
     let legacySig = '';
-    if (legacySigAsset) {
-      console.log(`Fetching legacy signature from ${legacySigAsset.name}...`);
-      legacySig = await downloadRaw(legacySigAsset.url);
+    if (found.sig) {
+      console.log(`Fetching legacy signature from ${found.sig.name}...`);
+      legacySig = await downloadRaw(found.sig.url);
     }
-
     if (!legacySig) {
-      throw new Error(`CRITICAL: Legacy asset ${legacySetupAsset.name} exists but signature is missing or empty!`);
+      if (build.required) {
+        throw new Error(`CRITICAL: Legacy asset ${found.file.name} exists but signature is missing or empty!`);
+      }
+      console.warn(`[WARNING] ${found.file.name} has no signature; ${build.platform} is left out of the feed.`);
+      continue;
     }
 
-    const legacyDownloadUrl = `${UPDATER_BASE_URL}/api/app/update/download/${encodeURIComponent(legacySetupAsset.name).replace(/%2E/g, '.')}`;
+    legacyPlatforms[build.platform] = {
+      signature: legacySig,
+      url: `${UPDATER_BASE_URL}/api/app/update/download/${encodeURIComponent(found.file.name).replace(/%2E/g, '.')}`,
+    };
+  }
+
+  if (Object.keys(legacyPlatforms).length > 0) {
+    console.log('\nReconciling latest-legacy-win7.json for', Object.keys(legacyPlatforms));
 
     const legacyManifest = {
       version: tagName.replace(/^v/, ''),
       notes: release.body || `LamSuite Billing Legacy Windows 7/8.1 update ${tagName}`,
       pub_date: release.published_at || new Date().toISOString(),
-      platforms: {
-        'windows-x86_64': {
-          signature: legacySig,
-          url: legacyDownloadUrl,
-        },
-      },
+      platforms: legacyPlatforms,
     };
 
     fs.writeFileSync('latest-legacy-win7.json', JSON.stringify(legacyManifest, null, 2), 'utf8');

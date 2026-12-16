@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Prepares the Microsoft Edge WebView2 Fixed Version Runtime (v109.0.1518.78 x64)
+ * Prepares the Microsoft Edge WebView2 Fixed Version Runtime (v109.0.1518.78)
  * for bundling into the Windows Legacy NSIS installer.
+ * Usage: node prepare-webview2-fixed-runtime.cjs [x64|x86]  (default x64)
  *
  * WebView2 version 109 is the final supported release for Windows 7 SP1 and Windows 8.1.
  * When tauri.legacy.conf.json specifies webviewInstallMode: fixedRuntime,
@@ -13,8 +14,24 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
+const arch = process.argv[2] || 'x64';
+if (!['x64', 'x86'].includes(arch)) {
+  throw new Error(`[FATAL] Unknown architecture "${arch}". Use x64 or x86.`);
+}
+const PE_MACHINE = { x64: 0x8664, x86: 0x014c };
+
+/** True when `exe` is a whole msedgewebview2.exe built for the requested architecture. */
+function isRuntimeFor(exe) {
+  if (!fs.existsSync(exe) || fs.statSync(exe).size <= 100000) return false;
+  const fd = fs.openSync(exe, 'r');
+  const head = Buffer.alloc(4096);
+  fs.readSync(fd, head, 0, head.length, 0);
+  fs.closeSync(fd);
+  return head.readUInt16LE(head.readUInt32LE(0x3c) + 4) === PE_MACHINE[arch];
+}
+
 const targetDir = path.resolve(__dirname, '..', 'frontend', 'src-tauri', 'WebView2FixedRuntime');
-const legacyVendorDir = path.resolve(__dirname, '..', 'frontend', 'vendor', 'Microsoft.WebView2.FixedVersionRuntime');
+const legacyVendorDir = path.resolve(__dirname, '..', 'frontend', 'vendor', `Microsoft.WebView2.FixedVersionRuntime${arch === 'x64' ? '' : `-${arch}`}`);
 
 console.log('=== Preparing WebView2 Fixed Version 109 Runtime for Legacy Build ===');
 console.log(`Target Directory: ${targetDir}`);
@@ -23,11 +40,13 @@ const runtimeExe = path.join(targetDir, 'msedgewebview2.exe');
 const legacyExe = path.join(legacyVendorDir, 'msedgewebview2.exe');
 
 // Check if already populated in targetDir or legacyVendorDir
-if (fs.existsSync(runtimeExe) && fs.statSync(runtimeExe).size > 100000) {
+if (isRuntimeFor(runtimeExe)) {
   console.log('[PASS] WebView2 Fixed Version Runtime already exists in target directory.');
   process.exit(0);
 }
-if (fs.existsSync(legacyExe) && fs.statSync(legacyExe).size > 100000) {
+// Left over from the other architecture.
+fs.rmSync(targetDir, { recursive: true, force: true });
+if (isRuntimeFor(legacyExe)) {
   console.log('[INFO] Populating WebView2 Fixed Version Runtime from legacy vendor cache...');
   fs.mkdirSync(targetDir, { recursive: true });
   fs.cpSync(legacyVendorDir, targetDir, { recursive: true });
@@ -39,11 +58,14 @@ fs.mkdirSync(targetDir, { recursive: true });
 fs.mkdirSync(path.dirname(legacyVendorDir), { recursive: true });
 
 // Reliable fixed runtime archive URLs (Primary GitHub mirror + Microsoft CDN fallback)
+const mirrorUrl = `https://github.com/westinyang/WebView2RuntimeArchive/releases/download/109.0.1518.78/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.${arch}.cab`;
 const runtimeUrls = [
-  'https://github.com/westinyang/WebView2RuntimeArchive/releases/download/109.0.1518.78/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab',
-  'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/e97607f4-c5f1-4684-95c3-c61555f08f19/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab',
+  mirrorUrl,
+  ...(arch === 'x64'
+    ? ['https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/e97607f4-c5f1-4684-95c3-c61555f08f19/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab']
+    : []),
 ];
-const cabFile = path.resolve(__dirname, '..', 'frontend', 'vendor', 'webview2_fixed_109.cab');
+const cabFile = path.resolve(__dirname, '..', 'frontend', 'vendor', `webview2_fixed_109_${arch}.cab`);
 
 let downloaded = false;
 for (const url of runtimeUrls) {
@@ -133,12 +155,27 @@ if (fs.existsSync(runtimeExe) && fs.statSync(runtimeExe).size > 100000) {
   }
 }
 
+if (!isRuntimeFor(runtimeExe)) {
+  throw new Error(`[FATAL] The extracted runtime is not an ${arch} build.`);
+}
+
+// The x86 archive comes from a third-party mirror only: accept it only if Microsoft signed it.
+if (arch === 'x86' && process.platform === 'win32') {
+  const signer = execSync(
+    `powershell -NoProfile -Command "$s = Get-AuthenticodeSignature '${runtimeExe}'; $s.Status.ToString() + '|' + $s.SignerCertificate.Subject"`
+  ).toString().trim();
+  if (!/^Valid\|.*O=Microsoft Corporation/.test(signer)) {
+    throw new Error(`[FATAL] msedgewebview2.exe is not signed by Microsoft: ${signer}`);
+  }
+  console.log('[PASS] msedgewebview2.exe carries a valid Microsoft signature.');
+}
+
 const versionFile = path.join(targetDir, 'version.txt');
 fs.writeFileSync(versionFile, '109.0.1518.78');
 
 // Mirror to legacy vendor directory if needed
 try {
-  if (!fs.existsSync(legacyExe)) {
+  if (!isRuntimeFor(legacyExe)) {
     console.log(`[INFO] Mirroring runtime to legacy vendor directory: ${legacyVendorDir}`);
     fs.mkdirSync(legacyVendorDir, { recursive: true });
     fs.cpSync(targetDir, legacyVendorDir, { recursive: true });
