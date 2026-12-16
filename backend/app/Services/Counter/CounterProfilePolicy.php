@@ -94,6 +94,7 @@ final class CounterProfilePolicy
             'inter_store' => $this->interStore($profile, $action),
             'reports' => $this->reports($profile, $context),
             'salesperson' => $this->salesperson($profile, $action),
+            'masters' => $this->masters($profile, $action),
             'sell_beyond_stock' => $this->sellBeyondStock($profile, $context),
             default => $this->deny($action, 'This action has no rule the server can apply.'),
         };
@@ -128,6 +129,22 @@ final class CounterProfilePolicy
     public function deny(string $action, string $message, string $code = self::DENIED): array
     {
         return ['allowed' => false, 'action' => $action, 'code' => $code, 'message' => $message];
+    }
+
+    /**
+     * `catalog.add_batch` is decided by `masters.add_batch`. Only an explicit
+     * "no" refuses: every counter had all five before they could be switched.
+     *
+     * @param  array<string,mixed>  $profile
+     * @return array{allowed:bool, action:string, code?:string, message?:string}
+     */
+    private function masters(array $profile, string $action): array
+    {
+        $key = substr($action, strlen('catalog.'));
+
+        return ($profile['masters'][$key] ?? true) === false
+            ? $this->deny($action, 'This counter is not allowed to '.str_replace('_', ' a ', $key).'.')
+            : $this->allow($action);
     }
 
     /**

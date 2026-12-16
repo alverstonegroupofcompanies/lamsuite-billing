@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 3.2.19 — 2026-12-16
+
+### Loading a product list
+
+- Admin panel → Masters → Import CSV → "Names only" adds products from a pasted list of names. Each gets a temporary barcode; names already in the store are skipped.
+
+### Counter permissions
+
+- Admin panel → Counters → Permissions switches adding, editing and deleting products and adding and editing batches, per counter. Everything is on by default.
+
+### Fixes
+
+- A counter can edit a batch and attach a barcode again.
+- The cancellation, price change, stock adjustment and manager PIN boxes on the Devices page now take effect.
+- Add Batch lets you choose the product, and fills prices from that product only.
+
 ## 3.2.18 — 2026-12-16
 
 ### 32-bit legacy installer

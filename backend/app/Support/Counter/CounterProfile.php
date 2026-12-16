@@ -83,6 +83,11 @@ class CounterProfile
         'inter_store' => ['send' => 'bool', 'map' => 'bool', 'accept' => 'bool'],
         'printers' => ['profile' => 'string', 'paper_sizes' => 'list', 'default' => 'string'],
         'salesperson' => ['manage' => 'bool'],
+        // What the Masters screen may write. The screen itself is the 'masters' module.
+        'masters' => [
+            'add_product' => 'bool', 'edit_product' => 'bool', 'delete_product' => 'bool',
+            'add_batch' => 'bool', 'edit_batch' => 'bool',
+        ],
     ];
 
     public static function defaults(): array
@@ -107,6 +112,10 @@ class CounterProfile
             'printers' => ['profile' => 'thermal_80mm', 'paper_sizes' => ['80mm'], 'default' => 'thermal_80mm'],
             'payment_modes_allowed' => ['cash', 'upi', 'card', 'credit'],
             'salesperson' => ['manage' => false],
+            'masters' => [
+                'add_product' => true, 'edit_product' => true, 'delete_product' => true,
+                'add_batch' => true, 'edit_batch' => true,
+            ],
             // Empty means "every method this build knows" — the vocabulary
             // above is the allow-list, not a stored copy of it.
             'approval_methods' => [],

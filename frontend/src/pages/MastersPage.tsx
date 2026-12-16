@@ -684,7 +684,15 @@ export const MastersPage: React.FC = () => {
   };
 
   // Deactivate Product (soft delete — hidden from billing, kept for history)
-  const canDeleteProducts = counterSessionService.allowsModule("masters");
+  const canDeleteProducts = counterSessionService.allowsMaster("delete_product");
+  const canEditProducts = counterSessionService.allowsMaster("edit_product");
+  const canEditBatches = counterSessionService.allowsMaster("edit_batch");
+  const canAdd =
+    activeTab === "products"
+      ? counterSessionService.allowsMaster("add_product")
+      : activeTab === "batches"
+      ? counterSessionService.allowsMaster("add_batch")
+      : true;
   const handleDeactivateProduct = async (product: ProductItem) => {
     if (!confirm(`Deactivate "${product.name}"? It will no longer appear in billing or this list.`)) return;
     try {
@@ -1028,6 +1036,10 @@ export const MastersPage: React.FC = () => {
       : "discount_schemas";
 
   const openAddProduct = () => {
+    if (!counterSessionService.allowsMaster("add_product")) {
+      showNotification("This counter is not allowed to add products", "error");
+      return;
+    }
     setEditingProduct(null);
     setProdForm({
       name: "",
@@ -1050,15 +1062,19 @@ export const MastersPage: React.FC = () => {
   };
 
   const openAddBatch = () => {
+    if (!counterSessionService.allowsMaster("add_batch")) {
+      showNotification("This counter is not allowed to add batches", "error");
+      return;
+    }
     setEditingBatch(null);
     setBatchForm({
-      product_id: products[0]?.id || "",
-      batch_no: `B${Math.floor(1000 + Math.random() * 9000)}`,
-      expiry_date: "2027-12",
-      stock_qty: 100,
-      mrp: 120,
-      purchase_rate: 80,
-      selling_rate: 110,
+      product_id: selectedProductIdForBatches || "",
+      batch_no: "",
+      expiry_date: "",
+      stock_qty: 0,
+      mrp: 0,
+      purchase_rate: 0,
+      selling_rate: 0,
       rack_location: "",
       shelf_location: "",
     });
@@ -1343,14 +1359,16 @@ export const MastersPage: React.FC = () => {
                 <span>Reset to Defaults</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={addActions[activeTab]}
-              className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{meta.addLabel}</span>
-            </button>
+            {canAdd && (
+              <button
+                type="button"
+                onClick={addActions[activeTab]}
+                className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{meta.addLabel}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1379,7 +1397,7 @@ export const MastersPage: React.FC = () => {
                   noun={tabMeta("products").searchNoun}
                   message={tabMeta("products").emptyMessage}
                   filtered={searchQuery !== ""}
-                  addLabel={tabMeta("products").addLabel}
+                  addLabel={canAdd ? tabMeta("products").addLabel : undefined}
                   onAdd={addActions.products}
                 />
               ) : (
@@ -1419,17 +1437,19 @@ export const MastersPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-center">
-                      <button
-                        onClick={() => {
-                          setEditingProduct(p);
-                          setProdForm({ ...p });
-                          setIsProductModalOpen(true);
-                        }}
-                        className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
-                        title="Edit Product"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </button>
+                      {canEditProducts && (
+                        <button
+                          onClick={() => {
+                            setEditingProduct(p);
+                            setProdForm({ ...p });
+                            setIsProductModalOpen(true);
+                          }}
+                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          title="Edit Product"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                      )}
                       {canDeleteProducts && (
                         <button
                           onClick={() => handleDeactivateProduct(p)}
@@ -1469,7 +1489,7 @@ export const MastersPage: React.FC = () => {
                   noun={tabMeta("batches").searchNoun}
                   message={tabMeta("batches").emptyMessage}
                   filtered={searchQuery !== "" || selectedProductIdForBatches !== ""}
-                  addLabel={tabMeta("batches").addLabel}
+                  addLabel={canAdd ? tabMeta("batches").addLabel : undefined}
                   onAdd={addActions.batches}
                 />
               ) : (
@@ -1526,16 +1546,18 @@ export const MastersPage: React.FC = () => {
                         >
                           <Printer className="h-4 w-4" />
                         </button>
-                        <button
-                          onClick={() => {
-                            setEditingBatch(b);
-                            setBatchForm({ ...b });
-                            setIsBatchModalOpen(true);
-                          }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </button>
+                        {canEditBatches && (
+                          <button
+                            onClick={() => {
+                              setEditingBatch(b);
+                              setBatchForm({ ...b });
+                              setIsBatchModalOpen(true);
+                            }}
+                            className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

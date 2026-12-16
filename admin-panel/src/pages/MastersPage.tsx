@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { StaleEditModal } from "../components/StaleEditModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CopyProductsModal } from "../components/masters/CopyProductsModal";
+import { NamesOnlyImportForm } from "../components/masters/NamesOnlyImportForm";
 import { PartyLedgerModal } from "../components/PartyLedgerModal";
 import { GST_STATE_OPTIONS, isStateCode, stateCodeFromGstin } from "../lib/gstStates";
 import {
@@ -168,6 +169,7 @@ export const MastersPage: React.FC = () => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importRows, setImportRows] = useState<any[]>([]);
   const [importPreview, setImportPreview] = useState<any>(null);
+  const [namesOnly, setNamesOnly] = useState(false);
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
     setNotification({ message, type });
@@ -3036,6 +3038,25 @@ export const MastersPage: React.FC = () => {
               </button>
             </div>
 
+            <div className="flex gap-4 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {[false, true].map((value) => (
+                <label key={String(value)} className="flex items-center gap-2">
+                  <input type="radio" checked={namesOnly === value} onChange={() => setNamesOnly(value)} />
+                  <span>{value ? "Names only" : "Full CSV"}</span>
+                </label>
+              ))}
+            </div>
+
+            {namesOnly && activeStore ? (
+              <NamesOnlyImportForm
+                storeId={activeStore.id}
+                onImported={async (count) => {
+                  showToast(`Successfully imported ${count} products.`);
+                  setIsImportModalOpen(false);
+                  await fetchData();
+                }}
+              />
+            ) : (
             <div className="space-y-3 text-xs">
               <p className="text-slate-500">
                 Paste CSV content below. Header line: <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">name,barcode,hsn,mrp,sel_rate,gst,stock</code>
@@ -3087,6 +3108,7 @@ export const MastersPage: React.FC = () => {
                 </button>
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

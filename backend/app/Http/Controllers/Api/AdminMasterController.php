@@ -1247,7 +1247,15 @@ class AdminMasterController
             'type' => 'required|in:products,customers,suppliers',
             'rows' => 'required|array',
             'preview_only' => 'nullable|boolean',
+            // A list of names and nothing else: price, stock and batch are filled in at the store.
+            'names_only' => 'nullable|boolean',
+            'gst_percent' => 'required_if_accepted:names_only|numeric|min:0|max:100',
+            'hsn_sac_code' => 'required_if_accepted:names_only|string|max:20',
         ]);
+
+        if ($validated['names_only'] ?? false) {
+            return $this->importNames($request, $validated);
+        }
 
         $rows = $validated['rows'];
         $validRows = [];
@@ -1354,6 +1362,84 @@ class AdminMasterController
      * Admin writes always run inside a pinned store context (enforced by scope.store);
      * target rows must live in that same store or the request is a cross-store IDOR.
      */
+    /**
+     * Names the store already carries are skipped, so the same list can be sent again.
+     * Each new product gets a temporary MED barcode because the till will not save
+     * an edit to a product without one.
+     *
+     * @param  array<string,mixed>  $validated
+     */
+    private function importNames(Request $request, array $validated): JsonResponse
+    {
+        $storeId = (int) $validated['store_id'];
+        $key = static fn (string $name): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name)));
+
+        $taken = [];
+        foreach (Product::where('store_id', $storeId)->pluck('name') as $name) {
+            $taken[$key((string) $name)] = true;
+        }
+
+        $names = [];
+        $errors = [];
+        foreach ($validated['rows'] as $index => $row) {
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '' || mb_strlen($name) > 255) {
+                $errors[] = 'Row #'.($index + 1).': a name of 1 to 255 characters is required.';
+            } elseif (isset($taken[$key($name)])) {
+                $errors[] = "\"{$name}\" is already in this store.";
+            } else {
+                $taken[$key($name)] = true;
+                $names[] = $name;
+            }
+        }
+
+        if ($validated['preview_only'] ?? false) {
+            return response()->json([
+                'total_rows' => count($validated['rows']),
+                'valid_count' => count($names),
+                'error_count' => count($errors),
+                'errors' => $errors,
+            ]);
+        }
+
+        DB::transaction(function () use ($names, $storeId, $validated) {
+            $last = 0;
+            foreach (Product::where('store_id', $storeId)->where('barcode', 'like', 'MED%')->pluck('barcode') as $code) {
+                if (preg_match('/^MED(\d+)$/', (string) $code, $match)) {
+                    $last = max($last, (int) $match[1]);
+                }
+            }
+
+            foreach ($names as $name) {
+                Product::create([
+                    'store_id' => $storeId,
+                    'name' => $name,
+                    'barcode' => sprintf('MED%05d', ++$last),
+                    'hsn_sac_code' => $validated['hsn_sac_code'],
+                    'gst_percent' => (float) $validated['gst_percent'],
+                    'mrp' => 0,
+                    'sel_rate' => 0,
+                    'is_active' => true,
+                    'version' => 1,
+                ]);
+            }
+        });
+
+        if ($names !== []) {
+            AuditLog::log('import_master', 'Product', 'bulk', null, ['count' => count($names), 'names_only' => true], $storeId);
+            $this->mastersChanged->notify($storeId, 'product', 'catalog', 'bulk_update', [
+                'source' => 'masters_import',
+                'products' => count($names),
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'imported_count' => count($names),
+            'errors' => $errors,
+        ]);
+    }
+
     private function requireStoreId(Request $request): int
     {
         $storeId = $request->attributes->get('active_store_id') ?? $request->get('active_store_id') ?? $request->input('store_id');

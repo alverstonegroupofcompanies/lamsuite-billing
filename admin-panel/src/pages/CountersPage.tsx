@@ -4,6 +4,7 @@ import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { formatDateTime } from "../utils/formatters";
 import { ApprovalRulesForm } from "./ApprovalRulesForm";
+import { CounterPermissionsForm } from "./CounterPermissionsForm";
 import {
   Plus,
   QrCode,
@@ -259,6 +260,7 @@ export const CountersPage: React.FC = () => {
     reason: "",
   });
   const [rulesCounter, setRulesCounter] = useState<AdminCounter | null>(null);
+  const [permsCounter, setPermsCounter] = useState<AdminCounter | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [approvalIssued, setApprovalIssued] = useState<{
     counter: AdminCounter;
@@ -730,6 +732,15 @@ export const CountersPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => setPermsCounter(counter)}
+                        title="Choose what this counter may change"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        Permissions
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setRulesCounter(counter)}
                         title="Choose when this counter needs an approver, or switch approval off"
                         className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-1"
@@ -945,6 +956,18 @@ export const CountersPage: React.FC = () => {
               </button>
             </div>
           </form>
+        </Dialog>
+      )}
+
+      {permsCounter && (
+        <Dialog label={`Permissions for ${permsCounter.counter_name}`} onClose={() => setPermsCounter(null)}>
+          <CounterPermissionsForm
+            counter={permsCounter}
+            others={counters.filter(
+              (c) => c.id !== permsCounter.id && c.store_id === permsCounter.store_id && c.status !== "revoked"
+            )}
+            onSaved={() => setPermsCounter(null)}
+          />
         </Dialog>
       )}
 

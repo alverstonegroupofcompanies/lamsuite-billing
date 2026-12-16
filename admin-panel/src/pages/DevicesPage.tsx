@@ -132,6 +132,7 @@ export const DevicesPage: React.FC = () => {
   /** The profile's full modules list; the server replaces lists whole on save. */
   const [profileModules, setProfileModules] = useState<string[]>([]);
   const settingsCounterIdRef = useRef<number | null>(null);
+  const loadedFlagsRef = useRef({ cancel: true, price: true, stock: true, pin: false });
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -280,10 +281,10 @@ export const DevicesPage: React.FC = () => {
     setSettingsForm({
       location_name: c.location_name || "",
       is_digital_only: Boolean(c.is_digital_only),
-      allow_cancel: Boolean(c.role_profile?.allow_cancel),
-      allow_price_change: Boolean(c.role_profile?.allow_price_change),
-      allow_stock_adj: Boolean(c.role_profile?.allow_stock_adj),
-      require_manager_pin: Boolean(c.role_profile?.require_manager_pin),
+      allow_cancel: true,
+      allow_price_change: true,
+      allow_stock_adj: true,
+      require_manager_pin: false,
       printer_type: c.printer_profile?.type || "thermal_80mm",
     });
     setNumberingDraft(
@@ -311,6 +312,10 @@ export const DevicesPage: React.FC = () => {
           permissions?: {
             modules?: string[];
             inter_store?: { send?: boolean; map?: boolean; accept?: boolean };
+            cancellations?: { allowed?: boolean; approval_required?: boolean };
+            price_override?: { allowed?: boolean };
+            stock_adjustments?: { allowed?: boolean };
+            edits?: { approval_required?: boolean };
           };
         };
       }>(`/admin/counters/${c.id}/profile`)
@@ -320,6 +325,21 @@ export const DevicesPage: React.FC = () => {
         if (!perms) return;
         const modules = Array.isArray(perms.modules) ? perms.modules : [];
         setProfileModules(modules);
+        const pin = Boolean(perms.cancellations?.approval_required && perms.edits?.approval_required);
+        const flags = {
+          cancel: perms.cancellations?.allowed !== false,
+          price: perms.price_override?.allowed !== false,
+          stock: perms.stock_adjustments?.allowed !== false,
+          pin,
+        };
+        loadedFlagsRef.current = flags;
+        setSettingsForm((form) => ({
+          ...form,
+          allow_cancel: flags.cancel,
+          allow_price_change: flags.price,
+          allow_stock_adj: flags.stock,
+          require_manager_pin: flags.pin,
+        }));
         setInterStoreForm({
           inbox: modules.includes("inter_store"),
           send: perms.inter_store?.send !== false,
@@ -339,12 +359,6 @@ export const DevicesPage: React.FC = () => {
       await api.post(`/admin/counters/${selectedCounter.id}/settings`, {
         location_name: settingsForm.location_name,
         is_digital_only: settingsForm.is_digital_only,
-        role_profile: {
-          allow_cancel: settingsForm.allow_cancel,
-          allow_price_change: settingsForm.allow_price_change,
-          allow_stock_adj: settingsForm.allow_stock_adj,
-          require_manager_pin: settingsForm.require_manager_pin,
-        },
         printer_profile: {
           type: settingsForm.printer_type,
           auto_print: true,
@@ -357,8 +371,19 @@ export const DevicesPage: React.FC = () => {
         const modules = interStoreForm.inbox
           ? Array.from(new Set([...profileModules, "inter_store"]))
           : profileModules.filter((m) => m !== "inter_store");
+        // Only a box the owner changed is sent, so this dialog cannot overwrite Approval rules.
+        const loaded = loadedFlagsRef.current;
+        const { allow_cancel, allow_price_change, allow_stock_adj, require_manager_pin: pin } = settingsForm;
+        const cancellations = {
+          ...(allow_cancel !== loaded.cancel ? { allowed: allow_cancel } : {}),
+          ...(pin !== loaded.pin ? { approval_required: pin } : {}),
+        };
         await api.put(`/admin/counters/${selectedCounter.id}/profile`, {
           profile: {
+            ...(Object.keys(cancellations).length ? { cancellations } : {}),
+            ...(allow_price_change !== loaded.price ? { price_override: { allowed: allow_price_change } } : {}),
+            ...(allow_stock_adj !== loaded.stock ? { stock_adjustments: { allowed: allow_stock_adj } } : {}),
+            ...(pin !== loaded.pin ? { edits: { approval_required: pin } } : {}),
             inter_store: {
               send: interStoreForm.send,
               map: interStoreForm.map,
@@ -1033,62 +1058,64 @@ export const DevicesPage: React.FC = () => {
               </div>
 
               {/* Permissions */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <label className="block font-semibold text-slate-700 dark:text-slate-300">
-                  Counter Permissions & Restrictions
-                </label>
-                <div className="space-y-2.5 bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                  <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.allow_cancel}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, allow_cancel: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Allow Bill Cancellation at this counter</span>
+              {interStoreForm && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                    Counter Permissions & Restrictions
                   </label>
+                  <div className="space-y-2.5 bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.allow_cancel}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, allow_cancel: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Allow Bill Cancellation at this counter</span>
+                    </label>
 
-                  <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.allow_price_change}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, allow_price_change: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Allow Price & Rate Changes at billing time</span>
-                  </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.allow_price_change}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, allow_price_change: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Allow Price & Rate Changes at billing time</span>
+                    </label>
 
-                  <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.allow_stock_adj}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, allow_stock_adj: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Allow Stock Adjustments & Write-Offs</span>
-                  </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.allow_stock_adj}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, allow_stock_adj: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Allow Stock Adjustments & Write-Offs</span>
+                    </label>
 
-                  <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.require_manager_pin}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, require_manager_pin: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Require Manager PIN for Privileged Actions</span>
-                  </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.require_manager_pin}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, require_manager_pin: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Require Manager PIN for Privileged Actions</span>
+                    </label>
 
-                  <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.is_digital_only}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, is_digital_only: e.target.checked })}
-                      className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Mark Digital-Only (No cash drawer or physical cash float)</span>
-                  </label>
+                    <label className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.is_digital_only}
+                        onChange={(e) => setSettingsForm({ ...settingsForm, is_digital_only: e.target.checked })}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span>Mark Digital-Only (No cash drawer or physical cash float)</span>
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* IST-012: Inter-store trading controls from the permission profile */}
               {interStoreForm && (

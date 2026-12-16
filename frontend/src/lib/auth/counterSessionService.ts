@@ -37,6 +37,7 @@ export const PROFILE_CONTROLS = [
   "salesperson",
   "approval_methods",
   "inter_store",
+  "masters",
 ];
 
 export type CounterProfileControls = Record<string, unknown>;
@@ -147,6 +148,16 @@ export class CounterSessionService {
     const control = this.current.document?.inter_store;
     if (!control || typeof control !== "object") return true;
     return (control as Record<string, unknown>)[leg] !== false;
+  }
+
+  /** What the Masters screen may write. The server refuses the rest; this only hides it. */
+  allowsMaster(
+    action: "add_product" | "edit_product" | "delete_product" | "add_batch" | "edit_batch"
+  ): boolean {
+    if (!this.allowsModule("masters")) return false;
+    const control = this.current.document?.masters;
+    if (!control || typeof control !== "object") return true;
+    return (control as Record<string, unknown>)[action] !== false;
   }
 
   /** Forgets the document without touching what is stored — a restart, not a revocation. */

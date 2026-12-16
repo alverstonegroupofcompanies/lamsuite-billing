@@ -116,8 +116,9 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
   }, [product, products, selectedProductId]);
 
   const lastBatch = useMemo(() => {
+    // No product chosen means no history: another product's batch must not seed this one.
     const list = existingBatches.filter(
-      (b) => !activeProduct || String(b.product_id) === String(activeProduct.id)
+      (b) => activeProduct && String(b.product_id) === String(activeProduct.id)
     );
     return list[list.length - 1] || null;
   }, [existingBatches, activeProduct]);
@@ -236,6 +237,27 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
     }, 30);
     return () => clearTimeout(timer);
   }, [isOpen, product, editingBatch, initialLine, initialBatchNo, mode]);
+
+  /** A product picked inside the dialog brings its own pack, prices and tax. */
+  const chooseProduct = (id: string) => {
+    setSelectedProductId(id);
+    const chosen = products.find((p) => String(p.id) === id);
+    const history = existingBatches.filter((b) => String(b.product_id) === id);
+    const latest = history[history.length - 1];
+    const price = (value: unknown) => (Number(value) > 0 ? String(value) : "");
+    setMrp(price(latest?.mrp ?? chosen?.mrp));
+    setSellingRate(price(latest?.selling_rate ?? chosen?.sel_rate));
+    setPurchaseRate(price(latest?.purchase_rate ?? chosen?.ptr));
+    setPtr(price(chosen?.ptr));
+    setPts(price(chosen?.pts));
+    setPtss(price(chosen?.ptss));
+    setUnitName(chosen?.unit_name || "STRIP");
+    setUnitsPerPack(String(latest?.units_per_pack ?? chosen?.units_per_pack ?? 1));
+    setGstPercent(String(chosen?.gst_percent ?? 12));
+    setHsnCode(chosen?.hsn_sac_code || "");
+    setRackLocation(chosen?.rack_location || "");
+    setShelfLocation(chosen?.shelf_location || "");
+  };
 
   // Duplicate batch check when adding a new batch
   useEffect(() => {
@@ -501,7 +523,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 ref={productSelectRef}
                 required
                 value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
+                onChange={(e) => chooseProduct(e.target.value)}
                 className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
               >
                 <option value="">Select Product...</option>

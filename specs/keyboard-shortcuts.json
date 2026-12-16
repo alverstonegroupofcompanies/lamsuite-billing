@@ -1,6 +1,6 @@
 {
   "name": "LamSuite Billing keyboard shortcuts",
-  "version": "3.2.18",
+  "version": "3.2.19",
   "updated": "2026-12-16",
   "rule": "A screen scope always wins over the global scope. Two bindings in the same scope are a conflict and fail CI.",
   "scopePriority": [
