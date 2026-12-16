@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Printer, Barcode, SlidersHorizontal } from "lucide-react";
 import {
   barcodeLabelService,
@@ -9,6 +9,8 @@ import {
 import { PrintPreviewModal } from "../PrintPreviewModal";
 import { printerManagerService } from "../../lib/printing/printerManagerService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
+import { productsStore } from "../../lib/masters/productsStore";
+import { companySettingsService } from "../../lib/settings/companySettingsService";
 
 interface BarcodePrintModalProps {
   isOpen: boolean;
@@ -19,10 +21,15 @@ interface BarcodePrintModalProps {
     batch_no: string;
     expiry_date?: string;
     total_units: number;
+    units_per_pack?: number;
     mrp?: number;
     selling_rate?: number;
   }>;
 }
+
+/** One label for each strip or box, not for each tablet in it. */
+const labelsFor = (totalUnits: number, unitsPerPack?: number) =>
+  Math.min(100, Math.max(1, Math.ceil((totalUnits || 1) / Math.max(1, unitsPerPack || 1))));
 
 export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
   isOpen,
@@ -35,17 +42,17 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
     items.map((it) => ({
       product_id: it.product_id,
       product_name: it.product_name,
-      barcode: `${it.product_id.replace(/\D/g, "").slice(0, 8) || "890123"}${it.batch_no.replace(/\D/g, "").slice(0, 4)}`,
+      barcode: "",
       batch_no: it.batch_no,
       expiry_date: it.expiry_date,
       mrp: it.mrp,
       selling_rate: it.selling_rate,
-      quantity_to_print: Math.min(100, Math.max(1, Math.round(it.total_units || 1))),
+      quantity_to_print: labelsFor(it.total_units, it.units_per_pack),
     }))
   );
 
   const [template, setTemplate] = useState<LabelTemplate>("thermal_50x25");
-  const [storeName, setStoreName] = useState("MEDPLUS PHARMACY");
+  const [storeName, setStoreName] = useState(() => companySettingsService.getStorePrintHeader().store_name);
   const [showStoreName, setShowStoreName] = useState(true);
   const [showMrp, setShowMrp] = useState(true);
   const [showSellingRate, setShowSellingRate] = useState(true);
@@ -53,7 +60,46 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
   const [showBatch, setShowBatch] = useState(true);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
+  const [isLoadingCodes, setIsLoadingCodes] = useState(true);
+
+  // A label carries a code billing can resolve: the batch's own, else the product's.
+  useEffect(() => {
+    let live = true;
+    void Promise.all(
+      items.map(async (it) => {
+        const [product, batches] = await Promise.all([
+          productsStore.getProductById(it.product_id),
+          productsStore.getBatchesForProduct(it.product_id, false),
+        ]);
+        const batch = batches.find((row) => row.batch_no === it.batch_no);
+        return {
+          barcode: batch?.barcode || product?.barcode || "",
+          packSize: it.units_per_pack || batch?.units_per_pack || product?.units_per_pack,
+        };
+      })
+    )
+      .then((found) => {
+        if (!live) return;
+        setLabelItems((rows) =>
+          rows.map((row, i) => ({
+            ...row,
+            barcode: found[i].barcode,
+            quantity_to_print: labelsFor(items[i].total_units, found[i].packSize),
+          }))
+        );
+      })
+      .catch(() => {})
+      .finally(() => live && setIsLoadingCodes(false));
+    return () => {
+      live = false;
+    };
+    // The lines are fixed for the life of the dialog; callers rebuild the array on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (!isOpen) return null;
+
+  const uncoded = isLoadingCodes ? [] : labelItems.filter((it) => !it.barcode);
 
   const updateItemQty = (idx: number, qty: number) => {
     const updated = [...labelItems];
@@ -184,6 +230,12 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                 </tbody>
               </table>
             </div>
+            {uncoded.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+                No barcode saved for {uncoded.map((it) => it.product_name).join(", ")}. These labels print without bars;
+                add a barcode in Masters first.
+              </div>
+            )}
           </div>
 
           <div className="border-t border-slate-200 bg-slate-50 px-5 py-3.5 flex justify-end gap-2">
@@ -205,7 +257,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                 });
                 onClose();
               }}
-              disabled={totalLabels === 0}
+              disabled={totalLabels === 0 || isLoadingCodes}
               className="flex items-center gap-1.5 rounded bg-purple-600 px-4 py-1.5 font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-50"
             >
               <Printer className="h-4 w-4" />

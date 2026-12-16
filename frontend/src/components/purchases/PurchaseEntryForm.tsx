@@ -2057,7 +2057,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                     <th
                       key={col.id}
                       style={col.width ? { width: `${col.width}px` } : undefined}
-                      className={`px-2.5 py-2 ${alignClass} text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]`}
+                      className={`px-2.5 py-2 ${col.id === "actions" ? "sticky right-0 bg-[var(--color-surface-subtle)]" : ""} ${alignClass} text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]`}
                     >
                       {col.id === "gst" && isInterstate ? "IGST %" : col.label}
                     </th>
@@ -2735,6 +2735,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           });
           if (batchModalState.target === "draft") {
             setDraftLine((prev) => (prev ? applyData(prev) : prev));
+            setTimeout(() => entryProductInputRef.current?.focus(), 60);
           } else {
             const idx = batchModalState.target;
             setLines((prev) => prev.map((l, i) => (i === idx ? applyData(l) : l)));
@@ -2971,6 +2972,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             batch_no: l.batch_no,
             expiry_date: l.expiry_date,
             total_units: (l.pack_qty ?? 1) * (l.units_per_pack || 1) + (l.loose_qty || 0),
+            units_per_pack: l.units_per_pack,
             mrp: l.mrp,
             selling_rate: l.selling_rate,
           }))}

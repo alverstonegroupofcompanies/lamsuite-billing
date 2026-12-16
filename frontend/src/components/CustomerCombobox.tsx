@@ -83,7 +83,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
   onQuickAddSuccess,
   inputRef: externalInputRef,
   disabled = false,
-  placeholder = "Customer Name (F2)",
+  placeholder = "Customer Name (Alt+C)",
   className = "",
 }) => {
   const internalInputRef = useRef<HTMLInputElement | null>(null);

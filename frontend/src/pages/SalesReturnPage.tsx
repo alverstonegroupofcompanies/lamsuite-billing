@@ -402,7 +402,7 @@ export const SalesReturnPage: React.FC = () => {
       prev.map((l, i) => {
         if (i !== idx) return l;
         if (field === "return_qty") {
-          const qty = Math.max(0, Math.min(Number(value), l.max_returnable));
+          const qty = Math.max(0, Math.min(Math.floor(Number(value) || 0), l.max_returnable));
           return { ...l, return_qty: qty, selected: qty > 0 };
         }
         return { ...l, [field]: value };
@@ -479,7 +479,8 @@ export const SalesReturnPage: React.FC = () => {
         batch_no: l.batch_no,
         expiry_date: l.expiry_date,
         qty: l.return_qty,
-        rate: l.unit_price,
+        // Older notes hold the strip's price against a tablet count, so the rate is read off the amount.
+        rate: l.return_qty > 0 && l.total_amount ? Math.round((l.total_amount / l.return_qty) * 100) / 100 : l.unit_price,
         gst_percent: l.gst_percent,
         amount: l.total_amount,
         reason: l.reason,

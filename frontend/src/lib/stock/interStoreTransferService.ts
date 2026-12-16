@@ -1072,6 +1072,8 @@ export class InterStoreTransferService {
       .join(" | ");
 
     return {
+      document_title: "DELIVERY CHALLAN",
+      hide_payment_qr: true,
       invoice_number: transfer.transfer_no,
       invoice_date: transfer.transfer_date,
       store_name: transfer.source_store_name,

@@ -35,7 +35,7 @@ class FastMovingStockReport extends SqlTillReport
             ->join('invoice_items as ii', 'ii.invoice_id', '=', 'i.id')
             ->whereNotNull('ii.product_id')
             ->groupBy('ii.product_id')
-            ->selectRaw("ii.product_id, SUM(COALESCE(ii.qty,0) * {$s}) as units,
+            ->selectRaw("ii.product_id, SUM(" . ReportSql::linePacks() . " * {$s}) as units,
                 COUNT(DISTINCT CASE WHEN i.module_key = 'invoice' THEN i.id END) as bills,
                 SUM(COALESCE(ii.total_amount,0) * {$s}) as revenue");
 

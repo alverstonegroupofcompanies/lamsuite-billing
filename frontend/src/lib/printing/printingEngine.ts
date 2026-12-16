@@ -89,6 +89,8 @@ export interface InvoicePrintData {
   charges?: PurchaseChargePrintLine[];
   amount_in_words?: string;
   upi_vpa?: string;
+  /** A document that asks for no money, such as a delivery challan. */
+  hide_payment_qr?: boolean;
   irn?: string;
   irn_ack_no?: string;
   irn_ack_date?: string;
@@ -333,7 +335,7 @@ export function numberToWordsIndian(amount: number): string {
 export function calculateHsnSummary(lines: InvoicePrintData["lines"]): HsnSummaryRow[] {
   const map = new Map<string, HsnSummaryRow>();
   for (const l of lines) {
-    const hsn = l.hsn_code || "300490";
+    const hsn = l.hsn_code || "-";
     const gstRate = l.gst_percent || 0;
     const cessRate = l.cess_percent || 0;
     const key = `${hsn}_${gstRate}_${cessRate}`;
@@ -1047,7 +1049,7 @@ export class PrintingEngine {
 
     const hsnRows = isCompositionOrNoTax ? [] : calculateHsnSummary(data.lines);
     const activeUpi = companySettingsService.getActiveUpi();
-    const upiVpa = data.upi_vpa || activeUpi?.vpa || "";
+    const upiVpa = data.hide_payment_qr ? "" : data.upi_vpa || activeUpi?.vpa || "";
     const showQr = Boolean(upiVpa) && options?.showUpiQr !== false;
     const upiUri = upiVpa ? generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number) : "";
     const qrSvg = upiUri ? generateQrCodeSvg(upiUri, 76) : "";
@@ -1160,10 +1162,10 @@ export class PrintingEngine {
           <div class="footer-grid">
             <!-- Top-Left: UPI QR -->
             <div class="footer-cell">
-              <div class="qr-box">
+              <div class="qr-box" style="${data.hide_payment_qr ? "display: none" : ""}">
                 ${showQr ? qrSvg : ""}
                 <div style="font-size: 9.5px; color: #334155;">
-                  <div style="font-weight: 800; color: #0f172a; margin-bottom: 2px;">Scan & Pay via UPI</div>
+                  <div style="font-weight: 800; color: #0f172a; margin-bottom: 2px;">${data.hide_payment_qr ? "" : "Scan & Pay via UPI"}</div>
                   <div style="margin-bottom: 1px;">UPI ID: <strong>${upiVpa}</strong></div>
                   <div style="margin-bottom: 2px;">Amount: <strong>₹ ${data.grand_total.toFixed(2)}</strong></div>
                   <div style="font-size: 8.5px; color: #64748b;">Supports GPay, PhonePe, Paytm & UPI Apps</div>
@@ -1570,7 +1572,7 @@ export class PrintingEngine {
     const copyMarker = options?.copyMarker;
 
     const activeUpi = companySettingsService.getActiveUpi();
-    const upiVpa = data.upi_vpa || activeUpi?.vpa || "";
+    const upiVpa = data.hide_payment_qr ? "" : data.upi_vpa || activeUpi?.vpa || "";
     const showQr = Boolean(upiVpa) && options?.showUpiQr !== false;
     const upiUri = upiVpa ? generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number) : "";
     const qrSvg = upiUri ? generateQrCodeSvg(upiUri, is58 ? 85 : 100) : "";
@@ -1769,7 +1771,7 @@ export class PrintingEngine {
     const copyMarker = options?.copyMarker;
 
     const activeUpi = companySettingsService.getActiveUpi();
-    const upiVpa = data.upi_vpa || activeUpi?.vpa || "";
+    const upiVpa = data.hide_payment_qr ? "" : data.upi_vpa || activeUpi?.vpa || "";
     const showQr = Boolean(upiVpa) && options?.showUpiQr !== false;
     const upiUri = upiVpa ? generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number) : "";
     const qrSvg = upiUri ? generateQrCodeSvg(upiUri, 58) : "";
@@ -2245,7 +2247,7 @@ export class PrintingEngine {
     doc.rect(colLeftX, row1Y, colLeftWidth, row1Height, "S");
 
     const activeUpi = companySettingsService.getActiveUpi();
-    const upiVpa = data.upi_vpa || activeUpi?.vpa || "";
+    const upiVpa = data.hide_payment_qr ? "" : data.upi_vpa || activeUpi?.vpa || "";
     if (upiVpa) {
       const upiUri = generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number);
       drawQrCodeJsPdf(doc, upiUri, colLeftX + 4, row1Y + 4, 24);
@@ -2644,7 +2646,7 @@ export class PrintingEngine {
               <div style="font-weight: 700; color: #0f172a;">${it.description}</div>
               ${it.reason ? `<div style="font-size: 8.5px; color: #dc2626;">Reason: ${it.reason}</div>` : ""}
             </td>
-            <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.hsn_code || "300490"}</td>
+            <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.hsn_code || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-family: monospace;">${it.batch_no || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${formatExpiryDisplay(it.expiry_date)}</td>
             <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-weight: 700;">${it.qty}</td>
@@ -3197,7 +3199,7 @@ export class PrintingEngine {
     const tableBody = data.lines.map((l, idx) => [
       String(idx + 1),
       l.description,
-      l.hsn_code || "300490",
+      l.hsn_code || "-",
       l.batch_no || "-",
       formatExpiryDisplay(l.expiry_date),
       String(l.qty),
@@ -3319,7 +3321,7 @@ export class PrintingEngine {
               <div style="font-weight: 700; color: #0f172a;">${it.description}</div>
               ${it.reason ? `<div style="font-size: 8.5px; color: #2563eb;">Reason: ${it.reason}</div>` : ""}
             </td>
-            <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.hsn_code || "300490"}</td>
+            <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.hsn_code || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-family: monospace;">${it.batch_no || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${formatExpiryDisplay(it.expiry_date)}</td>
             <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-weight: 700;">${it.qty}</td>
@@ -3568,7 +3570,7 @@ export class PrintingEngine {
     const tableBody = data.lines.map((l, idx) => [
       String(idx + 1),
       l.description,
-      l.hsn_code || "300490",
+      l.hsn_code || "-",
       l.batch_no || "-",
       formatExpiryDisplay(l.expiry_date),
       String(l.qty),
@@ -3700,7 +3702,7 @@ export class PrintingEngine {
           isFirstPage
             ? `
         <div class="header">
-          <div class="title">${data.store_name || "LamStone Pharmacy"}</div>
+          <div class="title">${data.store_name || companySettingsService.getStorePrintHeader().store_name}</div>
           <div class="badge">PURCHASE INWARD VOUCHER (GRN)</div>
         </div>
         <div class="meta-box">
@@ -3719,7 +3721,7 @@ export class PrintingEngine {
             : `
         <div class="running-header">
           <div>
-            <span class="running-store">${data.store_name || "LamStone Pharmacy"}</span>
+            <span class="running-store">${data.store_name || companySettingsService.getStorePrintHeader().store_name}</span>
             <span class="running-inv">GRN #${data.purchase_number || data.id}</span>
             <span class="running-date">Supplier: ${data.supplier_name || "Distributor"}</span>
           </div>
@@ -3777,7 +3779,7 @@ export class PrintingEngine {
 
         <div class="spacer-fill"></div>
         <div class="page-footer">
-          <div>Goods Received Note • ${data.store_name || "LamStone Pharmacy"}</div>
+          <div>Goods Received Note • ${data.store_name || companySettingsService.getStorePrintHeader().store_name}</div>
           <div class="page-num">Page ${pageNum} of ${totalPages}</div>
         </div>
       </div>`;
@@ -3920,7 +3922,7 @@ export class PrintingEngine {
 </head>
 <body>
   <div class="header">
-    <div class="title">${data.store_name || "LamStone Pharmacy"}</div>
+    <div class="title">${data.store_name || companySettingsService.getStorePrintHeader().store_name}</div>
     <div style="font-size: 12px; font-weight: 700; color: #1d4ed8; margin-top: 4px;">${data.title || "Audit Report"}</div>
     <div class="subtitle">${data.subtitle || `Generated on ${new Date().toLocaleString()}`}</div>
   </div>

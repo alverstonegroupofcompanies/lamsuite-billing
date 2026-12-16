@@ -95,7 +95,7 @@ export const DashboardPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-bold text-[var(--color-text)]">Store Dashboard</h2>
               <span className="rounded-full bg-[var(--color-accent-soft)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--color-accent)] uppercase tracking-wider border border-[var(--color-accent-soft)]">
-                SQLite Offline Engine
+                Live Store Data
               </span>
             </div>
             <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
@@ -319,7 +319,7 @@ export const DashboardPage: React.FC = () => {
               {metrics?.nearExpiry.count || 0} <span className="text-sm font-sans font-semibold text-[var(--color-text-muted)]">Batches</span>
             </p>
             <Link
-              to="/stock"
+              to="/stock?tab=expiry"
               className="text-xs font-semibold text-[var(--color-accent)] hover:underline mt-1 inline-block"
             >
               View expiry ledger (F3) →
@@ -506,7 +506,7 @@ export const DashboardPage: React.FC = () => {
               </Link>
 
               <Link
-                to="/pos"
+                to="/pos?held=1"
                 className="flex items-center justify-between rounded-btn border border-border-main bg-surface p-2 font-semibold text-text-main hover:bg-surface-hover transition-colors"
               >
                 <div className="flex items-center gap-1.5">

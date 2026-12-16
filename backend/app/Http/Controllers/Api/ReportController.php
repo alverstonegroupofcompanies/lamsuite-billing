@@ -323,7 +323,7 @@ class ReportController
             $sign = $isReturn ? -1 : 1;
 
             foreach ($inv->items as $item) {
-                $qty = (float)$item->qty * $sign;
+                $qty = $this->linePacks($inv, $item) * $sign;
                 $rev = (float)$item->total_amount * $sign;
 
                 // Cost basis: the batch's landed rate when a charge moved it, otherwise the
@@ -493,7 +493,7 @@ class ReportController
                 $cess = (float)($item->cess_amount ?? 0) * $sign;
                 $totTax = (float)($item->tax_amount ?? ($cgst + $sgst + $igst + $cess)) * $sign;
 
-                $hsnMap[$key]['total_qty'] += (float)$item->qty * $sign;
+                $hsnMap[$key]['total_qty'] += $this->linePacks($inv, $item) * $sign;
                 $hsnMap[$key]['taxable_value'] += $taxable;
                 $hsnMap[$key]['cgst_amount'] += $cgst;
                 $hsnMap[$key]['sgst_amount'] += $sgst;
@@ -659,6 +659,7 @@ class ReportController
             ->orderByDesc('id');
 
         $entries = $query->limit($limit)->get();
+        $numbers = \App\Services\TillReports\StockMovementLedgerReport::documentNumbers($entries);
 
         return response()->json([
             'total' => $entries->count(),
@@ -671,6 +672,7 @@ class ReportController
                 'balance_after' => (float)$e->balance_after,
                 'reference_type' => $e->reference_type,
                 'reference_id' => $e->reference_id,
+                'reference_number' => $numbers[strtolower((string) $e->reference_type) . ':' . $e->reference_id][0] ?? null,
             ]),
         ]);
     }
@@ -1103,4 +1105,26 @@ class ReportController
             'anomalies' => $anomalies,
         ]);
     }
+
+    /** @var array<string, \Illuminate\Support\Collection> pack sizes of a returned bill, per store and number */
+    private array $soldPackSizes = [];
+
+    /** The PHP side of ReportSql::linePacks(): a line's quantity in the packs it was sold in. */
+    private function linePacks(Invoice $invoice, $item): float
+    {
+        $own = max(1, (int) $item->units_per_pack);
+        $size = $own;
+        if (in_array($invoice->module_key, ['credit_note', 'sales_return'], true) && $invoice->original_invoice_number) {
+            $key = $invoice->store_id . '|' . $invoice->original_invoice_number;
+            $this->soldPackSizes[$key] ??= Invoice::with('items')
+                ->where('store_id', $invoice->store_id)
+                ->where('invoice_number', $invoice->original_invoice_number)
+                ->first()?->items->groupBy('product_id')->map(fn ($lines) => (int) $lines->max('units_per_pack'))
+                ?? collect();
+            $size = max(1, (int) ($this->soldPackSizes[$key][$item->product_id] ?? $own));
+        }
+
+        return ((float) $item->qty * $own + (float) $item->loose_qty) / $size;
+    }
+
 }

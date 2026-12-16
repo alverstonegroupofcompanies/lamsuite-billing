@@ -1278,6 +1278,13 @@ class AdminTransactionController
             $totals['total'] += $line['total_amount'];
         }
 
+        // A note that sends the whole bill back gives back its round off too, so the two agree.
+        $posting = app(PurchasePostingService::class);
+        $billedUnits = $originalItems->sum(fn ($oi) => $posting->baseUnits($oi));
+        $returnedUnits = array_sum(array_column($resolved, 'units'));
+        $roundOff = $billedUnits > 0 && abs($returnedUnits - $billedUnits) < 0.001 ? (float) $original->round_off : 0.0;
+        $totals['total'] += $roundOff;
+
         $counter = \App\Http\Middleware\AuthenticateCounterProfile::counterFor($request);
         if ($counter && (int) $counter->store_id !== (int) $storeId) {
             $counter = null;
@@ -1287,7 +1294,7 @@ class AdminTransactionController
         $notes = trim('Return against ' . $original->invoice_number
             . (trim((string) ($validated['notes'] ?? '')) !== '' ? ' — ' . trim((string) $validated['notes']) : ''));
 
-        $return = DB::transaction(function () use ($storeId, $original, $resolved, $totals, $isInterState, $counter, $userId, $notes, $externalId) {
+        $return = DB::transaction(function () use ($storeId, $original, $resolved, $totals, $isInterState, $counter, $userId, $notes, $externalId, $roundOff) {
             $posting = app(PurchasePostingService::class);
 
             $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
@@ -1320,7 +1327,7 @@ class AdminTransactionController
                 'is_rcm' => (bool) $original->is_rcm,
                 'itc_eligibility' => $original->itc_eligibility ?? 'eligible',
                 'place_of_supply' => $original->place_of_supply,
-                'round_off' => 0,
+                'round_off' => round($roundOff, 2),
                 'grand_total' => round($totals['total'], 2),
                 'paid_amount' => 0,
                 'status' => 'completed',
@@ -2073,7 +2080,7 @@ class AdminTransactionController
             'payment_mode' => 'nullable|string|max:30',
             'reference_no' => 'nullable|string|max:50',
             'notes' => 'nullable|string|max:1000',
-            'expense_date' => 'required|date',
+            'expense_date' => 'required|date|before_or_equal:' . now('Asia/Kolkata')->toDateString(),
             'store_id' => 'sometimes|nullable|integer|exists:stores,id',
         ]);
     }

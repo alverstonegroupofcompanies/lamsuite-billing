@@ -40,18 +40,23 @@ class ItemWisePurchaseReport extends SqlTillReport
         $taxable = "COALESCE(pi.taxable_amount, {$pack} * COALESCE(pi.purchase_rate,0) - COALESCE(pi.discount_amount,0))";
         $tax = 'COALESCE(NULLIF(COALESCE(pi.cgst_amount,0) + COALESCE(pi.sgst_amount,0) + COALESCE(pi.igst_amount,0), 0), pi.tax_amount, 0)';
         $units = "({$pack} * COALESCE(pi.units_per_pack, 1) + COALESCE(pi.loose_qty, 0))";
+        // A debit note line is filed in base units; its packs are those of the line it returns.
+        $packs = "CASE WHEN p.module_key IN ('purchase_return','debit_note')"
+            . " THEN {$units} * 1.0 / COALESCE(NULLIF(opi.units_per_pack,0), NULLIF(pi.units_per_pack,0), 1)"
+            . " ELSE {$pack} END";
         $key = 'COALESCE(CAST(pi.product_id AS CHAR), ' . ReportSql::concat("'name:'", 'pi.product_name') . ')';
 
         return ReportSql::livePurchases('p', $storeId)
             ->join('purchase_items as pi', 'pi.purchase_id', '=', 'p.id')
             ->leftJoin('products as pr', 'pr.id', '=', 'pi.product_id')
+            ->leftJoin('purchase_items as opi', 'opi.id', '=', 'pi.original_purchase_item_id')
             ->whereDate('p.invoice_date', '>=', $window['from'])
             ->whereDate('p.invoice_date', '<=', $window['to'])
             ->selectRaw("{$key} as product_id, MAX(pi.product_name) as product_name,
                 MAX(COALESCE(pi.hsn_code, pr.hsn_sac_code)) as hsn_code,
-                SUM({$pack} * {$s}) as pack_qty, SUM(COALESCE(pi.free_qty,0) * {$s}) as free_qty,
+                SUM(({$packs}) * {$s}) as pack_qty, SUM(COALESCE(pi.free_qty,0) * {$s}) as free_qty,
                 SUM({$units} * {$s}) as total_units,
-                CASE WHEN SUM({$pack} * {$s}) > 0 THEN SUM({$taxable} * {$s}) / SUM({$pack} * {$s}) ELSE 0 END as avg_purchase_rate,
+                CASE WHEN SUM(({$packs}) * {$s}) > 0 THEN SUM({$taxable} * {$s}) / SUM(({$packs}) * {$s}) ELSE 0 END as avg_purchase_rate,
                 SUM(COALESCE(pi.discount_amount,0) * {$s}) as discount_amount, SUM({$taxable} * {$s}) as taxable_amount,
                 SUM({$tax} * {$s}) as total_tax, SUM(({$taxable} + {$tax}) * {$s}) as total_cost,
                 SUM(COALESCE(pi.charge_allocation,0) * {$s}) as charge_allocation,

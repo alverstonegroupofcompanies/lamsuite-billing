@@ -38,7 +38,7 @@ class StockMovementLedgerReport extends ArrayTillReport
             ->get(['e.id', 'e.created_at', 'e.product_id', 'p.name as product_name', 'b.batch_no', 'e.event_type',
                 'e.qty_delta', 'e.reference_type', 'e.reference_id', 'b.purchase_rate', 'b.selling_rate']);
 
-        $numbers = $this->documentNumbers($entries);
+        $numbers = self::documentNumbers($entries);
         $wanted = $filters['movement_type'] ?? 'all';
         $rows = [];
 
@@ -85,7 +85,7 @@ class StockMovementLedgerReport extends ArrayTillReport
     }
 
     /** @return array<string, array{0:?string,1:?string}> "type:id" => [number, party] */
-    private function documentNumbers($entries): array
+    public static function documentNumbers($entries): array
     {
         $ids = fn (array $types) => $entries
             ->filter(fn ($e) => in_array(strtolower((string) $e->reference_type), $types, true))
@@ -115,6 +115,16 @@ class StockMovementLedgerReport extends ArrayTillReport
         $adjustTypes = ['adjustment', 'stock_adjustment'];
         $add($adjustTypes, DB::table('stock_adjustment_documents')->whereIn('id', $ids($adjustTypes))
             ->get(['id', 'document_number as number', DB::raw('NULL as party')]));
+
+        // An adjustment posted from a till is referred to by the document's own id.
+        $keyed = $entries
+            ->filter(fn ($e) => in_array(strtolower((string) $e->reference_type), $adjustTypes, true))
+            ->pluck('reference_id')->filter(fn ($id) => $id !== null && ! is_numeric($id))->unique()->values()->all();
+        foreach (DB::table('stock_adjustment_documents')->whereIn('document_id', $keyed)->get(['document_id', 'document_number']) as $doc) {
+            foreach ($adjustTypes as $t) {
+                $out[$t . ':' . $doc->document_id] = [$doc->document_number, null];
+            }
+        }
 
         return $out;
     }

@@ -766,11 +766,14 @@ export const InterStoreTransferPage: React.FC = () => {
         const batches = await productsStore.getBatchesForProduct(p.id, false);
         const topBatch = batches.find((b: ProductBatch) => b.stock_qty > 0);
         if (topBatch) {
+          // Two packs, or whatever the batch actually holds.
+          const packSize = p.units_per_pack || 1;
+          const units = Math.min(2 * packSize, topBatch.stock_qty);
           const l = await interStoreTransferService.buildTransferLine(
             p,
             topBatch,
-            2, // Default 2 packs
-            0,
+            Math.floor(units / packSize),
+            units % packSize,
             lines.length + newLines.length + 1,
             rateBasis,
             undefined,

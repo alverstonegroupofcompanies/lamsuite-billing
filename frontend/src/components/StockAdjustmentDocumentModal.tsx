@@ -131,7 +131,8 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
       batch_id: batch.id,
       batch_no: batch.batch_no,
       system_qty: Number(batch.stock_qty || 0),
-      unit_cost: Number(row.unit_cost ?? batch.purchase_rate ?? 0),
+      // A different batch brings its own cost; only a cost keyed for this one is kept.
+      unit_cost: Number((!row.batch_id || row.batch_id === batch.id ? row.unit_cost : 0) || batch.purchase_rate || 0),
     });
     engine.commitEdit();
     engine.activeColumn = engine.mode === "physical_count" ? "counted_qty" : "adjustment_qty";
@@ -159,6 +160,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
             batches={isProductCell ? batches : batchesFor(row)}
             products={products}
             autoFocus
+            autoOpen
             placeholder={isProductCell ? "Search product or batch…" : "Search batch…"}
             onChange={(_batchId, batch) => {
               if (batch) {
@@ -463,7 +465,8 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                                 <div
                                   data-cell={`${rowIndex}-${column.key}`}
                                   tabIndex={column.editable ? 0 : -1}
-                                  onDoubleClick={() => {
+                                  onClick={() => {
+                                    if (!column.editable) return;
                                     engine.activeRowIndex = rowIndex;
                                     engine.activeColumn = column.key;
                                     engine.startEdit();

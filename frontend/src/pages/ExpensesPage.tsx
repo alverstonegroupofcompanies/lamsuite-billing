@@ -124,6 +124,11 @@ export const ExpensesPage: React.FC = () => {
       }
     }
 
+    if (form.expense_date > storeToday(companySettingsService.getSettings())) {
+      setNotice({ type: "error", text: "An expense cannot be dated after today." });
+      return;
+    }
+
     setBusy(true);
     try {
       await expenseService.recordExpense({
@@ -320,6 +325,7 @@ export const ExpensesPage: React.FC = () => {
               Date
               <input
                 type="date"
+                max={storeToday(companySettingsService.getSettings())}
                 value={form.expense_date}
                 onChange={(event) => setForm({ ...form, expense_date: event.target.value })}
                 className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm text-[var(--color-text)]"

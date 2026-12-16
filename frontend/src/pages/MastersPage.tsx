@@ -439,6 +439,10 @@ export const MastersPage: React.FC = () => {
       showNotification("Product name and Barcode are required", "error");
       return;
     }
+    if (Number(prodForm.mrp) > 0 && Number(prodForm.sel_rate) > Number(prodForm.mrp)) {
+      showNotification("Selling rate cannot be above the MRP", "error");
+      return;
+    }
 
     if (prodForm.unit_name?.trim()) {
       await unitsStore.ensureUnitExists(prodForm.unit_name.trim());
@@ -463,6 +467,7 @@ export const MastersPage: React.FC = () => {
           gst_percent: Number(prodForm.gst_percent) || 0,
           units_per_pack: Number(prodForm.units_per_pack) || 1,
           generic_name: prodForm.generic_name || "",
+          schedule_code: prodForm.schedule_type || "NONE",
           // The labels the bill prints and the scanner reads: a pack saved without
           // its unit cannot be sold in packs, and an extra code left off the row
           // cannot be found by the barcode that came off the strip.
@@ -498,6 +503,7 @@ export const MastersPage: React.FC = () => {
       unit_name: prodForm.unit_name?.trim() || undefined,
       sub_unit_name: prodForm.sub_unit_name?.trim() || undefined,
       generic_name: prodForm.generic_name || "",
+      schedule_type: prodForm.schedule_type === "NONE" ? undefined : prodForm.schedule_type,
       rack_location: prodForm.rack_location || "",
       shelf_location: prodForm.shelf_location || "",
       reorder_level: Number(prodForm.reorder_level) || 0,
@@ -1034,8 +1040,8 @@ export const MastersPage: React.FC = () => {
       gst_percent: 12,
       units_per_pack: 1,
       generic_name: "",
-      rack_location: "R1",
-      shelf_location: "S1",
+      rack_location: "",
+      shelf_location: "",
       reorder_level: 10,
       current_stock: 0,
       is_active: true,
@@ -1053,8 +1059,8 @@ export const MastersPage: React.FC = () => {
       mrp: 120,
       purchase_rate: 80,
       selling_rate: 110,
-      rack_location: "R1",
-      shelf_location: "S1",
+      rack_location: "",
+      shelf_location: "",
     });
     setIsBatchModalOpen(true);
   };
@@ -2106,6 +2112,21 @@ export const MastersPage: React.FC = () => {
                     className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="e.g. Paracetamol IP"
                   />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted" htmlFor="product-schedule">Drug Schedule</label>
+                  <select
+                    id="product-schedule"
+                    value={prodForm.schedule_type || "NONE"}
+                    onChange={(e) => setProdForm({ ...prodForm, schedule_type: e.target.value as ProductItem["schedule_type"] })}
+                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  >
+                    <option value="NONE">Not scheduled</option>
+                    <option value="H">Schedule H</option>
+                    <option value="H1">Schedule H1</option>
+                    <option value="X">Schedule X</option>
+                    <option value="G">Schedule G</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Rack / Shelf</label>

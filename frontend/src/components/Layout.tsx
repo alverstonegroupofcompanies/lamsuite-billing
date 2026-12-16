@@ -36,6 +36,12 @@ interface LayoutProps {
   onAddNewStore?: () => void;
 }
 
+const lockByHand = () => {
+  if (!counterLockingService.lock("manual")) {
+    window.alert("This counter has no unlock PIN, so it cannot be locked. Set one in Admin Panel → Counters.");
+  }
+};
+
 export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNewStore }) => {
   const { t, locale, toggleLocale } = useI18n();
   const location = useLocation();
@@ -133,7 +139,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           return true;
         },
         lockTerminal: () => {
-          counterLockingService.lock();
+          lockByHand();
           return true;
         },
         commandPalette: () => {
@@ -406,7 +412,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           />
 
           <button
-            onClick={() => counterLockingService.lock()}
+            onClick={lockByHand}
             title="Lock Terminal (Ctrl+L)"
             className="rounded-[8px] p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
           >

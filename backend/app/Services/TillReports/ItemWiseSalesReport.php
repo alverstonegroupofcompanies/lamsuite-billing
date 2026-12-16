@@ -35,14 +35,14 @@ class ItemWiseSalesReport extends SqlTillReport
         $s = ReportSql::sign('i');
         $tax = '(COALESCE(ii.cgst_amount,0) + COALESCE(ii.sgst_amount,0) + COALESCE(ii.igst_amount,0))';
         $key = 'COALESCE(CAST(ii.product_id AS CHAR), ' . ReportSql::concat("'name:'", 'ii.product_name') . ')';
-        $units = "SUM(COALESCE(ii.qty,0) * {$s}) + CASE WHEN SUM(COALESCE(ii.loose_qty,0) * {$s}) > 0 THEN SUM(COALESCE(ii.loose_qty,0) * {$s}) ELSE 0 END";
+        $units = 'SUM(' . ReportSql::linePacks() . " * {$s})";
 
         return ReportSql::liveInvoices('i', $storeId, $window)
             ->join('invoice_items as ii', 'ii.invoice_id', '=', 'i.id')
             ->leftJoin('products as pr', 'pr.id', '=', 'ii.product_id')
             ->selectRaw("{$key} as product_id, MAX(ii.product_name) as product_name, MAX(pr.generic_name) as generic_name,
                 MAX(pr.hsn_sac_code) as hsn_code,
-                SUM(COALESCE(ii.qty,0) * {$s}) as qty_sold, SUM(COALESCE(ii.loose_qty,0) * {$s}) as loose_qty_sold,
+                {$units} as qty_sold, SUM(COALESCE(ii.loose_qty,0) * {$s}) as loose_qty_sold,
                 SUM(COALESCE(ii.free_qty,0) * {$s}) as free_qty_sold, SUM(COALESCE(ii.free_loose_qty,0) * {$s}) as free_loose_qty_sold,
                 SUM(COALESCE(ii.discount_amount,0) * {$s}) as discount_given,
                 SUM((COALESCE(ii.total_amount,0) - {$tax}) * {$s}) as taxable_amount,

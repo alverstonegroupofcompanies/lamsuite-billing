@@ -29,6 +29,7 @@ class GrossProfitReport extends SqlTillReport
         $s = ReportSql::sign('i');
         $rev = 'SUM(' . ReportSql::lineTaxable('ii.') . " * {$s})";
         $cogs = 'SUM(' . ReportSql::lineCost() . " * {$s})";
+        $packs = 'SUM(' . ReportSql::linePacks() . " * {$s})";
         $margin = "CASE WHEN {$rev} > 0 THEN ROUND(({$rev} - {$cogs}) * 100.0 / {$rev}, 2) ELSE 0 END";
         $key = 'COALESCE(CAST(ii.product_id AS CHAR), ' . ReportSql::concat("'name:'", 'ii.product_name') . ')';
 
@@ -36,7 +37,7 @@ class GrossProfitReport extends SqlTillReport
             ->join('invoice_items as ii', 'ii.invoice_id', '=', 'i.id')
             ->leftJoin('products as pr', 'pr.id', '=', 'ii.product_id')
             ->leftJoin('product_batches as b', fn ($j) => $j->on('b.product_id', '=', 'ii.product_id')->on('b.batch_no', '=', 'ii.batch_no'))
-            ->selectRaw("{$key} as product_id, MAX(ii.product_name) as product_name, SUM(COALESCE(ii.qty,0) * {$s}) as qty_sold,
+            ->selectRaw("{$key} as product_id, MAX(ii.product_name) as product_name, {$packs} as qty_sold,
                 {$rev} as taxable_revenue, {$cogs} as cost_of_goods_sold, {$rev} - {$cogs} as gross_profit,
                 {$margin} as profit_margin_percent,
                 CASE WHEN {$rev} - {$cogs} < 0 THEN 'LOSS MAKING' WHEN {$margin} < 10 THEN 'LOW MARGIN (<10%)'

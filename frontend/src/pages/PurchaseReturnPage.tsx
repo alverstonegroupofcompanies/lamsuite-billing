@@ -48,6 +48,9 @@ function baseUnitsOf(item: any): number {
 }
 
 function unitRateOf(item: any, units: number): number {
+  // Worked from the line's own taxable value: the stored per-unit cost is rounded to paise,
+  // and 15 of a rounded ₹1.49 is not the ₹22.40 that was billed.
+  if (units > 0 && Number(item.taxable_amount) > 0) return Number(item.taxable_amount) / units;
   const perUnit = Number(item.effective_unit_cost || 0);
   if (perUnit > 0) return perUnit;
   const taxable = Number(item.taxable_amount || 0);
@@ -66,6 +69,7 @@ interface PurchaseDoc {
   grand_total?: number;
   subtotal?: number;
   tax_total?: number;
+  round_off?: number;
   lines?: any[];
 }
 
@@ -282,6 +286,10 @@ export const PurchaseReturnPage: React.FC = () => {
       taxTotal += gstAmt;
       grandTotal += taxable + gstAmt;
     }
+    // Sending the whole bill back gives back its round off too.
+    const wholeBill =
+      returnLines.length > 0 && returnLines.every((l) => l.selected && l.return_qty === l.purchased_qty);
+    if (wholeBill) grandTotal += Number(selectedPurchase?.round_off || 0);
     return {
       subtotal: Math.round(subtotal * 100) / 100,
       taxTotal: Math.round(taxTotal * 100) / 100,

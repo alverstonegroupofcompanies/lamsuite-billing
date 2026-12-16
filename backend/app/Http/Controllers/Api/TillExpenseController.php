@@ -40,7 +40,7 @@ class TillExpenseController
             'payment_mode' => 'nullable|string|max:30',
             'reference_no' => 'nullable|string|max:50',
             'notes' => 'nullable|string|max:1000',
-            'expense_date' => 'nullable|date',
+            'expense_date' => 'nullable|date|before_or_equal:' . now('Asia/Kolkata')->toDateString(),
             // A till that queued the expense offline names it, so a replay is
             // the same row rather than a second expense.
             'expense_number' => 'nullable|string|max:40',

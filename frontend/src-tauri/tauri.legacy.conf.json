@@ -4,7 +4,7 @@
   },
   "package": {
     "productName": "LamSuite-Billing-Legacy",
-    "version": "3.2.16"
+    "version": "3.2.17"
   },
   "tauri": {
     "windows": [

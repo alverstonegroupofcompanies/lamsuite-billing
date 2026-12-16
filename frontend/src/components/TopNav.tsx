@@ -356,12 +356,12 @@ export const TopNav: React.FC<TopNavProps> = ({ enabledMenus, onOpenShortcutsHel
 
   return (
     <nav
-      className="flex h-11 items-center justify-between border-b border-[var(--color-nav-border)] bg-[var(--color-nav-bg)] px-3 text-[var(--color-nav-text)] select-none z-30"
+      className="flex min-h-11 items-center justify-between border-b border-[var(--color-nav-border)] bg-[var(--color-nav-bg)] px-3 text-[var(--color-nav-text)] select-none z-30"
       role="menubar"
       aria-label={t("nav.label")}
     >
       {/* Left: Navigation Items */}
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar py-1 xl:gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1 xl:gap-1.5">
         {visibleNavItems.map((item) => {
           if (isNavGroup(item)) {
             const isChildActive = item.children.some((c) =>

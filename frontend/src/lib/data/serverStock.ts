@@ -40,6 +40,7 @@ export interface StockLedgerEntry {
   balance_after?: number | null;
   reference_type?: string | null;
   reference_id?: string | number | null;
+  reference_number?: string | null;
 }
 
 export async function listStockLedger(deps: StockReadDeps = {}): Promise<StockLedgerEntry[]> {

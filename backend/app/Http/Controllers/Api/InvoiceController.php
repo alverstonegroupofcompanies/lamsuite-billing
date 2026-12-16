@@ -1169,6 +1169,12 @@ class InvoiceController
         $invoice->decorateInterStore();
         $invoice->setAttribute('history', $this->editTrail($invoice));
 
+        // A bill line stores no HSN of its own, so a reprint takes it from the product.
+        $hsn = \App\Models\Product::where('store_id', $invoice->store_id)
+            ->whereIn('id', $invoice->items->pluck('product_id')->filter())
+            ->pluck('hsn_sac_code', 'id');
+        $invoice->items->each(fn ($item) => $item->setAttribute('hsn_code', $hsn[$item->product_id] ?? null));
+
         return response()->json($invoice);
     }
 

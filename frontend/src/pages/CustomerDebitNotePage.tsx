@@ -227,7 +227,7 @@ export const CustomerDebitNotePage: React.FC = () => {
     const newLine = {
       product_id: prod.id,
       product_name: prod.name,
-      hsn_code: prod.hsn_sac_code || "300490",
+      hsn_code: prod.hsn_sac_code || "",
       customer_qty: defaultQty,
       customer_unit_price: defaultUnitPrice,
       customer_gst_percent: gst,

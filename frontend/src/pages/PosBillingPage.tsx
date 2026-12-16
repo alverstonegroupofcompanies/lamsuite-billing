@@ -474,7 +474,7 @@ export const PosBillingPage: React.FC = () => {
 
   // Modals & Popups
   const [isTenderModalOpen, setIsTenderModalOpen] = useState(false);
-  const [isRecallModalOpen, setIsRecallModalOpen] = useState(false);
+  const [isRecallModalOpen, setIsRecallModalOpen] = useState(() => searchParams.get("held") === "1");
   const [recallIndex, setRecallIndex] = useState(0);
   const recallListRef = useRef<HTMLDivElement>(null);
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
@@ -3442,7 +3442,7 @@ export const PosBillingPage: React.FC = () => {
       balance_due: tenderCalcSnapshot.creditAmount > 0 ? tenderCalcSnapshot.creditAmount : 0,
       lines: activeLines.map((l) => ({
         description: l.product.name,
-        hsn_code: (l.product as any).hsn_code || "300490",
+        hsn_code: l.product.hsn_sac_code || "",
         batch_no: l.selectedBatch.batch_no,
         expiry_date: l.selectedBatch.expiry_date,
         qty: l.qty,
@@ -3526,6 +3526,18 @@ export const PosBillingPage: React.FC = () => {
 
       if (cartSnapshot.length === 0) {
         showNotification("Cannot finalize: Cart is empty", "error");
+        return;
+      }
+
+      const short = cartSnapshot.filter((l) => l.isNegativeStock);
+      if (
+        short.length > 0 &&
+        !window.confirm(
+          `This bill sells more than the stock on record:\n\n${short
+            .map((l) => `${l.product.name} (batch ${l.selectedBatch.batch_no}): ${Math.max(0, l.availableStockSnapshot ?? 0)} in stock`)
+            .join("\n")}\n\nSave the bill anyway?`
+        )
+      ) {
         return;
       }
 
@@ -3987,7 +3999,7 @@ export const PosBillingPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-4">
           {posHeaders.find((h) => h.id === "invoice_no")?.visible !== false && (
-            <DocumentNumberBadge savedNumber={lastIssuedNumber} nextNumber={invoiceNumber} />
+            <DocumentNumberBadge savedNumber={lastIssuedNumber} />
           )}
 
           {/* Active Tax Regime Badge */}
@@ -5140,7 +5152,6 @@ export const PosBillingPage: React.FC = () => {
                       );
                     })()}
                   </div>
-                  <p className="text-[11px] text-text-muted font-mono">Invoice: {invoiceNumber}</p>
                 </div>
                 <button
                   onClick={() => setIsTenderModalOpen(false)}

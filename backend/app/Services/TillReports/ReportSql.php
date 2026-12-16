@@ -77,18 +77,35 @@ final class ReportSql
     }
 
     /**
+     * A bill line's quantity in packs of the pack it was sold in. A return is filed
+     * in base units (5 tablets as qty 5, units_per_pack 1), so its pack size comes
+     * from the bill it reverses; counting qty as it stands took 5 tablets off as 5 strips.
+     * Expects aliases i (invoices) and ii (invoice_items).
+     */
+    public static function linePacks(): string
+    {
+        $own = 'COALESCE(NULLIF(ii.units_per_pack,0),1)';
+        $sold = 'SELECT MAX(oii.units_per_pack) FROM invoices oi JOIN invoice_items oii ON oii.invoice_id = oi.id'
+            . ' WHERE oi.store_id = i.store_id AND oi.invoice_number = i.original_invoice_number'
+            . ' AND oii.product_id = ii.product_id';
+        $size = "CASE WHEN i.module_key IN ('credit_note','sales_return') THEN COALESCE(({$sold}), {$own}) ELSE {$own} END";
+
+        return "((COALESCE(ii.qty,0) * {$own} + COALESCE(ii.loose_qty,0)) * 1.0 / ({$size}))";
+    }
+
+    /**
      * Cost of one sold line: the batch's landed rate when a charge moved it,
      * else its purchase rate, else 70% of the product's selling rate. The batch
      * is matched on product and batch number together (the till looked a line up
      * by batch id or bare batch number, so a line without a batch id never
      * matched and was costed at the 70% estimate).
-     * Expects aliases ii (invoice_items), b (product_batches), pr (products).
+     * Expects aliases i (invoices), ii (invoice_items), b (product_batches), pr (products).
      */
     public static function lineCost(): string
     {
         $unit = 'COALESCE(NULLIF(b.landed_cost_rate, 0), NULLIF(b.purchase_rate, 0), COALESCE(pr.sel_rate, pr.mrp, 0) * 0.7)';
 
-        return "(COALESCE(ii.qty,0) + COALESCE(ii.loose_qty,0) / COALESCE(NULLIF(ii.units_per_pack,0),1)) * {$unit}";
+        return self::linePacks() . " * {$unit}";
     }
 
     /** +1 for a sale, -1 for a return. */

@@ -28,7 +28,9 @@ import type { StockAdjustmentPostResult } from "../lib/stock/stockAdjustmentServ
 
 export const StockLedgerPage: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<"ledger" | "adjustments" | "expiry" | "low_stock" | "negative_stock">("ledger");
+  const [activeTab, setActiveTab] = useState<"ledger" | "adjustments" | "expiry" | "low_stock" | "negative_stock">(() =>
+    new URLSearchParams(window.location.search).get("tab") === "expiry" ? "expiry" : "ledger"
+  );
   const [transactions, setTransactions] = useState<any[]>([]);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
   const [nearExpiryBatches, setNearExpiryBatches] = useState<ProductBatch[]>([]);
@@ -305,7 +307,7 @@ export const StockLedgerPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <div className="font-semibold text-text-main">{tx.product_name || "-"}</div>
                       </td>
-                      <td className="px-4 py-3 text-text-main font-medium">{tx.reference_id || tx.reference_type || "-"}</td>
+                      <td className="px-4 py-3 text-text-main font-medium">{tx.reference_number || tx.reference_type || "-"}</td>
                       <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
                         <span className={tx.qty_delta >= 0 ? "text-accent" : "text-status-danger"}>
                           {tx.qty_delta >= 0 ? `+${tx.qty_delta}` : tx.qty_delta}

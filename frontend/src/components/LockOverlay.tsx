@@ -91,6 +91,8 @@ export const LockOverlay: React.FC = () => {
             {`${state.counterCode ? `${state.counterCode} • ` : ""}${
               state.lockReason === "launch"
                 ? "Enter the counter PIN to start"
+                : state.lockReason === "manual"
+                ? "Counter locked"
                 : `Locked after ${state.idleLockMinutes} idle minutes`
             }`}
           </p>

@@ -41,6 +41,7 @@ import { productsStore } from "./lib/masters/productsStore";
 import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
 import { DesktopMenuBridge } from "./components/DesktopMenuBridge";
+import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
 
 const LandingRedirect: React.FC = () => {
   const [target, setTarget] = useState<string>("/dashboard");
@@ -312,6 +313,7 @@ export const App: React.FC = () => {
         onOpenGateway={() => setShowGateway(true)}
         onAddNewStore={() => setIsAddingStore(true)}
       >
+        <ScreenErrorBoundary>
         <Routes>
           <Route path="/" element={<LandingRedirect />} />
           <Route path="/dashboard" element={<AccessGate menu="dashboard"><DashboardPage /></AccessGate>} />
@@ -334,6 +336,7 @@ export const App: React.FC = () => {
           <Route path="/import-export" element={<AccessGate menu="import_export"><ImportExportHubPage /></AccessGate>} />
           <Route path="/migration" element={<AccessGate menu="migration"><DataMigrationPage /></AccessGate>} />
         </Routes>
+        </ScreenErrorBoundary>
       </Layout>
       {updateModal}
       {showWin7Modal && win7Status && (

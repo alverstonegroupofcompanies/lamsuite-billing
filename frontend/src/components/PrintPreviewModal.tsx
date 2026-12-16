@@ -1059,8 +1059,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 flex flex-col bg-slate-900 w-screen h-screen overflow-hidden select-none"
-          : "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 select-none"
+          ? "fixed inset-0 z-[1100] flex flex-col bg-slate-900 w-screen h-screen overflow-hidden select-none"
+          : "fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 select-none"
       }
     >
       <div

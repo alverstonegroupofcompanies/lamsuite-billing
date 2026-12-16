@@ -40,6 +40,8 @@ export interface BatchComboboxProps {
   className?: string;
   filterInStockOnly?: boolean;
   autoFocus?: boolean;
+  /** Open the list on mount, for a grid cell the operator has already clicked into. */
+  autoOpen?: boolean;
   id?: string;
   /** Enter on the closed trigger, or after a selection, advances to the next field. */
   onEnter?: () => void;
@@ -88,6 +90,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
   className = "",
   filterInStockOnly = false,
   autoFocus = false,
+  autoOpen = false,
   id,
   onEnter,
 }) => {
@@ -297,9 +300,12 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
   // Focus trigger on mount when requested (purchase entry row)
   useEffect(() => {
     if (!autoFocus) return;
-    const timer = setTimeout(() => triggerRef.current?.focus(), 40);
+    const timer = setTimeout(() => {
+      triggerRef.current?.focus();
+      if (autoOpen) setIsOpen(true);
+    }, 40);
     return () => clearTimeout(timer);
-  }, [autoFocus]);
+  }, [autoFocus, autoOpen]);
 
   // Focus search input when dropdown opens
   useEffect(() => {

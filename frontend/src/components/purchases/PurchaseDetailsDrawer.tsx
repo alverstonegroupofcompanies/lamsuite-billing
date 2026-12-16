@@ -444,6 +444,7 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
             batch_no: it.batch_no,
             expiry_date: it.expiry_date,
             total_units: it.total_units,
+            units_per_pack: it.units_per_pack,
             mrp: it.mrp,
             selling_rate: it.selling_rate,
           }))}

@@ -621,10 +621,34 @@ export class PurchaseService {
       .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   }
 
+  /** A `purchase_items` row: ids as strings and decimals as numbers, which the store answers as text. */
+  private mapItemRow(row: Record<string, any>): Record<string, any> {
+    const item: Record<string, any> = { ...row };
+    for (const key of ["id", "purchase_id", "product_id", "batch_id"]) {
+      item[key] = String(row[key] ?? "");
+    }
+    for (const key of [
+      "pack_qty", "loose_qty", "free_qty", "free_loose_qty", "purchase_rate", "discount_percent",
+      "discount_amount", "effective_unit_cost", "taxable_amount", "gst_percent", "cgst_amount",
+      "sgst_amount", "igst_amount", "cess_amount", "tax_amount", "total_amount", "charge_allocation",
+    ]) {
+      item[key] = Number(row[key] ?? 0) || 0;
+    }
+    for (const key of ["ptr", "pts", "ptss", "mrp", "selling_rate", "landed_unit_cost", "gross_weight_kg"]) {
+      item[key] = row[key] == null ? undefined : Number(row[key]);
+    }
+    item.units_per_pack = Number(row.units_per_pack) || 1;
+    item.total_units =
+      Number(row.total_units) || (item.pack_qty + item.free_qty) * item.units_per_pack + item.loose_qty + item.free_loose_qty;
+    return item;
+  }
+
   private mapServerPurchase(row: any): PurchaseDocumentRecord | null {
     if (!row || (row.id == null && !row.invoice_number)) return null;
 
-    const items = Array.isArray(row.items) ? row.items : [];
+    const items = (Array.isArray(row.items) ? (row.items as Record<string, any>[]) : []).map((item) =>
+      this.mapItemRow(item)
+    );
     const grandTotal = Number(row.grand_total || 0);
     const paid = Number(row.paid_amount || 0);
 

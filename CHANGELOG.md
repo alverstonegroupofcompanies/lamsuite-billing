@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 3.2.17 — 2026-12-16
+
+### Purchases, returns and printing
+
+- A purchase bill's details open again, and the reprint preview appears on top and can be clicked.
+- Product labels carry a barcode a scanner can read, one label per strip.
+- Printouts show the product's own HSN code and the store's own name. A transfer prints as a delivery challan without a payment QR.
+- Returns of loose units are counted correctly in stock, cost and profit reports.
+- Returning a whole purchase bill now matches its round-off. Purchase entry has an "Add" button for the line.
+
+### At the counter
+
+- Saving a bill that sells more than the stock on record asks for confirmation first.
+- A counter without a PIN can no longer be locked by hand.
+- An error on one screen no longer blanks the whole app.
+- Expenses cannot be dated in the future, and a selling rate cannot be above the MRP.
+- Smaller fixes to stock adjustment, the stock ledger, dashboard links, the menu and shortcut hints.
+
+### Approvals
+
+- Approval rules can be set per counter in the admin panel, including switching approval off.
+- Price-change approvals now save on the live database.
+
 ## 3.2.16 — 2026-12-14
 
 ### A bill can sell one batch on two lines

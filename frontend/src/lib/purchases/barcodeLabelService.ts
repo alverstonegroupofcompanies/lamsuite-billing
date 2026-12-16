@@ -1,3 +1,5 @@
+import { code128Svg } from "./code128";
+
 export interface BarcodeLabelItem {
   product_id: string;
   product_name: string;
@@ -77,12 +79,8 @@ export class BarcodeLabelService {
           .prod-name { font-size: 8px; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
           .meta-row { display: flex; justify-content: space-between; font-size: 6.5px; color: #333; margin: 1px 0; }
           .barcode-box { font-family: "Courier New", Courier, monospace; font-size: 8px; letter-spacing: 2px; font-weight: bold; margin-top: 1px; }
-          .barcode-bars {
-            height: 6mm;
-            margin: 1px auto;
-            background: repeating-linear-gradient(90deg, #000 0px, #000 1.5px, #fff 1.5px, #fff 3px, #000 3px, #000 4px, #fff 4px, #fff 5.5px);
-            width: 80%;
-          }
+          .barcode-bars { width: 100%; height: ${isThermal ? "7mm" : "6mm"}; }
+          .barcode-bars svg { width: 100%; height: 100%; display: block; }
           .price-box { font-size: 8px; font-weight: 800; color: #000; }
         </style>
       </head>
@@ -98,8 +96,8 @@ export class BarcodeLabelService {
                 ${config.showBatch ? `<span>B: ${l.batch_no}</span>` : ""}
                 ${config.showExpiry && l.expiry_date ? `<span>EXP: ${l.expiry_date.slice(2, 7)}</span>` : ""}
               </div>
-              <div class="barcode-bars"></div>
-              <div class="barcode-box">${l.barcode || l.batch_no}</div>
+              <div class="barcode-bars">${l.barcode ? code128Svg(l.barcode) : ""}</div>
+              <div class="barcode-box">${l.barcode}</div>
               <div class="meta-row" style="margin-top: 1px;">
                 ${config.showMrp && l.mrp ? `<span>MRP: ₹${l.mrp.toFixed(2)}</span>` : "<span></span>"}
                 ${config.showSellingRate && l.selling_rate ? `<span class="price-box">OUR: ₹${l.selling_rate.toFixed(2)}</span>` : ""}

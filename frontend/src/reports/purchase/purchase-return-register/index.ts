@@ -128,8 +128,8 @@ export const purchaseReturnColumns: ReportColumn<PurchaseReturnRow>[] = [
   },
   {
     id: "settlement_status",
-    header: "Status",
-    accessor: (r) => r.settlement_status.toUpperCase(),
+    header: "Settlement",
+    accessor: (r) => (r.settlement_status === "pending" ? "NOT ADJUSTED" : r.settlement_status.toUpperCase()),
     align: "center",
     width: 110,
     format: "badge",

@@ -86,7 +86,7 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
 
     case "modal":
       hints = [
-        { key: "Enter", label: "Confirm & Print", highlight: true },
+        { key: "Enter", label: "Confirm", highlight: true },
         { key: "Esc", label: "Close / Cancel" },
       ];
       break;

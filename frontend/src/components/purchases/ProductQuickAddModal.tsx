@@ -188,6 +188,8 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
         units_per_pack: Number(packSize) || 1,
         loose_selling_rate: (Number(packSize) || 1) > 1 ? numSelRate / (Number(packSize) || 1) : numSelRate,
         schedule_type: isScheduleH ? "H" : "NONE",
+        // The server's name for the same field.
+        ...{ schedule_code: isScheduleH ? "H" : "NONE" },
         is_active: true,
         current_stock: Number((reply.raw as any)?.current_stock ?? 0),
       };

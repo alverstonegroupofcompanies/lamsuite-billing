@@ -580,7 +580,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     }
                   }}
                   placeholder="MM/YY"
-                  className={`w-full font-mono text-xs rounded-[6px] border bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:outline-none ${
+                  className={`w-full min-w-[96px] font-mono text-xs rounded-[6px] border bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:outline-none ${
                     expiryStatus?.isExpired
                       ? "border-[var(--color-danger-border)] text-[var(--color-danger-text)] ring-1 ring-[var(--color-danger-border)]"
                       : "border-[var(--color-border)] focus:border-[var(--color-accent)]"
@@ -1287,9 +1287,19 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
 
       case "actions":
         return (
-          <td key="actions" className="px-2 py-1 text-center">
+          <td key="actions" className="sticky right-0 bg-[var(--color-surface)] px-2 py-1 text-center whitespace-nowrap">
             {isDraft ? (
               line?.product_name ? (
+                <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={onCommitDraft}
+                  className="mr-1 rounded bg-[var(--color-accent)] px-2 py-1 text-[11px] font-bold text-white cursor-pointer"
+                  title="Add this line to the bill"
+                >
+                  Add
+                </button>
                 <button
                   type="button"
                   tabIndex={-1}
@@ -1299,6 +1309,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
+                </>
               ) : null
             ) : (
               <button

@@ -548,7 +548,7 @@ export const BillsPage: React.FC = () => {
       payment_status: (invoice as any).payment_status || "Paid",
       lines: items.map((it) => ({
         description: it.product_name,
-        hsn_code: (it as any).hsn_code || "300490",
+        hsn_code: it.hsn_code || "",
         batch_no: it.batch_no,
         expiry_date: it.expiry_date,
         qty: it.qty,
@@ -937,7 +937,7 @@ export const BillsPage: React.FC = () => {
               <span>Invoices & Past Bills Register</span>
             </h1>
             <p className="text-[11px] text-[var(--color-text-muted)]">
-              Search, reprint, audit, edit, or cancel customer tax invoices offline.
+              Search, reprint, audit, edit, or cancel customer tax invoices.
             </p>
           </div>
         </div>

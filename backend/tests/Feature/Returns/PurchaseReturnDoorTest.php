@@ -120,6 +120,20 @@ class PurchaseReturnDoorTest extends TestCase
         ], $overrides);
     }
 
+    public function test_sending_the_whole_bill_back_gives_back_its_round_off_too(): void
+    {
+        $this->bill->update(['round_off' => -0.09, 'grand_total' => 559.91]);
+        $payload = $this->returnPayload();
+        $payload['items'][0]['qty'] = 10;
+
+        $this->withHeader('X-Store-Id', $this->store->id)
+            ->postJson('/api/returns/purchase', $payload)->assertCreated();
+
+        $note = Purchase::where('module_key', 'purchase_return')->firstOrFail();
+        $this->assertEquals(559.91, (float) $note->grand_total);
+        $this->assertEquals(-0.09, (float) $note->round_off);
+    }
+
     public function test_a_return_takes_the_series_number_and_moves_stock_and_payable(): void
     {
         $res = $this->withHeader('X-Store-Id', $this->store->id)

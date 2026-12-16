@@ -73,7 +73,7 @@ export interface CounterLockingState {
   ownerResetRequired: boolean;
   isLocked: boolean;
   /** Why the screen is locked: the app was just opened, or the counter sat idle (or was locked by hand). */
-  lockReason: "launch" | "idle" | null;
+  lockReason: "launch" | "idle" | "manual" | null;
 }
 
 export interface CounterUnlockResult {
@@ -249,8 +249,11 @@ export class CounterLockingService {
     this.armIdleTimer();
   }
 
-  lock(): void {
-    this.closeLock("idle");
+  /** A counter with no PIN cannot be locked by hand: the lock screen could only offer "Log out". */
+  lock(reason: "idle" | "manual" = "idle"): boolean {
+    if (reason === "manual" && !this.current.pinSet) return false;
+    this.closeLock(reason);
+    return true;
   }
 
   /**
@@ -266,7 +269,7 @@ export class CounterLockingService {
     this.closeLock("launch");
   }
 
-  private closeLock(reason: "launch" | "idle"): void {
+  private closeLock(reason: "launch" | "idle" | "manual"): void {
     if (this.current.isLocked) return;
 
     if (this.idleTimer) clearTimeout(this.idleTimer);
