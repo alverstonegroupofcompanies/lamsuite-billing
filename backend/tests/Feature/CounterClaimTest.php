@@ -201,4 +201,45 @@ class CounterClaimTest extends TestCase
             ->assertStatus(401)
             ->assertJson(['error' => 'claim_failed']);
     }
+
+    /** CNT-008: runs against MySQL too, where a global unique device_uuid used to 500. */
+    public function test_one_machine_can_claim_a_counter_in_each_store(): void
+    {
+        $this->postJson('/api/counters/claim', ['code' => $this->code(), 'device_uuid' => 'uuid-shared'])
+            ->assertOk();
+
+        $other = Counter::create([
+            'store_id' => $this->storeB->id,
+            'counter_code' => 'C01',
+            'counter_name' => 'Branch Counter',
+        ]);
+
+        $this->postJson('/api/counters/claim', [
+            'code' => ActivationKey::generateForCounter($other)['raw_key'],
+            'device_uuid' => 'uuid-shared',
+        ])->assertOk();
+
+        $this->assertSame(2, Device::where('device_uuid', 'uuid-shared')->count());
+    }
+
+    public function test_a_machine_from_a_retired_counter_can_claim_another_one(): void
+    {
+        $this->postJson('/api/counters/claim', ['code' => $this->code(), 'device_uuid' => 'uuid-moved'])
+            ->assertOk();
+        $this->counter->fresh()->update(['status' => Counter::STATUS_REVOKED]);
+
+        $next = Counter::create([
+            'store_id' => $this->storeA->id,
+            'counter_code' => 'C02',
+            'counter_name' => 'Second Counter',
+        ]);
+
+        $this->postJson('/api/counters/claim', [
+            'code' => ActivationKey::generateForCounter($next)['raw_key'],
+            'device_uuid' => 'uuid-moved',
+        ])->assertOk();
+
+        $this->assertNull($this->counter->fresh()->device_uuid);
+        $this->assertSame('uuid-moved', $next->fresh()->device_uuid);
+    }
 }

@@ -159,6 +159,13 @@ class CounterClaimService
                 'approved_at' => now(),
             ])->save();
 
+            // A retired or released counter may still name this machine; the
+            // (store, device) key allows only the counter being claimed to.
+            Counter::where('store_id', $counter->store_id)
+                ->where('device_uuid', $deviceUuid)
+                ->where('id', '!=', $counter->id)
+                ->update(['device_uuid' => null]);
+
             $counter->update([
                 'status' => Counter::STATUS_ACTIVE,
                 'device_uuid' => $deviceUuid,
