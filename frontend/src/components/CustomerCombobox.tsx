@@ -62,7 +62,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
         regex.test(part) ? (
           <mark
             key={i}
-            className="rounded-xs bg-amber-200 px-0.5 font-bold text-amber-950 dark:bg-amber-800/80 dark:text-amber-100"
+            className="rounded-xs bg-warn-bg px-0.5 font-semibold text-warn"
           >
             {part}
           </mark>
@@ -506,7 +506,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
             updatePosition();
           }}
           onKeyDown={handleKeyDown}
-          className={`h-8 w-52 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] pr-6 pl-2.5 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent)] focus:border-[var(--color-accent)] focus:outline-none ${className}`}
+          className={`h-8 w-52 rounded border border-line bg-surface pr-6 pl-2.5 text-xs font-medium text-ink placeholder-ink-2 transition-colors hover:border-accent focus:border-accent focus:outline-none ${className}`}
         />
 
         {/* Clear Button */}
@@ -519,7 +519,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
               e.stopPropagation();
             }}
             onClick={handleClear}
-            className="absolute right-1.5 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+            className="absolute right-1.5 rounded-full p-0.5 text-ink-3 hover:bg-canvas hover:text-ink-2"
             title="Reset to Walk-in Customer"
           >
             <X className="h-3 w-3" />
@@ -530,7 +530,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
       {/* Credit Limit Exceeded Warning Badge */}
       {isOverCreditLimit && (
         <span
-          className="ml-1.5 inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-950/80 dark:text-red-300"
+          className="ml-1.5 inline-flex items-center gap-1 rounded bg-danger-bg px-1.5 py-0.5 text-xs font-semibold text-danger"
           title={`Outstanding ₹${selectedCustomer?.outstanding_balance?.toLocaleString()} exceeds credit limit of ₹${selectedCustomer?.credit_limit?.toLocaleString()}`}
         >
           <AlertCircle className="h-3 w-3" />
@@ -563,14 +563,14 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
               width: `${dropdownCoords.width}px`,
               zIndex: 9999,
             }}
-            className="max-h-80 overflow-y-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-dropdown ring-1 ring-black/5"
+            className="max-h-80 overflow-y-auto rounded border border-line bg-surface py-1 shadow-dropdown ring-1 ring-black/5"
           >
             {/* Header hint */}
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-1.5 text-[10px] font-semibold text-[var(--color-text-muted)]">
-              <span className="uppercase tracking-wider">
+            <div className="flex items-center justify-between border-b border-line px-3 py-1.5 text-xs font-semibold text-ink-2">
+              <span className="">
                 {searchTerm.trim() ? "Search Results" : "Recent / Top Customers"}
               </span>
-              <span className="text-[9px] text-[var(--color-text-muted)]">↑↓ to navigate • Enter to select</span>
+              <span className="text-xs text-ink-2">↑↓ to navigate • Enter to select</span>
             </div>
 
             {/* Option 0: Walk-in Customer */}
@@ -586,23 +586,23 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
               onClick={selectWalkIn}
               className={`flex cursor-pointer items-center justify-between px-3 py-2 text-xs transition-colors ${
                 highlightedIndex === 0
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                  : "text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"
+                  ? "bg-accent-soft text-accent font-semibold"
+                  : "text-ink hover:bg-surface-hover"
               }`}
             >
               <div className="flex items-center gap-2">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-canvas text-ink-2">
                   <User className="h-3.5 w-3.5" />
                 </div>
                 <div>
                   <div className="font-semibold">Walk-in Customer</div>
-                  <div className="text-[10px] text-slate-400 dark:text-slate-500">
+                  <div className="text-xs text-ink-3">
                     Default retail customer (No registration required)
                   </div>
                 </div>
               </div>
               {(!selectedCustomer || selectedCustomer.name === "Walk-in Customer") && (
-                <Check className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <Check className="h-3.5 w-3.5 text-accent" />
               )}
             </div>
 
@@ -627,42 +627,42 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     selectCustomer(cust);
                   }}
                   onClick={() => selectCustomer(cust)}
-                  className={`flex cursor-pointer items-center justify-between border-t border-[var(--color-border-subtle)] px-3 py-2 text-xs transition-colors ${
+                  className={`flex cursor-pointer items-center justify-between border-t border-line-soft px-3 py-2 text-xs transition-colors ${
                     isHighlighted
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                      : "text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"
+                      ? "bg-accent-soft text-accent font-semibold"
+                      : "text-ink hover:bg-surface-hover"
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 pr-2">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-bold text-[11px]">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent font-semibold text-xs">
                       {cust.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-[var(--color-text)]">
+                        <span className="font-semibold text-ink">
                           <HighlightMatch text={cust.name} query={searchTerm} />
                         </span>
                         {cust.customer_code && (
-                          <span className="rounded px-1.5 py-0.5 text-[9px] font-mono text-[var(--color-text-muted)] bg-[var(--color-surface-subtle)] border border-[var(--color-border)]">
+                          <span className="rounded px-1.5 py-0.5 text-xs font-mono text-ink-2 bg-surface-subtle border border-line">
                             <HighlightMatch text={cust.customer_code} query={searchTerm} />
                           </span>
                         )}
                         {cust.default_discount_percent ? (
-                          <span className="rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-[9px] font-semibold text-[var(--color-warning-text)] border border-[var(--color-warning-border)]">
+                          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn border border-warn-line">
                             {cust.default_discount_percent}% Off
                           </span>
                         ) : null}
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-ink-3">
                         {cust.phone && (
                           <span className="flex items-center gap-1">
-                            <Phone className="h-3 w-3 text-slate-400" />
+                            <Phone className="h-3 w-3 text-ink-3" />
                             <HighlightMatch text={cust.phone} query={searchTerm} />
                           </span>
                         )}
                         {cust.gstin && (
-                          <span className="font-mono text-[10px]">
+                          <span className="font-mono text-xs">
                             GST: <HighlightMatch text={cust.gstin} query={searchTerm} />
                           </span>
                         )}
@@ -674,20 +674,20 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                   <div className="flex flex-col items-end shrink-0 pl-2">
                     {hasOutstanding ? (
                       <span
-                        className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                        className={`rounded px-2 py-0.5 text-xs font-semibold ${
                           exceedsLimit
-                            ? "bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300"
+                            ? "bg-danger-bg text-danger"
+                            : "bg-warn-bg text-warn"
                         }`}
                       >
                         ₹{cust.outstanding_balance?.toLocaleString()} due
                       </span>
                     ) : (
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">₹0 due</span>
+                      <span className="text-xs text-ink-3 font-medium">₹0 due</span>
                     )}
 
                     {isSelected && (
-                      <Check className="mt-1 h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                      <Check className="mt-1 h-3.5 w-3.5 text-accent" />
                     )}
                   </div>
                 </div>
@@ -696,7 +696,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
 
             {/* Free-text walk-in name & Quick-add options */}
             {showFreeTextOptions && (
-              <div className="border-t border-slate-200 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-800/40">
+              <div className="border-t border-line bg-surface-subtle">
                 {/* Use as Walk-in Name option */}
                 <div
                   data-index={1 + searchResults.length}
@@ -710,13 +710,13 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                   onClick={() => selectFreeTextWalkIn(searchTerm)}
                   className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-xs transition-colors ${
                     highlightedIndex === 1 + searchResults.length
-                      ? "bg-blue-50 text-blue-900 dark:bg-blue-950/70 dark:text-blue-100 font-semibold"
-                      : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700/60"
+                      ? "bg-accent-soft text-accent font-semibold"
+                      : "text-ink hover:bg-canvas"
                   }`}
                 >
-                  <UserCheck className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                  <UserCheck className="h-3.5 w-3.5 text-ink-3" />
                   <span>
-                    Use <strong className="text-blue-600 dark:text-blue-400">"{searchTerm.trim()}"</strong> as walk-in name
+                    Use <strong className="text-accent">"{searchTerm.trim()}"</strong> as walk-in name
                   </span>
                 </div>
 
@@ -731,13 +731,13 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     openQuickAddModal(searchTerm);
                   }}
                   onClick={() => openQuickAddModal(searchTerm)}
-                  className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-xs font-semibold text-emerald-700 transition-colors dark:text-emerald-400 ${
+                  className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-xs font-semibold text-ok transition-colors ${
                     highlightedIndex === 1 + searchResults.length + 1
-                      ? "bg-emerald-100/70 dark:bg-emerald-950/80"
-                      : "hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                      ? "bg-ok-bg"
+                      : "hover:bg-ok-bg"
                   }`}
                 >
-                  <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <UserPlus className="h-3.5 w-3.5 text-ok" />
                   <span>+ Add "{searchTerm.trim()}" as new customer</span>
                 </div>
               </div>
@@ -748,16 +748,16 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
 
       {/* Quick Add Customer Modal */}
       {isQuickAddOpen && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded-xl border border-line bg-surface p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-line-soft pb-3">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-ok-bg text-ok">
                   <UserPlus className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Quick Add Customer</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <h3 className="text-sm font-semibold text-ink">Quick Add Customer</h3>
+                  <p className="text-xs text-ink-3">
                     Save customer master details for billing and ledger tracking
                   </p>
                 </div>
@@ -765,14 +765,14 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
               <button
                 type="button"
                 onClick={() => setIsQuickAddOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="rounded-lg p-1 text-ink-3 hover:bg-canvas hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {quickAddError && (
-              <div className="mt-3 flex items-center gap-2 rounded-lg bg-red-50 p-2.5 text-xs text-red-700 dark:bg-red-950/80 dark:text-red-300">
+              <div className="mt-3 flex items-center gap-2 rounded-lg bg-danger-bg p-2.5 text-xs text-danger">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{quickAddError}</span>
               </div>
@@ -780,8 +780,8 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
 
             <form onSubmit={handleSaveQuickAdd} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Customer Name <span className="text-red-500">*</span>
+                <label className="block text-xs font-semibold text-ink">
+                  Customer Name <span className="text-danger">*</span>
                 </label>
                 <input
                   type="text"
@@ -790,13 +790,13 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                   value={quickAddName}
                   onChange={(e) => setQuickAddName(e.target.value)}
                   placeholder="e.g. Rahul Sharma"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-semibold text-ink">
                     Mobile Phone (+91)
                   </label>
                   <input
@@ -805,12 +805,12 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     onChange={(e) => setQuickAddPhone(e.target.value)}
                     placeholder="10-digit mobile"
                     maxLength={14}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-semibold text-ink">
                     GSTIN (Optional)
                   </label>
                   <input
@@ -819,13 +819,13 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     onChange={(e) => setQuickAddGstin(e.target.value.toUpperCase())}
                     placeholder="15-character GSTIN"
                     maxLength={15}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-mono font-medium uppercase text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-mono font-medium uppercase text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-xs font-semibold text-ink">
                   Address (Optional)
                 </label>
                 <input
@@ -833,13 +833,13 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                   value={quickAddAddress}
                   onChange={(e) => setQuickAddAddress(e.target.value)}
                   placeholder="Street / City address"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-semibold text-ink">
                     Credit Limit (₹)
                   </label>
                   <input
@@ -849,12 +849,12 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     value={quickAddCreditLimit}
                     onChange={(e) => setQuickAddCreditLimit(e.target.value)}
                     placeholder="e.g. 5000"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <label className="block text-xs font-semibold text-ink">
                     Default Discount (%)
                   </label>
                   <input
@@ -865,23 +865,23 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                     value={quickAddDiscount}
                     onChange={(e) => setQuickAddDiscount(e.target.value)}
                     placeholder="e.g. 5"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 w-full rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="mt-5 flex items-center justify-end gap-2 border-t border-line-soft pt-3">
                 <button
                   type="button"
                   onClick={() => setIsQuickAddOpen(false)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-canvas"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingQuickAdd}
-                  className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                  className="rounded-lg bg-surface px-4 py-1.5 text-xs font-semibold text-ink shadow-sm hover:bg-surface-hover disabled:opacity-50 border border-line"
                 >
                   {isSavingQuickAdd ? "Saving..." : "Save Customer"}
                 </button>

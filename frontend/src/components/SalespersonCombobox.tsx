@@ -83,7 +83,7 @@ export function SalespersonCombobox({
 
   return (
     <div className="relative flex items-center gap-1">
-      <Users className="h-4 w-4 text-[var(--color-text-muted)]" />
+      <Users className="h-4 w-4 text-ink-2" />
       <input
         ref={ref}
         type="text"
@@ -111,7 +111,7 @@ export function SalespersonCombobox({
           blurTimer.current = setTimeout(() => setOpen(false), 120);
         }}
         onKeyDown={onKeyDown}
-        className="w-36 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+        className="w-36 rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
       />
       {selected && (
         <button
@@ -122,7 +122,7 @@ export function SalespersonCombobox({
             onSelect(null);
             ref.current?.focus();
           }}
-          className="rounded-full p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)]"
+          className="rounded-full p-1 text-ink-2 hover:bg-surface-hover"
         >
           <X className="h-3 w-3" />
         </button>
@@ -133,13 +133,13 @@ export function SalespersonCombobox({
           id={listId}
           role="listbox"
           aria-label="Salespeople"
-          className="absolute left-0 top-full z-50 mt-1 max-h-60 w-64 overflow-auto rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-lg"
+          className="absolute left-0 top-full z-50 mt-1 max-h-60 w-64 overflow-auto rounded border border-line bg-surface py-1 shadow-lg"
           onMouseDown={() => {
             if (blurTimer.current) clearTimeout(blurTimer.current);
           }}
         >
           {results.length === 0 && (
-            <li className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--color-text-muted)]">
+            <li className="flex items-center gap-2 px-3 py-2 text-xs text-ink-2">
               <Search className="h-3.5 w-3.5" />
               Nobody on this counter&rsquo;s list
             </li>
@@ -150,13 +150,13 @@ export function SalespersonCombobox({
               role="option"
               aria-selected={index === highlight}
               className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-xs ${
-                index === highlight ? "bg-[var(--color-accent-subtle)] text-[var(--color-accent)]" : "text-[var(--color-text)]"
+                index === highlight ? "bg-accent-soft text-accent" : "text-ink"
               }`}
               onMouseEnter={() => setHighlight(index)}
               onClick={() => choose(person)}
             >
               <span className="font-medium">{person.name}</span>
-              <span className="font-mono text-[10px] text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {[person.code, person.phone].filter(Boolean).join(" · ")}
               </span>
             </li>

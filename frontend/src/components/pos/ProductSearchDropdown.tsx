@@ -1,4 +1,5 @@
 import React from "react";
+import { formatINR } from "../ui/format";
 import { PackagePlus, SearchX } from "lucide-react";
 import type { ProductItem } from "../../lib/masters/productsStore";
 import { formatExpiryDisplay } from "../../lib/billing/unitConversion";
@@ -52,50 +53,50 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
             onClick={() => onSelect(prod)}
             className={`flex cursor-pointer items-center justify-between px-4 py-2.5 text-xs transition-colors ${
               isSelected
-                ? "bg-[var(--color-accent-soft)] text-[var(--color-text)] border-l-4 border-l-[var(--color-accent)] pl-3"
-                : "hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]"
+                ? "bg-accent-soft text-ink border-l-4 border-l-accent pl-3"
+                : "hover:bg-surface-hover text-ink"
             }`}
           >
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <p className={`font-semibold ${isSelected ? "text-[var(--color-accent)] font-bold" : "text-[var(--color-text)]"}`}>
+                <p className={`font-semibold ${isSelected ? "text-accent font-semibold" : "text-ink"}`}>
                   {prod.name}
                 </p>
                 {prod.generic_name && (
-                  <span className="rounded-[4px] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-muted)] font-normal border border-[var(--color-border)]">
+                  <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-xs text-ink-2 font-normal border border-line">
                     {prod.generic_name}
                   </span>
                 )}
                 {prod.units_per_pack > 1 && (
-                  <span className="rounded-[4px] bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent font-medium">
+                  <span className="rounded bg-accent-soft px-1.5 py-0.5 text-xs text-accent font-medium">
                     Pack of {prod.units_per_pack} {prod.sub_unit_name || "pcs"}
                   </span>
                 )}
                 {isOutOfStock && (
-                  <span className="rounded bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] text-[10px] font-bold px-1.5 py-0.2">
+                  <span className="rounded bg-danger-bg text-danger text-xs font-semibold px-1.5 py-0.2">
                     Out of Stock
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5 font-mono">
+              <p className="text-xs text-ink-2 mt-0.5 font-mono">
                 Barcode: <span>{prod.barcode || "—"}</span>{" "}
                 {prod.hsn_sac_code ? `| HSN: ${prod.hsn_sac_code}` : ""} | GST: {prod.gst_percent}%
               </p>
             </div>
             <div className="text-right shrink-0 ml-4 font-mono">
-              <p className="font-bold text-[var(--color-text)] text-sm tabular-nums">
-                ₹ {(prod.sel_rate || prod.mrp).toFixed(2)}
-                <span className="text-[10px] text-[var(--color-text-muted)] font-normal ml-0.5">
+              <p className="font-semibold text-ink text-sm tabular-nums">
+                {formatINR((prod.sel_rate || prod.mrp))}
+                <span className="text-xs text-ink-2 font-normal ml-0.5">
                   /{prod.units_per_pack > 1 ? (prod.unit_name || "Strip") : (prod.unit_name || "pc")}
                 </span>
               </p>
-              <p className="text-[10px] text-[var(--color-text-muted)]">
-                MRP: ₹{prod.mrp.toFixed(2)}
+              <p className="text-xs text-ink-2">
+                MRP: {formatINR(prod.mrp)}
                 {(prod as any).nearest_expiry ? ` • Exp: ${formatExpiryDisplay((prod as any).nearest_expiry)}` : ""}
               </p>
               <p
-                className={`text-[10px] font-medium ${
-                  !isOutOfStock ? "text-[var(--color-success-text)]" : "text-[var(--color-danger-text)] font-bold"
+                className={`text-xs font-medium ${
+                  !isOutOfStock ? "text-ok" : "text-danger font-semibold"
                 }`}
               >
                 Stock: {prod.current_stock || 0}
@@ -111,12 +112,12 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
           data-testid="product-search-quick-add"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onQuickAdd(trimmed)}
-          className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] transition-colors"
+          className="flex w-full items-center gap-3 px-4 py-3 text-left text-xs hover:bg-surface-hover text-ink transition-colors"
         >
-          <PackagePlus className="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
+          <PackagePlus className="h-4 w-4 shrink-0 text-accent" />
           <span className="min-w-0">
             <span className="block font-semibold truncate">Add “{trimmed}” as a new product</span>
-            <span className="block text-[10px] text-[var(--color-text-muted)]">
+            <span className="block text-xs text-ink-2">
               Quick add it now — it can be billed before stock arrives.
             </span>
           </span>
@@ -126,7 +127,7 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
       {trimmed !== "" && results.length === 0 && !canQuickAdd && (
         <div
           data-testid="product-search-empty"
-          className="flex items-center gap-3 px-4 py-3 text-xs text-[var(--color-text-muted)]"
+          className="flex items-center gap-3 px-4 py-3 text-xs text-ink-2"
         >
           <SearchX className="h-4 w-4 shrink-0" />
           <span>No products match “{trimmed}”. Ask the owner for Masters access to add it.</span>

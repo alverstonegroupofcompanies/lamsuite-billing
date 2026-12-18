@@ -33,7 +33,7 @@ export function UncertainSavesPanel({
 
   if (rows.length === 0 && !resolved) {
     return (
-      <p className="text-xs text-[var(--color-text-muted)]">No failed or uncertain saves.</p>
+      <p className="text-xs text-ink-2">No failed or uncertain saves.</p>
     );
   }
 
@@ -61,7 +61,7 @@ export function UncertainSavesPanel({
       {resolved && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded border border-[var(--color-success-border,theme(colors.emerald.300))] bg-[var(--color-success-bg,theme(colors.emerald.50))] px-2 py-1"
+          className="flex items-center gap-2 rounded border border-ok-line bg-ok-bg px-2 py-1"
         >
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           <span>
@@ -76,14 +76,14 @@ export function UncertainSavesPanel({
         </div>
       )}
 
-      <ul aria-label="Failed and uncertain saves" className="divide-y divide-[var(--color-border)]">
+      <ul aria-label="Failed and uncertain saves" className="divide-y divide-line">
         {rows.map((row) => (
           <li key={row.key} className="flex items-center justify-between gap-2 py-1">
             <div className="flex min-w-0 items-center gap-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--color-warning-text)]" aria-hidden="true" />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden="true" />
               <span className="min-w-0">
                 <span className="block font-medium">{row.kind}</span>
-                <span className="block truncate text-[var(--color-text-muted)]">
+                <span className="block truncate text-ink-2">
                   {row.reason}
                   {row.code ? ` (${row.code})` : ""}
                 </span>
@@ -93,7 +93,7 @@ export function UncertainSavesPanel({
               type="button"
               onClick={() => void runRetry(row)}
               disabled={busyKey === row.key}
-              className="flex shrink-0 items-center gap-1 rounded border border-[var(--color-border)] px-2 py-0.5 font-medium"
+              className="flex shrink-0 items-center gap-1 rounded border border-line px-2 py-0.5 font-medium"
             >
               <RotateCw className="h-3 w-3" aria-hidden="true" />
               {busyKey === row.key ? "Retrying…" : "Retry"}

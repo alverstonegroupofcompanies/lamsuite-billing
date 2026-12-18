@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatINR } from "./ui/format";
 
 export interface OverdueInvoiceSummary {
   id: number;
@@ -46,7 +47,7 @@ export function CreditStatusBanner({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-warn-bg border border-warn-line text-warn text-xs"
     >
       <div>
         {creditStatus.status === 'overdue_in_grace' ? (
@@ -63,7 +64,7 @@ export function CreditStatusBanner({
       <button
         type="button"
         onClick={onReceivePayment}
-        className="px-2.5 py-1 rounded bg-amber-600 text-white font-medium hover:bg-amber-700"
+        className="px-2.5 py-1 rounded bg-surface text-ink font-medium hover:bg-surface-hover border border-line"
       >
         Receive payment
       </button>
@@ -135,11 +136,11 @@ export function CreditBlockedDialog({
   });
 
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded-xl max-w-lg w-full p-5 space-y-4 shadow-xl">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+      <div className="bg-surface rounded-xl max-w-lg w-full p-5 space-y-4 shadow-xl">
         <div className="border-b pb-2">
-          <h2 className="text-lg font-bold text-rose-700">Credit Blocked — {customerName}</h2>
-          <p className="text-xs text-slate-600">
+          <h2 className="text-lg font-semibold text-danger">Credit Blocked — {customerName}</h2>
+          <p className="text-xs text-ink-2">
             ₹{totalOverdue} overdue ({creditStatus.days_overdue} days) · Oldest due: {creditStatus.oldest_due_date ?? 'N/A'}
           </p>
         </div>
@@ -148,7 +149,7 @@ export function CreditBlockedDialog({
           {(creditStatus.overdue_invoices || []).map((inv) => (
             <div key={inv.id} className="flex justify-between px-3 py-1.5">
               <span>{inv.invoice_number} (Due {inv.due_date}, {inv.days_overdue}d)</span>
-              <span className="font-mono font-semibold">₹{Number(inv.unpaid_amount).toFixed(2)}</span>
+              <span className="font-mono font-semibold">{formatINR(Number(inv.unpaid_amount))}</span>
             </div>
           ))}
         </div>
@@ -158,14 +159,14 @@ export function CreditBlockedDialog({
             <button
               type="button"
               onClick={onReceivePayment}
-              className="w-full text-left px-3 py-2 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700"
+              className="w-full text-left px-3 py-2 rounded-lg bg-surface text-ink font-medium hover:bg-surface-hover border border-line"
             >
               [1] Receive payment now
             </button>
             <button
               type="button"
               onClick={() => setShowOverrideForm(true)}
-              className="w-full text-left px-3 py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700"
+              className="w-full text-left px-3 py-2 rounded-lg bg-accent text-accent-ink font-medium hover:bg-accent-hover"
             >
               [2] Manager override (PIN)
             </button>
@@ -173,7 +174,7 @@ export function CreditBlockedDialog({
               <button
                 type="button"
                 onClick={onContinueCashOnly}
-                className="w-full text-left px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-medium"
+                className="w-full text-left px-3 py-2 rounded-lg border border-line hover:bg-surface-subtle font-medium"
               >
                 [3] Continue as cash-only
               </button>
@@ -181,7 +182,7 @@ export function CreditBlockedDialog({
             <button
               type="button"
               onClick={onChangeCustomer}
-              className="w-full text-left px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-600"
+              className="w-full text-left px-3 py-2 rounded-lg border border-line hover:bg-surface-subtle text-ink-2"
             >
               [4 / Esc] Change customer
             </button>
@@ -246,7 +247,7 @@ export function CreditBlockedDialog({
               <button type="button" onClick={() => setShowOverrideForm(false)} className="px-3 py-1.5 rounded border">
                 Back
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-indigo-600 text-white">
+              <button type="submit" className="px-3 py-1.5 rounded bg-accent text-accent-ink">
                 Authorize Override
               </button>
             </div>

@@ -1059,42 +1059,42 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-[1100] flex flex-col bg-slate-900 w-screen h-screen overflow-hidden select-none"
-          : "fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 select-none"
+          ? "fixed inset-0 z-[1100] flex flex-col bg-surface w-screen h-screen overflow-hidden select-none"
+          : "fixed inset-0 z-[1100] flex items-center justify-center bg-scrim p-4 select-none"
       }
     >
       <div
         className={
           isFullscreen
-            ? "flex flex-col h-full w-full bg-white dark:bg-slate-900 overflow-hidden"
-            : "flex flex-col h-[95vh] w-full max-w-7xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150"
+            ? "flex flex-col h-full w-full bg-surface overflow-hidden"
+            : "flex flex-col h-[95vh] w-full max-w-7xl bg-surface rounded-2xl shadow-2xl overflow-hidden border border-line duration-150"
         }
       >
         
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-6 py-3.5 bg-slate-900 text-white border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-3.5 bg-surface text-ink border-b border-line">
           <div className="flex items-center space-x-3">
-            <div className="p-2 bg-blue-600/20 text-blue-400 rounded-lg border border-blue-500/30">
+            <div className="p-2 bg-accent-soft text-accent rounded-lg border border-accent">
               <Printer className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h2 className="text-base font-bold tracking-tight">{title}</h2>
-                <span className="px-2 py-0.5 text-xs font-semibold uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded">
+                <h2 className="text-base font-semibold ">{title}</h2>
+                <span className="px-2 py-0.5 text-xs font-semibold bg-accent-soft text-accent border border-accent rounded">
                   {paperSize.replace("_", " ")}
                 </span>
                 {isDuplicate && (
-                  <span className="px-2 py-0.5 text-xs font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 rounded flex items-center gap-1">
+                  <span className="px-2 py-0.5 text-xs font-semibold bg-warn-bg text-warn border border-warn-line rounded flex items-center gap-1">
                     <Tag className="w-3 h-3" /> Duplicate
                   </span>
                 )}
                 {lastPrintJob && (
-                  <span className="text-xs text-slate-400 font-mono hidden md:inline">
+                  <span className="text-xs text-ink-3 font-mono hidden md:inline">
                     (Printed: {new Date(lastPrintJob.timestamp).toLocaleTimeString()})
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-ink-3 mt-0.5">
                 Exact print & PDF match • True 100% scale • Real-time OS spooler status
               </p>
             </div>
@@ -1103,27 +1103,27 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           {/* Zoom, Fullscreen and Close Controls */}
           <div className="flex items-center space-x-2">
             {previewPageCount > 1 && (
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-blue-900/40 border border-blue-700/60 rounded-lg text-xs font-semibold text-blue-200">
-                <FileText className="w-3.5 h-3.5 text-blue-400" />
+              <div className="flex items-center gap-1.5 px-3 py-1 bg-accent-soft border border-accent rounded text-xs font-medium text-accent">
+                <FileText className="w-3.5 h-3.5 text-accent" />
                 <span>{previewPageCount} Pages (Separate A4 Sheets)</span>
               </div>
             )}
-            <div className="flex items-center bg-slate-800 rounded-lg p-1 border border-slate-700">
+            <div className="flex items-center bg-surface rounded-lg p-1 border border-line">
               <button
                 type="button"
                 onClick={() => setZoomScale((z) => Math.max(50, z - 10))}
-                className="p-1.5 hover:bg-slate-700 text-slate-300 hover:text-white rounded transition"
+                className="p-1.5 hover:bg-surface-hover text-ink-3 hover:text-ink rounded transition"
                 title="Zoom Out (-)"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
-              <span className="px-2.5 text-xs font-semibold text-slate-200 font-mono select-none">
+              <span className="px-2.5 text-xs font-semibold text-ink font-mono select-none">
                 {zoomScale}%
               </span>
               <button
                 type="button"
                 onClick={() => setZoomScale((z) => Math.min(200, z + 10))}
-                className="p-1.5 hover:bg-slate-700 text-slate-300 hover:text-white rounded transition"
+                className="p-1.5 hover:bg-surface-hover text-ink-3 hover:text-ink rounded transition"
                 title="Zoom In (+)"
               >
                 <ZoomIn className="w-4 h-4" />
@@ -1131,7 +1131,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setZoomScale(100)}
-                className="px-2 py-1 text-xs hover:bg-slate-700 text-slate-300 hover:text-white rounded transition border-l border-slate-700 ml-1"
+                className="px-2 py-1 text-xs hover:bg-surface-hover text-ink-3 hover:text-ink rounded transition border-l border-line ml-1"
                 title="Reset Zoom (Ctrl+0)"
               >
                 100%
@@ -1142,7 +1142,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition"
+              className="p-2 hover:bg-surface-hover text-ink-3 hover:text-ink rounded-lg transition"
               title={isFullscreen ? "Exit Fullscreen (F11)" : "Fullscreen (F11)"}
             >
               {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
@@ -1151,7 +1151,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition"
+              className="p-2 hover:bg-surface-hover text-ink-3 hover:text-ink rounded-lg transition"
               title="Close (Esc)"
             >
               <X className="w-5 h-5" />
@@ -1160,14 +1160,14 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
         </div>
 
         {/* Main Center Area: Canvas on Left + Side Panel on Right */}
-        <div className="flex flex-1 overflow-hidden bg-slate-100 dark:bg-slate-950">
+        <div className="flex flex-1 overflow-hidden bg-canvas">
           
           {/* Document Canvas Preview Container */}
-          <div className="flex-1 flex justify-center items-start p-6 overflow-y-auto overflow-x-auto relative select-none bg-slate-200/80 dark:bg-slate-950">
+          <div className="flex-1 flex justify-center items-start p-6 overflow-y-auto overflow-x-auto relative select-none bg-surface-hover">
             <div
               className={`transition-transform duration-100 shrink-0 my-4 flex flex-col items-center ${
                 isThermal || paperSize.startsWith("dot_matrix")
-                  ? "shadow-2xl rounded-sm bg-white overflow-hidden"
+                  ? "shadow-2xl rounded-sm bg-surface overflow-hidden"
                   : ""
               }`}
               style={{
@@ -1206,7 +1206,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               {isThermal && (
                 <div
                   data-testid="tear-off-preview"
-                  className="w-full flex items-end justify-center bg-white border-b-2 border-dashed border-slate-400 text-[9px] text-slate-400"
+                  className="w-full flex items-end justify-center bg-surface border-b-2 border-dashed border-line text-xs text-ink-3"
                   style={{ height: `${clampTearOffMm(printerProfile?.thermalTearOffMm)}mm` }}
                 >
                   {clampTearOffMm(printerProfile?.thermalTearOffMm) >= 5 && "tear-off"}
@@ -1216,17 +1216,17 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           </div>
 
           {/* Right Control Sidebar */}
-          <div className="w-96 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between overflow-hidden">
+          <div className="w-96 border-l border-line bg-surface flex flex-col justify-between overflow-hidden">
             
             {/* Sidebar Tab Selector */}
-            <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+            <div className="flex border-b border-line bg-surface-subtle">
               <button
                 type="button"
                 onClick={() => setActiveTab("device")}
-                className={`flex-1 py-3 text-xs font-bold border-b-2 flex items-center justify-center gap-1 transition ${
+                className={`flex-1 py-3 text-xs font-semibold border-b-2 flex items-center justify-center gap-1 transition ${
                   activeTab === "device"
-                    ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-accent text-accent bg-surface"
+                    : "border-transparent text-ink-3 hover:text-ink"
                 }`}
               >
                 <Printer className="w-3.5 h-3.5" /> Printer
@@ -1234,10 +1234,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab("layout")}
-                className={`flex-1 py-3 text-xs font-bold border-b-2 flex items-center justify-center gap-1 transition ${
+                className={`flex-1 py-3 text-xs font-semibold border-b-2 flex items-center justify-center gap-1 transition ${
                   activeTab === "layout"
-                    ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-accent text-accent bg-surface"
+                    : "border-transparent text-ink-3 hover:text-ink"
                 }`}
               >
                 <Sliders className="w-3.5 h-3.5" /> Paper
@@ -1245,10 +1245,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab("fields")}
-                className={`flex-1 py-3 text-xs font-bold border-b-2 flex items-center justify-center gap-1 transition ${
+                className={`flex-1 py-3 text-xs font-semibold border-b-2 flex items-center justify-center gap-1 transition ${
                   activeTab === "fields"
-                    ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-accent text-accent bg-surface"
+                    : "border-transparent text-ink-3 hover:text-ink"
                 }`}
               >
                 <Table className="w-3.5 h-3.5" /> Fields
@@ -1256,10 +1256,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab("share")}
-                className={`flex-1 py-3 text-xs font-bold border-b-2 flex items-center justify-center gap-1 transition ${
+                className={`flex-1 py-3 text-xs font-semibold border-b-2 flex items-center justify-center gap-1 transition ${
                   activeTab === "share"
-                    ? "border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-accent text-accent bg-surface"
+                    : "border-transparent text-ink-3 hover:text-ink"
                 }`}
               >
                 <Share2 className="w-3.5 h-3.5" /> Export
@@ -1274,14 +1274,14 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   {/* Printer Selection Header */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                        Target Printer <span className="text-slate-400 font-normal">(Alt+P)</span>
+                      <label className="text-xs font-semibold text-ink-2">
+                        Target Printer <span className="text-ink-3 font-normal">(Alt+P)</span>
                       </label>
                       <button
                         type="button"
                         onClick={handleRefreshPrinters}
                         disabled={isRefreshingPrinters}
-                        className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                        className="text-xs text-accent hover:underline flex items-center gap-1"
                         title="Scan OS for new printers"
                       >
                         <RefreshCw className={`w-3 h-3 ${isRefreshingPrinters ? "animate-spin" : ""}`} /> Refresh
@@ -1292,11 +1292,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       ref={printerSelectRef}
                       value={selectedPrinterName}
                       onChange={(e) => handleSelectPrinter(e.target.value)}
-                      className="w-full text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      className="w-full text-xs font-medium bg-surface-subtle border border-line rounded-lg p-2.5 text-ink focus:ring-2 focus:ring-accent focus:outline-none"
                     >
                       {systemPrinters.map((p) => (
                         <option key={p.name} value={p.name}>
-                          {p.isDefault ? "★ " : ""}{p.displayName} {p.status === "offline" ? "[OFFLINE]" : ""}
+                          {p.displayName}{p.isDefault ? " (default)" : ""} {p.status === "offline" ? "[OFFLINE]" : ""}
                         </option>
                       ))}
                     </select>
@@ -1304,41 +1304,41 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Printer Status Card */}
                   {selectedPrinterInfo && (
-                    <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-xs space-y-1.5">
+                    <div className="bg-surface-subtle border border-line rounded-lg p-3 text-xs space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Device Status:</span>
+                        <span className="text-ink-3">Device Status:</span>
                         <span
-                          className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                          className={`px-2 py-0.5 rounded font-semibold uppercase text-xs ${
                             selectedPrinterInfo.status === "ready"
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
-                              : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400"
+                              ? "bg-ok-bg text-ok"
+                              : "bg-danger-bg text-danger"
                           }`}
                         >
                           {selectedPrinterInfo.status}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                      <div className="flex items-center justify-between text-ink-2">
                         <span>Driver:</span>
-                        <span className="font-mono text-[11px] truncate max-w-[180px]">{selectedPrinterInfo.driverName || "Standard Spooler"}</span>
+                        <span className="font-mono text-xs truncate max-w-[180px]">{selectedPrinterInfo.driverName || "Standard Spooler"}</span>
                       </div>
-                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                      <div className="flex items-center justify-between text-ink-2">
                         <span>Port:</span>
-                        <span className="font-mono text-[11px]">{selectedPrinterInfo.portName || "USB"}</span>
+                        <span className="font-mono text-xs">{selectedPrinterInfo.portName || "USB"}</span>
                       </div>
                     </div>
                   )}
 
                   {/* Incompatibility Warning */}
                   {!paperCompatibility.compatible && (
-                    <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-lg p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="bg-warn-bg border border-warn-line rounded-lg p-3 text-xs text-warn flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
                       <div className="space-y-1.5">
                         <div className="font-semibold">{paperCompatibility.warning}</div>
                         {paperCompatibility.suggestedPaper && (
                           <button
                             type="button"
                             onClick={() => setPaperSize(paperCompatibility.suggestedPaper!)}
-                            className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] font-bold transition"
+                            className="px-2 py-1 bg-surface hover:bg-surface-hover text-ink rounded text-xs font-semibold transition border border-line"
                           >
                             Switch to {paperCompatibility.suggestedPaper.toUpperCase()}
                           </button>
@@ -1349,9 +1349,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Graphical Driver Warning */}
                   {paperCompatibility.driverWarning && (
-                    <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-lg p-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <div className="text-[11px] leading-tight font-medium">
+                    <div className="bg-warn-bg border border-warn-line rounded-lg p-2.5 text-xs text-warn flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+                      <div className="text-xs leading-tight font-medium">
                         {paperCompatibility.driverWarning}
                       </div>
                     </div>
@@ -1359,11 +1359,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Dot Matrix on Non-Dot Matrix Printer Notice */}
                   {paperSize.startsWith("dot_matrix") && selectedPrinterInfo && selectedPrinterInfo.printerType !== "dot_matrix" && (
-                    <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-300 dark:border-blue-700/60 rounded-lg p-3 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
-                      <Printer className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div className="bg-accent-soft border border-accent rounded-lg p-3 text-xs text-accent flex items-start gap-2">
+                      <Printer className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                       <div className="space-y-1">
                         <div className="font-semibold">Dot Matrix Plain-Text Output Active</div>
-                        <div className="text-[11px] text-blue-700 dark:text-blue-300 leading-tight">
+                        <div className="text-xs text-accent leading-tight">
                           Sending this job to &apos;{selectedPrinterInfo.displayName}&apos; will print as plain text. For graphical boxed invoices on laser/inkjet printers, select <strong>A4</strong> or <strong>A5</strong>.
                         </div>
                       </div>
@@ -1372,7 +1372,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Paper Format Picker */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                    <label className="block text-xs font-semibold text-ink-2 mb-2">
                       Paper Size
                     </label>
                     <div className="grid grid-cols-2 gap-2">
@@ -1398,10 +1398,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                             key={p.id}
                             type="button"
                             onClick={() => setPaperSize(p.id as PaperSize)}
-                            className={`p-2 rounded-lg text-xs font-bold text-left transition border ${
+                            className={`p-2 rounded-lg text-xs font-semibold text-left transition border ${
                               isSelected
-                                ? "bg-blue-50 dark:bg-blue-950/60 border-blue-500 text-blue-700 dark:text-blue-300 shadow-sm"
-                                : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50"
+                                ? "bg-accent-soft border-accent text-accent shadow-sm"
+                                : "bg-surface border-line text-ink hover:bg-surface-subtle"
                             }`}
                           >
                             {p.label}
@@ -1426,21 +1426,21 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Dot Matrix Specific Controls */}
                   {isDotMatrixPaper(paperSize) && (
-                    <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-lg p-3 space-y-3">
-                      <div className="text-xs font-bold text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
+                    <div className="bg-ok-bg border border-ok-line rounded-lg p-3 space-y-3">
+                      <div className="text-xs font-semibold text-ok flex items-center justify-between">
                         <span>Dot Matrix Text-Mode Settings</span>
-                        <span className="text-[10px] font-mono uppercase bg-emerald-200 dark:bg-emerald-900 px-1.5 py-0.5 rounded">
+                        <span className="text-xs font-mono uppercase bg-ok-bg px-1.5 py-0.5 rounded">
                           Fixed-Width ASCII
                         </span>
                       </div>
 
                       {/* Carriage Width Warning if Paper Exceeds Carriage */}
                       {carriageWidthCheck.isWider && (
-                        <div className="bg-amber-100 dark:bg-amber-950/70 border border-amber-400 dark:border-amber-600/80 rounded-lg p-2.5 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="bg-warn-bg border border-warn-line rounded-lg p-2.5 text-xs text-warn flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
                           <div className="space-y-0.5">
-                            <div className="font-bold">Paper Exceeds Printer Carriage</div>
-                            <div className="text-[11px] leading-tight">
+                            <div className="font-semibold">Paper Exceeds Printer Carriage</div>
+                            <div className="text-xs leading-tight">
                               Selected paper width ({carriageWidthCheck.paperWidthInches}&quot;) is wider than printer maximum carriage width ({carriageWidthCheck.maxCarriageWidthInches}&quot;). The print head cannot reach beyond the physical carriage edge.
                             </div>
                           </div>
@@ -1450,10 +1450,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       {/* Loaded Paper Width Switcher */}
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
-                          <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          <label className="text-xs font-semibold text-ink">
                             Loaded Paper Width
                           </label>
-                          <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded">
+                          <span className="text-xs font-mono font-semibold text-ok bg-ok-bg px-1.5 py-0.5 rounded">
                             {deriveDotMatrixColumns(paperSize, printerProfile?.dotMatrixPitch || "10cpi", { customWidthInches: customPaperWidth })} Columns ({getPaperWidthInches(paperSize, customPaperWidth)}&quot; Paper @ {(printerProfile?.dotMatrixPitch || "10cpi").toUpperCase()})
                           </span>
                         </div>
@@ -1475,10 +1475,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 key={pw.id}
                                 type="button"
                                 onClick={() => setPaperSize(pw.id as PaperSize)}
-                                className={`px-1.5 py-1.5 rounded text-center text-[11px] font-medium transition ${
+                                className={`px-1.5 py-1.5 rounded text-center text-xs font-medium transition ${
                                   isSelected
-                                    ? "bg-emerald-600 text-white font-bold shadow-xs"
-                                    : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                                    ? "bg-surface text-ink font-semibold shadow-xs border border-line"
+                                    : "bg-surface text-ink border border-line hover:bg-ok-bg"
                                 }`}
                                 title={pw.desc}
                               >
@@ -1488,8 +1488,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                           })}
                         </div>
                         {paperSize === "dot_matrix_custom" && (
-                          <div className="mt-2 flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700">
-                            <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          <div className="mt-2 flex items-center justify-between bg-surface p-2 rounded border border-line">
+                            <label className="text-xs font-semibold text-ink">
                               Custom Width (Inches):
                             </label>
                             <input
@@ -1499,18 +1499,18 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                               step={0.5}
                               value={customPaperWidth}
                               onChange={(e) => setCustomPaperWidth(parseFloat(e.target.value) || 10)}
-                              className="w-20 text-xs p-1 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded text-center font-bold"
+                              className="w-20 text-xs p-1 bg-surface-subtle border border-line rounded text-center font-semibold"
                             />
                           </div>
                         )}
-                        <p className="mt-1 text-[10px] text-slate-500">
+                        <p className="mt-1 text-xs text-ink-3">
                           Dynamically adjusts table layout, borders, and margins to fit the currently loaded paper width without clipping.
                         </p>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1">
                             Character Pitch (CPI)
                           </label>
                           <select
@@ -1522,7 +1522,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                            className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                           >
                             <option value="10cpi">10 CPI (Standard Pica)</option>
                             <option value="12cpi">12 CPI (Elite)</option>
@@ -1531,7 +1531,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1" title="Used only for paging long bills and form feed, never to pad short bills">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1" title="Used only for paging long bills and form feed, never to pad short bills">
                             Page Length
                           </label>
                           <select
@@ -1545,7 +1545,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                            className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                           >
                             <option value={66}>66 Lines (11" Standard Continuous)</option>
                             <option value={72}>72 Lines (12" Continuous Form)</option>
@@ -1557,7 +1557,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1">
                             Command Set
                           </label>
                           <select
@@ -1569,7 +1569,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                            className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                           >
                             <option value="esc_p">ESC/P (Epson Standard)</option>
                             <option value="tvs_native">TVS MSP Native</option>
@@ -1580,7 +1580,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1" title="Physical printer platen/carriage width">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1" title="Physical printer platen/carriage width">
                             Carriage Width
                           </label>
                           <select
@@ -1592,7 +1592,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                            className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                           >
                             <option value={80}>80 Col (10" Platen)</option>
                             <option value={120}>120 Col (12" Platen)</option>
@@ -1602,10 +1602,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1">
                             Paper Centering
                           </label>
-                          <label className="flex items-center gap-1.5 pt-1.5 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
+                          <label className="flex items-center gap-1.5 pt-1.5 cursor-pointer text-xs text-ink">
                             <input
                               type="checkbox"
                               checked={printerProfile?.dotMatrixAutoCenter !== false}
@@ -1616,7 +1616,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                   printerManagerService.saveProfile(updated);
                                 }
                               }}
-                              className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
+                              className="rounded border-line text-ok focus:ring-ok"
                             />
                             <span>Auto-center</span>
                           </label>
@@ -1624,7 +1624,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       </div>
 
                       {centeringOffset > 0 ? (
-                        <div className="text-[10px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2 py-1 rounded border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+                        <div className="text-xs bg-ok-bg text-ok px-2 py-1 rounded border border-ok-line flex items-center justify-between">
                           <span>Horizontal Alignment:</span>
                           <strong>
                             {paperSize === "dot_matrix_6in"
@@ -1633,7 +1633,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                           </strong>
                         </div>
                       ) : (
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        <div className="text-xs text-ink-3">
                           {printerProfile?.dotMatrixAutoCenter === false && paperSize === "dot_matrix_6in"
                             ? "Left-aligned: tractor margin +5c past holes (Auto-centering disabled)"
                             : printerCarriageCols > (getDotMatrixColumns(paperSize, printerProfile?.dotMatrixColumns)) && printerProfile?.dotMatrixAutoCenter === false
@@ -1644,7 +1644,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-semibold text-ink-2 mb-1">
                             After Last Line
                           </label>
                           <select
@@ -1656,7 +1656,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                            className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                           >
                             <option value="stop_immediately">Stop immediately (default)</option>
                             <option value="feed_tear_off">Feed N lines for tear-off</option>
@@ -1666,7 +1666,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                         {printerProfile?.endOfJobAction === "feed_tear_off" ? (
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            <label className="block text-xs font-semibold text-ink-2 mb-1">
                               Tear-Off Lines (0–10)
                             </label>
                             <input
@@ -1682,11 +1682,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                   printerManagerService.saveProfile(updated);
                                 }
                               }}
-                              className="w-full text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+                              className="w-full text-xs bg-surface border border-line rounded p-1.5 text-ink"
                             />
                           </div>
                         ) : (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center pt-5">
+                          <div className="text-xs text-ink-3 flex items-center pt-5">
                             {printerProfile?.endOfJobAction === "form_feed"
                               ? "Ejects sheet to next form boundary"
                               : "Stops head immediately after last line"}
@@ -1694,51 +1694,51 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         )}
                       </div>
 
-                      <div className="pt-2 border-t border-emerald-200/60 dark:border-emerald-800/40 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                      <div className="pt-2 border-t border-ok-line flex items-center justify-between">
+                        <span className="text-xs font-semibold text-ok">
                           Diagnostics & Hex Dump
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowHexDumpModal(true)}
-                          className="px-2 py-1 text-[11px] font-mono font-bold bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 rounded hover:bg-emerald-200 transition"
+                          className="px-2 py-1 text-xs font-mono font-semibold bg-ok-bg text-ok rounded hover:bg-ok-bg transition"
                         >
                           View Raw Hex Dump
                         </button>
                       </div>
 
-                      <div className="space-y-1.5 pt-1 border-t border-emerald-200/60 dark:border-emerald-800/40">
-                        <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <div className="space-y-1.5 pt-1 border-t border-ok-line">
+                        <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={showRuler}
                             onChange={(e) => setShowRuler(e.target.checked)}
-                            className="rounded text-emerald-600"
+                            className="rounded text-ok"
                           />
                           <span>Show Column Ruler (80/132 Cols)</span>
                         </label>
 
-                        <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={showLineNumbers}
                             onChange={(e) => setShowLineNumbers(e.target.checked)}
-                            className="rounded text-emerald-600"
+                            className="rounded text-ok"
                           />
                           <span>Show Line Numbers Gutter</span>
                         </label>
 
-                        <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={showPageBreaks}
                             onChange={(e) => setShowPageBreaks(e.target.checked)}
-                            className="rounded text-emerald-600"
+                            className="rounded text-ok"
                           />
                           <span>Show Continuous Page Breaks</span>
                         </label>
 
-                        <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={Boolean(printerProfile?.doubleStrikeCarbon)}
@@ -1749,12 +1749,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="rounded text-emerald-600"
+                            className="rounded text-ok"
                           />
                           <span>Double-Strike Mode (Darker for Carbon Copies)</span>
                         </label>
 
-                        <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={Boolean(printerProfile?.prePrintedStationery)}
@@ -1765,7 +1765,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 printerManagerService.saveProfile(updated);
                               }
                             }}
-                            className="rounded text-emerald-600"
+                            className="rounded text-ok"
                           />
                           <span>Pre-Printed Stationery (Data Only, No Borders)</span>
                         </label>
@@ -1776,7 +1776,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   {/* Copies & Quick Controls */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      <label className="block text-xs font-semibold text-ink-2 mb-1">
                         Copies
                       </label>
                       <input
@@ -1785,19 +1785,19 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         max={10}
                         value={copies}
                         onChange={(e) => setCopies(Math.max(1, parseInt(e.target.value) || 1))}
-                        className="w-full text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-800 dark:text-slate-100"
+                        className="w-full text-xs font-semibold bg-surface-subtle border border-line rounded-lg p-2 text-ink"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      <label className="block text-xs font-semibold text-ink-2 mb-1">
                         Currency Format
                       </label>
                       <select
                         disabled={paperSize.startsWith("dot_matrix")}
                         value={paperSize.startsWith("dot_matrix") ? "rs_text" : currencySymbolFormat}
                         onChange={(e) => setCurrencySymbolFormat(e.target.value as any)}
-                        className={`w-full text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-800 dark:text-slate-100 ${
+                        className={`w-full text-xs bg-surface-subtle border border-line rounded-lg p-2 text-ink ${
                           paperSize.startsWith("dot_matrix") ? "opacity-75 cursor-not-allowed" : ""
                         }`}
                       >
@@ -1814,28 +1814,28 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   </div>
 
                   {/* Device Specific Options */}
-                  <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <div className="space-y-2 pt-2 border-t border-line">
+                    <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                       <input
                         type="checkbox"
                         checked={silentPrint}
                         onChange={(e) => setSilentPrint(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                       <span>Silent Background Print (No OS popup)</span>
                     </label>
 
-                    <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                       <input
                         type="checkbox"
                         checked={useSystemDialog}
                         onChange={(e) => setUseSystemDialog(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                       <span>Force Native OS Print Dialog</span>
                     </label>
 
-                    <label className="flex items-center space-x-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">
                       <input
                         type="checkbox"
                         checked={isDuplicate}
@@ -1843,7 +1843,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                           setIsDuplicate(e.target.checked);
                           if (e.target.checked) setCopyMarker("DUPLICATE");
                         }}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                       <span>Mark as DUPLICATE Reprint</span>
                     </label>
@@ -1854,7 +1854,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                     <button
                       type="button"
                       onClick={handleSetAsDefault}
-                      className="flex-1 py-2 px-3 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg border border-slate-300 dark:border-slate-600 transition"
+                      className="flex-1 py-2 px-3 text-xs font-semibold bg-canvas hover:bg-surface-hover text-ink rounded-lg border border-line transition"
                     >
                       Set as Paper Default
                     </button>
@@ -1862,7 +1862,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       type="button"
                       onClick={handleTestPrint}
                       disabled={isTestingPrinter}
-                      className="py-2 px-3 text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 text-blue-700 dark:text-blue-300 rounded-lg border border-blue-300 dark:border-blue-700 transition flex items-center gap-1"
+                      className="py-2 px-3 text-xs font-semibold bg-accent-soft hover:bg-accent-soft text-accent rounded-lg border border-accent transition flex items-center gap-1"
                     >
                       <Zap className="w-3 h-3" /> Test
                     </button>
@@ -1873,13 +1873,13 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               {activeTab === "layout" && (
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                    <label className="block text-xs font-semibold text-ink-2 mb-2">
                       Copy Classification Marker
                     </label>
                     <select
                       value={copyMarker}
                       onChange={(e) => setCopyMarker(e.target.value)}
-                      className="w-full text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-800 dark:text-slate-100"
+                      className="w-full text-xs font-medium bg-surface-subtle border border-line rounded-lg p-2.5 text-ink"
                     >
                       <option value="Original for Recipient">Original for Recipient</option>
                       <option value="Duplicate for Transporter">Duplicate for Transporter</option>
@@ -1892,57 +1892,57 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
                   {/* Statutory Toggles */}
                   <div className="space-y-2.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    <label className="block text-xs font-semibold text-ink-3 mb-1">
                       Statutory GST & Clinical Details
                     </label>
                     
-                    <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 p-2 bg-slate-50 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <label className="flex items-center justify-between text-xs text-ink p-2 bg-surface-subtle rounded border border-line cursor-pointer">
                       <span>HSN / GST Tax Summary Table</span>
                       <input
                         type="checkbox"
                         checked={showHsnSummary}
                         onChange={(e) => setShowHsnSummary(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                     </label>
 
-                    <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 p-2 bg-slate-50 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <label className="flex items-center justify-between text-xs text-ink p-2 bg-surface-subtle rounded border border-line cursor-pointer">
                       <span>Dynamic UPI QR Code</span>
                       <input
                         type="checkbox"
                         checked={showUpiQr}
                         onChange={(e) => setShowUpiQr(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                     </label>
 
-                    <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 p-2 bg-slate-50 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <label className="flex items-center justify-between text-xs text-ink p-2 bg-surface-subtle rounded border border-line cursor-pointer">
                       <span>Doctor & Patient Metadata</span>
                       <input
                         type="checkbox"
                         checked={showDoctorPatient}
                         onChange={(e) => setShowDoctorPatient(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                     </label>
 
-                    <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 p-2 bg-slate-50 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <label className="flex items-center justify-between text-xs text-ink p-2 bg-surface-subtle rounded border border-line cursor-pointer">
                       <span>Drug Licenses (20B, 21B, FSSAI)</span>
                       <input
                         type="checkbox"
                         checked={showDrugLicenses}
                         onChange={(e) => setShowDrugLicenses(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                     </label>
 
-                    <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 p-2 bg-slate-50 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <label className="flex items-center justify-between text-xs text-ink p-2 bg-surface-subtle rounded border border-line cursor-pointer">
                       <span>Terms & Conditions & Jurisdiction</span>
                       <input
                         type="checkbox"
                         checked={showTerms}
                         onChange={(e) => setShowTerms(e.target.checked)}
-                        className="rounded text-blue-600"
+                        className="rounded text-accent"
                       />
                     </label>
                   </div>
@@ -1954,35 +1954,35 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                      <h4 className="text-xs font-semibold text-ink">
                         Document Fields & Columns
                       </h4>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-ink-3">
                         Choose visible columns, reorder them, or rename header titles.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={handleResetColumns}
-                      className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-accent hover:underline cursor-pointer"
                     >
                       Reset
                     </button>
                   </div>
 
                   {/* Columns List */}
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-800">
+                  <div className="border border-line rounded-lg overflow-hidden divide-y divide-line bg-surface">
                     {customColumns.map((col, idx) => {
                       if (!isPharmacy && (col.id === "batch" || col.id === "expiry")) return null;
                       return (
-                        <div key={col.id} className="p-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-750">
+                        <div key={col.id} className="p-2.5 flex items-center justify-between gap-2 hover:bg-surface-subtle">
                           <div className="flex items-center gap-2 flex-1">
                             <input
                               type="checkbox"
                               id={`col-vis-${col.id}`}
                               checked={col.visible !== false}
                               onChange={() => handleToggleColumnVisibility(col.id)}
-                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              className="rounded border-line text-accent focus:ring-accent cursor-pointer"
                             />
                             <div className="flex-1">
                               <input
@@ -1990,10 +1990,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 value={col.label}
                                 onChange={(e) => handleRenameColumn(col.id, e.target.value)}
                                 placeholder="Column Title"
-                                className="w-full text-xs font-semibold px-2 py-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:border-blue-500 focus:outline-none text-slate-800 dark:text-slate-100"
+                                className="w-full text-xs font-semibold px-2 py-1 bg-surface-subtle border border-line rounded focus:border-accent focus:outline-none text-ink"
                               />
                             </div>
-                            <span className="text-[10px] font-mono text-slate-400 uppercase bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">
+                            <span className="text-xs font-mono text-ink-3 uppercase bg-canvas px-1.5 py-0.5 rounded">
                               {col.id}
                             </span>
                           </div>
@@ -2002,7 +2002,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                               type="button"
                               disabled={idx === 0}
                               onClick={() => handleMoveColumn(idx, "up")}
-                              className="p-1 rounded text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-ink-3 hover:bg-canvas disabled:opacity-30 cursor-pointer"
                               title="Move Column Up"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
@@ -2011,7 +2011,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                               type="button"
                               disabled={idx === customColumns.length - 1}
                               onClick={() => handleMoveColumn(idx, "down")}
-                              className="p-1 rounded text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-ink-3 hover:bg-canvas disabled:opacity-30 cursor-pointer"
                               title="Move Column Down"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
@@ -2023,42 +2023,42 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   </div>
 
                   {/* Template & Default Management */}
-                  <div className="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-lg border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div className="bg-surface-subtle p-3 rounded-lg border border-line space-y-3">
                     <button
                       type="button"
                       onClick={handleSaveAsStoreDefault}
-                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer transition"
+                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-accent hover:bg-accent-hover text-accent-ink rounded-lg text-xs font-semibold shadow-xs cursor-pointer transition"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>Save as Store Default</span>
                     </button>
 
-                    <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex gap-2">
+                    <div className="pt-2 border-t border-line flex gap-2">
                       <input
                         type="text"
                         value={namedTemplateTitle}
                         onChange={(e) => setNamedTemplateTitle(e.target.value)}
                         placeholder="Template Name (e.g. Rate to Price)"
-                        className="flex-1 text-xs px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-800 dark:text-slate-100"
+                        className="flex-1 text-xs px-2.5 py-1.5 bg-surface border border-line rounded-lg text-ink"
                       />
                       <button
                         type="button"
                         onClick={handleSaveAsNamedTemplate}
                         disabled={!namedTemplateTitle.trim()}
-                        className="px-3 py-1.5 bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold rounded-lg hover:bg-slate-900 disabled:opacity-40 cursor-pointer"
+                        className="px-3 py-1.5 bg-surface text-ink text-xs font-semibold rounded-lg hover:bg-surface-hover disabled:opacity-40 cursor-pointer"
                       >
                         Save
                       </button>
                     </div>
 
                     {savedTemplates.length > 0 && (
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      <div className="pt-2 border-t border-line">
+                        <label className="block text-xs font-semibold text-ink-2 mb-1">
                           Load Named Template:
                         </label>
                         <select
                           onChange={(e) => handleLoadNamedTemplate(e.target.value)}
-                          className="w-full text-xs p-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100"
+                          className="w-full text-xs p-1.5 bg-surface border border-line rounded-lg text-ink"
                           defaultValue=""
                         >
                           <option value="" disabled>Select a named template...</option>
@@ -2074,36 +2074,36 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
               {activeTab === "share" && (
                 <div className="space-y-4">
-                  <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-xs space-y-2">
-                    <div className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <FileDown className="w-4 h-4 text-blue-600" /> Digital PDF Export
+                  <div className="bg-surface-subtle border border-line rounded-lg p-3 text-xs space-y-2">
+                    <div className="font-semibold text-ink flex items-center gap-1.5">
+                      <FileDown className="w-4 h-4 text-accent" /> Digital PDF Export
                     </div>
-                    <p className="text-slate-500 dark:text-slate-400">
+                    <p className="text-ink-3">
                       Generates a standalone vector PDF with embedded Roboto TrueType fonts and ₹ glyph.
                     </p>
                     <button
                       type="button"
                       onClick={handleSavePdf}
                       disabled={isSavingPdf}
-                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition shadow flex items-center justify-center gap-2"
+                      className="w-full py-2.5 bg-accent hover:bg-accent-hover text-accent-ink font-semibold rounded-lg transition shadow flex items-center justify-center gap-2"
                     >
                       <FileDown className="w-4 h-4" /> Save High-Fidelity PDF
                     </button>
                   </div>
 
                   {/* WhatsApp Share */}
-                  <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg p-3 text-xs space-y-2">
-                    <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                      <Smartphone className="w-4 h-4 text-emerald-600" /> WhatsApp Customer Dispatch
+                  <div className="bg-ok-bg border border-ok-line rounded-lg p-3 text-xs space-y-2">
+                    <div className="font-semibold text-ok flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-ok" /> WhatsApp Customer Dispatch
                     </div>
-                    <p className="text-emerald-700 dark:text-emerald-300">
+                    <p className="text-ok">
                       Dispatches vector PDF invoice and bill summary directly to customer via OpenWA.
                     </p>
                     <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => setIsWhatsAppDialogOpen(true)}
-                        className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition shadow flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2 bg-surface hover:bg-surface-hover text-ink font-semibold rounded-lg transition shadow flex items-center justify-center gap-1.5 border border-line"
                       >
                         <Smartphone className="w-3.5 h-3.5" />
                         <span>Send via WhatsApp</span>
@@ -2115,7 +2115,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                           whatsappService.openManualShare(phone, data as InvoicePrintData);
                         }}
                         title="Open WhatsApp Web chat directly"
-                        className="px-2.5 py-2 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 rounded-lg text-[11px] font-semibold"
+                        className="px-2.5 py-2 border border-ok-line text-ok hover:bg-ok-bg rounded-lg text-xs font-semibold"
                       >
                         Manual Link
                       </button>
@@ -2128,12 +2128,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             {/* Status Notifications */}
             {statusMessage && (
               <div
-                className={`mx-5 mb-3 p-3 rounded-lg text-xs font-semibold flex items-start gap-2 border animate-in fade-in ${
+                className={`mx-5 mb-3 p-3 rounded-lg text-xs font-semibold flex items-start gap-2 border ${
                   statusMessage.type === "success"
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300"
+                    ? "bg-ok-bg text-ok border-ok-line"
                     : statusMessage.type === "error"
-                    ? "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950 dark:text-rose-300"
-                    : "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950 dark:text-blue-300"
+                    ? "bg-danger-bg text-danger border-danger-line"
+                    : "bg-accent-soft text-accent border-accent"
                 }`}
               >
                 {statusMessage.type === "success" ? (
@@ -2149,7 +2149,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         type="button"
                         onClick={() => handleExecutePrint()}
                         disabled={isPrinting}
-                        className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] rounded shadow-sm transition disabled:opacity-50"
+                        className="px-2.5 py-1 bg-danger hover:bg-danger text-accent-ink font-semibold text-xs rounded shadow-sm transition disabled:opacity-50"
                       >
                         Retry
                       </button>
@@ -2158,7 +2158,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         onClick={() => {
                           printerSelectRef.current?.focus();
                         }}
-                        className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 font-bold text-[11px] rounded shadow-sm hover:bg-rose-50 transition"
+                        className="px-2.5 py-1 bg-surface border border-danger-line text-danger font-semibold text-xs rounded shadow-sm hover:bg-danger-bg transition"
                       >
                         Choose another printer
                       </button>
@@ -2169,8 +2169,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             )}
 
             {/* Bottom Actions */}
-            <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
+            <div className="p-5 border-t border-line bg-surface-subtle space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-ink-3 font-mono">
                 <span className="truncate">Printer: {selectedPrinterName || "None"}</span>
                 <span>F9 / Ctrl+P</span>
               </div>
@@ -2179,7 +2179,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="py-2.5 px-4 text-xs font-bold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 rounded-lg transition"
+                  className="py-2.5 px-4 text-xs font-semibold text-ink bg-surface border border-line hover:bg-canvas rounded-lg transition"
                 >
                   Cancel
                 </button>
@@ -2188,7 +2188,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   type="button"
                   onClick={handleExecutePrint}
                   disabled={isPrinting}
-                  className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="flex-1 py-2.5 px-4 bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-xs rounded-lg transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <Printer className="w-4 h-4" />
                   {isPrinting ? "Spooling..." : "Print Document (F9)"}
@@ -2203,36 +2203,36 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 
       {/* Hex Dump Diagnostics Modal */}
       {showHexDumpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col text-slate-100">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="bg-surface border border-line rounded-xl shadow-dialog max-w-4xl w-full max-h-[85vh] flex flex-col text-ink">
+            <div className="p-4 border-b border-line flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold font-mono text-emerald-400 flex items-center gap-2">
+                <h3 className="text-sm font-semibold font-mono text-ok flex items-center gap-2">
                   <span>Raw Spooler Hex Dump Inspection</span>
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-ink-3">
                   Exact byte stream dispatched to &apos;{selectedPrinterName}&apos; (check trailing bytes for 0x0C / form feed).
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHexDumpModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-hover transition"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto flex-1 font-mono text-xs text-emerald-300 bg-slate-950 rounded-b-xl whitespace-pre">
+            <div className="p-4 overflow-y-auto flex-1 text-xs text-ink bg-surface-subtle rounded-b whitespace-pre">
               {currentDotMatrixHexDump || "// No raw dot matrix bytes generated."}
             </div>
 
-            <div className="p-3 border-t border-slate-800 bg-slate-900/90 flex items-center justify-between text-xs text-slate-400">
-              <span>End of job setting: <strong className="text-white">{printerProfile?.endOfJobAction || "stop_immediately"}</strong></span>
+            <div className="p-3 border-t border-line bg-scrim flex items-center justify-between text-xs text-ink-3">
+              <span>End of job setting: <strong className="text-ink">{printerProfile?.endOfJobAction || "stop_immediately"}</strong></span>
               <button
                 type="button"
                 onClick={() => setShowHexDumpModal(false)}
-                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded font-semibold transition"
+                className="px-3 py-1.5 bg-surface hover:bg-surface-hover text-ink rounded font-semibold transition"
               >
                 Close
               </button>

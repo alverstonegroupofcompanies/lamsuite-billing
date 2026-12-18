@@ -54,14 +54,14 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
   return (
     <div className="flex flex-col h-full space-y-2">
       {/* Filter and summary bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-slate-100 rounded-lg text-xs border border-slate-200">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-canvas rounded-lg text-xs border border-line">
         <div className="flex items-center gap-1.5">
-          <Filter className="h-3.5 w-3.5 text-slate-500" />
-          <span className="font-semibold text-slate-600">Filter Preview:</span>
+          <Filter className="h-3.5 w-3.5 text-ink-3" />
+          <span className="font-semibold text-ink-2">Filter Preview:</span>
           <button
             onClick={() => setFilterMode("all")}
             className={`px-2 py-0.5 rounded font-medium transition-colors ${
-              filterMode === "all" ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-200"
+              filterMode === "all" ? "bg-accent text-accent-ink" : "bg-surface text-ink hover:bg-surface-hover"
             }`}
           >
             All ({rows.length})
@@ -69,7 +69,7 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
           <button
             onClick={() => setFilterMode("errors")}
             className={`px-2 py-0.5 rounded font-medium transition-colors ${
-              filterMode === "errors" ? "bg-rose-600 text-white" : "bg-white text-rose-700 hover:bg-rose-50"
+              filterMode === "errors" ? "bg-danger text-accent-ink" : "bg-surface text-danger hover:bg-danger-bg"
             }`}
           >
             Errors ({rows.filter((r) => r.errors.some((e) => e.severity === "error")).length})
@@ -77,36 +77,36 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
           <button
             onClick={() => setFilterMode("duplicates")}
             className={`px-2 py-0.5 rounded font-medium transition-colors ${
-              filterMode === "duplicates" ? "bg-amber-600 text-white" : "bg-white text-amber-700 hover:bg-amber-50"
+              filterMode === "duplicates" ? "bg-surface text-ink border border-line" : "bg-surface text-warn hover:bg-warn-bg"
             }`}
           >
             Duplicates ({rows.filter((r) => Boolean(r.duplicateMatch)).length})
           </button>
         </div>
-        <div className="text-slate-500 text-[11px] italic">
-          💡 Click any cell to edit inline and re-validate
+        <div className="text-ink-3 text-xs italic">
+          Click any cell to edit inline and re-validate
         </div>
       </div>
 
       {/* Grid Container */}
-      <div className="flex-1 overflow-auto border border-slate-200 rounded-lg bg-white shadow-inner max-h-[360px]">
+      <div className="flex-1 overflow-auto border border-line rounded-lg bg-surface shadow-inner max-h-[360px]">
         <table className="w-full border-collapse text-xs text-left">
-          <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200">
+          <thead className="bg-canvas sticky top-0 z-10 border-b border-line">
             <tr>
-              <th className="px-2.5 py-2 w-12 text-center font-bold text-slate-600 border-r border-slate-200">
+              <th className="px-2.5 py-2 w-12 text-center font-semibold text-ink-2 border-r border-line">
                 #
               </th>
-              <th className="px-2.5 py-2 w-28 font-bold text-slate-600 border-r border-slate-200">
+              <th className="px-2.5 py-2 w-28 font-semibold text-ink-2 border-r border-line">
                 Status / Action
               </th>
               {fields.map((f) => (
-                <th key={f.key} className="px-3 py-2 font-semibold text-slate-700 border-r border-slate-200 whitespace-nowrap">
-                  {f.label} {f.required && <span className="text-rose-500">*</span>}
+                <th key={f.key} className="px-3 py-2 font-semibold text-ink border-r border-line whitespace-nowrap">
+                  {f.label} {f.required && <span className="text-danger">*</span>}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 font-sans">
+          <tbody className="divide-y divide-line-soft font-sans">
             {filteredRows.map((row) => {
               const hasErrors = row.errors.some((e) => e.severity === "error");
               const hasWarnings = row.errors.some((e) => e.severity === "warning");
@@ -115,43 +115,43 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
               return (
                 <tr
                   key={row.rowNumber}
-                  className={`hover:bg-slate-50/80 transition-colors ${
-                    hasErrors ? "bg-rose-50/40" : isDuplicate ? "bg-amber-50/30" : ""
+                  className={`hover:bg-surface-subtle transition-colors ${
+                    hasErrors ? "bg-danger-bg" : isDuplicate ? "bg-warn-bg" : ""
                   }`}
                 >
                   {/* Row Number */}
-                  <td className="px-2.5 py-1.5 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">
+                  <td className="px-2.5 py-1.5 text-center font-mono text-xs text-ink-3 border-r border-line">
                     {row.rowNumber}
                   </td>
 
                   {/* Status & Action Selector */}
-                  <td className="px-2 py-1.5 border-r border-slate-200 whitespace-nowrap">
+                  <td className="px-2 py-1.5 border-r border-line whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
                       {hasErrors ? (
                         <div title={row.errors.map((e) => e.message).join("\n")}>
-                          <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                          <AlertCircle className="h-4 w-4 text-danger shrink-0" />
                         </div>
                       ) : hasWarnings ? (
                         <div title={row.errors.map((e) => e.message).join("\n")}>
-                          <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                          <AlertTriangle className="h-4 w-4 text-warn shrink-0" />
                         </div>
                       ) : (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <CheckCircle2 className="h-4 w-4 text-ok shrink-0" />
                       )}
 
                       <select
                         value={row.action}
                         onChange={(e) => onUpdateRowAction(row.rowNumber, e.target.value as RowAction)}
-                        className={`text-[11px] font-semibold rounded px-1.5 py-0.5 border focus:outline-none ${
+                        className={`text-xs font-semibold rounded px-1.5 py-0.5 border focus:outline-none ${
                           row.action === "create"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                            ? "bg-ok-bg text-ok border-ok-line"
                             : row.action === "update"
-                            ? "bg-blue-50 text-blue-700 border-blue-300"
+                            ? "bg-accent-soft text-accent border-accent"
                             : row.action === "merge"
-                            ? "bg-purple-50 text-purple-700 border-purple-300"
+                            ? "bg-accent-soft text-accent border-accent"
                             : row.action === "skip"
-                            ? "bg-slate-100 text-slate-600 border-slate-300"
-                            : "bg-rose-50 text-rose-700 border-rose-300"
+                            ? "bg-canvas text-ink-2 border-line"
+                            : "bg-danger-bg text-danger border-danger-line"
                         }`}
                       >
                         <option value="create">Create</option>
@@ -161,7 +161,7 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
                       </select>
                     </div>
                     {isDuplicate && (
-                      <div className="text-[10px] text-amber-700 font-medium truncate max-w-[110px]" title={row.duplicateMatch?.existingSummary}>
+                      <div className="text-xs text-warn font-medium truncate max-w-[110px]" title={row.duplicateMatch?.existingSummary}>
                         Dup: {row.duplicateMatch?.existingSummary}
                       </div>
                     )}
@@ -177,12 +177,12 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
                       <td
                         key={f.key}
                         onClick={() => handleStartEdit(row.rowNumber, f.key, cellVal)}
-                        className={`px-3 py-1.5 border-r border-slate-200 cursor-pointer relative group ${
+                        className={`px-3 py-1.5 border-r border-line cursor-pointer relative group ${
                           fieldError?.severity === "error"
-                            ? "bg-rose-100/70 text-rose-900 font-semibold"
+                            ? "bg-danger-bg text-danger font-semibold"
                             : fieldError?.severity === "warning"
-                            ? "bg-amber-100/60 text-amber-900"
-                            : "text-slate-800"
+                            ? "bg-warn-bg text-warn"
+                            : "text-ink"
                         }`}
                         title={fieldError ? fieldError.message : "Click to edit"}
                       >
@@ -195,14 +195,14 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
                               onChange={(e) => setEditValue(e.target.value)}
                               onBlur={handleCommitEdit}
                               onKeyDown={handleKeyDown}
-                              className="w-full text-xs bg-white border border-blue-500 rounded px-1.5 py-0.5 focus:outline-none shadow-xs"
+                              className="w-full text-xs bg-surface border border-accent rounded px-1.5 py-0.5 focus:outline-none shadow-xs"
                             />
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingCell(null);
                               }}
-                              className="text-slate-400 hover:text-slate-600"
+                              className="text-ink-3 hover:text-ink-2"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -212,9 +212,9 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
                             <span className="truncate max-w-[180px]">
                               {cellVal !== undefined && cellVal !== null && cellVal !== ""
                                 ? String(cellVal)
-                                : <span className="text-slate-300 italic">empty</span>}
+                                : <span className="text-ink-3 italic">empty</span>}
                             </span>
-                            <Edit3 className="h-2.5 w-2.5 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity" />
+                            <Edit3 className="h-2.5 w-2.5 text-ink-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>
                         )}
                       </td>

@@ -132,22 +132,22 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100">
-      <div className="w-full max-w-lg rounded-card bg-surface shadow-modal border border-border-main overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100">
+      <div className="w-full max-w-lg rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-border-main flex items-center justify-between bg-canvas">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between bg-canvas">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-btn bg-accent-soft text-accent">
+            <div className="p-2 rounded bg-accent-soft text-accent">
               <Package className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-text-main flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
                 Quick Edit Product & Batch
-                <kbd className="px-1.5 py-0.5 rounded-btn bg-surface border border-border-main text-[10px] font-mono text-text-muted">
+                <kbd className="px-1.5 py-0.5 rounded bg-surface border border-line text-xs font-mono text-ink-2">
                   Alt+F4
                 </kbd>
               </h3>
-              <p className="text-[11px] text-text-muted">
+              <p className="text-xs text-ink-2">
                 Edit this product's catalog details and batch pricing
               </p>
             </div>
@@ -155,7 +155,7 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-text-muted hover:text-text-main rounded-btn hover:bg-surface transition-colors cursor-pointer"
+            className="p-1 text-ink-2 hover:text-ink rounded hover:bg-surface transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -164,20 +164,20 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs">
           {errorMsg && (
-            <div className="flex items-center gap-2 p-2.5 rounded-btn bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+            <div className="flex items-center gap-2 p-2.5 rounded bg-danger-bg text-danger border border-danger-line">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {/* Section 1: Product Information */}
-          <div className="space-y-3 bg-canvas/50 p-3 rounded-card border border-border-main">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+          <div className="space-y-3 bg-canvas p-3 rounded border border-line">
+            <span className="text-xs font-semibold text-ink-2">
               1. Product Master Details
             </span>
 
             <div>
-              <label className="block text-[11px] font-semibold text-text-main mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1">
                 Product Name *
               </label>
               <input
@@ -187,13 +187,13 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Product / Medicine Name"
-                className="w-full px-3 py-2 bg-surface border border-border-main rounded-btn text-xs font-semibold text-text-main focus:border-accent focus:outline-none"
+                className="w-full px-3 py-2 bg-surface border border-line rounded text-xs font-semibold text-ink focus:border-accent focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                <label className="block text-xs font-semibold text-ink-2 mb-1">
                   Barcode
                 </label>
                 <input
@@ -201,12 +201,12 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
                   placeholder="Barcode / EAN"
-                  className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none"
+                  className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                <label className="block text-xs font-semibold text-ink-2 mb-1">
                   HSN / SAC Code
                 </label>
                 <input
@@ -214,18 +214,18 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={hsnSacCode}
                   onChange={(e) => setHsnSacCode(e.target.value)}
                   placeholder="HSN Code"
-                  className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none"
+                  className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                <label className="block text-xs font-semibold text-ink-2 mb-1">
                   GST Rate %
                 </label>
                 <select
                   value={gstPercent}
                   onChange={(e) => setGstPercent(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none"
+                  className="w-full px-2 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none"
                 >
                   <option value={0}>0% (Exempt)</option>
                   <option value={5}>5%</option>
@@ -238,14 +238,14 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
           </div>
 
           {/* Section 2: Batch & Pricing Details */}
-          <div className="space-y-3 bg-canvas/50 p-3 rounded-card border border-border-main">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+          <div className="space-y-3 bg-canvas p-3 rounded border border-line">
+            <span className="text-xs font-semibold text-ink-2">
               2. Batch, Expiry & Pricing
             </span>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-text-main mb-1">
+                <label className="block text-xs font-semibold text-ink mb-1">
                   Batch Number *
                 </label>
                 <input
@@ -254,14 +254,14 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={batchNo}
                   onChange={(e) => setBatchNo(e.target.value.toUpperCase())}
                   placeholder="e.g. B2024-X"
-                  className="w-full px-3 py-2 bg-surface border border-border-main rounded-btn text-xs font-mono font-bold text-text-main focus:border-accent focus:outline-none uppercase"
+                  className="w-full px-3 py-2 bg-surface border border-line rounded text-xs font-mono font-semibold text-ink focus:border-accent focus:outline-none uppercase"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-text-main mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-ink mb-1 flex items-center justify-between">
                   <span>Expiry Date *</span>
-                  <span className="text-[10px] text-text-muted font-mono font-normal">YYYY-MM-DD</span>
+                  <span className="text-xs text-ink-2 font-mono font-normal">YYYY-MM-DD</span>
                 </label>
                 <input
                   type="text"
@@ -269,14 +269,14 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={expiryDate}
                   onChange={(e) => setExpiryDate(e.target.value)}
                   placeholder="YYYY-MM-DD or YYYY-MM"
-                  className="w-full px-3 py-2 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none"
+                  className="w-full px-3 py-2 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                <label className="block text-xs font-semibold text-ink-2 mb-1">
                   MRP (₹)
                 </label>
                 <input
@@ -286,12 +286,12 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={mrp}
                   onChange={(e) => setMrp(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none text-right"
+                  className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none text-right"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                <label className="block text-xs font-semibold text-ink-2 mb-1">
                   Selling Rate (₹) *
                 </label>
                 <input
@@ -302,13 +302,13 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                   value={sellingRate}
                   onChange={(e) => setSellingRate(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono font-bold text-accent focus:border-accent focus:outline-none text-right"
+                  className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono font-semibold text-accent focus:border-accent focus:outline-none text-right"
                 />
               </div>
 
               {allowStockEdit ? (
                 <div>
-                  <label className="block text-[10px] font-semibold text-text-muted mb-1">
+                  <label className="block text-xs font-semibold text-ink-2 mb-1">
                     Stock Qty
                   </label>
                   <input
@@ -318,17 +318,17 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                     value={stockQty}
                     onChange={(e) => setStockQty(e.target.value)}
                     placeholder="0"
-                    className="w-full px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-xs font-mono text-text-main focus:border-accent focus:outline-none text-right"
+                    className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none text-right"
                   />
                 </div>
               ) : (
                 <div>
-                  <span className="block text-[10px] font-semibold text-text-muted mb-1">
+                  <span className="block text-xs font-semibold text-ink-2 mb-1">
                     Stock On Hand
                   </span>
                   <div
                     title="Stock editing is switched off for this store in Menu & Feature Control. Adjust it in the Stock Ledger."
-                    className="px-2.5 py-1.5 bg-canvas border border-border-main rounded-btn text-xs font-mono text-text-muted text-right"
+                    className="px-2.5 py-1.5 bg-canvas border border-line rounded text-xs font-mono text-ink-2 text-right"
                   >
                     {line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0}
                   </div>
@@ -338,7 +338,7 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
           </div>
 
           {/* Section 3: Persistence Scope */}
-          <div className="p-3 rounded-card bg-surface border border-border-main flex items-start gap-3">
+          <div className="p-3 rounded bg-surface border border-line flex items-start gap-3">
             <input
               type="checkbox"
               id="persistToMaster"
@@ -347,30 +347,30 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
               className="mt-0.5 rounded text-accent focus:ring-accent"
             />
             <label htmlFor="persistToMaster" className="cursor-pointer">
-              <span className="block text-xs font-semibold text-text-main flex items-center gap-1.5">
+              <span className="block text-xs font-semibold text-ink flex items-center gap-1.5">
                 <Database className="w-3.5 h-3.5 text-accent" />
                 Update Product Master & Batch in Database
               </span>
-              <span className="block text-[11px] text-text-muted mt-0.5">
+              <span className="block text-xs text-ink-2 mt-0.5">
                 When checked, saves changes to the local product catalog so future scans use this batch, MRP, and selling rate. Uncheck to update only this active invoice line.
               </span>
             </label>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-main">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-btn border border-border-main text-xs font-semibold text-text-muted hover:bg-canvas hover:text-text-main transition-colors cursor-pointer"
+              className="px-4 py-2 rounded border border-line text-xs font-semibold text-ink-2 hover:bg-canvas hover:text-ink transition-colors cursor-pointer"
             >
               Cancel (Esc)
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 rounded-btn bg-accent hover:bg-accent-hover text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="px-5 py-2 rounded bg-accent hover:bg-accent-hover text-accent-ink text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5" />
               <span>{isSubmitting ? "Saving..." : "Apply & Save (Enter)"}</span>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { formatINR } from "./ui/format";
 import { AlertCircle, CheckCircle, FileSpreadsheet, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { ModalLayer } from "../lib/modal/CentralModalManager";
 import { shortcutLabel } from "../lib/keyboard/centralKeyMap";
@@ -141,7 +142,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
 
   const renderEditor = (row: StockAdjustmentRow, rowIndex: number, column: StockAdjustmentColumn) => {
     const commonClass =
-      "w-full rounded border border-accent bg-surface px-1.5 py-1 text-xs text-text-main focus:outline-none";
+      "w-full rounded border border-accent bg-surface px-1.5 py-1 text-xs text-ink focus:outline-none";
 
     if (column === "product_name" || column === "batch_no") {
       const isProductCell = column === "product_name";
@@ -354,12 +355,12 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
       <div
         ref={containerRef}
         onKeyDown={handleKeyDown}
-        className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-card border border-border-main bg-surface shadow-modal"
+        className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded border border-line bg-surface shadow-dialog"
       >
-        <div className="flex items-center justify-between border-b border-border-main bg-canvas px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-line bg-canvas px-5 py-3.5">
           <div>
-            <h3 className="text-sm font-bold text-text-main">Stock Adjustment Document</h3>
-            <p className="text-[11px] text-text-muted">
+            <h3 className="text-sm font-semibold text-ink">Stock Adjustment Document</h3>
+            <p className="text-xs text-ink-2">
               One ledger entry per line. {policy.allow_negative_stock ? "Negative stock allowed by policy." : "Negative stock is blocked."}
             </p>
           </div>
@@ -370,24 +371,24 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                 engine.toggleMode();
                 bump();
               }}
-              className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-1.5 text-xs font-medium text-text-main hover:bg-canvas"
+              className="flex items-center gap-1.5 rounded border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-canvas"
               title={shortcutLabel("toggleAdjustmentMode", "stock")}
             >
-              <RotateCcw className="h-3.5 w-3.5 text-status-warning" />
+              <RotateCcw className="h-3.5 w-3.5 text-warn" />
               <span>{modeLabel}</span>
-              <kbd className="rounded border border-border-main bg-canvas px-1 text-[10px] font-bold text-text-muted">
+              <kbd className="rounded border border-line bg-canvas px-1 text-xs font-semibold text-ink-2">
                 {shortcutLabel("toggleAdjustmentMode", "stock")}
               </kbd>
             </button>
             <button
               type="button"
               onClick={() => setCsvOpen(true)}
-              className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-1.5 text-xs font-medium text-text-main hover:bg-canvas"
+              className="flex items-center gap-1.5 rounded border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-canvas"
               title={shortcutLabel("importAdjustmentCsv", "stock")}
             >
               <Upload className="h-3.5 w-3.5" />
               <span>Import CSV</span>
-              <kbd className="rounded border border-border-main bg-canvas px-1 text-[10px] font-bold text-text-muted">
+              <kbd className="rounded border border-line bg-canvas px-1 text-xs font-semibold text-ink-2">
                 {shortcutLabel("importAdjustmentCsv", "stock")}
               </kbd>
             </button>
@@ -395,41 +396,41 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               type="button"
               onClick={requestClose}
               aria-label="Close"
-              className="text-text-muted hover:text-text-main"
+              className="text-ink-2 hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-b border-border-main px-5 py-2.5">
-          <label className="flex items-center gap-1.5 text-[11px] font-medium text-text-muted">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-2.5">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
             Document Date
             <input
               type="date"
               value={documentDate}
               onChange={(event) => setDocumentDate(event.target.value)}
-              className="rounded-btn border border-border-main bg-surface px-2 py-1 text-xs text-text-main focus:border-accent focus:outline-none"
+              className="rounded border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
             />
           </label>
-          <label className="flex flex-1 items-center gap-1.5 text-[11px] font-medium text-text-muted">
+          <label className="flex flex-1 items-center gap-1.5 text-xs font-medium text-ink-2">
             Notes
             <input
               type="text"
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
               placeholder={policy.require_notes ? "Notes are required by store policy" : "Reason for this document"}
-              className="min-w-0 flex-1 rounded-btn border border-border-main bg-surface px-2 py-1 text-xs text-text-main focus:border-accent focus:outline-none"
+              className="min-w-0 flex-1 rounded border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
             />
           </label>
-          <span className="text-[11px] font-mono text-text-muted tabular-nums">
+          <span className="text-xs font-mono text-ink-2 tabular-nums">
             {engine.rows.length} line{engine.rows.length === 1 ? "" : "s"}
           </span>
         </div>
 
         <div className="flex-1 overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-border-main bg-canvas text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+            <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-xs font-semibold text-ink-2">
               <tr>
                 <th className="w-10 px-2 py-2 text-center">#</th>
                 {engine.columns.map((column) => (
@@ -440,11 +441,11 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                 <th className="w-16 px-2 py-2 text-center">Remove</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-line">
               {engine.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={engine.columns.length + 2} className="py-10 text-center text-text-muted">
-                    Press <kbd className="rounded border border-border-main bg-canvas px-1 font-mono">{shortcutLabel("addAdjustmentLine", "stock")}</kbd> to add the first line.
+                  <td colSpan={engine.columns.length + 2} className="py-10 text-center text-ink-2">
+                    Press <kbd className="rounded border border-line bg-canvas px-1 font-mono">{shortcutLabel("addAdjustmentLine", "stock")}</kbd> to add the first line.
                   </td>
                 </tr>
               ) : (
@@ -452,8 +453,8 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                   const rowErrors = lineErrors[rowIndex + 1];
                   return (
                     <React.Fragment key={rowIndex}>
-                      <tr className={rowErrors ? "bg-status-danger/5" : "hover:bg-canvas/40"}>
-                        <td className="px-2 py-1.5 text-center font-mono text-[10px] text-text-muted">{rowIndex + 1}</td>
+                      <tr className={rowErrors ? "bg-danger-bg" : "hover:bg-canvas"}>
+                        <td className="px-2 py-1.5 text-center font-mono text-xs text-ink-2">{rowIndex + 1}</td>
                         {engine.columns.map((column) => {
                           const isActive = engine.activeRowIndex === rowIndex && engine.activeColumn === column.key;
                           const isEditing = isActive && engine.editing && column.editable;
@@ -474,7 +475,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                                   }}
                                   className={`truncate rounded px-1.5 py-1 ${
                                     isActive ? "bg-accent-soft ring-1 ring-accent" : ""
-                                  } ${column.key === "system_qty" ? "text-text-muted" : "text-text-main"} ${
+                                  } ${column.key === "system_qty" ? "text-ink-2" : "text-ink"} ${
                                     NUMERIC_COLUMNS.includes(column.key) ? "font-mono tabular-nums" : ""
                                   }`}
                                 >
@@ -492,7 +493,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                               engine.deleteActiveRow();
                               bump();
                             }}
-                            className="rounded p-1 text-text-muted hover:bg-status-danger/10 hover:text-status-danger"
+                            className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger"
                             title={shortcutLabel("removeAdjustmentLine", "stock")}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -501,7 +502,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                       </tr>
                       {rowErrors && (
                         <tr>
-                          <td colSpan={engine.columns.length + 2} className="bg-status-danger/5 px-3 pb-1.5 text-[10px] text-status-danger">
+                          <td colSpan={engine.columns.length + 2} className="bg-danger-bg px-3 pb-1.5 text-xs text-danger">
                             {rowErrors.join(" · ")}
                           </td>
                         </tr>
@@ -520,18 +521,18 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               engine.editing = true;
               bump();
             }}
-            className="m-3 flex items-center gap-1.5 rounded-btn border border-dashed border-border-main px-3 py-1.5 text-xs font-medium text-text-muted hover:border-accent hover:text-accent"
+            className="m-3 flex items-center gap-1.5 rounded border border-dashed border-line px-3 py-1.5 text-xs font-medium text-ink-2 hover:border-accent hover:text-accent"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add line</span>
-            <kbd className="rounded border border-border-main bg-canvas px-1 text-[10px] font-bold">
+            <kbd className="rounded border border-line bg-canvas px-1 text-xs font-semibold">
               {shortcutLabel("addAdjustmentLine", "stock")}
             </kbd>
           </button>
         </div>
 
         {errors.length > 0 && (
-          <div className="border-t border-status-danger/20 bg-status-danger/5 px-5 py-2 text-[11px] text-status-danger">
+          <div className="border-t border-danger-line bg-danger-bg px-5 py-2 text-xs text-danger">
             <div className="flex items-center gap-1.5 font-semibold">
               <AlertCircle className="h-3.5 w-3.5" />
               <span>Policy blocked this document</span>
@@ -544,25 +545,25 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-border-main bg-canvas px-5 py-3">
-          <div className="flex items-center gap-4 text-[11px] text-text-muted">
+        <div className="flex items-center justify-between border-t border-line bg-canvas px-5 py-3">
+          <div className="flex items-center gap-4 text-xs text-ink-2">
             <span>
-              Total qty <strong className="font-mono text-text-main tabular-nums">{preview.totalQty}</strong>
+              Total qty <strong className="font-mono text-ink tabular-nums">{preview.totalQty}</strong>
             </span>
             <span>
-              Value <strong className="font-mono text-text-main tabular-nums">₹{preview.totalValue.toFixed(2)}</strong>
+              Value <strong className="font-mono text-ink tabular-nums">{formatINR(preview.totalValue)}</strong>
             </span>
             <span className="hidden lg:inline">
-              Navigate <kbd className="rounded border border-border-main bg-surface px-1 font-mono">↑↓←→</kbd> · Edit{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono">Enter</kbd> · Delete{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono">{shortcutLabel("removeAdjustmentLine", "stock")}</kbd>
+              Navigate <kbd className="rounded border border-line bg-surface px-1 font-mono">↑↓←→</kbd> · Edit{" "}
+              <kbd className="rounded border border-line bg-surface px-1 font-mono">Enter</kbd> · Delete{" "}
+              <kbd className="rounded border border-line bg-surface px-1 font-mono">{shortcutLabel("removeAdjustmentLine", "stock")}</kbd>
             </span>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={requestClose}
-              className="rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main hover:bg-canvas"
+              className="rounded border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-canvas"
             >
               Cancel
             </button>
@@ -570,11 +571,11 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               type="button"
               onClick={() => void handlePost()}
               disabled={isSubmitting || engine.rows.length === 0}
-              className="flex items-center gap-1.5 rounded-btn bg-status-warning px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded bg-warn-bg px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 disabled:opacity-50"
             >
               <CheckCircle className="h-3.5 w-3.5" />
               <span>{isSubmitting ? "Posting…" : "Post Adjustment"}</span>
-              <kbd className="rounded border border-white/30 px-1 text-[10px] font-bold">
+              <kbd className="rounded border border-white/30 px-1 text-xs font-semibold">
                 {shortcutLabel("postStockAdjustment", "stock")}
               </kbd>
             </button>
@@ -585,21 +586,21 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
       <ModalLayer
         isOpen={csvOpen}
         onClose={() => setCsvOpen(false)}
-        className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/40 p-4"
+        className="fixed inset-0 z-[1200] flex items-center justify-center bg-scrim p-4"
         ariaLabel="Import stock adjustment CSV"
       >
-        <div className="w-full max-w-2xl overflow-hidden rounded-card border border-border-main bg-surface shadow-modal">
-          <div className="flex items-center justify-between border-b border-border-main bg-canvas px-5 py-3.5">
+        <div className="w-full max-w-2xl overflow-hidden rounded border border-line bg-surface shadow-dialog">
+          <div className="flex items-center justify-between border-b border-line bg-canvas px-5 py-3.5">
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-accent" />
-              <h3 className="text-sm font-bold text-text-main">Import CSV / Spreadsheet Rows</h3>
+              <h3 className="text-sm font-semibold text-ink">Import CSV / Spreadsheet Rows</h3>
             </div>
-            <button type="button" onClick={() => setCsvOpen(false)} aria-label="Close" className="text-text-muted hover:text-text-main">
+            <button type="button" onClick={() => setCsvOpen(false)} aria-label="Close" className="text-ink-2 hover:text-ink">
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="space-y-3 p-5">
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs text-ink-2">
               Paste tab- or comma-separated rows with product/barcode, batch, {engine.mode === "physical_count" ? "counted quantity" : "adjustment quantity"},
               optional reason, notes and unit cost. Invalid rows are reported and never clamped.
             </p>
@@ -608,24 +609,24 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               onChange={(event) => runCsvPreview(event.target.value)}
               rows={8}
               placeholder={"Barcode,Batch,Counted,Reason,Notes\n8901001,B-01,95,Damaged,Broken strip"}
-              className="w-full rounded-btn border border-border-main bg-surface px-3 py-2 font-mono text-[11px] text-text-main focus:border-accent focus:outline-none"
+              className="w-full rounded border border-line bg-surface px-3 py-2 font-mono text-xs text-ink focus:border-accent focus:outline-none"
             />
             {csvResult && (
-              <div className="space-y-2 text-[11px]">
+              <div className="space-y-2 text-xs">
                 <div className="flex items-center gap-3">
-                  <span className="text-text-muted">
-                    Rows: <strong className="text-text-main">{csvResult.summary.totalRows}</strong>
+                  <span className="text-ink-2">
+                    Rows: <strong className="text-ink">{csvResult.summary.totalRows}</strong>
                   </span>
                   <span className="text-accent">
                     Valid: <strong>{csvResult.summary.validCount}</strong>
                   </span>
-                  <span className={csvResult.summary.invalidCount > 0 ? "text-status-danger" : "text-text-muted"}>
+                  <span className={csvResult.summary.invalidCount > 0 ? "text-danger" : "text-ink-2"}>
                     Invalid: <strong>{csvResult.summary.invalidCount}</strong>
                   </span>
                 </div>
                 {csvResult.invalidRows.length > 0 && (
-                  <div className="max-h-36 overflow-auto rounded-btn border border-status-danger/20 bg-status-danger/5 p-2">
-                    <ul className="space-y-0.5 text-status-danger">
+                  <div className="max-h-36 overflow-auto rounded border border-danger-line bg-danger-bg p-2">
+                    <ul className="space-y-0.5 text-danger">
                       {csvResult.invalidRows.map((row) => (
                         <li key={row.row}>
                           Row {row.row}: {row.error}
@@ -637,11 +638,11 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               </div>
             )}
           </div>
-          <div className="flex justify-end gap-2 border-t border-border-main bg-canvas px-5 py-3">
+          <div className="flex justify-end gap-2 border-t border-line bg-canvas px-5 py-3">
             <button
               type="button"
               onClick={() => setCsvOpen(false)}
-              className="rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main hover:bg-canvas"
+              className="rounded border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-canvas"
             >
               Cancel
             </button>
@@ -649,7 +650,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               type="button"
               onClick={applyCsvRows}
               disabled={!csvResult || csvResult.validLines.length === 0}
-              className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+              className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
             >
               Apply {csvResult?.validLines.length || 0} valid line{csvResult?.validLines.length === 1 ? "" : "s"}
             </button>

@@ -52,7 +52,7 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
   };
 
   return (
-    <div className="bg-surface border-b border-border-main px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+    <div className="bg-surface border-b border-line px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
       <div className="flex flex-wrap items-center gap-3">
         {filterDefs.map((def) => {
           if (def.type === "date-range") {
@@ -63,11 +63,11 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
 
             return (
               <div key={def.id} className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-text-muted" />
+                <span className="text-xs font-semibold text-ink-2 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-ink-2" />
                   {def.label}:
                 </span>
-                <div className="flex items-center gap-1.5 bg-canvas border border-border-main rounded-btn p-1 shadow-2xs">
+                <div className="flex items-center gap-1.5 bg-canvas border border-line rounded p-1 shadow-2xs">
                   <input
                     type="date"
                     value={range.startDate || ""}
@@ -76,9 +76,9 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
                       onChange(def.id, newRange);
                       onChange("startDate", e.target.value);
                     }}
-                    className="text-xs bg-transparent border-0 text-text-main font-mono font-medium focus:ring-0 px-1 py-0.5 tabular-nums"
+                    className="text-xs bg-transparent border-0 text-ink font-mono font-medium focus:ring-0 px-1 py-0.5 tabular-nums"
                   />
-                  <span className="text-xs text-text-muted">to</span>
+                  <span className="text-xs text-ink-2">to</span>
                   <input
                     type="date"
                     value={range.endDate || ""}
@@ -87,37 +87,37 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
                       onChange(def.id, newRange);
                       onChange("endDate", e.target.value);
                     }}
-                    className="text-xs bg-transparent border-0 text-text-main font-mono font-medium focus:ring-0 px-1 py-0.5 tabular-nums"
+                    className="text-xs bg-transparent border-0 text-ink font-mono font-medium focus:ring-0 px-1 py-0.5 tabular-nums"
                   />
                 </div>
 
                 {/* Quick Presets */}
-                <div className="hidden sm:flex items-center gap-1 bg-canvas border border-border-main rounded-btn p-0.5">
+                <div className="hidden sm:flex items-center gap-1 bg-canvas border border-line rounded p-0.5">
                   <button
                     type="button"
                     onClick={() => handleDatePreset("today")}
-                    className="text-[11px] px-2 py-0.5 font-medium rounded-btn text-text-muted hover:text-text-main hover:bg-surface transition-colors"
+                    className="text-xs px-2 py-0.5 font-medium rounded text-ink-2 hover:text-ink hover:bg-surface transition-colors"
                   >
                     Today
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDatePreset("yesterday")}
-                    className="text-[11px] px-2 py-0.5 font-medium rounded-btn text-text-muted hover:text-text-main hover:bg-surface transition-colors"
+                    className="text-xs px-2 py-0.5 font-medium rounded text-ink-2 hover:text-ink hover:bg-surface transition-colors"
                   >
                     Yesterday
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDatePreset("this_week")}
-                    className="text-[11px] px-2 py-0.5 font-medium rounded-btn text-text-muted hover:text-text-main hover:bg-surface transition-colors"
+                    className="text-xs px-2 py-0.5 font-medium rounded text-ink-2 hover:text-ink hover:bg-surface transition-colors"
                   >
                     Week
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDatePreset("this_month")}
-                    className="text-[11px] px-2 py-0.5 font-medium rounded-btn text-text-muted hover:text-text-main hover:bg-surface transition-colors"
+                    className="text-xs px-2 py-0.5 font-medium rounded text-ink-2 hover:text-ink hover:bg-surface transition-colors"
                   >
                     This Month
                   </button>
@@ -130,14 +130,14 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
             const dateVal = values[def.id] || def.defaultValue || "";
             return (
               <div key={def.id} className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                <span className="text-xs font-semibold text-ink-2 ">
                   {def.label}:
                 </span>
                 <input
                   type="date"
                   value={dateVal}
                   onChange={(e) => onChange(def.id, e.target.value)}
-                  className="text-xs border border-border-main rounded-btn px-2 py-1 bg-surface text-text-main shadow-xs font-mono font-medium tabular-nums"
+                  className="text-xs border border-line rounded px-2 py-1 bg-surface text-ink shadow-xs font-mono font-medium tabular-nums"
                 />
               </div>
             );
@@ -147,13 +147,13 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
             const currentVal = values[def.id] ?? def.defaultValue;
             return (
               <div key={def.id} className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                <span className="text-xs font-semibold text-ink-2 ">
                   {def.label}:
                 </span>
                 <select
                   value={currentVal}
                   onChange={(e) => onChange(def.id, e.target.value)}
-                  className="text-xs border border-border-main rounded-btn px-2.5 py-1 bg-surface text-text-main shadow-xs font-medium cursor-pointer focus:border-accent focus:outline-none"
+                  className="text-xs border border-line rounded px-2.5 py-1 bg-surface text-ink shadow-xs font-medium cursor-pointer focus:border-accent focus:outline-none"
                 >
                   {def.options.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -174,7 +174,7 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
           type="button"
           onClick={onRefresh}
           disabled={isLoading}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 bg-accent-soft text-accent hover:bg-accent-soft/80 border border-accent/20 text-xs font-semibold rounded-btn shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 bg-accent-soft text-accent hover:bg-accent-soft/80 border border-accent text-xs font-semibold rounded shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
           Run / Refresh

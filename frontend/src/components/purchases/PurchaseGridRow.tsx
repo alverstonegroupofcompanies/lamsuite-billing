@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { formatINR } from "../ui/format";
 import { Trash2, AlertTriangle, AlertCircle, ArrowUpRight, Search, Barcode, Check } from "lucide-react";
 import { companySettingsService, type ColumnSetting } from "../../lib/settings/companySettingsService";
 import type { PurchaseLineItemInput } from "../../lib/purchases/purchaseService";
@@ -188,27 +189,28 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   };
 
   // Row styling
-  let rowClass = "transition-all text-[var(--color-text)] ";
+  // Same row states as the POS grid: hairline rows, accent tint + 3px bar when selected.
+  let rowClass = "text-ink [&>td]:border-b [&>td]:border-line-soft transition-colors duration-100 ";
   if (isDraft) {
-    rowClass += "bg-[var(--color-surface)] border-t border-dashed border-[var(--color-border)] hover:bg-[var(--color-surface)] ";
+    rowClass += "bg-surface ";
     if (isSelected) {
-      rowClass += "ring-2 ring-inset ring-[var(--color-accent)] ";
+      rowClass += "ring-2 ring-inset ring-accent ";
     }
   } else if (isSelected) {
-    rowClass += "bg-[var(--color-accent-soft)]/20 ring-1 ring-inset ring-[var(--color-accent)]/50 shadow-2xs ";
+    rowClass += "bg-accent-soft [&>td:first-child]:shadow-[inset_3px_0_0_var(--accent)] ";
   } else if (marginInfo.isNegative || expiryStatus?.isExpired) {
-    rowClass += "bg-[var(--color-danger-bg)]/30 hover:bg-[var(--color-danger-bg)]/50 ";
+    rowClass += "bg-danger-bg [&>td:first-child]:shadow-[inset_3px_0_0_var(--danger)] ";
   } else if (isSurge || expiryStatus?.isNearExpiry) {
-    rowClass += "bg-[var(--color-warning-bg)]/30 hover:bg-[var(--color-warning-bg)]/50 ";
+    rowClass += "bg-warn-bg [&>td:first-child]:shadow-[inset_3px_0_0_var(--warn)] ";
   } else {
-    rowClass += "hover:bg-[var(--color-surface-hover)] ";
+    rowClass += "hover:bg-surface-hover ";
   }
 
   const getCellHighlight = (colId: string, baseClass = "") => {
     const isCellActive = !isDraft && isSelected && selectedCellCol === colId;
     let cls = baseClass;
     if (isCellActive) {
-      cls += " ring-2 ring-inset ring-[var(--color-accent)] bg-[var(--color-accent-soft)]/40 font-bold rounded-[3px] shadow-2xs";
+      cls += " ring-2 ring-inset ring-accent bg-accent-soft font-semibold rounded shadow-2xs";
     }
     return cls;
   };
@@ -234,14 +236,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
         return (
           <td
             key="idx"
-            className="px-2.5 py-2 text-center font-mono text-[11px] text-[var(--color-text-muted)] select-none"
+            className="px-2.5 py-2 text-center font-mono text-xs text-ink-2 select-none"
             onClick={() => {
               onSelectRow?.();
               onCellClick?.("product_name");
             }}
           >
             {isDraft ? (
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-accent-soft)] font-bold text-[var(--color-accent)]">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent">
                 +
               </span>
             ) : (
@@ -266,7 +268,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
           >
             {isDraft && (!line || !line.product_name) ? (
               <div className="relative flex items-center">
-                <Search className="absolute left-2.5 h-3.5 w-3.5 text-[var(--color-text-faint)] pointer-events-none" />
+                <Search className="absolute left-2.5 h-3.5 w-3.5 text-ink-3 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -276,9 +278,9 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onBlur={onSearchBlur}
                   onKeyDown={onSearchKeyDown}
                   placeholder="Scan barcode or type product name [F1]..."
-                  className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] pl-8 pr-16 py-1 text-xs font-semibold text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none shadow-2xs"
+                  className="w-full rounded border border-line bg-surface pl-8 pr-16 py-1 text-xs font-semibold text-ink placeholder-ink-2 focus:border-accent focus:outline-none shadow-2xs"
                 />
-                <div className="absolute right-2 flex items-center gap-1 text-[10px] text-[var(--color-text-muted)] pointer-events-none">
+                <div className="absolute right-2 flex items-center gap-1 text-xs text-ink-2 pointer-events-none">
                   <Barcode className="h-3 w-3 opacity-60" />
                   <span>Scan</span>
                 </div>
@@ -286,7 +288,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             ) : line ? (
               <div>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-bold text-xs text-[var(--color-text)]">{line.product_name}</span>
+                  <span className="font-semibold text-xs text-ink">{line.product_name}</span>
                   {(line.units_per_pack || 1) > 1 && (
                     <button
                       type="button"
@@ -295,7 +297,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                         e.stopPropagation();
                         onEditConversion?.();
                       }}
-                      className="rounded-[4px] bg-[var(--color-accent-soft)] px-1.5 py-0.2 text-[10px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                      className="rounded bg-accent-soft px-1.5 py-0.2 text-xs font-semibold text-accent hover:underline cursor-pointer"
                       title="Click or press F4 to edit pack size"
                     >
                       Pack of {line.units_per_pack}
@@ -303,7 +305,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   )}
                   {isSurge && (
                     <span
-                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-bold bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
+                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-xs font-semibold bg-warn-bg text-warn border border-warn-line"
                       title={`Warning: Rate ₹${line.purchase_rate} is +${surgePercent}% above last purchase ₹${lastRate}`}
                     >
                       <ArrowUpRight className="h-3 w-3" />
@@ -311,15 +313,15 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-[var(--color-text-muted)] font-mono mt-0.5">
+                <div className="flex items-center gap-2 text-xs text-ink-2 font-mono mt-0.5">
                   {lastRate ? (
-                    <span className="text-[var(--color-accent)] font-medium">Last: ₹{lastRate.toFixed(2)}</span>
+                    <span className="text-accent font-medium">Last: {formatINR(lastRate)}</span>
                   ) : null}
                   {line.hsn_code ? <span>HSN: {line.hsn_code}</span> : null}
                 </div>
               </div>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -342,7 +344,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     value={line.unit_name || ""}
                     onChange={(e) => onFieldChange?.("unit_name", e.target.value.toUpperCase())}
                     placeholder="STRIP"
-                    className="w-14 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-[11px] font-semibold uppercase text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                    className="w-14 rounded border border-line bg-surface px-1.5 py-1 text-xs font-semibold uppercase text-ink focus:border-accent focus:outline-none"
                     title="Pack unit (e.g. STRIP, BOX, PC)"
                   />
                   <button
@@ -352,7 +354,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                       e.stopPropagation();
                       onEditConversion?.();
                     }}
-                    className="rounded bg-[var(--color-accent-soft)] px-1 py-0.5 text-[10px] font-mono font-semibold text-[var(--color-accent)] hover:underline"
+                    className="rounded bg-accent-soft px-1 py-0.5 text-xs font-mono font-semibold text-accent hover:underline"
                     title="Edit batch pack size (F4)"
                   >
                     1×{line.units_per_pack || 1}
@@ -366,17 +368,17 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     e.stopPropagation();
                     onEditConversion?.();
                   }}
-                  className="inline-flex items-center gap-1 text-left text-[11px] font-semibold text-[var(--color-text)] hover:text-[var(--color-accent)]"
+                  className="inline-flex items-center gap-1 text-left text-xs font-semibold text-ink hover:text-accent"
                   title="Click or press F4 to edit batch pack size"
                 >
                   <span>{line.unit_name || "STRIP"}</span>
-                  <span className="rounded bg-[var(--color-accent-soft)] px-1 py-0.2 text-[10px] font-mono text-[var(--color-accent)]">
+                  <span className="rounded bg-accent-soft px-1 py-0.2 text-xs font-mono text-accent">
                     1×{line.units_per_pack || 1}
                   </span>
                 </button>
               )
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -398,23 +400,23 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   value={line.manufacturer_name || line.brand_name || ""}
                   onChange={(e) => onFieldChange?.("manufacturer_name", e.target.value)}
                   placeholder="Mfr / Brand"
-                  className="w-28 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-[11px] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-28 rounded border border-line bg-surface px-1.5 py-1 text-xs text-ink focus:border-accent focus:outline-none"
                   title="Manufacturer / Brand"
                 />
               ) : (
-                <div className="text-[11px] leading-tight truncate max-w-[125px]" title={[line.manufacturer_name, line.brand_name].filter(Boolean).join(" / ")}>
-                  <div className="font-medium text-[var(--color-text)] truncate">
+                <div className="text-xs leading-tight truncate max-w-[125px]" title={[line.manufacturer_name, line.brand_name].filter(Boolean).join(" / ")}>
+                  <div className="font-medium text-ink truncate">
                     {line.manufacturer_name || line.brand_name || "—"}
                   </div>
                   {line.manufacturer_name && line.brand_name && (
-                    <div className="text-[10px] text-[var(--color-text-muted)] truncate">
+                    <div className="text-xs text-ink-2 truncate">
                       {line.brand_name}
                     </div>
                   )}
                 </div>
               )
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -481,13 +483,13 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   e.stopPropagation();
                   onOpenBatchModal?.(line.batch_no);
                 }}
-                className="font-mono text-xs font-semibold text-[var(--color-text)] hover:text-[var(--color-accent)] hover:underline"
+                className="font-mono text-xs font-semibold text-ink hover:text-accent hover:underline"
                 title="Click or press Alt+N to edit batch details"
               >
                 {line.batch_no || "—"}
               </button>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -519,7 +521,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 max={line.expiry_date || undefined}
-                className="w-full font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-full font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
                 title="Manufacturing date (must be before expiry)"
               />
             ) : isCellEditing && line ? (
@@ -530,10 +532,10 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onChange={(e) => onFieldChange?.("mfg_date", e.target.value)}
                 onKeyDown={handleCellKeyDown}
                 max={line.expiry_date || undefined}
-                className="w-full font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1 py-0.5 text-[var(--color-text)] focus:outline-none shadow-2xs"
+                className="w-full font-mono text-xs rounded border border-accent bg-surface px-1 py-0.5 text-ink focus:outline-none shadow-2xs"
               />
             ) : (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {line?.mfg_date || "—"}
               </span>
             )}
@@ -580,19 +582,19 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     }
                   }}
                   placeholder="MM/YY"
-                  className={`w-full min-w-[96px] font-mono text-xs rounded-[6px] border bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:outline-none ${
+                  className={`w-full min-w-[96px] font-mono text-xs rounded border bg-surface px-2 py-1 text-ink focus:outline-none ${
                     expiryStatus?.isExpired
-                      ? "border-[var(--color-danger-border)] text-[var(--color-danger-text)] ring-1 ring-[var(--color-danger-border)]"
-                      : "border-[var(--color-border)] focus:border-[var(--color-accent)]"
+                      ? "border-danger-line text-danger ring-1 ring-danger-line"
+                      : "border-line focus:border-accent"
                   }`}
                 />
                 {expiryStatus?.isExpired && (
-                  <span className="absolute -bottom-3.5 left-0 text-[9px] font-bold text-[var(--color-danger-text)]">
+                  <span className="absolute -bottom-3.5 left-0 text-xs font-semibold text-danger">
                     Expired!
                   </span>
                 )}
                 {expiryStatus?.isNearExpiry && (
-                  <span className="absolute -bottom-3.5 left-0 text-[9px] font-bold text-[var(--color-warning-text)]">
+                  <span className="absolute -bottom-3.5 left-0 text-xs font-semibold text-warn">
                     Near Exp
                   </span>
                 )}
@@ -612,19 +614,19 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 }}
                 onKeyDown={handleCellKeyDown}
                 placeholder="MM/YY"
-                className="w-full font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] focus:outline-none shadow-2xs"
+                className="w-full font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink focus:outline-none shadow-2xs"
               />
             ) : line ? (
               <div className="font-mono text-xs">
                 <span>{expiryStatus?.display || line.expiry_date || "—"}</span>
                 {expiryStatus?.isExpired && (
-                  <span className="ml-1 rounded px-1 py-0.2 text-[9px] font-bold bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+                  <span className="ml-1 rounded px-1 py-0.2 text-xs font-semibold bg-danger-bg text-danger border border-danger-line">
                     Expired
                   </span>
                 )}
               </div>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -668,15 +670,15 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.pack_qty ?? line.qty ?? 0}
                 onChange={(e) => onFieldChange?.("pack_qty", Math.max(0, parseFloat(e.target.value) || 0))}
                 onKeyDown={handleCellKeyDown}
-                className="w-16 font-mono font-bold text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-center focus:outline-none shadow-2xs"
+                className="w-16 font-mono font-semibold text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
               />
             ) : line ? (
-              <span className="font-mono font-semibold text-xs text-[var(--color-text)]">
+              <span className="font-mono font-semibold text-xs text-ink">
                 {line.pack_qty ?? line.qty ?? 0}
                 {line.loose_qty ? ` + ${line.loose_qty}u` : ""}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -720,7 +722,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onKeyDown={handleCellKeyDown}
                   placeholder="Pk"
                   title="Free packs"
-                  className="w-12 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-center focus:outline-none shadow-2xs"
+                  className="w-12 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
                 />
                 {(line.units_per_pack || 1) > 1 && (
                   <input
@@ -731,18 +733,18 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     onKeyDown={handleCellKeyDown}
                     placeholder="Loose"
                     title="Free loose units"
-                    className="w-12 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text-muted)] text-center focus:outline-none shadow-2xs"
+                    className="w-12 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink-2 text-center focus:outline-none shadow-2xs"
                   />
                 )}
               </div>
             ) : line ? (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {line.free_qty || line.free_loose_qty
                   ? `+${line.free_qty || 0}p${line.free_loose_qty ? ` +${line.free_loose_qty}u` : ""}`
                   : "0"}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -775,7 +777,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 placeholder="MRP"
-                className="w-16 text-right font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-16 text-right font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
               />
             ) : isCellEditing && line ? (
               <input
@@ -786,14 +788,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.mrp ?? ""}
                 onChange={(e) => onFieldChange?.("mrp", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
-                className="w-18 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
+                className="w-18 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-right focus:outline-none shadow-2xs"
               />
             ) : line ? (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
-                ₹ {Number(line.mrp || 0).toFixed(2)}
+              <span className="font-mono text-xs text-ink-2">
+                {formatINR(Number(line.mrp || 0))}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -825,7 +827,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 placeholder="PTR"
-                className="w-18 text-right font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-18 text-right font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
                 title="PTR / purchase rate per pack"
               />
             ) : isCellEditing && line ? (
@@ -837,12 +839,12 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
-                className="w-20 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
+                className="w-20 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-right focus:outline-none shadow-2xs"
                 title="PTR / purchase rate per pack"
               />
             ) : (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
-                ₹ {Number(line?.ptr ?? line?.purchase_rate ?? 0).toFixed(2)}
+              <span className="font-mono text-xs text-ink-2">
+                {formatINR(Number(line?.ptr ?? line?.purchase_rate ?? 0))}
               </span>
             )}
           </td>
@@ -883,7 +885,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     focusNextEntryField(e.currentTarget);
                   }
                 }}
-                className="w-18 text-right font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-18 text-right font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
                 title={`${label} (editable)`}
               />
             ) : isCellEditing && line ? (
@@ -898,11 +900,11 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onFieldChange?.(field, e.target.value === "" ? undefined : parseFloat(e.target.value) || 0)
                 }
                 onKeyDown={handleCellKeyDown}
-                className="w-20 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
+                className="w-20 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-right focus:outline-none shadow-2xs"
               />
             ) : (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
-                ₹ {Number(stored ?? derived).toFixed(2)}
+              <span className="font-mono text-xs text-ink-2">
+                {formatINR(Number(stored ?? derived))}
               </span>
             )}
           </td>
@@ -937,7 +939,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 placeholder="Rate"
-                className="w-18 text-right font-mono font-bold text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-18 text-right font-mono font-semibold text-xs rounded border border-line bg-surface px-1.5 py-1 text-ink focus:border-accent focus:outline-none"
               />
             ) : isCellEditing && line ? (
               <input
@@ -948,14 +950,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.purchase_rate ?? ""}
                 onChange={(e) => onFieldChange?.("purchase_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
-                className="w-20 font-mono font-bold text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
+                className="w-20 font-mono font-semibold text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-right focus:outline-none shadow-2xs"
               />
             ) : line ? (
-              <span className="font-mono font-bold text-xs text-[var(--color-text)]">
-                ₹ {Number(line.purchase_rate || 0).toFixed(2)}
+              <span className="font-mono font-semibold text-xs text-ink">
+                {formatINR(Number(line.purchase_rate || 0))}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -1003,10 +1005,10 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                       focusNextEntryField(e.currentTarget);
                     }
                   }}
-                  className="w-12 text-center font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-12 text-center font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
                   aria-label={line.discount_type === "amount" ? "Line discount amount" : "Line discount percent"}
                 />
-                <span className="text-[9px] font-bold text-[var(--color-text-muted)]">
+                <span className="text-xs font-semibold text-ink-2">
                   {line.discount_type === "amount" ? "₹" : "%"}
                 </span>
               </div>
@@ -1032,14 +1034,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     }
                   }}
                   onKeyDown={handleCellKeyDown}
-                  className="w-14 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-center focus:outline-none shadow-2xs"
+                  className="w-14 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
                 />
-                <span className="text-[9px] font-bold text-[var(--color-text-muted)]">
+                <span className="text-xs font-semibold text-ink-2">
                   {line.discount_type === "amount" ? "₹" : "%"}
                 </span>
               </div>
             ) : line ? (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {line.discount_type === "amount"
                   ? line.discount_amount
                     ? `₹${line.discount_amount}`
@@ -1049,21 +1051,21 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   : "—"}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
 
       case "discount_amount":
         return (
-          <td key="discount_amount" className={getCellHighlight("discount_amount", "px-2 py-1 text-right font-mono text-xs text-[var(--color-text-muted)]")}>
+          <td key="discount_amount" className={getCellHighlight("discount_amount", "px-2 py-1 text-right font-mono text-xs text-ink-2")}>
             ₹ {calc?.discount_amount ? calc.discount_amount.toFixed(2) : "0.00"}
           </td>
         );
 
       case "scheme":
         return (
-          <td key="scheme" className={getCellHighlight("scheme", "px-2 py-1 text-center font-mono text-xs text-[var(--color-text-muted)]")}>
+          <td key="scheme" className={getCellHighlight("scheme", "px-2 py-1 text-center font-mono text-xs text-ink-2")}>
             {line?.discount_amount ? `₹${line.discount_amount}` : "—"}
           </td>
         );
@@ -1094,7 +1096,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                     focusNextEntryField(e.currentTarget);
                   }
                 }}
-                className="w-12 text-center font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-12 text-center font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
               />
             ) : isCellEditing && line ? (
               <input
@@ -1105,14 +1107,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.gst_percent ?? 0}
                 onChange={(e) => onFieldChange?.("gst_percent", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
-                className="w-14 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-center focus:outline-none shadow-2xs"
+                className="w-14 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
               />
             ) : line ? (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {line.gst_percent}%
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -1155,10 +1157,10 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 }}
                 placeholder="HSN 4/6/8"
                 aria-invalid={Boolean(line.hsn_code && !isValidHsn(line.hsn_code))}
-                className={`w-20 text-center font-mono text-xs rounded-[6px] border bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:outline-none ${
+                className={`w-20 text-center font-mono text-xs rounded border bg-surface px-1 py-1 text-ink focus:outline-none ${
                   line.hsn_code && !isValidHsn(line.hsn_code)
-                    ? "border-[var(--color-danger-border)] ring-1 ring-[var(--color-danger-border)]"
-                    : "border-[var(--color-border)] focus:border-[var(--color-accent)]"
+                    ? "border-danger-line ring-1 ring-danger-line"
+                    : "border-line focus:border-accent"
                 }`}
                 title="HSN/SAC must be 4, 6 or 8 digits"
               />
@@ -1180,10 +1182,10 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 onKeyDown={handleCellKeyDown}
-                className="w-20 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-center focus:outline-none shadow-2xs"
+                className="w-20 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
               />
             ) : (
-              <span className="font-mono text-xs text-[var(--color-text-muted)]">
+              <span className="font-mono text-xs text-ink-2">
                 {line?.hsn_code || "—"}
               </span>
             )}
@@ -1218,7 +1220,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 placeholder="Sell"
-                className="w-16 text-right font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-16 text-right font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
               />
             ) : isCellEditing && line ? (
               <input
@@ -1229,14 +1231,14 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 value={line.selling_rate ?? ""}
                 onChange={(e) => onFieldChange?.("selling_rate", parseFloat(e.target.value) || 0)}
                 onKeyDown={handleCellKeyDown}
-                className="w-18 font-mono text-xs rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[var(--color-text)] text-right focus:outline-none shadow-2xs"
+                className="w-18 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-right focus:outline-none shadow-2xs"
               />
             ) : line ? (
-              <span className="font-mono text-xs text-[var(--color-text)]">
-                ₹ {Number(line.selling_rate || 0).toFixed(2)}
+              <span className="font-mono text-xs text-ink">
+                {formatINR(Number(line.selling_rate || 0))}
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
@@ -1246,12 +1248,12 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
           <td key="margin" className={getCellHighlight("margin", "px-2 py-1 text-center")}>
             {line ? (
               <span
-                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-mono font-bold ${
+                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-xs font-mono font-semibold ${
                   marginInfo.isNegative
-                    ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]"
+                    ? "bg-danger-bg text-danger border border-danger-line"
                     : marginInfo.marginPercent >= 20
-                    ? "bg-[var(--color-success-bg)] text-[var(--color-success-text)]"
-                    : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
+                    ? "bg-ok-bg text-ok"
+                    : "bg-surface-subtle text-ink-2"
                 }`}
                 title={marginInfo.isNegative ? "Negative Margin: Selling below purchase cost!" : undefined}
               >
@@ -1259,35 +1261,35 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 {marginInfo.marginPercent.toFixed(1)}%
               </span>
             ) : (
-              <span className="text-[var(--color-text-muted)] opacity-50">—</span>
+              <span className="text-ink-2 opacity-50">—</span>
             )}
           </td>
         );
 
       case "taxable_value":
         return (
-          <td key="taxable_value" className={getCellHighlight("taxable_value", "px-2.5 py-1 text-right font-mono text-xs text-[var(--color-text-muted)]")}>
+          <td key="taxable_value" className={getCellHighlight("taxable_value", "px-2.5 py-1 text-right font-mono text-xs text-ink-2")}>
             ₹ {calc ? calc.taxable_amount.toFixed(2) : "0.00"}
           </td>
         );
 
       case "tax":
         return (
-          <td key="tax" className={getCellHighlight("tax", "px-2.5 py-1 text-right font-mono text-xs text-[var(--color-text-muted)]")}>
+          <td key="tax" className={getCellHighlight("tax", "px-2.5 py-1 text-right font-mono text-xs text-ink-2")}>
             ₹ {calc ? calc.total_tax.toFixed(2) : "0.00"}
           </td>
         );
 
       case "total":
         return (
-          <td key="total" className={getCellHighlight("total", "px-3 py-1.5 text-right font-mono font-bold text-xs text-[var(--color-text)]")}>
+          <td key="total" className={getCellHighlight("total", "px-3 py-1.5 text-right font-mono font-semibold text-xs text-ink")}>
             ₹ {calc ? calc.total_amount.toFixed(2) : "0.00"}
           </td>
         );
 
       case "actions":
         return (
-          <td key="actions" className="sticky right-0 bg-[var(--color-surface)] px-2 py-1 text-center whitespace-nowrap">
+          <td key="actions" className="sticky right-0 bg-surface px-2 py-1 text-center whitespace-nowrap">
             {isDraft ? (
               line?.product_name ? (
                 <>
@@ -1295,7 +1297,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   type="button"
                   tabIndex={-1}
                   onClick={onCommitDraft}
-                  className="mr-1 rounded bg-[var(--color-accent)] px-2 py-1 text-[11px] font-bold text-white cursor-pointer"
+                  className="mr-1 rounded bg-accent px-2 py-1 text-xs font-semibold text-accent-ink cursor-pointer"
                   title="Add this line to the bill"
                 >
                   Add
@@ -1304,7 +1306,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   type="button"
                   tabIndex={-1}
                   onClick={onClearDraft}
-                  className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] cursor-pointer transition-colors"
+                  className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger cursor-pointer transition-colors"
                   title="Clear draft line (Esc)"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -1319,7 +1321,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   e.stopPropagation();
                   onRemoveLine?.();
                 }}
-                className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] cursor-pointer transition-colors"
+                className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger cursor-pointer transition-colors"
                 title="Delete line (Delete / Ctrl+D)"
               >
                 <Trash2 className="h-3.5 w-3.5" />

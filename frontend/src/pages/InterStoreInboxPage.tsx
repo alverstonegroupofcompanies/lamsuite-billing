@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { formatINR } from "../components/ui/format";
 import { useNavigate } from "react-router-dom";
 import { Inbox, RefreshCw } from "lucide-react";
 import {
@@ -21,19 +22,19 @@ const FILTERS: Array<{ id: InboxFilter; label: string }> = [
 ];
 
 const STATUS_STYLES: Record<string, string> = {
-  sent: "bg-amber-100 text-amber-800 border-amber-300",
-  received: "bg-sky-100 text-sky-800 border-sky-300",
-  in_review: "bg-indigo-100 text-indigo-800 border-indigo-300",
-  accepted: "bg-emerald-100 text-emerald-800 border-emerald-300",
-  partially_accepted: "bg-teal-100 text-teal-800 border-teal-300",
-  rejected: "bg-red-100 text-red-700 border-red-300",
-  posted: "bg-green-100 text-green-800 border-green-300",
-  returned: "bg-orange-100 text-orange-800 border-orange-300",
-  cancelled: "bg-slate-100 text-slate-600 border-slate-300",
+  sent: "bg-warn-bg text-warn border-warn-line",
+  received: "bg-accent-soft text-accent border-accent",
+  in_review: "bg-accent-soft text-accent border-accent",
+  accepted: "bg-ok-bg text-ok border-ok-line",
+  partially_accepted: "bg-ok-bg text-ok border-ok-line",
+  rejected: "bg-danger-bg text-danger border-danger-line",
+  posted: "bg-ok-bg text-ok border-ok-line",
+  returned: "bg-warn-bg text-warn border-warn-line",
+  cancelled: "bg-canvas text-ink-2 border-line",
 };
 
 export function interStoreStatusChipClass(status: string): string {
-  return STATUS_STYLES[status] ?? "bg-slate-100 text-slate-600 border-slate-300";
+  return STATUS_STYLES[status] ?? "bg-canvas text-ink-2 border-line";
 }
 
 export function formatInterStoreAge(sentAt: string | null): string {
@@ -141,15 +142,15 @@ export const InterStoreInboxPage: React.FC = () => {
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Inbox className="h-5 w-5 text-indigo-600" />
+          <Inbox className="h-5 w-5 text-accent" />
           <div>
-            <h1 className="text-base font-bold text-slate-800">Inter-Store Inbox</h1>
-            <p className="text-[11px] text-slate-500">Invoices sent to this store by linked seller stores</p>
+            <h1 className="text-base font-semibold text-ink">Inter-Store Inbox</h1>
+            <p className="text-xs text-ink-3">Invoices sent to this store by linked seller stores</p>
           </div>
         </div>
         <button
           onClick={load}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+          className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-surface-subtle"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
@@ -166,8 +167,8 @@ export const InterStoreInboxPage: React.FC = () => {
             }}
             className={`rounded-full border px-3 py-1 font-semibold transition-colors ${
               filter === entry.id
-                ? "border-indigo-600 bg-indigo-600 text-white"
-                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-line bg-surface text-ink-2 hover:bg-surface-subtle"
             }`}
           >
             {entry.label}
@@ -176,30 +177,30 @@ export const InterStoreInboxPage: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+        <div className="rounded-xl border border-line bg-surface p-8 text-center text-ink-3">
           Loading inbox…
         </div>
       ) : error ? (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
-          <p className="font-semibold text-red-700">{error}</p>
+        <div role="alert" className="rounded-xl border border-danger-line bg-danger-bg p-6 text-center space-y-3">
+          <p className="font-semibold text-danger">{error}</p>
           <button
             onClick={load}
-            className="rounded-lg border border-red-300 bg-white px-4 py-1.5 font-semibold text-red-700 hover:bg-red-100"
+            className="rounded-lg border border-danger-line bg-surface px-4 py-1.5 font-semibold text-danger hover:bg-danger-bg"
           >
             Retry
           </button>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-slate-500">
+        <div className="rounded-xl border border-line bg-surface p-10 text-center text-ink-3">
           {documents.length === 0
             ? "No invoices from linked stores yet"
             : "No documents match this filter"}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full text-left">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-line bg-surface-subtle text-xs text-ink-3">
                 <th className="px-3 py-2.5">Status</th>
                 <th className="px-3 py-2.5">Seller store</th>
                 <th className="px-3 py-2.5">Invoice</th>
@@ -209,7 +210,7 @@ export const InterStoreInboxPage: React.FC = () => {
                 <th className="px-3 py-2.5">Age</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line-soft">
               {filtered.map((doc, idx) => (
                 <tr
                   key={doc.id}
@@ -227,37 +228,37 @@ export const InterStoreInboxPage: React.FC = () => {
                     }
                   }}
                   onFocus={() => setFocusIndex(idx)}
-                  className={`cursor-pointer hover:bg-indigo-50 focus:bg-indigo-50 focus:outline-none ${
-                    idx === focusIndex ? "bg-indigo-50/60" : ""
+                  className={`cursor-pointer hover:bg-accent-soft focus:bg-accent-soft focus:outline-none ${
+                    idx === focusIndex ? "bg-accent-soft" : ""
                   }`}
                 >
                   <td className="px-3 py-2.5">
                     <span
-                      className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${interStoreStatusChipClass(doc.status)}`}
+                      className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${interStoreStatusChipClass(doc.status)}`}
                     >
                       {doc.status.replace(/_/g, " ")}
                     </span>
                     {doc.kind === "return_request" && (
-                      <span className="ml-1 inline-block rounded-full border border-orange-300 bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-800">
+                      <span className="ml-1 inline-block rounded-full border border-warn-line bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn">
                         return
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 font-semibold text-slate-800">{doc.seller_store?.name ?? "—"}</td>
-                  <td className="px-3 py-2.5 font-mono text-slate-700">{doc.seller_invoice_number}</td>
-                  <td className="px-3 py-2.5 text-slate-600">{doc.seller_invoice_date ?? "—"}</td>
-                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-800">
-                    ₹{Number(doc.seller_grand_total ?? 0).toFixed(2)}
+                  <td className="px-3 py-2.5 font-semibold text-ink">{doc.seller_store?.name ?? "—"}</td>
+                  <td className="px-3 py-2.5 font-mono text-ink">{doc.seller_invoice_number}</td>
+                  <td className="px-3 py-2.5 text-ink-2">{doc.seller_invoice_date ?? "—"}</td>
+                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-ink">
+                    {formatINR(Number(doc.seller_grand_total ?? 0))}
                   </td>
-                  <td className="px-3 py-2.5 text-right text-slate-600">
+                  <td className="px-3 py-2.5 text-right text-ink-2">
                     {doc.lines_count}
                     {doc.unmapped_lines_count > 0 && (
-                      <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      <span className="ml-1 rounded bg-warn-bg px-1.5 py-0.5 text-xs font-semibold text-warn">
                         {doc.unmapped_lines_count} unmapped
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-slate-500">{formatInterStoreAge(doc.sent_at)}</td>
+                  <td className="px-3 py-2.5 text-ink-3">{formatInterStoreAge(doc.sent_at)}</td>
                 </tr>
               ))}
             </tbody>

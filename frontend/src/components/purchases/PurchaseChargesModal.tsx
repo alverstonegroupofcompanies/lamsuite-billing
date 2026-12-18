@@ -142,7 +142,7 @@ const ChargeHeadPicker: React.FC<ChargeHeadPickerProps> = ({
             onPick(matches[active].code);
           }
         }}
-        className="w-full rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+        className="w-full rounded border border-line bg-surface px-1.5 py-1 text-xs text-ink focus:border-accent focus:outline-none"
       />
       {anchor &&
         createPortal(
@@ -157,10 +157,10 @@ const ChargeHeadPicker: React.FC<ChargeHeadPickerProps> = ({
               width: anchor!.width,
               zIndex: 1300,
             }}
-            className="max-h-60 overflow-auto rounded border border-border-main bg-surface py-0.5 shadow-modal"
+            className="max-h-60 overflow-auto rounded border border-line bg-surface py-0.5 shadow-dialog"
           >
             {matches.length === 0 ? (
-              <p className="px-2 py-1.5 text-[11px] text-text-muted">
+              <p className="px-2 py-1.5 text-xs text-ink-2">
                 No head in this store matches. Add one under Masters → Charge Heads.
               </p>
             ) : (
@@ -176,12 +176,12 @@ const ChargeHeadPicker: React.FC<ChargeHeadPickerProps> = ({
                   onMouseEnter={() => setHighlight(index)}
                   onClick={() => onPick(head.code)}
                   className={`flex w-full items-baseline gap-2 px-2 py-1 text-left text-xs ${
-                    index === active ? "bg-accent-soft text-text-main" : "text-text-main hover:bg-canvas"
+                    index === active ? "bg-accent-soft text-ink" : "text-ink hover:bg-canvas"
                   }`}
                 >
-                  <span className="font-mono text-[11px] font-semibold">{head.code}</span>
-                  <span className="truncate text-text-muted">{head.name}</span>
-                  <span className="ml-auto font-mono text-[10px] text-text-muted">{head.gst_percent}%</span>
+                  <span className="font-mono text-xs font-semibold">{head.code}</span>
+                  <span className="truncate text-ink-2">{head.name}</span>
+                  <span className="ml-auto font-mono text-xs text-ink-2">{head.gst_percent}%</span>
                 </button>
               ))
             )}
@@ -292,7 +292,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
     }
 
     const common =
-      "w-full rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none";
+      "w-full rounded border border-line bg-surface px-1.5 py-1 text-xs text-ink focus:border-accent focus:outline-none";
 
     // A choice cell opens the list it cycles, so a mouse operator never types a word the row
     // would have to refuse: the value is always one this store can post.
@@ -362,7 +362,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
               engine.commitEdit();
               bump();
             }}
-            className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+            className="h-3.5 w-3.5 accent-accent"
           />
         </span>
       );
@@ -396,7 +396,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
         aria-disabled={locked}
         title={locked ? "Tick Paid separately first" : undefined}
         className={`${common} ${column === "amount" ? "text-right font-mono tabular-nums" : ""} ${
-          locked ? "cursor-not-allowed bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]" : ""
+          locked ? "cursor-not-allowed bg-surface-subtle text-ink-2" : ""
         }`}
       />
     );
@@ -437,60 +437,60 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
       <div
         ref={containerRef}
         onKeyDown={handleKeyDown}
-        className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-card border border-border-main bg-surface shadow-modal"
+        className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded border border-line bg-surface shadow-dialog"
       >
-        <div className="flex items-start justify-between border-b border-border-main bg-canvas px-5 py-3.5">
+        <div className="flex items-start justify-between border-b border-line bg-canvas px-5 py-3.5">
           <div>
-            <h3 className="text-sm font-bold text-text-main">Supplier Bill Charges</h3>
-            <p className="text-[11px] text-text-muted">
+            <h3 className="text-sm font-semibold text-ink">Supplier Bill Charges</h3>
+            <p className="text-xs text-ink-2">
               Freight, loading, insurance — anything the supplier billed besides the goods.{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono text-[10px]">
+              <kbd className="rounded border border-line bg-surface px-1 font-mono text-xs">
                 {shortcutLabel("chargeCycleCell", "modal")}
               </kbd>{" "}
               cycles a cell,{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono text-[10px]">
+              <kbd className="rounded border border-line bg-surface px-1 font-mono text-xs">
                 {shortcutLabel("chargeEditCell", "modal")}
               </kbd>{" "}
               types it,{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono text-[10px]">
+              <kbd className="rounded border border-line bg-surface px-1 font-mono text-xs">
                 ↑↓←→
               </kbd>{" "}
               moves.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-text-muted hover:text-text-main">
+          <button type="button" onClick={onClose} aria-label="Close" className="text-ink-2 hover:text-ink">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 overflow-auto">
           <table role="grid" aria-label="Supplier bill charges" className="w-full text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]">
+            <thead className="sticky top-0 z-10 border-b border-line bg-surface-subtle text-ink-2">
               <tr>
-                <th className="w-10 px-2.5 py-2 text-center text-[11px] font-bold uppercase tracking-wider">#</th>
+                <th className="w-10 px-2.5 py-2 text-center text-xs font-semibold ">#</th>
                 {engine.columns.map((column) => (
                   <th
                     key={column.key}
-                    className={`px-2.5 py-2 text-[11px] font-bold uppercase tracking-wider ${WIDTHS[column.key]} ${ALIGN[column.key]}`}
+                    className={`px-2.5 py-2 text-xs font-semibold ${WIDTHS[column.key]} ${ALIGN[column.key]}`}
                     title={column.hint}
                   >
                     {column.label}
                   </th>
                 ))}
-                <th className="w-16 px-2.5 py-2 text-center text-[11px] font-bold uppercase tracking-wider">Remove</th>
+                <th className="w-16 px-2.5 py-2 text-center text-xs font-semibold ">Remove</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--color-border-subtle)]">
+            <tbody className="divide-y divide-line-soft">
               {engine.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={engine.columns.length + 2} className="py-12 text-center text-[var(--color-text-muted)]">
-                    <span className="mx-auto mb-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  <td colSpan={engine.columns.length + 2} className="py-12 text-center text-ink-2">
+                    <span className="mx-auto mb-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-accent">
                       <Plus className="h-4 w-4" />
                     </span>
-                    <p className="font-semibold text-xs text-[var(--color-text)]">No charges on this bill yet</p>
-                    <p className="mt-0.5 text-[11px]">
+                    <p className="font-semibold text-xs text-ink">No charges on this bill yet</p>
+                    <p className="mt-0.5 text-xs">
                       Press{" "}
-                      <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-1 font-mono">
+                      <kbd className="rounded border border-line bg-surface-subtle px-1 font-mono">
                         {shortcutLabel("chargeAddRow", "modal")}
                       </kbd>{" "}
                       to add the first charge.
@@ -503,11 +503,11 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                     key={row.external_id || rowIndex}
                     className={
                       rowIndex === engine.activeRowIndex
-                        ? "bg-[var(--color-accent-soft)]/20 ring-1 ring-inset ring-[var(--color-accent)]/50"
-                        : "hover:bg-[var(--color-surface-hover)]"
+                        ? "bg-accent-soft ring-1 ring-inset ring-accent"
+                        : "hover:bg-surface-hover"
                     }
                   >
-                    <td className="px-2.5 py-2 text-center font-mono text-[11px] text-[var(--color-text-muted)] select-none">
+                    <td className="px-2.5 py-2 text-center font-mono text-xs text-ink-2 select-none">
                       {rowIndex + 1}
                     </td>
                     {engine.columns.map((column) => {
@@ -525,13 +525,13 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                               tabIndex={0}
                               onClick={() => cellClick(rowIndex, column.key)}
                               title={head ? `${head.name} · SAC ${head.sac_code || "—"}` : column.hint}
-                              className={`truncate rounded-[3px] px-1.5 py-1 ${ALIGN[column.key]} ${
+                              className={`truncate rounded px-1.5 py-1 ${ALIGN[column.key]} ${
                                 MONO_CELLS.includes(column.key) ? "font-mono tabular-nums" : ""
                               } ${
                                 isActive
-                                  ? "ring-2 ring-inset ring-[var(--color-accent)] bg-[var(--color-accent-soft)]/40 font-bold shadow-2xs"
+                                  ? "ring-2 ring-inset ring-accent bg-accent-soft font-semibold shadow-2xs"
                                   : ""
-                              } ${text ? "text-[var(--color-text)]" : "text-[var(--color-text-muted)] opacity-50"}`}
+                              } ${text ? "text-ink" : "text-ink-2 opacity-50"}`}
                             >
                               {text || "—"}
                             </div>
@@ -547,7 +547,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
                           engine.deleteActiveRow();
                           bump();
                         }}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] cursor-pointer transition-colors"
+                        className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger cursor-pointer transition-colors"
                         title={shortcutLabel("chargeDeleteRow", "modal")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -567,20 +567,20 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
               engine.addRow();
               bump();
             }}
-            className="sticky bottom-0 flex w-full items-center gap-2 border-t-2 border-[var(--color-accent)]/40 bg-[var(--color-surface)] px-3.5 py-2 text-left text-xs font-semibold text-[var(--color-accent)] shadow-[0_-2px_8px_rgba(0,0,0,0.06)] hover:bg-[var(--color-surface-hover)]"
+            className="sticky bottom-0 flex w-full items-center gap-2 border-t-2 border-accent bg-surface px-3.5 py-2 text-left text-xs font-semibold text-accent shadow-[0_-2px_8px_rgba(0,0,0,0.06)] hover:bg-surface-hover"
           >
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-accent-soft)] font-bold text-[var(--color-accent)]">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent">
               <Plus className="h-3 w-3" />
             </span>
             <span>Add charge</span>
-            <kbd className="rounded border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-1 text-[10px] font-bold text-[var(--color-text-muted)]">
+            <kbd className="rounded border border-line bg-surface-subtle px-1 text-xs font-semibold text-ink-2">
               {shortcutLabel("chargeAddRow", "modal")}
             </kbd>
           </button>
         </div>
 
         {problems.length > 0 && (
-          <div className="border-t border-status-danger/20 bg-status-danger/5 px-5 py-2 text-[11px] text-status-danger">
+          <div className="border-t border-danger-line bg-danger-bg px-5 py-2 text-xs text-danger">
             <div className="flex items-center gap-1.5 font-semibold">
               <AlertCircle className="h-3.5 w-3.5" />
               <span>Fix these before applying</span>
@@ -595,11 +595,11 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
 
         <div
           data-charge-summary="true"
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border-main bg-canvas px-5 py-3 text-[11px] text-text-muted"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas px-5 py-3 text-xs text-ink-2"
         >
           <div className="flex flex-wrap items-center gap-4">
             <span>
-              Charges <strong className="font-mono text-text-main tabular-nums">{rupees(totals?.charge_total || 0)}</strong>
+              Charges <strong className="font-mono text-ink tabular-nums">{rupees(totals?.charge_total || 0)}</strong>
               {separateInPayable > 0.004 ? (
                 <span
                   className="ml-1"
@@ -616,21 +616,21 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
             </span>
             <span title="What the supplier is owed after these charges">
               Payable{" "}
-              <strong className="font-mono text-text-main tabular-nums">{rupees(totals?.grand_total || 0)}</strong>
+              <strong className="font-mono text-ink tabular-nums">{rupees(totals?.grand_total || 0)}</strong>
             </span>
             <span>
-              In stock cost <strong className="font-mono text-text-main tabular-nums">{rupees(totals?.landed_cost_addition || 0)}</strong>
+              In stock cost <strong className="font-mono text-ink tabular-nums">{rupees(totals?.landed_cost_addition || 0)}</strong>
             </span>
             <span>
-              To expense <strong className="font-mono text-text-main tabular-nums">{rupees(totals?.expense_charge_total || 0)}</strong>
+              To expense <strong className="font-mono text-ink tabular-nums">{rupees(totals?.expense_charge_total || 0)}</strong>
             </span>
             <span>
               Creditable ITC{" "}
-              <strong className="font-mono text-text-main tabular-nums">{rupees(totals?.creditable_input_tax_total || 0)}</strong>
+              <strong className="font-mono text-ink tabular-nums">{rupees(totals?.creditable_input_tax_total || 0)}</strong>
             </span>
             <span className="hidden xl:inline">
               {posting} of {engine.rows.length} rows will post ·{" "}
-              <kbd className="rounded border border-border-main bg-surface px-1 font-mono">
+              <kbd className="rounded border border-line bg-surface px-1 font-mono">
                 {shortcutLabel("chargeApply", "modal")}
               </kbd>
             </span>
@@ -639,7 +639,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main hover:bg-canvas"
+              className="rounded border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-canvas"
             >
               Cancel
             </button>
@@ -647,11 +647,11 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
               type="button"
               onClick={apply}
               disabled={problems.length > 0}
-              className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
             >
               <CheckCircle className="h-3.5 w-3.5" />
               <span>Apply charges</span>
-              <kbd className="rounded border border-white/30 px-1 text-[10px] font-bold">
+              <kbd className="rounded border border-white/30 px-1 text-xs font-semibold">
                 {shortcutLabel("chargeApply", "modal")}
               </kbd>
             </button>

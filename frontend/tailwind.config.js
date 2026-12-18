@@ -1,60 +1,142 @@
 /** @type {import('tailwindcss').Config} */
+
+// Design tokens: Direction A "Ledger" (docs/ui-redesign/proposal.md §4).
+// Colours live as CSS custom properties in src/index.css; this file maps them
+// into Tailwind v3 and pins the type, spacing, radius and shadow scales so
+// existing class names resolve to the new tokens.
+
+// 4 px spacing scale in px, so spacing stays on the grid whatever text size
+// the user picks (the text size setting changes the root font size).
+const spacingKeys = [
+  0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52,
+  56, 60, 64, 72, 80, 96,
+];
+const spacing = { 0: "0px", px: "1px" };
+for (const key of spacingKeys) spacing[String(key)] = `${key * 4}px`;
+
+// Five text sizes: 12 / 13 / 14 / 16 / 28 px at the standard 14 px root.
+// In rem so the Small / Standard / Large text setting still scales them.
+const size = {
+  xs: ["0.8572rem", { lineHeight: "1.3334" }], // 12
+  sm: ["0.9286rem", { lineHeight: "1.3847" }], // 13
+  base: ["1rem", { lineHeight: "1.4286" }], // 14
+  lg: ["1.1429rem", { lineHeight: "1.375" }], // 16
+  display: ["2rem", { lineHeight: "1.1429" }], // 28: grand total only
+};
+
+const radius = "var(--radius)";
+const ring = "0 0 0 2px var(--surface), 0 0 0 4px var(--accent)";
+const shadowDropdown = "var(--shadow-dropdown)";
+const shadowDialog = "var(--shadow-dialog)";
+
 export default {
   darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
+      spacing,
       fontFamily: {
-        sans: ["Manrope", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
-        mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
+        sans: ["'IBM Plex Sans'", "'Noto Sans Malayalam'", "sans-serif"],
+        // One family: "mono" now means Plex Sans, whose figures are tabular by default.
+        mono: ["'IBM Plex Sans'", "'Noto Sans Malayalam'", "sans-serif"],
+      },
+      fontSize: {
+        "2xs": size.xs,
+        xs: size.xs,
+        sm: size.sm,
+        base: size.base,
+        lg: size.lg,
+        xl: size.lg,
+        "2xl": size.lg,
+        "3xl": size.display,
+        "4xl": size.display,
+        "5xl": size.display,
+        "6xl": size.display,
+        display: size.display,
+      },
+      fontWeight: {
+        thin: "400",
+        extralight: "400",
+        light: "400",
+        normal: "400",
+        medium: "500",
+        semibold: "600",
+        bold: "600",
+        extrabold: "600",
+        black: "600",
       },
       borderRadius: {
-        card: "14px",
-        btn: "10px",
-        input: "10px",
-      },
-      colors: {
-        // LamSuite clean clinical tokens
-        canvas: "var(--color-canvas, #F5F6F2)",
-        surface: {
-          DEFAULT: "var(--color-surface, #FFFFFF)",
-          subtle: "var(--color-surface-subtle, #F0F2ED)",
-          hover: "var(--color-surface-hover, #EAECE6)",
-        },
-        border: {
-          DEFAULT: "var(--color-border, #E3E7E2)",
-          main: "var(--color-border, #E3E7E2)",
-          subtle: "var(--color-border-subtle, #EDF0EB)",
-        },
-        "border-main": "var(--color-border, #E3E7E2)",
-        text: {
-          DEFAULT: "var(--color-text, #14201D)",
-          main: "var(--color-text, #14201D)",
-          muted: "var(--color-text-muted, #5B6B66)",
-          faint: "var(--color-text-faint, #8E9C97)",
-        },
-        "text-main": "var(--color-text, #14201D)",
-        "text-muted": "var(--color-text-muted, #5B6B66)",
-        accent: {
-          DEFAULT: "var(--color-accent, #0B6B5E)",
-          hover: "var(--color-accent-hover, #09584D)",
-          soft: "var(--color-accent-soft, #E3F2EE)",
-        },
-        status: {
-          success: "var(--color-accent, #0B6B5E)",
-          "success-bg": "var(--color-accent-soft, #E3F2EE)",
-          warning: "var(--color-warning-text, #8A5200)",
-          "warning-bg": "var(--color-warning-bg, #FDF1DC)",
-          "warning-border": "var(--color-warning-border, #F5C070)",
-          danger: "var(--color-danger-text, #B42318)",
-          "danger-bg": "var(--color-danger-bg, #FDECEA)",
-          "danger-border": "var(--color-danger-border, #F8A59D)",
-        },
+        none: "0px",
+        xs: radius,
+        sm: radius,
+        DEFAULT: radius,
+        md: radius,
+        lg: radius,
+        xl: radius,
+        "2xl": radius,
+        "3xl": radius,
+        card: radius,
+        btn: radius,
+        input: radius,
+        full: "9999px",
       },
       boxShadow: {
-        dropdown: "0 4px 20px -2px rgba(14, 31, 27, 0.12), 0 2px 6px -1px rgba(14, 31, 27, 0.08)",
-        modal: "0 10px 30px -5px rgba(14, 31, 27, 0.2), 0 4px 10px -2px rgba(14, 31, 27, 0.1)",
-        "2xs": "0 1px 2px 0 rgba(14, 31, 27, 0.05)",
+        none: "none",
+        "2xs": "none",
+        xs: "none",
+        sm: "none",
+        DEFAULT: "none",
+        inner: "none",
+        blue: "none",
+        md: shadowDropdown,
+        lg: shadowDropdown,
+        dropdown: shadowDropdown,
+        xl: shadowDialog,
+        "2xl": shadowDialog,
+        modal: shadowDialog,
+        dialog: shadowDialog,
+        focus: ring,
+      },
+      transitionDuration: {
+        DEFAULT: "var(--motion)",
+        75: "var(--motion)",
+        100: "100ms",
+        150: "var(--motion)",
+        200: "var(--motion)",
+        300: "var(--motion)",
+        500: "var(--motion)",
+        700: "var(--motion)",
+        1000: "var(--motion)",
+      },
+      colors: {
+        // New token names (use these in new components).
+        canvas: "var(--canvas)",
+        scrim: "rgba(21, 26, 34, 0.45)",
+        surface: {
+          DEFAULT: "var(--surface)",
+          subtle: "var(--surface-subtle)",
+          hover: "var(--surface-hover)",
+        },
+        line: {
+          DEFAULT: "var(--line)",
+          soft: "var(--line-soft)",
+        },
+        ink: {
+          DEFAULT: "var(--ink)",
+          2: "var(--ink-2)",
+          3: "var(--ink-3)",
+          disabled: "var(--ink-disabled)",
+        },
+        accent: {
+          DEFAULT: "var(--accent)",
+          hover: "var(--accent-hover)",
+          soft: "var(--accent-soft)",
+          ink: "var(--accent-ink)",
+        },
+        ok: { DEFAULT: "var(--ok)", bg: "var(--ok-bg)", line: "var(--ok-line)" },
+        warn: { DEFAULT: "var(--warn)", bg: "var(--warn-bg)", line: "var(--warn-line)" },
+        danger: { DEFAULT: "var(--danger)", bg: "var(--danger-bg)", line: "var(--danger-line)" },
+
       },
     },
   },

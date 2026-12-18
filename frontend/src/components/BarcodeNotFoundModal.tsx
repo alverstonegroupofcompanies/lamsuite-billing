@@ -84,47 +84,47 @@ export const BarcodeNotFoundModal: React.FC<BarcodeNotFoundModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+      <div className="w-full max-w-md rounded-xl bg-surface shadow-2xl border border-line overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface-subtle">
           <div className="flex items-center gap-2">
-            <Barcode className="h-5 w-5 text-indigo-600" />
+            <Barcode className="h-5 w-5 text-accent" />
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Barcode Not Found</h3>
-              <p className="text-[11px] font-mono text-slate-500">{scannedBarcode}</p>
+              <h3 className="text-sm font-semibold text-ink">Barcode Not Found</h3>
+              <p className="text-xs font-mono text-ink-3">{scannedBarcode}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button type="button" onClick={onClose} className="text-ink-3 hover:text-ink-2">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-3 text-xs">
           {error && (
-            <div className="rounded-lg bg-red-50 border border-red-200 p-2.5 text-red-700">
+            <div className="rounded-lg bg-danger-bg border border-danger-line p-2.5 text-danger">
               {error}
             </div>
           )}
 
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">
+            <label className="font-semibold text-ink block mb-1">
               Attach to Existing Product
             </label>
             <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-3" />
               <input
                 ref={searchRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search existing product by name..."
-                className="w-full rounded border border-slate-300 pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line pl-8 pr-3 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="font-semibold text-slate-700 block mb-1">
+            <label className="font-semibold text-ink block mb-1">
               Optional Unit for This Barcode
             </label>
             <input
@@ -132,27 +132,27 @@ export const BarcodeNotFoundModal: React.FC<BarcodeNotFoundModalProps> = ({
               value={unitName}
               onChange={(e) => setUnitName(e.target.value.toUpperCase())}
               placeholder="e.g. STRIP, BOX, LOOSE"
-              className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs uppercase text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded border border-line px-2.5 py-1.5 text-xs uppercase text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
           {matches.length > 0 && (
-            <div className="max-h-44 overflow-y-auto rounded border border-slate-200 divide-y divide-slate-100">
+            <div className="max-h-44 overflow-y-auto rounded border border-line divide-y divide-line-soft">
               {matches.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   disabled={isSaving}
                   onClick={() => handleAttach(p)}
-                  className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-indigo-50 transition-colors"
+                  className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-accent-soft transition-colors"
                 >
                   <div>
-                    <div className="font-semibold text-slate-800">{p.name}</div>
-                    <div className="text-[10px] text-slate-500 font-mono">
+                    <div className="font-semibold text-ink">{p.name}</div>
+                    <div className="text-xs text-ink-3 font-mono">
                       MRP ₹{p.mrp} · {p.unit_name || "STRIP"}
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 rounded bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
                     <Link2 className="h-3 w-3" /> Attach
                   </span>
                 </button>
@@ -160,11 +160,11 @@ export const BarcodeNotFoundModal: React.FC<BarcodeNotFoundModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+          <div className="flex items-center justify-between pt-3 border-t border-line">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-surface-subtle"
             >
               Cancel (Esc)
             </button>
@@ -174,7 +174,7 @@ export const BarcodeNotFoundModal: React.FC<BarcodeNotFoundModalProps> = ({
                 onClose();
                 onCreateNewProduct(scannedBarcode);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 font-bold text-white hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 font-semibold text-accent-ink hover:bg-accent-hover"
             >
               <Plus className="h-4 w-4" />
               Create New Product

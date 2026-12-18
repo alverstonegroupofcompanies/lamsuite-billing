@@ -131,28 +131,28 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 font-sans">
-      <div className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal border border-[var(--color-border)] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5 bg-[var(--color-surface)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 font-sans">
+      <div className="w-full max-w-md rounded bg-surface shadow-dialog border border-line overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface">
           <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-[var(--color-accent)]" />
-            <h3 className="text-sm font-bold text-[var(--color-text)]">Quick Add Supplier</h3>
+            <Building2 className="h-5 w-5 text-accent" />
+            <h3 className="text-sm font-semibold text-ink">Quick Add Supplier</h3>
           </div>
-          <button onClick={onClose} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer">
+          <button onClick={onClose} className="text-ink-2 hover:text-ink cursor-pointer">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
           {error && (
-            <div className="flex items-center gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-2.5 text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+            <div className="flex items-center gap-2 rounded bg-danger-bg p-2.5 text-danger border border-danger-line">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div>
-            <label htmlFor="supplier-quick-add-name" className="font-semibold text-[var(--color-text)] block mb-1">Company / Supplier Name *</label>
+            <label htmlFor="supplier-quick-add-name" className="font-semibold text-ink block mb-1">Company / Supplier Name *</label>
             <input
               id="supplier-quick-add-name"
               ref={nameRef}
@@ -161,13 +161,13 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Apex Health Logistics Pvt Ltd"
-              className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="supplier-quick-add-gstin" className="font-semibold text-[var(--color-text)] block mb-1">GSTIN (Optional)</label>
+              <label htmlFor="supplier-quick-add-gstin" className="font-semibold text-ink block mb-1">GSTIN (Optional)</label>
               <input
                 id="supplier-quick-add-gstin"
                 ref={gstinRef}
@@ -176,11 +176,11 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
                 placeholder="32AAAAA0000A1Z5"
                 maxLength={15}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 font-mono text-xs uppercase text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line px-3 py-2 font-mono text-xs uppercase text-ink focus:border-accent focus:outline-none bg-surface"
               />
             </div>
             <div>
-              <label htmlFor="supplier-quick-add-phone" className="font-semibold text-[var(--color-text)] block mb-1">Mobile / Phone</label>
+              <label htmlFor="supplier-quick-add-phone" className="font-semibold text-ink block mb-1">Mobile / Phone</label>
               <input
                 id="supplier-quick-add-phone"
                 type="tel"
@@ -188,19 +188,19 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="9876543210"
                 maxLength={12}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="supplier-quick-add-pos" className="font-semibold text-[var(--color-text)] block mb-1">Place of Supply</label>
+              <label htmlFor="supplier-quick-add-pos" className="font-semibold text-ink block mb-1">Place of Supply</label>
               <select
                 id="supplier-quick-add-pos"
                 value={placeOfSupply}
                 onChange={(e) => setPlaceOfSupply(e.target.value)}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-2.5 py-2 text-xs focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)] text-[var(--color-text)]"
+                className="w-full rounded border border-line px-2.5 py-2 text-xs focus:border-accent focus:outline-none bg-surface text-ink"
               >
                 {STATE_OPTIONS.map((opt) => (
                   <option key={opt.code} value={opt.label}>
@@ -210,52 +210,52 @@ export const SupplierQuickAddModal: React.FC<SupplierQuickAddModalProps> = ({
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Credit Days</label>
+              <label className="font-semibold text-ink block mb-1">Credit Days</label>
               <input
                 type="number"
                 min="0"
                 value={creditDays}
                 onChange={(e) => setCreditDays(Number(e.target.value) || 0)}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)] font-mono"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface font-mono"
               />
             </div>
           </div>
 
           <div>
-            <label className="font-semibold text-[var(--color-text)] block mb-1">Address (Optional)</label>
+            <label className="font-semibold text-ink block mb-1">Address (Optional)</label>
             <input
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Door No, Building, Street, City"
-              className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
             />
           </div>
 
           <div>
-            <label className="font-semibold text-[var(--color-text)] block mb-1">Opening Balance (₹)</label>
+            <label className="font-semibold text-ink block mb-1">Opening Balance (₹)</label>
             <input
               type="number"
               step="0.01"
               value={openingBalance}
               onChange={(e) => setOpeningBalance(Number(e.target.value))}
               placeholder="0.00"
-              className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs font-mono text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+              className="w-full rounded border border-line px-3 py-2 text-xs font-mono text-ink focus:border-accent focus:outline-none bg-surface"
             />
           </div>
 
-          <div className="border-t border-[var(--color-border)] pt-3 flex justify-end gap-2">
+          <div className="border-t border-line pt-3 flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+              className="rounded border border-line bg-surface px-3.5 py-1.5 font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] px-4 py-1.5 font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] disabled:opacity-50 cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-1.5 font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover disabled:opacity-50 cursor-pointer transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Save Supplier</span>

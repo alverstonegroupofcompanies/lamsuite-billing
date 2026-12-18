@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { SummaryStrip } from "../components/ui/SummaryStrip";
 import { Link, useNavigate } from "react-router-dom";
 import {
   TrendingUp,
@@ -89,16 +90,16 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Top Action & Period Control Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-4 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-[var(--color-text)]">Store Dashboard</h2>
-              <span className="rounded-full bg-[var(--color-accent-soft)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--color-accent)] uppercase tracking-wider border border-[var(--color-accent-soft)]">
+              <h2 className="text-lg font-semibold text-ink">Store Dashboard</h2>
+              <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent border border-accent-soft">
                 Live Store Data
               </span>
             </div>
-            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+            <p className="text-xs text-ink-2 mt-0.5">
               Live counter sales, payment tenders, statutory GST, and inventory metrics.
             </p>
           </div>
@@ -108,16 +109,16 @@ export const DashboardPage: React.FC = () => {
             <div
               className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border ${
                 metrics.syncStatus.isOnline
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border-[var(--color-accent-soft)]"
-                  : "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border-[var(--color-warning-border)]"
+                  ? "bg-accent-soft text-accent border-accent-soft"
+                  : "bg-warn-bg text-warn border-warn-line"
               }`}
             >
               {metrics.syncStatus.isOnline ? (
-                <Wifi className="h-3 w-3 text-[var(--color-accent)]" />
+                <Wifi className="h-3 w-3 text-accent" />
               ) : (
-                <WifiOff className="h-3 w-3 text-[var(--color-warning-text)]" />
+                <WifiOff className="h-3 w-3 text-warn" />
               )}
-              <span className="text-[11px] font-mono font-medium">{metrics.syncStatus.lastSyncedText}</span>
+              <span className="text-xs font-mono font-medium">{metrics.syncStatus.lastSyncedText}</span>
             </div>
           )}
         </div>
@@ -125,7 +126,7 @@ export const DashboardPage: React.FC = () => {
         {/* Period Selector & Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Period Selector */}
-          <div className="flex items-center rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-0.5 text-xs font-semibold text-[var(--color-text-muted)]">
+          <div className="flex items-center rounded border border-line bg-surface-subtle p-0.5 text-xs font-semibold text-ink-2">
             {(
               [
                 { id: "today", label: "Today" },
@@ -138,10 +139,10 @@ export const DashboardPage: React.FC = () => {
               <button
                 key={p.id}
                 onClick={() => setPeriodType(p.id)}
-                className={`rounded-[8px] px-2.5 py-1 transition-colors cursor-pointer ${
+                className={`rounded px-2.5 py-1 transition-colors cursor-pointer ${
                   periodType === p.id
-                    ? "bg-[var(--color-accent)] text-white shadow-xs font-bold"
-                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                    ? "bg-accent text-accent-ink shadow-xs font-semibold"
+                    : "text-ink-2 hover:text-ink"
                 }`}
               >
                 {p.label}
@@ -156,14 +157,14 @@ export const DashboardPage: React.FC = () => {
                 type="date"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
-                className="h-8 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs font-medium text-[var(--color-text)]"
+                className="h-8 rounded border border-line bg-surface px-2 text-xs font-medium text-ink"
               />
-              <span className="text-[var(--color-text-muted)]">to</span>
+              <span className="text-ink-2">to</span>
               <input
                 type="date"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
-                className="h-8 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-xs font-medium text-[var(--color-text)]"
+                className="h-8 rounded border border-line bg-surface px-2 text-xs font-medium text-ink"
               />
             </div>
           )}
@@ -172,17 +173,17 @@ export const DashboardPage: React.FC = () => {
           <button
             onClick={loadData}
             disabled={isLoading}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
+            className="flex items-center gap-1.5 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
             title="Refresh live metrics from SQLite database"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin text-[var(--color-accent)]" : "text-[var(--color-text-muted)]"}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin text-accent" : "text-ink-2"}`} />
             <span>{isLoading ? "Refreshing..." : "Refresh"}</span>
           </button>
 
           {/* Quick Sale / Purchase Buttons */}
           <Link
             to="/pos"
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] transition-colors"
+            className="flex items-center gap-1.5 rounded bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-colors"
           >
             <PlusCircle className="h-3.5 w-3.5" />
             <span>New Sale (F1)</span>
@@ -190,9 +191,9 @@ export const DashboardPage: React.FC = () => {
 
           <Link
             to="/purchases"
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3.5 py-1.5 text-xs font-semibold text-[var(--color-text)] shadow-xs hover:bg-[var(--color-surface-hover)] transition-colors"
+            className="flex items-center gap-1.5 rounded bg-surface-subtle border border-line px-3.5 py-1.5 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover transition-colors"
           >
-            <PackagePlus className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+            <PackagePlus className="h-3.5 w-3.5 text-accent" />
             <span>Inward (F2)</span>
           </Link>
         </div>
@@ -200,15 +201,15 @@ export const DashboardPage: React.FC = () => {
 
       {/* Error State Banner */}
       {errorMessage && (
-        <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-700">
-          <ShieldAlert className="h-5 w-5 shrink-0 text-red-500" />
+        <div className="flex items-center gap-3 rounded-lg border border-danger-line bg-danger-bg p-4 text-xs text-danger">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-danger" />
           <div className="flex-1">
-            <p className="font-bold">Database Error Loading Dashboard</p>
+            <p className="font-semibold">Database Error Loading Dashboard</p>
             <p>{errorMessage}</p>
           </div>
           <button
             onClick={loadData}
-            className="rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700"
+            className="rounded bg-danger px-3 py-1 text-xs font-semibold text-accent-ink hover:bg-danger"
           >
             Retry
           </button>
@@ -217,141 +218,99 @@ export const DashboardPage: React.FC = () => {
 
       {/* Loading Skeletons */}
       {isLoading && !metrics ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-pulse">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-[14px] bg-[var(--color-surface-subtle)]" />
+            <div key={i} className="h-28 rounded bg-surface-subtle" />
           ))}
         </div>
       ) : (
-        /* KPI Stats Cards */
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Card 1: Net Sales */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs hover:border-[var(--color-accent)]/50 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                {metrics?.period.label} Net Sales
-              </span>
-              <div className="rounded-[8px] bg-[var(--color-accent-soft)] p-2 text-[var(--color-accent)]">
-                <TrendingUp className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-[30px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">
-              {formatMoney(metrics?.netSales || 0)}
-            </p>
-            <div className="mt-1 flex items-center justify-between text-xs">
-              {metrics?.salesDeltaPercent !== null ? (
-                <span
-                  className={`flex items-center gap-0.5 font-bold font-mono ${
-                    (metrics?.salesDeltaPercent || 0) >= 0 ? "text-[var(--color-success-text)]" : "text-[var(--color-danger-text)]"
-                  }`}
-                >
-                  {(metrics?.salesDeltaPercent || 0) >= 0 ? (
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+        /* Key figures as one quiet row (no stat cards on working screens). */
+        <SummaryStrip
+          ariaLabel="Today's figures"
+          items={[
+            {
+              id: "sales",
+              label: `${metrics?.period.label ?? ""} Net Sales`,
+              value: formatMoney(metrics?.netSales || 0),
+              hint: (
+                <span className="flex flex-wrap items-center gap-x-2">
+                  {metrics?.salesDeltaPercent !== null ? (
+                    <span className={`inline-flex items-center gap-0.5 ${(metrics?.salesDeltaPercent || 0) >= 0 ? "text-ok" : "text-danger"}`}>
+                      {(metrics?.salesDeltaPercent || 0) >= 0 ? (
+                        <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+                      ) : (
+                        <ArrowDownRight aria-hidden="true" className="h-3.5 w-3.5" />
+                      )}
+                      {(metrics?.salesDeltaPercent || 0) >= 0 ? "Up " : "Down "}
+                      {Math.abs(metrics?.salesDeltaPercent || 0)}% vs previous
+                    </span>
                   ) : (
-                    <ArrowDownRight className="h-3.5 w-3.5" />
+                    <span>No previous data</span>
                   )}
-                  {Math.abs(metrics?.salesDeltaPercent || 0)}% vs previous
+                  {(metrics?.totalReturns || 0) > 0 && <span>Returns: {formatMoney(metrics?.totalReturns || 0)}</span>}
                 </span>
-              ) : (
-                <span className="text-[var(--color-text-muted)] font-medium">No previous data</span>
-              )}
-
-              {(metrics?.totalReturns || 0) > 0 && (
-                <span className="text-[var(--color-danger-text)] text-[11px] font-mono font-medium">
-                  Returns: {formatMoney(metrics?.totalReturns || 0)}
+              ),
+            },
+            {
+              id: "bills",
+              label: "Bills Issued",
+              value: metrics?.billsIssuedCount || 0,
+              hint: <>Average ticket {formatMoney(metrics?.averageTicket || 0)}</>,
+            },
+            {
+              id: "split",
+              label: "Digital / Cash Split",
+              value: `${formatCompact(metrics?.payments.digitalTotal || 0)} / ${formatCompact(metrics?.payments.cash || 0)}`,
+              hint: (
+                <>
+                  {metrics?.payments.digitalPercent || 0}% Digital Collections
+                  {(metrics?.payments.credit || 0) > 0 && <> · Credit: {formatCompact(metrics?.payments.credit || 0)}</>}
+                </>
+              ),
+            },
+            {
+              id: "expiry",
+              label: `Near Expiry (${metrics?.nearExpiry.thresholdDays || 60}D)`,
+              value: (
+                <span className="inline-flex items-center gap-1.5">
+                  {(metrics?.nearExpiry.count || 0) > 0 && <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warn" />}
+                  {metrics?.nearExpiry.count || 0} Batches
                 </span>
-              )}
-            </div>
-          </div>
-
-          {/* Card 2: Bills Issued */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs hover:border-[var(--color-accent)]/50 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Bills Issued</span>
-              <div className="rounded-[8px] bg-[var(--color-accent-soft)] p-2 text-[var(--color-accent)]">
-                <Receipt className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-[30px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">{metrics?.billsIssuedCount || 0}</p>
-            <p className="text-xs text-[var(--color-text-muted)] mt-1 font-medium">
-              Average ticket <span className="font-mono font-bold text-[var(--color-text)]">{formatMoney(metrics?.averageTicket || 0)}</span>
-            </p>
-          </div>
-
-          {/* Card 3: Digital / Cash Split */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs hover:border-[var(--color-accent)]/50 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Digital / Cash Split</span>
-              <div className="rounded-[8px] bg-[var(--color-surface-subtle)] p-2 text-[var(--color-accent)]">
-                <CreditCard className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-[26px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">
-              {`${formatCompact(metrics?.payments.digitalTotal || 0)} / ${formatCompact(metrics?.payments.cash || 0)}`}
-            </p>
-            <div className="mt-1 flex items-center justify-between text-xs text-[var(--color-text-muted)]">
-              <span className="font-medium font-mono">{metrics?.payments.digitalPercent || 0}% Digital Collections</span>
-              {(metrics?.payments.credit || 0) > 0 && (
-                <span className="text-[var(--color-warning-text)] font-semibold font-mono">Credit: {formatCompact(metrics?.payments.credit || 0)}</span>
-              )}
-            </div>
-          </div>
-
-          {/* Card 4: Near Expiry Batches */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs hover:border-[var(--color-accent)]/50 transition-all">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                Near Expiry ({metrics?.nearExpiry.thresholdDays || 60}D)
-              </span>
-              <div
-                className={`rounded-[8px] p-2 ${
-                  (metrics?.nearExpiry.count || 0) > 0 ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]" : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]"
-                }`}
-              >
-                <AlertTriangle className="h-4 w-4" />
-              </div>
-            </div>
-            <p
-              className={`mt-2 text-[30px] font-bold font-mono tabular-nums leading-tight ${
-                (metrics?.nearExpiry.count || 0) > 0 ? "text-[var(--color-warning-text)]" : "text-[var(--color-text)]"
-              }`}
-            >
-              {metrics?.nearExpiry.count || 0} <span className="text-sm font-sans font-semibold text-[var(--color-text-muted)]">Batches</span>
-            </p>
-            <Link
-              to="/stock?tab=expiry"
-              className="text-xs font-semibold text-[var(--color-accent)] hover:underline mt-1 inline-block"
-            >
-              View expiry ledger (F3) →
-            </Link>
-          </div>
-        </div>
+              ),
+              hint: (
+                <Link to="/stock?tab=expiry" className="text-accent hover:underline">
+                  View expiry ledger (F3)
+                </Link>
+              ),
+            },
+          ]}
+        />
       )}
 
       {/* Main Grid: Recent Transactions & Statutory Summary */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Recent Completed Invoices & Returns (2 cols) */}
-        <div className="lg:col-span-2 rounded-card border border-border-main bg-surface shadow-2xs overflow-hidden flex flex-col">
-          <div className="flex flex-wrap items-center justify-between border-b border-border-main px-4 py-3 gap-2 bg-canvas">
+        <div className="lg:col-span-2 rounded border border-line bg-surface shadow-2xs overflow-hidden flex flex-col">
+          <div className="flex flex-wrap items-center justify-between border-b border-line px-4 py-3 gap-2 bg-canvas">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-accent" />
-              <h3 className="text-sm font-bold text-text-main">Recent Completed Invoices & Returns</h3>
+              <h3 className="text-sm font-semibold text-ink">Recent Completed Invoices & Returns</h3>
             </div>
 
             <div className="flex items-center gap-2">
               <div className="relative">
-                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-text-muted" />
+                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-2" />
                 <input
                   type="text"
                   value={filterQuery}
                   onChange={(e) => setFilterQuery(e.target.value)}
                   placeholder="Filter bills, customers..."
-                  className="h-7.5 w-48 rounded-btn border border-border-main bg-surface pl-8 pr-2.5 text-xs font-medium text-text-main placeholder-text-muted focus:border-accent focus:outline-none"
+                  className="h-7.5 w-48 rounded border border-line bg-surface pl-8 pr-2.5 text-xs font-medium text-ink placeholder-ink-3 focus:border-accent focus:outline-none"
                 />
               </div>
               <Link
                 to="/bills"
-                className="text-xs font-bold text-accent hover:underline whitespace-nowrap"
+                className="text-xs font-semibold text-accent hover:underline whitespace-nowrap"
               >
                 All Bills (F6) →
               </Link>
@@ -360,20 +319,20 @@ export const DashboardPage: React.FC = () => {
 
           <div className="flex-1 overflow-x-auto max-h-[380px]">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-canvas text-text-muted border-b border-border-main z-10">
+              <thead className="sticky top-0 bg-canvas text-ink-2 border-b border-line z-10">
                 <tr>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider">Document No</th>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider">Date / Time</th>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider">Customer</th>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-right">Amount</th>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider">Tender</th>
-                  <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-center">Status</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold ">Document No</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold ">Date / Time</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold ">Customer</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold text-right">Amount</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold ">Tender</th>
+                  <th className="px-4 py-2.5 text-xs font-semibold text-center">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border-subtle">
+              <tbody className="divide-y divide-line-soft">
                 {filteredDocuments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-text-muted">
+                    <td colSpan={6} className="p-8 text-center text-ink-2">
                       {filterQuery ? "No records matching filter." : "No transactions recorded yet in the database."}
                     </td>
                   </tr>
@@ -386,38 +345,38 @@ export const DashboardPage: React.FC = () => {
                         onClick={() => navigate("/bills")}
                         className="hover:bg-surface-hover transition-colors cursor-pointer"
                       >
-                        <td className="px-4 py-2.5 font-bold font-mono">
+                        <td className="px-4 py-2.5 font-semibold font-mono">
                           <div className="flex items-center gap-1.5">
-                            <span className={isReturn ? "text-[var(--color-danger-text)]" : "text-accent"}>{doc.documentNumber}</span>
+                            <span className={isReturn ? "text-danger" : "text-accent"}>{doc.documentNumber}</span>
                             {isReturn && (
-                              <span className="rounded-btn bg-[var(--color-danger-bg)] px-1.5 py-0.2 text-[9px] font-bold text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+                              <span className="rounded bg-danger-bg px-1.5 py-0.2 text-xs font-semibold text-danger border border-danger-line">
                                 RETURN
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-2.5 text-text-muted font-mono text-[11px]">
+                        <td className="px-4 py-2.5 text-ink-2 font-mono text-xs">
                           {doc.time ? `${doc.date} ${doc.time}` : doc.date}
                         </td>
-                        <td className="px-4 py-2.5 text-text-main font-semibold truncate max-w-[150px]">
+                        <td className="px-4 py-2.5 text-ink font-semibold truncate max-w-[150px]">
                           {doc.customerName}
                         </td>
                         <td
-                          className={`px-4 py-2.5 font-bold font-mono text-right tabular-nums ${
-                            isReturn ? "text-[var(--color-danger-text)]" : "text-text-main"
+                          className={`px-4 py-2.5 font-semibold font-mono text-right tabular-nums ${
+                            isReturn ? "text-danger" : "text-ink"
                           }`}
                         >
                           {isReturn ? `- ${formatMoney(Math.abs(doc.amount))}` : formatMoney(doc.amount)}
                         </td>
-                        <td className="px-4 py-2.5 text-text-muted capitalize">{doc.paymentMode}</td>
+                        <td className="px-4 py-2.5 text-ink-2 capitalize">{doc.paymentMode}</td>
                         <td className="px-4 py-2.5 text-center">
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-mono font-semibold uppercase ${
                               doc.paymentStatus === "cancelled"
-                                ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]"
+                                ? "bg-danger-bg text-danger border border-danger-line"
                                 : doc.paymentStatus === "unpaid"
-                                ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                                : "bg-accent-soft text-accent border border-accent/20"
+                                ? "bg-warn-bg text-warn border border-warn-line"
+                                : "bg-accent-soft text-accent border border-accent"
                             }`}
                           >
                             {doc.paymentStatus}
@@ -435,35 +394,35 @@ export const DashboardPage: React.FC = () => {
         {/* Quick Reports & Statutory Tax View (1 col) */}
         <div className="space-y-4">
           {/* Statutory GST Widget */}
-          <div className="rounded-card border border-border-main bg-surface p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-3 border-b border-border-main pb-2">
-              <h3 className="text-sm font-bold text-text-main">Statutory GST Quick View</h3>
-              <span className="rounded-full bg-canvas border border-border-main px-2 py-0.5 text-[10px] font-mono font-semibold text-text-muted">
+          <div className="rounded border border-line bg-surface p-4 shadow-2xs">
+            <div className="flex items-center justify-between mb-3 border-b border-line pb-2">
+              <h3 className="text-sm font-semibold text-ink">Statutory GST Quick View</h3>
+              <span className="rounded-full bg-canvas border border-line px-2 py-0.5 text-xs font-mono font-semibold text-ink-2">
                 {metrics?.period.label}
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               {metrics?.gst.slabs.length === 0 ? (
-                <div className="py-4 text-center text-text-muted">
+                <div className="py-4 text-center text-ink-2">
                   <p>No taxable sales recorded in this period.</p>
-                  <p className="text-[11px] text-text-faint font-mono mt-1">₹ 0.00 Tax Accrued</p>
+                  <p className="text-xs text-ink-3 font-mono mt-1">₹ 0.00 Tax Accrued</p>
                 </div>
               ) : (
                 metrics?.gst.slabs.map((slab) => (
-                  <div key={slab.rate} className="flex items-center justify-between py-1 border-b border-border-subtle">
+                  <div key={slab.rate} className="flex items-center justify-between py-1 border-b border-line-soft">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-text-main">GST {slab.rate}%:</span>
-                      <span className="text-text-muted font-mono text-[11px]">
+                      <span className="font-semibold text-ink">GST {slab.rate}%:</span>
+                      <span className="text-ink-2 font-mono text-xs">
                         (Taxable: {formatCompact(slab.taxableValue)})
                       </span>
                     </div>
-                    <span className="font-bold font-mono text-text-main">{formatMoney(slab.totalTax)}</span>
+                    <span className="font-semibold font-mono text-ink">{formatMoney(slab.totalTax)}</span>
                   </div>
                 ))
               )}
 
-              <div className="flex justify-between py-2 font-bold font-mono text-accent pt-2 border-t border-border-main text-sm">
+              <div className="flex justify-between py-2 font-semibold font-mono text-accent pt-2 border-t border-line text-sm">
                 <span>Total Tax Accrued:</span>
                 <span>{formatMoney(metrics?.gst.totalTaxAccrued || 0)}</span>
               </div>
@@ -471,19 +430,19 @@ export const DashboardPage: React.FC = () => {
 
             <Link
               to="/reports"
-              className="mt-3 block text-center rounded-btn bg-canvas py-2 text-xs font-semibold text-text-main hover:bg-surface-hover transition-colors border border-border-main"
+              className="mt-3 block text-center rounded bg-canvas py-2 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors border border-line"
             >
               Generate GSTR-1 & HSN Summary (F4) →
             </Link>
           </div>
 
           {/* Quick Operational Actions & Held Bills */}
-          <div className="rounded-card border border-border-main bg-surface p-4 shadow-2xs space-y-3">
-            <h3 className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Quick Operational Actions</h3>
+          <div className="rounded border border-line bg-surface p-4 shadow-2xs space-y-3">
+            <h3 className="text-xs font-semibold text-ink-2 ">Quick Operational Actions</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <Link
                 to="/returns/sales"
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface p-2 font-semibold text-text-main hover:bg-surface-hover transition-colors"
+                className="flex items-center gap-1.5 rounded border border-line bg-surface p-2 font-semibold text-ink hover:bg-surface-hover transition-colors"
               >
                 <DollarSign className="h-3.5 w-3.5 text-accent shrink-0" />
                 <span>Sales Return</span>
@@ -491,7 +450,7 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/returns/debit-notes"
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface p-2 font-semibold text-text-main hover:bg-surface-hover transition-colors"
+                className="flex items-center gap-1.5 rounded border border-line bg-surface p-2 font-semibold text-ink hover:bg-surface-hover transition-colors"
               >
                 <Building2 className="h-3.5 w-3.5 text-accent shrink-0" />
                 <span>B2B Returns</span>
@@ -499,7 +458,7 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/stock"
-                className="flex items-center gap-1.5 rounded-btn border border-border-main bg-surface p-2 font-semibold text-text-main hover:bg-surface-hover transition-colors"
+                className="flex items-center gap-1.5 rounded border border-line bg-surface p-2 font-semibold text-ink hover:bg-surface-hover transition-colors"
               >
                 <Layers className="h-3.5 w-3.5 text-accent shrink-0" />
                 <span>Stock Ledger</span>
@@ -507,14 +466,14 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/pos?held=1"
-                className="flex items-center justify-between rounded-btn border border-border-main bg-surface p-2 font-semibold text-text-main hover:bg-surface-hover transition-colors"
+                className="flex items-center justify-between rounded border border-line bg-surface p-2 font-semibold text-ink hover:bg-surface-hover transition-colors"
               >
                 <div className="flex items-center gap-1.5">
-                  <PauseCircle className="h-3.5 w-3.5 text-[var(--color-warning-text)] shrink-0" />
+                  <PauseCircle className="h-3.5 w-3.5 text-warn shrink-0" />
                   <span>Held Bills</span>
                 </div>
                 {(metrics?.heldBillsCount || 0) > 0 && (
-                  <span className="rounded-full bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] px-1.5 py-0.2 text-[10px] font-bold font-mono">
+                  <span className="rounded-full bg-warn-bg text-warn border border-warn-line px-1.5 py-0.2 text-xs font-semibold font-mono">
                     {metrics?.heldBillsCount}
                   </span>
                 )}

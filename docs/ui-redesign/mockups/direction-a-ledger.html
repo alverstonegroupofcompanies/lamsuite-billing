@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Direction A: Ledger · POS billing mockup (1366×768)</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+/* Direction A: "Ledger"
+   Mockup only. Static HTML, kept apart from app code.
+   Chromium 109 / Safari 15 safe: no nesting, no color-mix, no oklch, no :has, no container queries. */
+:root {
+  --canvas: #F2F3F5;
+  --surface: #FFFFFF;
+  --line: #D8DCE2;
+  --line-soft: #ECEEF1;
+  --ink: #151A22;
+  --ink-2: #485160;
+  --ink-3: #5F6877;
+  --accent: #1F4FD1;
+  --accent-ink: #FFFFFF;
+  --accent-hover: #1A43B3;
+  --accent-soft: #EAF0FD;
+  --ok: #1B7A3A;     --ok-bg: #E6F4EA;
+  --warn: #8A5600;   --warn-bg: #FDF2DA;
+  --danger: #B42318; --danger-bg: #FDECEA;
+
+  --font: "IBM Plex Sans", "Noto Sans Malayalam", Arial, sans-serif;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 28px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px;
+  --radius: 4px;
+  --row: 30px;
+  --shadow-pop: 0 4px 16px rgba(21, 26, 34, 0.14);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #C9CDD3; }
+body { font-family: var(--font); font-size: var(--fs-md); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+kbd { font-family: var(--font); font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2);
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; line-height: 16px; display: inline-block; background: var(--surface); }
+.btn-primary kbd { color: var(--accent-ink); background: transparent; border-color: rgba(255,255,255,0.45); }
+
+.frame { width: 1366px; height: 768px; margin: 0 auto; display: flex; flex-direction: column; background: var(--canvas); overflow: hidden; }
+
+/* App shell: one 40px bar */
+.topbar { height: 40px; flex: none; display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s3); background: var(--surface); border-bottom: 1px solid var(--line); }
+.store { display: flex; align-items: center; gap: var(--s2); padding-right: var(--s4); border-right: 1px solid var(--line-soft); height: 24px; }
+.store-mark { width: 20px; height: 20px; border-radius: var(--radius); background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.store-name { font-weight: 600; font-size: var(--fs-sm); }
+.store-name small { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--ink-3); line-height: 1; }
+.nav { display: flex; align-items: stretch; height: 40px; }
+.nav a { display: flex; align-items: center; gap: 4px; padding: 0 var(--s3); color: var(--ink-2); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; border-bottom: 2px solid transparent; }
+.nav a.on { color: var(--ink); border-bottom-color: var(--accent); }
+.nav svg { width: 12px; height: 12px; }
+.status { margin-left: auto; display: flex; align-items: center; gap: var(--s4); font-size: var(--fs-sm); color: var(--ink-2); }
+.status .it { display: flex; align-items: center; gap: 6px; }
+.status svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; }
+.dot-ok { color: var(--ok); }
+
+/* Bill bar */
+.billbar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); background: var(--surface); border-bottom: 1px solid var(--line); }
+.docno { font-size: var(--fs-sm); line-height: 1.2; padding-right: var(--s3); border-right: 1px solid var(--line-soft); }
+.docno b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
+.docno span { font-size: var(--fs-xs); color: var(--ink-3); }
+.field { display: flex; flex-direction: column; gap: 2px; }
+.field label { font-size: var(--fs-xs); color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.field label kbd { font-size: 11px; line-height: 14px; padding: 0 3px; border-bottom-width: 1px; }
+.input { height: 26px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--s2); font: inherit; font-size: var(--fs-sm); color: var(--ink); background: var(--surface); display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
+.input .sub { margin-left: auto; padding-left: var(--s2); font-size: var(--fs-xs); color: var(--ink-3); }
+.chip { height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--fs-xs); color: var(--ink-2); background: var(--surface); white-space: nowrap; }
+.billbar .spacer { flex: 1; }
+.btn { height: 28px; display: inline-flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--ink-2); padding: 0 var(--s2); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* Grid */
+.gridwrap { flex: 1; min-height: 0; overflow: auto; background: var(--surface); position: relative; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 28px; padding: 0 var(--s2); font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th.num { text-align: right; }
+td { height: var(--row); padding: 0 var(--s2); font-size: var(--fs-md); border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.sn { color: var(--ink-3); font-size: var(--fs-xs); text-align: right; padding-right: var(--s3); }
+td .pack { color: var(--ink-3); font-size: var(--fs-xs); margin-left: 6px; }
+tr.sel td { background: var(--accent-soft); }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 3px; font-size: 11px; font-weight: 500; margin-left: 6px; vertical-align: 1px; }
+.tag svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2; }
+.tag-warn { color: var(--warn); background: var(--warn-bg); }
+.tag-rx { color: var(--ink-2); border: 1px solid var(--line); }
+.qty b { font-weight: 500; }
+.qty span { color: var(--ink-3); font-size: var(--fs-xs); }
+
+/* Entry row, focused */
+tr.entry td { background: var(--surface); border-top: 1px solid var(--line); border-bottom: none; height: 34px; }
+.entry-cell { height: 26px; border: 2px solid var(--accent); border-radius: var(--radius); display: flex; align-items: center; padding: 0 var(--s2); font-size: var(--fs-md); }
+.entry-cell .caret { width: 1px; height: 16px; background: var(--ink); margin-left: 1px; }
+.entry-hint { color: var(--ink-3); font-size: var(--fs-xs); }
+
+/* Search dropdown (opens upward because the entry row is at the bottom) */
+.dropdown { position: absolute; left: 36px; bottom: 36px; width: 760px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); z-index: 3; }
+.dropdown table td { height: 30px; border-bottom: 1px solid var(--line-soft); }
+.dropdown th { position: static; }
+.dropdown tr.hi td { background: var(--accent-soft); }
+.dropdown .foot { display: flex; gap: var(--s4); padding: 6px var(--s2); font-size: var(--fs-xs); color: var(--ink-3); border-top: 1px solid var(--line); }
+
+/* Totals band */
+.totals { height: 68px; flex: none; display: flex; align-items: center; gap: var(--s6); padding: 0 var(--s3) 0 var(--s4); background: var(--surface); border-top: 1px solid var(--line); }
+.fig { display: flex; flex-direction: column; gap: 2px; }
+.fig span { font-size: var(--fs-xs); color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.fig b { font-size: var(--fs-lg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.fig a { color: var(--accent); text-decoration: none; font-size: var(--fs-sm); font-weight: 500; }
+.grand { margin-left: auto; display: flex; align-items: center; gap: var(--s4); padding-left: var(--s6); border-left: 1px solid var(--line-soft); height: 48px; }
+.grand .lbl { text-align: right; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.4; }
+.grand .amt { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.settle { height: 44px; padding: 0 var(--s4); font-size: var(--fs-lg); font-weight: 600; }
+
+/* Action row */
+.actions { height: 32px; flex: none; display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2); background: var(--canvas); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.actions .btn-quiet { height: 24px; }
+.actions .count { display: inline-flex; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 11px; align-items: center; justify-content: center; }
+.ctx { margin-left: auto; display: flex; gap: var(--s4); color: var(--ink-3); font-size: var(--fs-xs); }
+.ctx span { display: inline-flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="frame" role="application" aria-label="POS billing, direction A">
+
+  <!-- Shell -->
+  <header class="topbar">
+    <div class="store" title="Switch store (Ctrl+Alt+S)">
+      <div class="store-mark">SD</div>
+      <div class="store-name">ശ്രീ ദുർഗ മെഡിക്കൽസ് <small>Sree Durga Medicals, Thrissur</small></div>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <a href="#">Home</a>
+      <a href="#" class="on">Sell <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg></a>
+      <a href="#">Buy <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg></a>
+      <a href="#">Stock <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg></a>
+      <a href="#">Reports</a>
+      <a href="#">Masters</a>
+      <a href="#">Admin <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5l3 3 3-3"/></svg></a>
+    </nav>
+    <div class="status">
+      <span class="it" title="Quick jump (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Jump <kbd>Ctrl K</kbd></span>
+      <span class="it">Counter 2 <span class="faint">Anjali</span></span>
+      <span class="it dot-ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Connected</span>
+      <span class="it">11:42</span>
+      <span class="it" title="Lock (Ctrl+L)"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>Lock</span>
+    </div>
+  </header>
+
+  <!-- Bill bar: what changes per bill, in the order it is filled -->
+  <section class="billbar" aria-label="Bill details">
+    <div class="docno"><b>SB/26-27/04812</b><span>Next bill number</span></div>
+    <div class="field" style="width:230px"><label>Customer <kbd>Alt C</kbd></label><div class="input">Suresh Menon<span class="sub">Due ₹0.00</span></div></div>
+    <div class="field" style="width:124px"><label>Mobile <kbd>Alt M</kbd></label><div class="input">98470 12345</div></div>
+    <div class="field" style="width:178px"><label>Doctor <kbd>Alt D</kbd></label><div class="input">Dr. Anitha Varghese</div></div>
+    <div class="field" style="width:160px"><label>Patient <kbd>Alt P</kbd></label><div class="input">Lakshmi Menon</div></div>
+    <div class="field" style="width:136px"><label>Salesperson <kbd>Alt S</kbd></label><div class="input">Anjali R.</div></div>
+    <div class="spacer"></div>
+    <span class="chip" title="Tax mode for this bill">GST incl. MRP</span>
+    <button class="btn" type="button">More <kbd>Ctrl .</kbd></button>
+  </section>
+
+  <!-- Item grid -->
+  <main class="gridwrap" aria-label="Bill items">
+    <table>
+      <colgroup>
+        <col style="width:36px"><col><col style="width:96px"><col style="width:168px"><col style="width:86px">
+        <col style="width:84px"><col style="width:84px"><col style="width:64px"><col style="width:56px"><col style="width:104px">
+      </colgroup>
+      <thead>
+        <tr><th></th><th>Item</th><th>Batch</th><th>Expiry</th><th class="num">Qty</th><th class="num">MRP</th><th class="num">Rate</th><th class="num">Disc %</th><th class="num">GST %</th><th class="num">Amount</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="sn">1</td><td>Dolo 650 Tablet<span class="pack">15 tab</span></td><td>DOL4521</td><td>08/27</td><td class="num qty"><b>2</b></td><td class="num">33.60</td><td class="num">33.60</td><td class="num faint">0</td><td class="num">12</td><td class="num">67.20</td></tr>
+        <tr class="sel"><td class="sn">2</td><td>Augmentin 625 Duo Tablet<span class="pack">10 tab</span><span class="tag tag-rx">Sch H</span></td><td>AUG2307</td><td>02/27<span class="tag tag-warn"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5"/><path d="M6 3.5V6l1.5 1"/></svg>Near expiry</span></td><td class="num qty"><b>1</b></td><td class="num">223.45</td><td class="num">223.45</td><td class="num">10</td><td class="num">12</td><td class="num">201.11</td></tr>
+        <tr><td class="sn">3</td><td>Pan 40 Tablet<span class="pack">15 tab</span></td><td>PNA0912</td><td>11/28</td><td class="num qty"><b>2</b></td><td class="num">158.50</td><td class="num">158.50</td><td class="num faint">0</td><td class="num">12</td><td class="num">317.00</td></tr>
+        <tr><td class="sn">4</td><td>Telma 40 Tablet<span class="pack">15 tab</span><span class="tag tag-rx">Sch H</span></td><td>TLM3381</td><td>06/28</td><td class="num qty"><b>1</b></td><td class="num">224.00</td><td class="num">224.00</td><td class="num faint">0</td><td class="num">12</td><td class="num">224.00</td></tr>
+        <tr><td class="sn">5</td><td>Volini Pain Relief Gel<span class="pack">30 g</span></td><td>VOL7710</td><td>09/27</td><td class="num qty"><b>1</b></td><td class="num">165.00</td><td class="num">165.00</td><td class="num faint">0</td><td class="num">18</td><td class="num">165.00</td></tr>
+        <tr><td class="sn">6</td><td>Shelcal 500 Tablet<span class="pack">15 tab</span></td><td>SHL2209</td><td>01/28</td><td class="num qty"><b>1</b></td><td class="num">128.00</td><td class="num">128.00</td><td class="num faint">0</td><td class="num">12</td><td class="num">128.00</td></tr>
+        <tr><td class="sn">7</td><td>Becosules Capsule<span class="pack">20 cap</span></td><td>BEC1185</td><td>05/28</td><td class="num qty"><b>1</b> <span>+ 5 cap</span></td><td class="num">52.20</td><td class="num">52.20</td><td class="num faint">0</td><td class="num">12</td><td class="num">65.25</td></tr>
+        <tr><td class="sn">8</td><td>Okacet 10 mg Tablet<span class="pack">10 tab</span></td><td>OKC6620</td><td>10/28</td><td class="num qty"><b>1</b></td><td class="num">21.50</td><td class="num">21.50</td><td class="num faint">0</td><td class="num">12</td><td class="num">21.50</td></tr>
+        <tr><td class="sn">9</td><td>Digene Gel Mint<span class="pack">200 ml</span></td><td>DGN0341</td><td>07/27</td><td class="num qty"><b>1</b></td><td class="num">132.00</td><td class="num">132.00</td><td class="num faint">0</td><td class="num">12</td><td class="num">132.00</td></tr>
+        <tr><td colspan="10" style="height:243px;border:none"></td></tr>
+        <tr class="entry">
+          <td class="sn">10</td>
+          <td colspan="3"><div class="entry-cell">azith<span class="caret"></span></div></td>
+          <td colspan="6" class="entry-hint">Type a name or scan. <kbd>3*</kbd> before a name sets quantity.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="dropdown" role="listbox" aria-label="Matching products">
+      <table>
+        <colgroup><col><col style="width:80px"><col style="width:150px"><col style="width:84px"><col style="width:110px"></colgroup>
+        <thead><tr><th>Product</th><th>Pack</th><th class="num">In stock</th><th class="num">MRP</th><th>Nearest expiry</th></tr></thead>
+        <tbody>
+          <tr class="hi"><td>Azithral 500 Tablet</td><td>3 tab</td><td class="num">42 strips</td><td class="num">119.50</td><td>04/28</td></tr>
+          <tr><td>Azee 500 Tablet</td><td>5 tab</td><td class="num">18 strips</td><td class="num">134.20</td><td>01/28</td></tr>
+          <tr><td>Azithral 250 Liquid</td><td>15 ml</td><td class="num">0<span class="tag tag-warn">Out of stock</span></td><td class="num">54.00</td><td>–</td></tr>
+        </tbody>
+      </table>
+      <div class="foot"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> add</span><span><kbd>Esc</kbd> close</span><span style="margin-left:auto">Add a new product</span></div>
+    </div>
+  </main>
+
+  <!-- Totals band: figures left, grand total and the one primary action right -->
+  <footer class="totals" aria-label="Bill totals">
+    <div class="fig"><span>Items</span><b>9</b></div>
+    <div class="fig"><span>Subtotal</span><b>1,343.40</b></div>
+    <div class="fig"><span>Item discount</span><b>−22.34</b></div>
+    <div class="fig"><span>Bill discount <kbd>Alt F2</kbd></span><a href="#">Add</a></div>
+    <div class="fig"><span>Round-off <kbd>Alt R</kbd></span><b>−0.06</b></div>
+    <div class="fig"><span>GST included</span><b class="muted">149.03</b></div>
+    <div class="grand">
+      <div class="lbl">Grand total<br>9 items</div>
+      <div class="amt">₹1,321.00</div>
+      <button class="btn btn-primary settle" type="button">Settle <kbd>F12</kbd></button>
+    </div>
+  </footer>
+
+  <!-- Quiet keyed actions + context hints -->
+  <nav class="actions" aria-label="Bill actions">
+    <button class="btn btn-quiet" type="button">Hold <kbd>Alt H</kbd></button>
+    <button class="btn btn-quiet" type="button">Recall <kbd>Alt L</kbd> <span class="count">2</span></button>
+    <button class="btn btn-quiet" type="button">Find bill <kbd>F6</kbd></button>
+    <button class="btn btn-quiet" type="button">New bill <kbd>Ctrl N</kbd></button>
+    <button class="btn btn-quiet" type="button">Shortcuts <kbd>?</kbd></button>
+    <div class="ctx" aria-label="Keys for the selected line">
+      <span>Line 2:</span>
+      <span><kbd>Alt E</kbd> batch / expiry</span>
+      <span><kbd>Alt I</kbd> discount</span>
+      <span><kbd>F3</kbd> rate</span>
+      <span><kbd>Del</kbd> remove</span>
+    </div>
+  </nav>
+</div>
+</body>
+</html>

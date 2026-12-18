@@ -35,6 +35,7 @@ export type ShortcutAction =
   | "navCounters"
   | "navImportExport"
   | "navSettings"
+  | "navMigration"
   | "toggleFullscreen"
   | "navDashboard"
   | "openHelp"
@@ -170,6 +171,7 @@ export const centralKeyMap: ShortcutDefinition[] = [
   def("navCounters", ["F8"], "Store Counters", "global", "Navigation"),
   def("navImportExport", ["F9"], "Import / Export", "global", "Navigation"),
   def("navSettings", ["F10"], "Settings", "global", "Navigation"),
+  def("navMigration", ["Shift+F9"], "Data Migration", "global", "Navigation"),
   def("toggleFullscreen", ["F11"], "Toggle Fullscreen", "global", "Navigation"),
   def("navDashboard", ["Home"], "Dashboard", "global", "Navigation"),
   def("openHelp", ["Shift+/"], "Keyboard Shortcuts", "global", "Navigation"),

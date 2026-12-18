@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { formatINR } from "./ui/format";
 import { AlertTriangle, Check, Layers, ShieldAlert, X } from "lucide-react";
 import {
   type BatchStatus,
@@ -425,29 +426,29 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
       : null);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+      <div className="w-full max-w-2xl rounded-xl bg-surface shadow-2xl border border-line overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface-subtle">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Layers className="h-5 w-5 text-indigo-600 shrink-0" />
+            <Layers className="h-5 w-5 text-accent shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-800 truncate">
+                <h3 className="text-sm font-semibold text-ink truncate">
                   {editingBatch ? "Edit Batch" : "Add Batch"}
                   {activeProduct ? ` — ${activeProduct.name}` : ""}
                 </h3>
                 {isPharmacy && activeProduct?.schedule_type && activeProduct.schedule_type !== "NONE" && (
-                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-300 shrink-0">
+                  <span className="rounded bg-warn-bg px-1.5 py-0.5 text-xs font-semibold text-warn border border-warn-line shrink-0">
                     Schedule {activeProduct.schedule_type}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-ink-3">
                 Enter to advance · Ctrl+Enter to save · Esc to cancel
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button type="button" onClick={onClose} className="text-ink-3 hover:text-ink-2">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -462,16 +463,16 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           className="p-5 space-y-3 text-xs max-h-[80vh] overflow-y-auto"
         >
           {error && (
-            <div className="flex items-center gap-2 rounded-lg bg-red-50 p-2.5 text-red-700 border border-red-200">
+            <div className="flex items-center gap-2 rounded-lg bg-danger-bg p-2.5 text-danger border border-danger-line">
               <ShieldAlert className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {duplicateBatch && !editingBatch && (
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-50 p-2.5 text-amber-900 border border-amber-300">
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-warn-bg p-2.5 text-warn border border-warn-line">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
                 <span>
                   Batch <strong>{duplicateBatch.batch_no}</strong> already exists (Stock:{" "}
                   {duplicateBatch.stock_qty}, Exp: {toMmYy(duplicateBatch.expiry_date)}).
@@ -482,7 +483,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onUseExistingBatch(duplicateBatch)}
-                    className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                    className="rounded bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-hover border border-line"
                   >
                     Use Existing Batch
                   </button>
@@ -493,7 +494,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     setBatchNo("");
                     batchNoRef.current?.focus();
                   }}
-                  className="rounded border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                  className="rounded border border-warn-line bg-surface px-2.5 py-1 text-xs font-semibold text-warn hover:bg-warn-bg"
                 >
                   Change Batch No
                 </button>
@@ -502,15 +503,15 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           )}
 
           {(hasLargeVariance || margin.isNegative) && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800 border border-amber-200">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn border border-warn-line">
               {hasLargeVariance && (
                 <span>
-                  Rate differs by <strong>{rateVariancePct > 0 ? `+${rateVariancePct}%` : `${rateVariancePct}%`}</strong> vs last batch (₹{lastRate.toFixed(2)}).
+                  Rate differs by <strong>{rateVariancePct > 0 ? `+${rateVariancePct}%` : `${rateVariancePct}%`}</strong> vs last batch ({formatINR(lastRate)}).
                 </span>
               )}
               {margin.isNegative && (
-                <span className="font-semibold text-red-700">
-                  Negative margin ({margin.marginPercent.toFixed(1)}%) — selling below effective cost (₹{effectivePurchaseRate.toFixed(2)}).
+                <span className="font-semibold text-danger">
+                  Negative margin ({margin.marginPercent.toFixed(1)}%) — selling below effective cost ({formatINR(effectivePurchaseRate)}).
                 </span>
               )}
             </div>
@@ -518,13 +519,13 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
           {mode === "masters" && !product && (
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Product *</label>
+              <label className="font-semibold text-ink block mb-1">Product *</label>
               <select
                 ref={productSelectRef}
                 required
                 value={selectedProductId}
                 onChange={(e) => chooseProduct(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
               >
                 <option value="">Select Product...</option>
                 {products.map((p) => (
@@ -538,7 +539,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label htmlFor="batch-modal-batch-no" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-batch-no" className="font-semibold text-ink block mb-1">
                 Batch No *
               </label>
               <input
@@ -549,11 +550,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 value={batchNo}
                 onChange={(e) => setBatchNo(e.target.value)}
                 placeholder="B1024"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono uppercase text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono uppercase text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="batch-modal-expiry" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-expiry" className="font-semibold text-ink block mb-1">
                 Expiry (MM/YY) *
               </label>
               <input
@@ -563,11 +564,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 value={expiryMmYy}
                 onChange={(e) => setExpiryMmYy(e.target.value)}
                 placeholder="12/28"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="batch-modal-mfg" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-mfg" className="font-semibold text-ink block mb-1">
                 Mfg Date
               </label>
               <input
@@ -575,14 +576,14 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 type="date"
                 value={mfgDate}
                 onChange={(e) => setMfgDate(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-4 gap-3">
             <div>
-              <label htmlFor="batch-modal-mrp" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-mrp" className="font-semibold text-ink block mb-1">
                 MRP (₹) *
               </label>
               <input
@@ -593,20 +594,20 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 required
                 value={mrp}
                 onChange={(e) => setMrp(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
-              <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+              <label className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={mrpIncludesTax}
                   onChange={(e) => setMrpIncludesTax(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600"
+                  className="rounded border-line text-accent"
                 />
                 <span>MRP includes tax</span>
               </label>
             </div>
             <div>
-              <label htmlFor="batch-modal-pur-rate" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-pur-rate" className="font-semibold text-ink block mb-1">
                 Purchase Rate (₹) *
               </label>
               <input
@@ -617,11 +618,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 required
                 value={purchaseRate}
                 onChange={(e) => setPurchaseRate(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="batch-modal-sel-rate" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-sel-rate" className="font-semibold text-ink block mb-1">
                 Selling Rate (₹) *
               </label>
               <input
@@ -632,11 +633,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 required
                 value={sellingRate}
                 onChange={(e) => setSellingRate(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="batch-modal-scheme" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-scheme" className="font-semibold text-ink block mb-1">
                 Scheme (e.g. 10+1)
               </label>
               <input
@@ -648,7 +649,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                   applySchemeToFree(e.target.value, packQty);
                 }}
                 placeholder="10+1"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
@@ -656,39 +657,39 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           {(showPts || showPtss) && (
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">PTR (₹)</label>
+                <label className="font-semibold text-ink block mb-1">PTR (₹)</label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   value={ptr}
                   onChange={(e) => setPtr(e.target.value)}
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                  className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               {showPts && (
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">PTS (₹)</label>
+                  <label className="font-semibold text-ink block mb-1">PTS (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     value={pts}
                     onChange={(e) => setPts(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
               )}
               {showPtss && (
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">PTSS (₹)</label>
+                  <label className="font-semibold text-ink block mb-1">PTSS (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     value={ptss}
                     onChange={(e) => setPtss(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
               )}
@@ -699,7 +700,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
             {mode === "purchase" ? (
               <>
                 <div>
-                  <label htmlFor="batch-modal-qty" className="font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="batch-modal-qty" className="font-semibold text-ink block mb-1">
                     Qty ({unitName})
                   </label>
                   <input
@@ -711,11 +712,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                       setPackQty(e.target.value);
                       applySchemeToFree(schemeRule, e.target.value);
                     }}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
                 <div>
-                  <label htmlFor="batch-modal-free" className="font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="batch-modal-free" className="font-semibold text-ink block mb-1">
                     Free Qty
                   </label>
                   <input
@@ -724,11 +725,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     min="0"
                     value={freeQty}
                     onChange={(e) => setFreeQty(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
                 <div>
-                  <label htmlFor="batch-modal-unit" className="font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="batch-modal-unit" className="font-semibold text-ink block mb-1">
                     Unit
                   </label>
                   <input
@@ -736,11 +737,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     type="text"
                     value={unitName}
                     onChange={(e) => setUnitName(e.target.value.toUpperCase())}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs uppercase"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs uppercase"
                   />
                 </div>
                 <div>
-                  <label htmlFor="batch-modal-upp" className="font-semibold text-slate-700 block mb-1">
+                  <label htmlFor="batch-modal-upp" className="font-semibold text-ink block mb-1">
                     Pack Size
                   </label>
                   <input
@@ -749,48 +750,48 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     min="1"
                     value={unitsPerPack}
                     onChange={(e) => setUnitsPerPack(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
               </>
             ) : (
               <>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Stock Qty (Base Units)</label>
+                  <label className="font-semibold text-ink block mb-1">Stock Qty (Base Units)</label>
                   <input
                     type="number"
                     min="0"
                     value={stockQty}
                     onChange={(e) => setStockQty(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Pack Size</label>
+                  <label className="font-semibold text-ink block mb-1">Pack Size</label>
                   <input
                     type="number"
                     min="1"
                     value={unitsPerPack}
                     onChange={(e) => setUnitsPerPack(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Rack</label>
+                  <label className="font-semibold text-ink block mb-1">Rack</label>
                   <input
                     type="text"
                     value={rackLocation}
                     onChange={(e) => setRackLocation(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Shelf</label>
+                  <label className="font-semibold text-ink block mb-1">Shelf</label>
                   <input
                     type="text"
                     value={shelfLocation}
                     onChange={(e) => setShelfLocation(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs"
                   />
                 </div>
               </>
@@ -800,44 +801,44 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           <div className="grid grid-cols-4 gap-3">
             {mode === "purchase" && (
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Discount (%)</label>
+                <label className="font-semibold text-ink block mb-1">Discount (%)</label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   value={discountPercent}
                   onChange={(e) => setDiscountPercent(e.target.value)}
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                  className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
             )}
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">GST (%)</label>
+              <label className="font-semibold text-ink block mb-1">GST (%)</label>
               <input
                 type="number"
                 step="0.01"
                 value={gstPercent}
                 onChange={(e) => setGstPercent(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">HSN</label>
+              <label className="font-semibold text-ink block mb-1">HSN</label>
               <input
                 type="text"
                 value={hsnCode}
                 onChange={(e) => setHsnCode(e.target.value)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Manufacturer</label>
+              <label className="font-semibold text-ink block mb-1">Manufacturer</label>
               <input
                 type="text"
                 value={mfrName}
                 onChange={(e) => setMfrName(e.target.value)}
                 placeholder="Company"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs"
               />
             </div>
           </div>
@@ -845,34 +846,34 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           {mode === "purchase" && (
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Rack / Location</label>
+                <label className="font-semibold text-ink block mb-1">Rack / Location</label>
                 <input
                   type="text"
                   value={rackLocation}
                   onChange={(e) => setRackLocation(e.target.value)}
                   placeholder="R-01"
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  className="w-full rounded border border-line px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Shelf</label>
+                <label className="font-semibold text-ink block mb-1">Shelf</label>
                 <input
                   type="text"
                   value={shelfLocation}
                   onChange={(e) => setShelfLocation(e.target.value)}
                   placeholder="S-02"
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                  className="w-full rounded border border-line px-2.5 py-1.5 text-xs"
                 />
               </div>
               {showBatchBarcode && (
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Batch Barcode</label>
+                  <label className="font-semibold text-ink block mb-1">Batch Barcode</label>
                   <input
                     type="text"
                     value={barcode}
                     onChange={(e) => setBarcode(e.target.value)}
                     placeholder="Optional batch barcode"
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
                   />
                 </div>
               )}
@@ -881,27 +882,27 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
           {mode === "masters" && showBatchBarcode && (
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Batch Barcode</label>
+              <label className="font-semibold text-ink block mb-1">Batch Barcode</label>
               <input
                 type="text"
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder="Optional batch barcode"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
               />
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div>
-              <label htmlFor="batch-modal-status" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-status" className="font-semibold text-ink block mb-1">
                 Batch Status
               </label>
               <select
                 id="batch-modal-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as BatchStatus)}
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
               >
                 <option value="active">Active</option>
                 <option value="blocked">Blocked (Cannot Bill)</option>
@@ -910,7 +911,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
               </select>
             </div>
             <div>
-              <label htmlFor="batch-modal-status-reason" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="batch-modal-status-reason" className="font-semibold text-ink block mb-1">
                 Status Reason {status !== initialStatus ? "*" : "(Optional)"}
               </label>
               <input
@@ -919,14 +920,14 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 value={statusReason}
                 onChange={(e) => setStatusReason(e.target.value)}
                 placeholder="Reason for status change (audited)"
-                className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
 
           {purchaseRef && (
-            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-              <span className="font-semibold text-slate-700">Purchase Ref (Read-Only):</span>
+            <div className="rounded-lg bg-surface-subtle border border-line px-3 py-2 text-xs text-ink-2 flex flex-wrap gap-x-4 gap-y-1">
+              <span className="font-semibold text-ink">Purchase Ref (Read-Only):</span>
               {purchaseRef.supplier_name && <span>Supplier: {purchaseRef.supplier_name}</span>}
               {purchaseRef.supplier_invoice_no && <span>Bill No: {purchaseRef.supplier_invoice_no}</span>}
               {purchaseRef.purchase_entry_no && <span>Entry: {purchaseRef.purchase_entry_no}</span>}
@@ -934,22 +935,22 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-            <div className="text-[11px] text-slate-500 font-mono">
-              Eff. Rate: ₹{effectivePurchaseRate.toFixed(2)} · Margin: {margin.marginPercent.toFixed(1)}%
+          <div className="flex items-center justify-between pt-3 border-t border-line">
+            <div className="text-xs text-ink-3 font-mono">
+              Eff. Rate: {formatINR(effectivePurchaseRate)} · Margin: {margin.marginPercent.toFixed(1)}%
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-line bg-surface px-4 py-1.5 font-semibold text-ink hover:bg-surface-subtle"
               >
                 Cancel (Esc)
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
                 <span>{isSubmitting ? "Saving..." : "Save Batch (Ctrl+Enter)"}</span>

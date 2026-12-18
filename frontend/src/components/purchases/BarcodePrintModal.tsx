@@ -123,36 +123,36 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div className="w-full max-w-2xl rounded-card bg-surface shadow-2xl border border-border-main overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border-main px-5 py-3.5 bg-canvas">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+        <div className="w-full max-w-2xl rounded bg-surface shadow-2xl border border-line overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-canvas">
             <div className="flex items-center gap-2">
               <Barcode className="h-5 w-5 text-accent" />
               <div>
-                <h3 className="text-sm font-bold text-text-main">Print Barcode & Price Labels</h3>
-                <p className="text-[11px] text-text-muted">{totalLabels} Total Labels to generate</p>
+                <h3 className="text-sm font-semibold text-ink">Print Barcode & Price Labels</h3>
+                <p className="text-xs text-ink-2">{totalLabels} Total Labels to generate</p>
               </div>
             </div>
-            <button onClick={onClose} className="text-text-muted hover:text-text-main transition-colors">
+            <button onClick={onClose} className="text-ink-2 hover:text-ink transition-colors">
               <X className="h-4 w-4" />
             </button>
           </div>
 
           <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
             {/* Template & Options */}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-3">
-              <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                <SlidersHorizontal className="h-4 w-4 text-slate-600" />
+            <div className="rounded-lg border border-line bg-surface-subtle p-3.5 space-y-3">
+              <div className="flex items-center gap-1.5 font-semibold text-ink">
+                <SlidersHorizontal className="h-4 w-4 text-ink-2" />
                 <span>Label Configuration</span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Sticker / Page Template</label>
+                  <label className="font-semibold text-ink block mb-1">Sticker / Page Template</label>
                   <select
                     value={template}
                     onChange={(e) => setTemplate(e.target.value as LabelTemplate)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs bg-surface focus:border-accent focus:outline-none"
                   >
                     <option value="thermal_50x25">Thermal Roll (50mm x 25mm 1-Across)</option>
                     <option value="thermal_38x25_dual">Thermal Roll (38mm x 25mm 2-Across)</option>
@@ -161,17 +161,17 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Header Store Name</label>
+                  <label className="font-semibold text-ink block mb-1">Header Store Name</label>
                   <input
                     type="text"
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-4 pt-1 text-[11px] font-medium text-slate-700">
+              <div className="flex flex-wrap gap-4 pt-1 text-xs font-medium text-ink">
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={showStoreName} onChange={(e) => setShowStoreName(e.target.checked)} />
                   <span>Store Name</span>
@@ -196,9 +196,9 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             </div>
 
             {/* Item-wise label count */}
-            <div className="rounded-lg border border-slate-200 overflow-hidden">
+            <div className="rounded-lg border border-line overflow-hidden">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <thead className="bg-canvas text-ink border-b border-line">
                   <tr>
                     <th className="px-3 py-2">Product Name</th>
                     <th className="px-3 py-2 w-24">Batch</th>
@@ -208,21 +208,21 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                     <th className="px-3 py-2 w-24 text-center">Label Qty</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-line-soft">
                   {labelItems.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50">
-                      <td className="px-3 py-2 font-medium text-slate-800">{item.product_name}</td>
-                      <td className="px-3 py-2 font-mono text-slate-600">{item.batch_no}</td>
-                      <td className="px-3 py-2 text-slate-500">{item.expiry_date?.slice(0, 7) || "-"}</td>
-                      <td className="px-3 py-2 text-right text-slate-600">₹{item.mrp?.toFixed(2) || "-"}</td>
-                      <td className="px-3 py-2 text-right font-bold text-slate-900">₹{item.selling_rate?.toFixed(2) || "-"}</td>
+                    <tr key={idx} className="hover:bg-surface-subtle">
+                      <td className="px-3 py-2 font-medium text-ink">{item.product_name}</td>
+                      <td className="px-3 py-2 font-mono text-ink-2">{item.batch_no}</td>
+                      <td className="px-3 py-2 text-ink-3">{item.expiry_date?.slice(0, 7) || "-"}</td>
+                      <td className="px-3 py-2 text-right text-ink-2">₹{item.mrp?.toFixed(2) || "-"}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-ink">₹{item.selling_rate?.toFixed(2) || "-"}</td>
                       <td className="px-3 py-2 text-center">
                         <input
                           type="number"
                           min="0"
                           value={item.quantity_to_print}
                           onChange={(e) => updateItemQty(idx, parseInt(e.target.value, 10) || 0)}
-                          className="w-16 rounded border border-slate-200 px-1.5 py-1 text-center text-xs font-bold focus:border-blue-600 focus:outline-none"
+                          className="w-16 rounded border border-line px-1.5 py-1 text-center text-xs font-semibold focus:border-accent focus:outline-none"
                         />
                       </td>
                     </tr>
@@ -231,17 +231,17 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
               </table>
             </div>
             {uncoded.length > 0 && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+              <div className="rounded-lg border border-warn-line bg-warn-bg p-3 text-warn">
                 No barcode saved for {uncoded.map((it) => it.product_name).join(", ")}. These labels print without bars;
                 add a barcode in Masters first.
               </div>
             )}
           </div>
 
-          <div className="border-t border-slate-200 bg-slate-50 px-5 py-3.5 flex justify-end gap-2">
+          <div className="border-t border-line bg-surface-subtle px-5 py-3.5 flex justify-end gap-2">
             <button
               onClick={onClose}
-              className="rounded border border-slate-300 bg-white px-3.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+              className="rounded border border-line bg-surface px-3.5 py-1.5 font-semibold text-ink hover:bg-canvas"
             >
               Cancel
             </button>
@@ -258,7 +258,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                 onClose();
               }}
               disabled={totalLabels === 0 || isLoadingCodes}
-              className="flex items-center gap-1.5 rounded bg-purple-600 px-4 py-1.5 font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-1.5 font-semibold text-accent-ink shadow-sm hover:bg-accent-hover disabled:opacity-50"
             >
               <Printer className="h-4 w-4" />
               <span>Print Labels ({totalLabels})</span>

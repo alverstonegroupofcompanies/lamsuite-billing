@@ -1,7 +1,7 @@
 {
   "name": "LamSuite Billing keyboard shortcuts",
-  "version": "3.2.19",
-  "updated": "2026-12-16",
+  "version": "3.3.0",
+  "updated": "2026-12-17",
   "rule": "A screen scope always wins over the global scope. Two bindings in the same scope are a conflict and fail CI.",
   "scopePriority": [
     "modal",
@@ -17,8 +17,8 @@
     "global"
   ],
   "counts": {
-    "total": 102,
-    "advertised": 101,
+    "total": 103,
+    "advertised": 102,
     "conflicts": 0
   },
   "shortcuts": [
@@ -189,6 +189,16 @@
       "group": "Navigation",
       "keys": [
         "F10"
+      ],
+      "hidden": false
+    },
+    {
+      "action": "navMigration",
+      "label": "Data Migration",
+      "scope": "global",
+      "group": "Navigation",
+      "keys": [
+        "Shift+F9"
       ],
       "hidden": false
     },

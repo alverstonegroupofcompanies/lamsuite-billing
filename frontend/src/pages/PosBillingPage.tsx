@@ -12,6 +12,7 @@ import {
   Plus,
   Minus,
   CheckCircle,
+  Clock,
   AlertCircle,
   AlertTriangle,
   X,
@@ -63,6 +64,10 @@ import { isClinicalSupported } from "../lib/settings/storeTypePresets";
 import { shortcutDispatcher, type ShortcutHandler } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
 import { ModalLayer } from "../lib/modal/CentralModalManager";
+import { Button } from "../components/ui/Button";
+import { Kbd } from "../components/ui/Kbd";
+import { MenuButton } from "../components/ui/MenuButton";
+import { formatINR } from "../components/ui/format";
 import { WhatsAppDispatchDialog } from "../components/WhatsAppDispatchDialog";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { companySettingsService, DEFAULT_COLUMNS, DEFAULT_PAYMENT_MODES, type ColumnSetting, type HeaderFieldSetting, type PaymentModeConfig } from "../lib/settings/companySettingsService";
@@ -3906,46 +3911,46 @@ export const PosBillingPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full flex-col gap-3 font-sans">
+    <div className="flex h-full min-h-0 flex-col gap-2 font-sans">
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-all max-w-lg border ${
+          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
-              ? "bg-slate-900 text-slate-100 border-emerald-500/50"
+              ? "bg-ink text-accent-ink border-ok"
               : notification.type === "info"
-              ? "bg-blue-900 text-white border-blue-600"
+              ? "bg-accent-hover text-accent-ink border-accent"
               : notification.type === "warning"
-              ? "bg-amber-900 text-white border-amber-600"
-              : "bg-red-800 text-white border-red-600"
+              ? "bg-surface text-ink border-line border border-line"
+              : "bg-danger text-accent-ink border-danger"
           }`}
         >
           <div className="flex items-start gap-2.5">
             {notification.type === "success" ? (
-              <CheckCircle className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle className="h-4 w-4 text-ok shrink-0 mt-0.5" />
             ) : notification.type === "info" ? (
-              <AlertCircle className="h-4 w-4 text-blue-300 shrink-0 mt-0.5" />
+              <AlertCircle className="h-4 w-4 text-accent shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="h-4 w-4 text-amber-200 shrink-0 mt-0.5" />
+              <AlertCircle className="h-4 w-4 text-accent-ink shrink-0 mt-0.5" />
             )}
             <div className="flex-1 overflow-hidden">
               <p className="font-medium break-all leading-relaxed">{notification.message}</p>
             </div>
             <button
               onClick={() => setNotification(null)}
-              className="text-slate-400 hover:text-white p-0.5 cursor-pointer ml-1"
+              className="text-ink-3 hover:text-accent-ink p-0.5 cursor-pointer ml-1"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {notification.actions && notification.actions.length > 0 && (
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-700/60 mt-0.5">
+            <div className="flex items-center gap-2 pt-2 border-t border-ink mt-0.5">
               {notification.actions.map((act, i) => (
                 <button
                   key={i}
                   onClick={act.onClick}
-                  className="flex items-center gap-1.5 rounded-md bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] font-bold text-emerald-400 border border-slate-700 shadow-xs cursor-pointer transition-colors"
+                  className="flex items-center gap-1.5 rounded bg-surface hover:bg-surface-hover px-2.5 py-1 text-xs font-medium text-ink border border-line cursor-pointer transition-colors"
                 >
                   {act.icon === "folder" ? (
                     <FolderOpen className="h-3 w-3" />
@@ -3996,8 +4001,8 @@ export const PosBillingPage: React.FC = () => {
       />
 
       {/* Header Strip: Customer & Bill Meta */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded border border-line bg-surface px-3 py-1.5">
+        <div className="contents">
           {posHeaders.find((h) => h.id === "invoice_no")?.visible !== false && (
             <DocumentNumberBadge savedNumber={lastIssuedNumber} />
           )}
@@ -4011,10 +4016,10 @@ export const PosBillingPage: React.FC = () => {
                   setIsTaxOverrideModalOpen(true);
                 }
               }}
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors ${
+              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors ${
                 posCartService.getActiveTaxMode().isComposition
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-500"
-                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+                  ? "border-warn-line bg-warn-bg text-warn"
+                  : "border-ok-line bg-ok-bg text-ok"
               } ${appSettingsState.allow_tax_override_per_bill ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
               title={appSettingsState.allow_tax_override_per_bill ? "Click to override Tax Mode for this bill" : "Active Store Tax Mode"}
             >
@@ -4034,9 +4039,9 @@ export const PosBillingPage: React.FC = () => {
 
           {posHeaders.find((h) => h.id === "customer_name")?.visible !== false && (
             <>
-              <div className="h-6 w-px bg-[var(--color-border)] hidden sm:block" />
+              <div className="h-6 w-px bg-line hidden sm:block" />
               <div className="flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <UserCheck className="h-4 w-4 text-ink-2" />
                 <CustomerCombobox
                   value={customerName}
                   phone={customerPhone}
@@ -4073,7 +4078,7 @@ export const PosBillingPage: React.FC = () => {
                 />
                 {activePriceList && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                    className="inline-flex items-center gap-1 rounded-full border border-ok-line bg-ok-bg px-2 py-0.5 text-xs font-semibold text-ok"
                     title="Customer-specific negotiated rates applied"
                   >
                     <BadgeIndianRupee className="h-3 w-3" />
@@ -4088,7 +4093,7 @@ export const PosBillingPage: React.FC = () => {
               salesperson column — the field, not just the check, disappears. */}
           {appSettingsState.salesperson_on_bill !== "off" && (
             <>
-              <div className="h-6 w-px bg-[var(--color-border)] hidden sm:block" />
+              <div className="h-6 w-px bg-line hidden sm:block" />
               <SalespersonCombobox
                 value={salespersonName}
                 onChangeText={setSalespersonName}
@@ -4109,7 +4114,7 @@ export const PosBillingPage: React.FC = () => {
               value={customerPhone}
               onChange={(e) => handleCustomerPhoneChange(e.target.value)}
               placeholder="Mobile (+91)"
-              className="w-28 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-mono font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-28 rounded border border-line bg-surface px-2.5 py-1 text-xs font-mono font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           )}
 
@@ -4126,10 +4131,10 @@ export const PosBillingPage: React.FC = () => {
                   ? "Invalid GSTIN — must be 15 characters (e.g. 32AABCU9603R1ZM)"
                   : "Customer GSTIN (optional, 15 characters)"
               }
-              className={`w-32 rounded-[10px] border bg-[var(--color-surface)] px-2.5 py-1 text-xs font-mono text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:outline-none uppercase ${
+              className={`w-32 rounded border bg-surface px-2.5 py-1 text-xs font-mono text-ink placeholder-ink-2 focus:outline-none uppercase ${
                 customerGstin.trim() && !isValidGstin(customerGstin)
-                  ? "border-rose-500 focus:border-rose-500"
-                  : "border-[var(--color-border)] focus:border-[var(--color-accent)]"
+                  ? "border-danger focus:border-danger"
+                  : "border-line focus:border-accent"
               }`}
             />
           )}
@@ -4144,7 +4149,7 @@ export const PosBillingPage: React.FC = () => {
                 posCartService.setPrescriptionMeta({ doctor_name: e.target.value });
               }}
               placeholder="Dr. Name"
-              className="w-28 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-28 rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           )}
 
@@ -4158,7 +4163,7 @@ export const PosBillingPage: React.FC = () => {
                 posCartService.setPrescriptionMeta({ patient_name: e.target.value });
               }}
               placeholder="Patient Name"
-              className="w-28 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-28 rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           )}
 
@@ -4168,103 +4173,106 @@ export const PosBillingPage: React.FC = () => {
               value={billNotes}
               onChange={(e) => setBillNotes(e.target.value)}
               placeholder="Bill Remarks"
-              className="w-32 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-32 rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           )}
         </div>
 
-        {/* Action Shortcuts: Hold, Recall, Find Bill, Columns config */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsColumnsModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] shadow-2xs transition-colors cursor-pointer"
-            title="Configure POS Columns & Presets (Ctrl+Shift+C)"
-          >
-            <Sliders className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span className="hidden sm:inline">Columns (Ctrl+Shift+C)</span>
-          </button>
-
-          <button
-            onClick={() => navigate("/bills")}
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
-            title={`Recall / Find Past Bills (${shortcutLabel("navBills", "global")})`}
-          >
-            <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span className="hidden md:inline">Find Bill ({shortcutLabel("navBills", "global")})</span>
-          </button>
-
-          <button
+        {/* Bill actions. Hold, Recall and Find bill are used on many bills and stay one key away;
+            quotation, sales order and column set-up sit in "More" with their labels. */}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            icon={PauseCircle}
             onClick={handleHoldBill}
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-warning-text)] hover:opacity-90 cursor-pointer"
+            shortcut={shortcutLabel("holdBill", "pos")}
+            aria-label={`Hold (${shortcutLabel("holdBill", "pos")})`}
           >
-            <PauseCircle className="h-3.5 w-3.5" />
-            <span>Hold ({shortcutLabel("holdBill", "pos")})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveQuotation}
-            disabled={isSavingQuotation || Boolean(editingInvoice)}
-            title="Save the current cart as a quotation (no stock deducted, no payment required)"
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span>{isSavingQuotation ? "Saving Quote..." : "Save Quote"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveSalesOrder}
-            disabled={isSavingOrder || Boolean(editingInvoice)}
-            title="Save the current cart as a draft sales order for later confirmation & dispatch (no stock deducted)"
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <ClipboardList className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span>{isSavingOrder ? "Saving Order..." : "Save Order"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsOrderRecallOpen(true)}
-            disabled={Boolean(editingInvoice)}
-            title="Recall an open sales order into the cart"
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span>Open Orders</span>
-          </button>
-
-          <button
+            Hold
+          </Button>
+          <Button
+            size="sm"
+            icon={PlayCircle}
             onClick={openRecallModal}
-            className="relative flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent-soft)] border border-[var(--color-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:opacity-90 cursor-pointer"
+            shortcut={shortcutLabel("recallBill", "pos")}
+            aria-label={`Recall (${shortcutLabel("recallBill", "pos")})${heldBills.length > 0 ? `, ${heldBills.length} held` : ""}`}
           >
-            <PlayCircle className="h-3.5 w-3.5" />
-            <span>Recall ({shortcutLabel("recallBill", "pos")})</span>
+            Recall
             {heldBills.length > 0 && (
-              <span className="ml-1 rounded-full bg-[var(--color-accent)] px-1.5 py-0.2 text-[10px] font-bold font-mono text-white">
+              <span className="rounded-full border border-accent bg-accent-soft px-1.5 text-xs font-medium leading-4 text-accent">
                 {heldBills.length}
               </span>
             )}
-          </button>
+          </Button>
+          <Button
+            size="sm"
+            icon={FileText}
+            onClick={() => navigate("/bills")}
+            shortcut={shortcutLabel("navBills", "global")}
+            title={`Recall / Find Past Bills (${shortcutLabel("navBills", "global")})`}
+            className="hidden lg:inline-flex"
+          >
+            Find bill
+          </Button>
+          <MenuButton
+            label="More"
+            align="right"
+            items={[
+              {
+                id: "save-quote",
+                label: isSavingQuotation ? "Saving quote…" : "Save as quotation",
+                icon: FileText,
+                disabled: isSavingQuotation || Boolean(editingInvoice),
+                onSelect: handleSaveQuotation,
+              },
+              {
+                id: "save-order",
+                label: isSavingOrder ? "Saving order…" : "Save as sales order",
+                icon: ClipboardList,
+                disabled: isSavingOrder || Boolean(editingInvoice),
+                onSelect: handleSaveSalesOrder,
+              },
+              {
+                id: "open-orders",
+                label: "Open sales orders",
+                icon: FolderOpen,
+                disabled: Boolean(editingInvoice),
+                onSelect: () => setIsOrderRecallOpen(true),
+              },
+              {
+                id: "find-bill",
+                label: "Find past bill",
+                icon: FileText,
+                shortcut: shortcutLabel("navBills", "global"),
+                onSelect: () => navigate("/bills"),
+              },
+              {
+                id: "columns",
+                label: "Columns and bill fields",
+                icon: Sliders,
+                shortcut: "Ctrl+Shift+C",
+                onSelect: () => setIsColumnsModalOpen(true),
+              },
+            ]}
+          />
         </div>
       </div>
 
       {/* Editing Mode Banner */}
       {editingInvoice && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 shadow-sm text-xs text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn-line bg-warn-bg px-4 py-2.5 shadow-sm text-xs text-warn">
           <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-            <span className="font-bold text-amber-950">
+            <span className="flex h-2.5 w-2.5 rounded-full bg-warn" />
+            <span className="font-semibold text-warn">
               Editing Invoice: {editingInvoice.invoice_number}
             </span>
-            <span className="text-amber-800">
-              (Original Total: ₹{editingInvoice.grand_total.toFixed(2)} • Billed on {editingInvoice.invoice_date})
+            <span className="text-warn">
+              (Original Total: {formatINR(editingInvoice.grand_total)} • Billed on {editingInvoice.invoice_date})
             </span>
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-amber-700 font-medium hidden sm:inline">
+            <span className="text-xs text-warn font-medium hidden sm:inline">
               Changes will reverse original stock and update ledger atomically on Save (F12)
             </span>
             <button
@@ -4275,7 +4283,7 @@ export const PosBillingPage: React.FC = () => {
                 cancelEditingMode();
               }}
               title={`Cancel editing and release the invoice lock (${shortcutLabel("cancelEdit", "edit")})`}
-              className="rounded bg-amber-200 px-3 py-1 text-xs font-bold text-amber-950 hover:bg-amber-300 transition-colors shadow-xs"
+              className="rounded bg-warn-bg px-3 py-1 text-xs font-semibold text-warn hover:bg-warn transition-colors shadow-xs"
             >
               Cancel Editing ({shortcutLabel("cancelEdit", "edit")})
             </button>
@@ -4285,13 +4293,13 @@ export const PosBillingPage: React.FC = () => {
 
       {/* Quotation Conversion Banner */}
       {sourceQuotation && !editingInvoice && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2.5 shadow-sm text-xs text-blue-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent bg-accent-soft px-4 py-2.5 shadow-sm text-xs text-accent">
           <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-blue-600" />
-            <span className="font-bold text-blue-950">
+            <FileText className="h-4 w-4 text-accent" />
+            <span className="font-semibold text-accent">
               Converting Quotation: {sourceQuotation.invoice_number}
             </span>
-            <span className="text-blue-800">
+            <span className="text-accent">
               Review quantities and save as a bill. The quotation will be marked converted.
             </span>
           </div>
@@ -4302,7 +4310,7 @@ export const PosBillingPage: React.FC = () => {
               refreshCartState();
               showNotification("Quotation conversion cancelled. Started a new bill.");
             }}
-            className="rounded bg-blue-200 px-3 py-1 text-xs font-bold text-blue-950 hover:bg-blue-300 transition-colors shadow-xs"
+            className="rounded bg-accent-soft px-3 py-1 text-xs font-semibold text-accent hover:bg-accent transition-colors shadow-xs"
           >
             Cancel Conversion
           </button>
@@ -4310,12 +4318,12 @@ export const PosBillingPage: React.FC = () => {
       )}
 
       {/* Main Billing Workspace: Search & High-Speed Items Grid */}
-      <div className="flex flex-1 flex-col rounded-card border border-border-main bg-surface shadow-2xs overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line bg-surface">
         {/* Product / Barcode Search Bar (only in search_bar mode) */}
         {productEntryStyle === "search_bar" && (
-          <div className="relative border-b border-border-main p-3 bg-canvas">
+          <div className="relative border-b border-line p-3 bg-canvas">
             <div className="relative flex items-center">
-              <Search className="absolute left-3.5 h-4 w-4 text-[var(--color-text-faint)]" />
+              <Search className="absolute left-3.5 h-4 w-4 text-ink-3" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -4354,10 +4362,10 @@ export const PosBillingPage: React.FC = () => {
                   }, 180);
                 }}
                 placeholder="Scan barcode or type item / product name (Press Enter)... [F1]"
-                className="w-full rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] pl-10 pr-24 py-2 text-xs font-medium text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none shadow-2xs transition-colors"
+                className="w-full rounded border border-line bg-surface pl-10 pr-24 py-2 text-xs font-medium text-ink placeholder-ink-2 focus:border-accent focus:outline-none shadow-2xs transition-colors"
               />
-              <div className="absolute right-3 flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)]">
-                <Barcode className="h-4 w-4 text-[var(--color-text-faint)]" />
+              <div className="absolute right-3 flex items-center gap-1.5 text-xs text-ink-2">
+                <Barcode className="h-4 w-4 text-ink-3" />
                 <span>Scanner Ready</span>
               </div>
             </div>
@@ -4375,7 +4383,7 @@ export const PosBillingPage: React.FC = () => {
               width: `${dropdownPosition.width}px`,
               zIndex: 9999,
             }}
-            className="max-h-72 overflow-y-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-dropdown divide-y divide-[var(--color-border-subtle)]"
+            className="max-h-72 overflow-y-auto rounded border border-line bg-surface shadow-dropdown divide-y divide-line-soft"
           >
             <ProductSearchDropdown
               results={searchResults}
@@ -4495,9 +4503,9 @@ export const PosBillingPage: React.FC = () => {
           );
 
           return (
-            <div className="flex-1 overflow-auto">
-              <table role="grid" aria-label="POS Billing Items" className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-[var(--color-text-muted)]">
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table role="grid" aria-label="POS Billing Items" className="w-full border-separate border-spacing-0 text-left text-sm tabular">
+                <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
                   <tr>
                     {visibleCols.map((col: ColumnSetting) => {
                       let alignClass = "text-left";
@@ -4510,7 +4518,8 @@ export const PosBillingPage: React.FC = () => {
                         <th
                           key={col.id}
                           style={col.width ? { width: `${col.width}px` } : undefined}
-                          className={`px-3 py-2.5 ${alignClass} text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]`}
+                          scope="col"
+                          className={`h-8 px-2 ${alignClass} text-xs font-medium text-ink-2 whitespace-nowrap`}
                         >
                           {col.id === "gst" && (totals.igst_total > 0 || posCartService.getIsInterState())
                             ? "IGST %"
@@ -4520,22 +4529,22 @@ export const PosBillingPage: React.FC = () => {
                     })}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                <tbody className="divide-y divide-line-soft">
                   {productEntryStyle === "inline_row" && entryRowPosition === "top" && renderInlineEntryRow()}
                   {lines.length === 0 ? (
                     productEntryStyle === "search_bar" ? (
                       <tr>
-                        <td colSpan={visibleCols.length} className="py-16 text-center text-[var(--color-text-muted)]">
-                          <Barcode className="mx-auto h-8 w-8 text-[var(--color-text-faint)] mb-2" />
-                          <p className="font-semibold text-sm text-[var(--color-text)]">Billing cart is empty</p>
-                          <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">Scan a barcode or type a product name to begin billing</p>
+                        <td colSpan={visibleCols.length} className="py-16 text-center text-ink-2">
+                          <Barcode className="mx-auto h-8 w-8 text-ink-3 mb-2" />
+                          <p className="font-semibold text-sm text-ink">Billing cart is empty</p>
+                          <p className="text-xs text-ink-2 mt-0.5">Scan a barcode or type a product name to begin billing</p>
                         </td>
                       </tr>
                     ) : entryRowPosition === "bottom" ? (
                       <tr>
-                        <td colSpan={visibleCols.length} className="py-12 text-center text-[var(--color-text-muted)]">
-                          <Barcode className="mx-auto h-7 w-7 text-[var(--color-text-faint)] mb-1.5" />
-                          <p className="font-medium text-xs text-[var(--color-text-muted)]">Enter products in the row below or scan barcode</p>
+                        <td colSpan={visibleCols.length} className="py-12 text-center text-ink-2">
+                          <Barcode className="mx-auto h-7 w-7 text-ink-3 mb-1.5" />
+                          <p className="font-medium text-xs text-ink-2">Enter products in the row below or scan barcode</p>
                         </td>
                       </tr>
                     ) : null
@@ -4588,7 +4597,7 @@ export const PosBillingPage: React.FC = () => {
                   )}
                 </tbody>
                 {productEntryStyle === "inline_row" && entryRowPosition === "bottom" && (
-                  <tfoot className="sticky bottom-0 bg-[var(--color-surface)] z-10 border-t-2 border-accent/40 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
+                  <tfoot className="sticky bottom-0 z-10 bg-surface shadow-[inset_0_2px_0_var(--accent)]">
                     {renderInlineEntryRow()}
                   </tfoot>
                 )}
@@ -4600,16 +4609,16 @@ export const PosBillingPage: React.FC = () => {
         {/* Additional Ledgers / Income — income ledgers only, never stock lines. These rows are
             priced by the same engine as the totals below, so the sale bills exactly what they show. */}
         <div
-          className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
+          className="border-t border-line bg-surface-subtle"
           data-inline-charges="true"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+              <span className="text-xs font-semibold text-ink-2">
                 Additional Ledgers / Income
               </span>
               {salesChargeRows.length > 0 && (
-                <span className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text)]">
+                <span className="rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-mono text-ink">
                   {salesChargeRows.length} ledger{salesChargeRows.length === 1 ? "" : "s"}
                   {displayTotals.charge_total
                     ? ` · ₹ ${displayTotals.charge_total.toFixed(2)}`
@@ -4617,7 +4626,7 @@ export const PosBillingPage: React.FC = () => {
                 </span>
               )}
               {incomeLedgers.length === 0 && (
-                <span className="text-[10px] text-[var(--color-text-muted)]">
+                <span className="text-xs text-ink-2">
                   No income ledgers in this store yet — add one under Charge Heads.
                 </span>
               )}
@@ -4627,14 +4636,14 @@ export const PosBillingPage: React.FC = () => {
               tabIndex={-1}
               onClick={addSalesLedgerRow}
               disabled={incomeLedgers.length === 0}
-              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Plus className="h-3 w-3" /> Add ledger
             </button>
           </div>
 
           {salesChargeError && (
-            <div className="mx-4 mb-1.5 flex items-center gap-1.5 rounded-[6px] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--color-danger-text)]">
+            <div className="mx-4 mb-1.5 flex items-center gap-1.5 rounded border border-danger-line bg-danger-bg px-2 py-1 text-xs font-semibold text-danger">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {salesChargeError}
             </div>
           )}
@@ -4642,17 +4651,17 @@ export const PosBillingPage: React.FC = () => {
           {salesChargeRows.length > 0 && (
             <div className="max-h-44 overflow-y-auto">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-[var(--color-surface-subtle)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
+                <thead className="sticky top-0 bg-surface-subtle text-xs text-ink-2">
                   <tr>
-                    <th className="px-4 py-1 font-bold">Ledger</th>
-                    <th className="px-2 py-1 font-bold text-right w-28">Amount ₹</th>
-                    <th className="px-2 py-1 font-bold text-right w-20">% of goods</th>
-                    <th className="px-2 py-1 font-bold text-right w-20">GST</th>
-                    <th className="px-2 py-1 font-bold text-right">Tax split</th>
+                    <th className="px-4 py-1 font-semibold">Ledger</th>
+                    <th className="px-2 py-1 font-semibold text-right w-28">Amount ₹</th>
+                    <th className="px-2 py-1 font-semibold text-right w-20">% of goods</th>
+                    <th className="px-2 py-1 font-semibold text-right w-20">GST</th>
+                    <th className="px-2 py-1 font-semibold text-right">Tax split</th>
                     <th className="px-2 py-1 w-8" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                <tbody className="divide-y divide-line-soft">
                   {salesChargeRows.map((row, index) => {
                     // A row still being keyed is not priced, so the engine's list is shorter;
                     // the charge id is what ties a priced line back to its row.
@@ -4666,14 +4675,14 @@ export const PosBillingPage: React.FC = () => {
                         : "";
 
                     return (
-                      <tr key={row.external_id} className="text-[var(--color-text)]">
+                      <tr key={row.external_id} className="text-ink">
                         <td className="px-4 py-1">
                           <select
                             aria-label={`Charge ledger row ${index + 1}`}
                             tabIndex={-1}
                             value={row.head_code}
                             onChange={(e) => chooseSalesLedger(index, e.target.value)}
-                            className="w-full max-w-[220px] rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                            className="w-full max-w-[220px] rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none"
                           >
                             {!known && <option value={row.head_code}>{row.head_code || "— pick a ledger —"}</option>}
                             {incomeLedgers.map((head) => (
@@ -4696,7 +4705,7 @@ export const PosBillingPage: React.FC = () => {
                                 amount: next === null || !Number.isFinite(next) ? null : Math.round(next * 100) / 100,
                               });
                             }}
-                            className="w-24 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                            className="w-24 text-right font-mono rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -4716,27 +4725,27 @@ export const PosBillingPage: React.FC = () => {
                               patchSalesChargeRow(index, { amount: Math.round(salesChargePercentBase * p) / 100 });
                             }}
                             placeholder="—"
-                            className="w-16 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
+                            className="w-16 text-right font-mono rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-50"
                           />
                         </td>
-                        <td className="px-2 py-1 text-right font-mono text-[11px]">
+                        <td className="px-2 py-1 text-right font-mono text-xs">
                           {row.include_in_assessable ? (
-                            <span className="text-[var(--color-text-muted)]" title="Spread into each item's taxable value; GST is charged at the item's own rate">
+                            <span className="text-ink-2" title="Spread into each item's taxable value; GST is charged at the item's own rate">
                               at item rate
                             </span>
                           ) : (
                             <span>{row.gst_percent}%</span>
                           )}
                         </td>
-                        <td className="px-2 py-1 text-right font-mono text-[11px] text-[var(--color-text-muted)]">
+                        <td className="px-2 py-1 text-right font-mono text-xs text-ink-2">
                           {row.include_in_assessable ? (
                             <span>in goods GST</span>
                           ) : figure ? (
                             posCartService.getIsInterState() ? (
-                              <span>IGST ₹ {figure.igst_amount.toFixed(2)}</span>
+                              <span>IGST {formatINR(figure.igst_amount)}</span>
                             ) : (
                               <span>
-                                C ₹ {figure.cgst_amount.toFixed(2)} + S ₹ {figure.sgst_amount.toFixed(2)}
+                                C {formatINR(figure.cgst_amount)} + S {formatINR(figure.sgst_amount)}
                               </span>
                             )
                           ) : (
@@ -4749,7 +4758,7 @@ export const PosBillingPage: React.FC = () => {
                             tabIndex={-1}
                             aria-label={`Remove charge row ${index + 1}`}
                             onClick={() => removeSalesChargeRow(index)}
-                            className="inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)]"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-2 hover:bg-danger-bg hover:text-danger"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -4763,114 +4772,111 @@ export const PosBillingPage: React.FC = () => {
           )}
         </div>
 
-        {/* Bottom Totals & Settlement Bar */}
-        <div className="flex flex-wrap items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 gap-3">
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-[var(--color-text-muted)]">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Items: </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">
+        {/* Totals and settlement. Net payable is the largest figure on the screen. */}
+        <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-2 border-t border-line bg-surface-subtle px-4 py-2">
+          <dl className="flex flex-wrap items-end gap-x-5 gap-y-1 text-sm">
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Items</dt>
+              <dd className="font-medium tabular text-ink">
                 {lines.length}
                 {displayTotals.pendingLineCount > 0 && (
-                  <span className="ml-1 text-xs text-amber-600 font-semibold">(+1 pending)</span>
+                  <span className="ml-1 inline-flex items-center gap-1 rounded border border-warn-line bg-warn-bg px-1 text-xs font-medium text-warn">
+                    Pending line (1)
+                  </span>
                 )}
-              </span>
-              {displayTotals.pendingLineCount > 0 && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-300">
-                  Pending line (1)
-                </span>
-              )}
+              </dd>
             </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Subtotal: </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">₹ {displayTotals.taxable_subtotal.toFixed(2)}</span>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Subtotal</dt>
+              <dd className="font-medium tabular text-ink">{formatINR(displayTotals.taxable_subtotal)}</dd>
             </div>
             {displayTotals.line_discount_total > 0 && (
-              <div className="text-[var(--color-warning-text)]">
-                <span className="text-[11px] font-bold uppercase tracking-wider">Line Disc: </span>
-                <span className="font-bold font-mono">-₹ {displayTotals.line_discount_total.toFixed(2)}</span>
+              <div className="flex flex-col">
+                <dt className="text-xs text-ink-3">Line discount</dt>
+                <dd className="font-medium tabular text-ink">−{formatINR(displayTotals.line_discount_total)}</dd>
               </div>
             )}
-            <div>
-              {displayTotals.bill_discount_amount > 0 ? (
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Bill discount</dt>
+              <dd>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => setIsBillDiscountModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-warning-bg)] hover:opacity-90 text-[var(--color-warning-text)] font-bold border border-[var(--color-warning-border)] shadow-2xs transition-colors cursor-pointer"
-                  title="Edit Overall Bill Discount (Alt+F2 / Ctrl+F2)"
+                  className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 font-medium tabular text-ink hover:bg-surface-hover"
+                  title={`${displayTotals.bill_discount_amount > 0 ? "Edit" : "Add"} Overall Bill Discount (Alt+F2 / Ctrl+F2)`}
                 >
-                  <span className="font-mono">Bill Disc: -₹{displayTotals.bill_discount_amount.toFixed(2)}</span>
-                  <span className="text-[10px] text-[var(--color-warning-text)] font-mono opacity-80">Alt+F2</span>
+                  {displayTotals.bill_discount_amount > 0 ? (
+                    <span>Bill Disc: -{formatINR(displayTotals.bill_discount_amount)}</span>
+                  ) : (
+                    <span className="text-ink-2">+ Bill Disc</span>
+                  )}
+                  <Kbd keys="Alt+F2" />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setIsBillDiscountModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-muted)] font-semibold text-[11px] border border-[var(--color-border)] transition-colors cursor-pointer"
-                  title="Add Overall Bill Discount (Alt+F2 / Ctrl+F2)"
-                >
-                  <span>+ Bill Disc</span>
-                  <span className="text-[10px] font-mono text-[var(--color-text-muted)]">Alt+F2</span>
-                </button>
-              )}
+              </dd>
             </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                {displayTotals.igst_total > 0 || posCartService.getIsInterState() ? "IGST Tax: " : "GST Tax: "}
-              </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">₹ {displayTotals.total_tax.toFixed(2)}</span>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">
+                {displayTotals.igst_total > 0 || posCartService.getIsInterState() ? "IGST" : "GST"}
+              </dt>
+              <dd className="font-medium tabular text-ink">{formatINR(displayTotals.total_tax)}</dd>
             </div>
             {(displayTotals.charge_total ?? 0) !== 0 && (
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Charges: </span>
-                <span className="font-bold font-mono text-[var(--color-text)]">
-                  {(displayTotals.charge_total ?? 0) >= 0 ? "+" : "-"}₹ {Math.abs(displayTotals.charge_total ?? 0).toFixed(2)}
-                </span>
+              <div className="flex flex-col">
+                <dt className="text-xs text-ink-3">Charges</dt>
+                <dd className="font-medium tabular text-ink">
+                  {(displayTotals.charge_total ?? 0) >= 0 ? "+" : "−"}
+                  {formatINR(Math.abs(displayTotals.charge_total ?? 0))}
+                </dd>
               </div>
             )}
-            <div>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setIsRoundOffModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] font-semibold text-[11px] border transition-colors cursor-pointer ${
-                  posCartService.getManualRoundOff() !== null
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border-[var(--color-accent-soft)] font-bold shadow-2xs"
-                    : "bg-[var(--color-surface-subtle)] text-[var(--color-text)] border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
-                }`}
-                title="Adjust Round-Off / Net Payable (Alt+R)"
-              >
-                <span className="font-mono">
-                  Round-off: {displayTotals.round_off >= 0 ? `+₹${displayTotals.round_off.toFixed(2)}` : `-₹${Math.abs(displayTotals.round_off).toFixed(2)}`}
-                </span>
-                <span className="text-[10px] font-mono text-[var(--color-text-muted)]">Alt+R</span>
-              </button>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">
+                Round-off{posCartService.getManualRoundOff() !== null && <span className="ml-1 text-accent">(edited)</span>}
+              </dt>
+              <dd>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setIsRoundOffModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded px-1 -mx-1 font-medium tabular text-ink hover:bg-surface-hover"
+                  title="Adjust Round-Off / Net Payable (Alt+R)"
+                >
+                  <span>
+                    {displayTotals.round_off >= 0 ? "+" : "−"}
+                    {formatINR(Math.abs(displayTotals.round_off))}
+                  </span>
+                  <Kbd keys="Alt+R" />
+                </button>
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          <div className="flex items-center gap-5">
-            <div
-              className="text-right cursor-pointer group"
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              tabIndex={-1}
+              className="group text-right"
               onClick={() => setIsRoundOffModalOpen(true)}
               title="Click to adjust round-off / net payable (Alt+R)"
             >
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider group-hover:text-[var(--color-accent)] transition-colors">
-                Net Payable
+              <span className="block text-sm text-ink-2 group-hover:text-ink">Net payable</span>
+              <span className="block text-display font-semibold leading-none tabular text-ink" data-testid="pos-net-payable">
+                {formatINR(displayTotals.grand_total)}
               </span>
-              <p className="text-[38px] lg:text-[44px] font-bold font-mono leading-none tracking-tight text-[var(--color-accent)] tabular-nums">
-                ₹ {displayTotals.grand_total.toFixed(2)}
-              </p>
-            </div>
+            </button>
 
-            <button
+            <Button
+              variant="primary"
+              size="lg"
+              icon={CreditCard}
+              shortcut="F12"
               onClick={openTenderModal}
               disabled={(lines.length === 0 && !draftLine) || Boolean(activeStore && activeStore.is_active === false)}
-              className="flex items-center gap-2 rounded-[10px] bg-[var(--color-accent)] px-6 py-3 text-sm font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] disabled:opacity-40 transition-all cursor-pointer h-[48px]"
+              aria-label="Checkout & Pay (F12)"
             >
-              <CreditCard className="h-4 w-4" />
-              <span>Checkout & Pay (F12)</span>
-            </button>
+              Checkout &amp; pay
+            </Button>
           </div>
         </div>
 
@@ -4898,21 +4904,21 @@ export const PosBillingPage: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-labelledby="batch-modal-title"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100"
           >
-            <div className="w-full max-w-lg rounded-card bg-surface shadow-modal overflow-hidden border border-border-main">
-              <div className="flex items-center justify-between border-b border-border-main px-4 py-3 bg-canvas">
+            <div className="w-full max-w-lg rounded bg-surface shadow-dialog overflow-hidden border border-line">
+              <div className="flex items-center justify-between border-b border-line px-4 py-3 bg-canvas">
                 <div>
-                  <h3 id="batch-modal-title" className="text-xs font-bold text-text-main">
+                  <h3 id="batch-modal-title" className="text-xs font-semibold text-ink">
                     Select Batch (FEFO Order): {selectedProductForBatch.name}
                   </h3>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs text-ink-3 mt-0.5">
                     Use ↑/↓ arrows to navigate, Enter to select, Esc to cancel
                   </p>
                 </div>
                 <button
                   onClick={closeBatchModal}
-                  className="text-slate-400 hover:text-slate-600 rounded p-1 transition-colors"
+                  className="text-ink-3 hover:text-ink-2 rounded p-1 transition-colors"
                   aria-label="Close batch selection"
                 >
                   <X className="h-4 w-4" />
@@ -4928,7 +4934,7 @@ export const PosBillingPage: React.FC = () => {
                 aria-activedescendant={
                   productBatches.length > 0 ? `batch-option-${selectedBatchIndex}` : undefined
                 }
-                className="max-h-64 overflow-y-auto divide-y divide-slate-100 outline-none focus:ring-1 focus:ring-blue-500/20"
+                className="max-h-64 overflow-y-auto divide-y divide-line-soft outline-none focus:ring-1 focus:ring-accent"
               >
                 {productBatches.map((b, idx) => {
                   const isSelected = idx === selectedBatchIndex;
@@ -4964,55 +4970,55 @@ export const PosBillingPage: React.FC = () => {
                       className={`flex items-center justify-between px-4 py-2.5 text-xs transition-colors ${
                         !selectable
                           ? isSelected
-                            ? "bg-slate-100/90 text-slate-500 border-l-4 border-l-slate-400 pl-3 cursor-not-allowed"
-                            : "bg-slate-50/50 text-slate-400 cursor-not-allowed opacity-60"
+                            ? "bg-canvas text-ink-3 border-l-4 border-l-line pl-3 cursor-not-allowed"
+                            : "bg-surface-subtle text-ink-3 cursor-not-allowed opacity-60"
                           : isSelected
-                          ? "bg-blue-50/90 text-blue-950 border-l-4 border-l-blue-600 pl-3 ring-1 ring-blue-500/20 font-medium cursor-pointer"
-                          : "hover:bg-slate-50 text-slate-800 cursor-pointer"
+                          ? "bg-accent-soft text-accent border-l-4 border-l-accent pl-3 ring-1 ring-accent font-medium cursor-pointer"
+                          : "hover:bg-surface-subtle text-ink cursor-pointer"
                       }`}
                     >
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-800">{b.batch_no}</span>
+                          <span className="font-mono font-semibold text-ink">{b.batch_no}</span>
                           {idx === 0 && selectable && (
-                            <span className="rounded bg-blue-100 px-1.5 py-0.2 text-[10px] font-semibold text-blue-800">
+                            <span className="rounded bg-accent-soft px-1.5 py-0.2 text-xs font-semibold text-accent">
                               FEFO Recommendation
                             </span>
                           )}
                           {isExpired && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.2 text-[10px] font-bold text-rose-700">
+                            <span className="rounded bg-danger-bg px-1.5 py-0.2 text-xs font-semibold text-danger">
                               Expired
                             </span>
                           )}
                           {isOutOfStock && !isExpired && (
-                            <span className="rounded bg-amber-100 text-amber-800 border border-amber-300 font-bold px-1.5 py-0.2 text-[10px]">
+                            <span className="rounded bg-warn-bg text-warn border border-warn-line font-semibold px-1.5 py-0.2 text-xs">
                               Out of Stock
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] mt-0.5">
-                          <span className={isExpired ? "text-rose-600 font-semibold" : "text-slate-500"}>
+                        <div className="flex items-center gap-3 text-xs mt-0.5">
+                          <span className={isExpired ? "text-danger font-semibold" : "text-ink-3"}>
                             Exp: {formatExpiryDisplay(b.expiry_date)}
                           </span>
                           {b.rack_location && (
-                            <span className="text-slate-400">Rack: {b.rack_location}</span>
+                            <span className="text-ink-3">Rack: {b.rack_location}</span>
                           )}
                           {b.shelf_location && (
-                            <span className="text-slate-400">Shelf: {b.shelf_location}</span>
+                            <span className="text-ink-3">Shelf: {b.shelf_location}</span>
                           )}
                         </div>
                       </div>
                       <div className="text-right shrink-0 ml-4">
-                        <p className="font-bold text-slate-900">
-                          ₹ {(b.selling_rate || b.mrp || selectedProductForBatch.sel_rate).toFixed(2)}
+                        <p className="font-semibold text-ink">
+                          {formatINR((b.selling_rate || b.mrp || selectedProductForBatch.sel_rate))}
                         </p>
                         <span
-                          className={`inline-block mt-0.5 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                          className={`inline-block mt-0.5 rounded px-2 py-0.5 text-xs font-semibold ${
                             isExpired
-                              ? "bg-rose-50 text-rose-600"
+                              ? "bg-danger-bg text-danger"
                               : isOutOfStock
-                              ? "bg-amber-50 text-amber-700 font-bold border border-amber-200"
-                              : "bg-emerald-50 text-emerald-700"
+                              ? "bg-warn-bg text-warn font-semibold border border-warn-line"
+                              : "bg-ok-bg text-ok"
                           }`}
                         >
                           {b.stock_qty} in stock
@@ -5023,9 +5029,9 @@ export const PosBillingPage: React.FC = () => {
                 })}
               </div>
 
-              <div className="border-t border-slate-200 px-4 py-2.5 bg-slate-50 flex items-center justify-between text-[11px] text-slate-500">
+              <div className="border-t border-line px-4 py-2.5 bg-surface-subtle flex items-center justify-between text-xs text-ink-3">
                 <span>
-                  Navigate with <kbd className="font-mono bg-white px-1 py-0.5 rounded border border-slate-300 text-slate-700">↑</kbd> <kbd className="font-mono bg-white px-1 py-0.5 rounded border border-slate-300 text-slate-700">↓</kbd>
+                  Navigate with <kbd className="font-mono bg-surface px-1 py-0.5 rounded border border-line text-ink">↑</kbd> <kbd className="font-mono bg-surface px-1 py-0.5 rounded border border-line text-ink">↓</kbd>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -5062,14 +5068,14 @@ export const PosBillingPage: React.FC = () => {
                       setSearchQuery("");
                       setSearchResults([]);
                     }}
-                    className="rounded border border-purple-300 bg-purple-50 px-2.5 py-1 text-purple-700 hover:bg-purple-100 text-xs font-semibold"
+                    className="rounded border border-accent bg-accent-soft px-2.5 py-1 text-accent hover:bg-accent-soft text-xs font-semibold"
                   >
                     + Ad-hoc Batch
                   </button>
                   <button
                     type="button"
                     onClick={closeBatchModal}
-                    className="rounded px-2.5 py-1 text-slate-600 hover:bg-slate-200 text-xs"
+                    className="rounded px-2.5 py-1 text-ink-2 hover:bg-surface-hover text-xs"
                   >
                     Cancel (Esc)
                   </button>
@@ -5098,7 +5104,7 @@ export const PosBillingPage: React.FC = () => {
                         addBatchToCart(b);
                       }
                     }}
-                    className="rounded bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs transition-colors shadow-xs"
+                    className="rounded bg-accent px-3 py-1 font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed text-xs transition-colors shadow-xs"
                   >
                     Select Batch (Enter)
                   </button>
@@ -5127,19 +5133,19 @@ export const PosBillingPage: React.FC = () => {
         const availableModes = enabledTenderModes(rawModes);
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 select-none font-sans animate-in fade-in duration-100">
-            <div className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-card bg-surface shadow-modal overflow-hidden border border-border-main">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans">
+            <div className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded bg-surface shadow-dialog overflow-hidden border border-line">
               {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-border-main px-5 py-3.5 bg-canvas shrink-0">
+              <div className="flex items-center justify-between border-b border-line-soft px-5 py-3 shrink-0">
                 <div>
                   <div className="flex items-center gap-2 mb-0.5">
-                    <h3 className="text-sm font-bold text-text-main">Bill Settlement (F12)</h3>
+                    <h3 className="text-lg font-semibold text-ink">Bill Settlement (F12)</h3>
                     {(() => {
                       const activeStore = storeRegistryService.getActiveStore();
                       if (!activeStore) return null;
                       return (
                         <span
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border"
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border"
                           style={{
                             backgroundColor: `${activeStore.color}15`,
                             borderColor: `${activeStore.color}40`,
@@ -5155,35 +5161,27 @@ export const PosBillingPage: React.FC = () => {
                 </div>
                 <button
                   onClick={() => setIsTenderModalOpen(false)}
-                  className="text-text-muted hover:text-text-main p-1.5 rounded-btn hover:bg-surface transition-colors cursor-pointer"
+                  className="text-ink-2 hover:text-ink p-1.5 rounded hover:bg-surface transition-colors cursor-pointer"
                   title="Close (Esc)"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Scrollable Body */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-                {/* 1. Live Totals Summary */}
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-center">
-                    <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Total Due</span>
-                    <p className="text-xl font-black text-slate-900 mt-0.5">₹ {totals.grand_total.toFixed(2)}</p>
+              {/* Totals stay in view while the tender lines scroll. */}
+                {/* 1. Live totals: total due is the figure to read; status carries an icon and words. */}
+              <div className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-b border-line-soft px-5 py-3">
+                <div>
+                  <span className="block text-sm text-ink-2">Total Due</span>
+                  <span className="block text-display font-semibold leading-none tabular text-ink">{formatINR(totals.grand_total)}</span>
+                </div>
+                <dl className="flex items-end gap-6 text-right">
+                  <div>
+                    <dt className="text-sm text-ink-2">Paid So Far</dt>
+                    <dd className="text-lg font-medium tabular text-ink">{formatINR(tenderCalc.totalPaid)}</dd>
                   </div>
-                  <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 text-center">
-                    <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wide">Paid So Far</span>
-                    <p className="text-xl font-black text-blue-900 mt-0.5">₹ {tenderCalc.totalPaid.toFixed(2)}</p>
-                  </div>
-                  <div
-                    className={`rounded-lg border p-3 text-center transition-colors ${
-                      tenderCalc.nonCashOverpaid
-                        ? "bg-rose-50 border-rose-300 text-rose-900"
-                        : tenderCalc.isFullyPaid
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                        : "bg-amber-50 border-amber-300 text-amber-900"
-                    }`}
-                  >
-                    <span className="text-[11px] font-semibold uppercase tracking-wide">
+                  <div>
+                    <dt className="text-sm text-ink-2">
                       {tenderCalc.nonCashOverpaid
                         ? "Non-Cash Overpaid"
                         : tenderCalc.isFullyPaid
@@ -5191,42 +5189,56 @@ export const PosBillingPage: React.FC = () => {
                           ? "Change Due"
                           : "Settlement Status"
                         : "Balance Remaining"}
-                    </span>
-                    <p className="text-xl font-black mt-0.5">
+                    </dt>
+                    <dd
+                      className={`inline-flex items-center gap-1.5 text-lg font-medium tabular ${
+                        tenderCalc.nonCashOverpaid ? "text-danger" : tenderCalc.isFullyPaid ? "text-ok" : "text-warn"
+                      }`}
+                    >
+                      {tenderCalc.nonCashOverpaid ? (
+                        <AlertCircle aria-hidden="true" className="h-4 w-4" />
+                      ) : tenderCalc.isFullyPaid ? (
+                        <CheckCircle aria-hidden="true" className="h-4 w-4" />
+                      ) : (
+                        <Clock aria-hidden="true" className="h-4 w-4" />
+                      )}
                       {tenderCalc.nonCashOverpaid
                         ? "Blocked"
                         : tenderCalc.isFullyPaid
                         ? tenderCalc.changeDue > 0
-                          ? `₹ ${tenderCalc.changeDue.toFixed(2)}`
+                          ? formatINR(tenderCalc.changeDue)
                           : "Fully Paid"
-                        : `₹ ${tenderCalc.balanceRemaining.toFixed(2)}`}
-                    </p>
+                        : formatINR(tenderCalc.balanceRemaining)}
+                    </dd>
                   </div>
-                </div>
+                </dl>
+              </div>
 
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
                 {/* Non-cash Overpayment Error Alert */}
                 {tenderCalc.nonCashOverpaid && (
-                  <div className="flex items-center gap-2 rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                  <div className="flex items-center gap-2 rounded-lg bg-danger-bg border border-danger-line p-2.5 text-xs text-danger">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-danger" />
                     <span>Non-cash tender (UPI, Card, Bank) cannot exceed the bill amount. Change is only returned for Cash tenders.</span>
                   </div>
                 )}
 
                 {/* Coupons & Loyalty Redemption */}
-                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                <div className="rounded-lg border border-line bg-surface p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                      <Gift className="h-3.5 w-3.5 text-indigo-600" />
+                    <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                      <Gift className="h-3.5 w-3.5 text-accent" />
                       Coupons &amp; Loyalty
                     </span>
                     <div className="flex items-center gap-1.5">
                       {appliedCoupon && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          {appliedCoupon.code} · -₹{appliedCoupon.discount_amount.toFixed(2)}
+                        <span className="inline-flex items-center gap-1 rounded bg-ok-bg border border-ok-line px-2 py-0.5 text-xs font-semibold text-ok">
+                          {appliedCoupon.code} · -{formatINR(appliedCoupon.discount_amount)}
                           <button
                             type="button"
                             onClick={handleRemoveCoupon}
-                            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                            className="text-ok hover:text-ok cursor-pointer"
                             title="Remove coupon"
                           >
                             <X className="h-3 w-3" />
@@ -5234,12 +5246,12 @@ export const PosBillingPage: React.FC = () => {
                         </span>
                       )}
                       {pointsRedemption && (
-                        <span className="inline-flex items-center gap-1 rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                          {pointsRedemption.points} pts · -₹{pointsRedemption.discount_amount.toFixed(2)}
+                        <span className="inline-flex items-center gap-1 rounded bg-accent-soft border border-accent px-2 py-0.5 text-xs font-semibold text-accent">
+                          {pointsRedemption.points} pts · -{formatINR(pointsRedemption.discount_amount)}
                           <button
                             type="button"
                             onClick={handleRemovePoints}
-                            className="text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                            className="text-accent hover:text-accent cursor-pointer"
                             title="Remove point redemption"
                           >
                             <X className="h-3 w-3" />
@@ -5261,13 +5273,13 @@ export const PosBillingPage: React.FC = () => {
                         }}
                         placeholder="Coupon code"
                         disabled={Boolean(appliedCoupon) || couponBusy}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 bg-slate-50 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-line bg-surface-subtle text-ink placeholder-ink-3 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
                       />
                       <button
                         type="button"
                         onClick={() => void handleApplyCoupon()}
                         disabled={Boolean(appliedCoupon) || couponBusy || !couponCodeInput.trim()}
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-accent hover:bg-accent-hover text-accent-ink disabled:opacity-50 cursor-pointer"
                       >
                         {couponBusy ? "Checking…" : "Apply"}
                       </button>
@@ -5290,7 +5302,7 @@ export const PosBillingPage: React.FC = () => {
                             : "Select loyalty customer"
                         }
                         disabled={Boolean(pointsRedemption) || !selectedCustomer?.id || !loyaltyProgram?.is_active}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-line bg-surface-subtle text-ink placeholder-ink-3 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
                       />
                       <button
                         type="button"
@@ -5301,14 +5313,14 @@ export const PosBillingPage: React.FC = () => {
                           !loyaltyProgram?.is_active ||
                           !pointsToRedeem
                         }
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-900 text-white disabled:opacity-50 cursor-pointer"
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-surface hover:bg-surface-hover text-ink disabled:opacity-50 cursor-pointer border border-line"
                       >
                         Use
                       </button>
                     </div>
                   </div>
                   {selectedCustomer?.id && loyaltyProgram?.is_active && (
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-xs text-ink-3">
                       Balance {loyaltyBalance} pts · minimum {loyaltyProgram.min_redeem_points} pts · ₹
                       {loyaltyProgram.redeem_value_per_point}/point
                     </p>
@@ -5318,31 +5330,31 @@ export const PosBillingPage: React.FC = () => {
                 {/* 2. Quick Mode & Helper Actions */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-slate-700">Quick Tender / Add Mode</label>
-                    <div className="flex items-center gap-1.5 text-[11px]">
+                    <label className="text-xs font-semibold text-ink">Quick Tender / Add Mode</label>
+                    <div className="flex items-center gap-1.5 text-xs">
                       <button
                         type="button"
                         onClick={handleSplitHalf}
-                        className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer"
+                        className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-subtle text-ink font-medium cursor-pointer"
                         title="Split bill 50/50 between Cash and UPI (Hotkey: H)"
                       >
-                        Split 50/50 <span className="text-slate-400 font-mono">[H]</span>
+                        Split 50/50 <span className="text-ink-3 font-mono">[H]</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleFillRemainder(activeTenderIndex)}
-                        className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer"
+                        className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-subtle text-ink font-medium cursor-pointer"
                         title="Fill remaining balance into current line (Hotkey: F)"
                       >
-                        Fill Remainder <span className="text-slate-400 font-mono">[F]</span>
+                        Fill Remainder <span className="text-ink-3 font-mono">[F]</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleAddPaymentLine("Cash")}
-                        className="px-2 py-0.5 rounded border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold cursor-pointer"
+                        className="px-2 py-0.5 rounded border border-accent bg-accent-soft hover:bg-accent-soft text-accent font-semibold cursor-pointer"
                         title="Add another payment line (Hotkey: Alt+A or +)"
                       >
-                        + Add Payment <span className="text-blue-400 font-mono">[Alt+A]</span>
+                        + Add Payment <span className="text-accent font-mono">[Alt+A]</span>
                       </button>
                     </div>
                   </div>
@@ -5363,15 +5375,15 @@ export const PosBillingPage: React.FC = () => {
                               handleUpdatePaymentLine(activeTenderIndex, { mode });
                             }
                           }}
-                          className={`rounded-lg py-1.5 px-1 text-center border transition-all text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                          className={`rounded-lg py-1.5 px-1 text-center border transition-colors text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                             tenders[activeTenderIndex]?.mode === mode
-                              ? "border-blue-600 bg-blue-600 text-white shadow-xs"
-                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              ? "border-accent bg-accent text-accent-ink shadow-xs"
+                              : "border-line bg-surface text-ink hover:bg-surface-subtle"
                           }`}
                         >
                           <div className="truncate">{mode}</div>
                           {shortcutKey && (
-                            <div className={`text-[10px] font-mono ${tenders[activeTenderIndex]?.mode === mode ? "text-blue-100" : "text-slate-400"}`}>
+                            <div className={`text-xs font-mono ${tenders[activeTenderIndex]?.mode === mode ? "text-accent-ink" : "text-ink-3"}`}>
                               [{shortcutKey}]
                             </div>
                           )}
@@ -5383,15 +5395,15 @@ export const PosBillingPage: React.FC = () => {
 
                 {/* Cash Quick Denominations */}
                 {(appSettings.payments?.enableQuickDenominations ?? true) && tenders[activeTenderIndex]?.mode === "Cash" && (
-                  <div className="flex items-center gap-2 p-2 rounded-lg bg-emerald-50/60 border border-emerald-200">
-                    <span className="text-[11px] font-semibold text-emerald-800 shrink-0">Cash Denominations:</span>
+                  <div className="flex items-center gap-2 rounded border border-line-soft bg-surface-subtle p-2">
+                    <span className="shrink-0 text-xs text-ink-2">Cash Denominations:</span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[100, 200, 500, 2000].map((denom) => (
                         <button
                           key={denom}
                           type="button"
                           onClick={() => handleAddDenomination(denom, activeTenderIndex)}
-                          className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 transition-colors cursor-pointer"
+                          className="ui-focus h-6 rounded border border-line bg-surface px-2 text-xs font-medium tabular text-ink hover:bg-surface-hover"
                         >
                           +₹{denom}
                         </button>
@@ -5402,7 +5414,7 @@ export const PosBillingPage: React.FC = () => {
                           const rem = billingTenderService.calculateRemainderForLine(totals.grand_total, tenders, activeTenderIndex);
                           handleUpdatePaymentLine(activeTenderIndex, { amount: rem });
                         }}
-                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 transition-colors cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-surface text-ink text-xs font-semibold hover:bg-surface-hover transition-colors cursor-pointer border border-line"
                       >
                         Exact Amount
                       </button>
@@ -5413,10 +5425,10 @@ export const PosBillingPage: React.FC = () => {
                 {/* 3. Payment Lines List */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
+                    <span className="text-xs font-semibold text-ink">
                       Payment Tender Lines ({tenders.length})
                     </span>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-xs text-ink-3">
                       Enter on last line saves | Tab moves next
                     </span>
                   </div>
@@ -5450,13 +5462,13 @@ export const PosBillingPage: React.FC = () => {
                           key={line.id || `tender_${idx}`}
                           className={`rounded-lg border p-3 transition-colors ${
                             idx === activeTenderIndex
-                              ? "border-blue-400 bg-blue-50/20 shadow-xs"
-                              : "border-slate-200 bg-white"
+                              ? "border-accent bg-accent-soft shadow-xs"
+                              : "border-line bg-surface"
                           }`}
                           onClick={() => setActiveTenderIndex(idx)}
                         >
                           <div className="flex items-center gap-2">
-                            <span className="w-5 text-center text-xs font-mono font-bold text-slate-400">
+                            <span className="w-5 text-center text-xs font-mono font-semibold text-ink-3">
                               #{idx + 1}
                             </span>
 
@@ -5465,7 +5477,7 @@ export const PosBillingPage: React.FC = () => {
                               <select
                                 value={line.mode}
                                 onChange={(e) => handleUpdatePaymentLine(idx, { mode: e.target.value })}
-                                className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
+                                className="w-full rounded border border-line bg-surface px-2 py-1.5 text-xs font-semibold text-ink focus:border-accent focus:outline-none"
                               >
                                 {availableModes.map((m) => (
                                   <option key={m} value={m}>
@@ -5477,7 +5489,7 @@ export const PosBillingPage: React.FC = () => {
 
                             {/* Amount Input */}
                             <div className="w-36 shrink-0 relative">
-                              <div className="absolute left-2.5 top-1.5 text-xs font-bold text-slate-400 pointer-events-none">
+                              <div className="absolute left-2.5 top-1.5 text-xs font-semibold text-ink-3 pointer-events-none">
                                 ₹
                               </div>
                               <input
@@ -5521,7 +5533,7 @@ export const PosBillingPage: React.FC = () => {
                                     }
                                   }
                                 }}
-                                className="w-full rounded border border-slate-300 bg-white pl-6 pr-2 py-1.5 text-sm font-bold font-mono text-right text-slate-900 focus:border-blue-600 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                className="w-full rounded border border-line bg-surface pl-6 pr-2 py-1.5 text-sm font-semibold font-mono text-right text-ink focus:border-accent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </div>
 
@@ -5539,15 +5551,15 @@ export const PosBillingPage: React.FC = () => {
                                         `${modeCfg.referenceLabel || "Ref ID"}${isRefRequired ? " *" : " (optional)"}`
                                   }
                                   onChange={(e) => handleUpdatePaymentLine(idx, { reference: e.target.value })}
-                                  className={`w-full rounded border px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none ${
+                                  className={`w-full rounded border px-2.5 py-1.5 text-xs text-ink placeholder-ink-3 focus:outline-none ${
                                     isRefRequired && !line.reference?.trim()
-                                      ? "border-amber-300 bg-amber-50/30 focus:border-blue-600"
-                                      : "border-slate-300 bg-white focus:border-blue-600"
+                                      ? "border-warn-line bg-warn-bg focus:border-accent"
+                                      : "border-line bg-surface focus:border-accent"
                                   }`}
                                 />
                               </div>
                             ) : (
-                              <div className="flex-1 text-[11px] text-slate-400 italic">No reference required</div>
+                              <div className="flex-1 text-xs text-ink-3 italic">No reference required</div>
                             )}
 
                             {/* Extras toggle button */}
@@ -5562,8 +5574,8 @@ export const PosBillingPage: React.FC = () => {
                                 }
                                 className={`p-1.5 rounded border text-xs cursor-pointer transition-colors ${
                                   isExtrasOpen
-                                    ? "border-blue-400 bg-blue-50 text-blue-700"
-                                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                                    ? "border-accent bg-accent-soft text-accent"
+                                    : "border-line bg-surface-subtle text-ink-2 hover:bg-canvas"
                                 }`}
                                 title="Extra details (Card last 4, Bank, Cheque Date, Notes)"
                               >
@@ -5576,7 +5588,7 @@ export const PosBillingPage: React.FC = () => {
                               type="button"
                               disabled={tenders.length <= 1 || isFinalizing}
                               onClick={() => handleRemovePaymentLine(idx)}
-                              className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              className="p-1.5 rounded text-ink-3 hover:text-danger hover:bg-danger-bg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                               title="Delete payment line"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -5585,16 +5597,16 @@ export const PosBillingPage: React.FC = () => {
 
                           {/* Expandable Extras Tray */}
                           {isExtrasOpen && (
-                            <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] animate-in fade-in duration-100">
+                            <div className="mt-2.5 pt-2.5 border-t border-line grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs duration-100">
                               {isGiftCardMode && (
-                                <div className="col-span-2 sm:col-span-4 p-1.5 rounded bg-violet-50/70 border border-violet-200 text-violet-900">
+                                <div className="col-span-2 sm:col-span-4 p-1.5 rounded bg-accent-soft border border-accent text-accent">
                                   Enter the gift card / voucher code in the Voucher Code field. The card balance is
                                   verified and redeemed on the server when this bill syncs; unregistered or exhausted
                                   cards will be rejected there.
                                 </div>
                               )}
                               {(line.mode === "Cheque" || line.mode === "Bank Transfer") && (
-                                <div className="col-span-2 sm:col-span-4 flex items-center gap-2 p-1.5 rounded bg-amber-50/60 border border-amber-200 text-amber-900">
+                                <div className="col-span-2 sm:col-span-4 flex items-center gap-2 p-1.5 rounded bg-warn-bg border border-warn-line text-warn">
                                   <input
                                     type="checkbox"
                                     id={`pending_clear_${idx}`}
@@ -5604,7 +5616,7 @@ export const PosBillingPage: React.FC = () => {
                                         status: e.target.checked ? "pending_clearance" : "received",
                                       })
                                     }
-                                    className="rounded border-amber-300 text-blue-600 focus:ring-0 cursor-pointer"
+                                    className="rounded border-warn-line text-accent focus:ring-0 cursor-pointer"
                                   />
                                   <label htmlFor={`pending_clear_${idx}`} className="cursor-pointer font-medium">
                                     Mark as pending clearance (Receipt report will track clearance)
@@ -5614,7 +5626,7 @@ export const PosBillingPage: React.FC = () => {
 
                               {Boolean(modeCfg.extraFields?.cardLastFour) && (
                                 <div>
-                                  <label className="text-slate-500 block mb-0.5">Card Last 4 Digits</label>
+                                  <label className="text-ink-3 block mb-0.5">Card Last 4 Digits</label>
                                   <input
                                     type="text"
                                     maxLength={4}
@@ -5625,18 +5637,18 @@ export const PosBillingPage: React.FC = () => {
                                         card_last_four: e.target.value.replace(/\D/g, "").slice(0, 4),
                                       })
                                     }
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-mono text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs font-mono text-ink"
                                   />
                                 </div>
                               )}
 
                               {Boolean(modeCfg.extraFields?.cardNetwork) && (
                                 <div>
-                                  <label className="text-slate-500 block mb-0.5">Card Network</label>
+                                  <label className="text-ink-3 block mb-0.5">Card Network</label>
                                   <select
                                     value={line.card_network || ""}
                                     onChange={(e) => handleUpdatePaymentLine(idx, { card_network: e.target.value })}
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs text-ink"
                                   >
                                     <option value="">Select network</option>
                                     <option value="Visa">Visa</option>
@@ -5649,51 +5661,51 @@ export const PosBillingPage: React.FC = () => {
 
                               {Boolean(modeCfg.extraFields?.bankName) && (
                                 <div>
-                                  <label className="text-slate-500 block mb-0.5">Bank Name</label>
+                                  <label className="text-ink-3 block mb-0.5">Bank Name</label>
                                   <input
                                     type="text"
                                     placeholder="e.g. HDFC / SBI"
                                     value={line.bank_name || ""}
                                     onChange={(e) => handleUpdatePaymentLine(idx, { bank_name: e.target.value })}
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs text-ink"
                                   />
                                 </div>
                               )}
 
                               {Boolean(modeCfg.extraFields?.chequeDate) && (
                                 <div>
-                                  <label className="text-slate-500 block mb-0.5">Cheque Date</label>
+                                  <label className="text-ink-3 block mb-0.5">Cheque Date</label>
                                   <input
                                     type="date"
                                     value={line.cheque_date || ""}
                                     onChange={(e) => handleUpdatePaymentLine(idx, { cheque_date: e.target.value })}
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs text-ink"
                                   />
                                 </div>
                               )}
 
                               {Boolean(modeCfg.extraFields?.payerVpa) && (
                                 <div>
-                                  <label className="text-slate-500 block mb-0.5">Customer UPI VPA</label>
+                                  <label className="text-ink-3 block mb-0.5">Customer UPI VPA</label>
                                   <input
                                     type="text"
                                     placeholder="customer@okhdfcbank"
                                     value={line.payer_vpa || ""}
                                     onChange={(e) => handleUpdatePaymentLine(idx, { payer_vpa: e.target.value })}
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs text-ink"
                                   />
                                 </div>
                               )}
 
                               {Boolean(modeCfg.extraFields?.notes) && (
                                 <div className="col-span-2">
-                                  <label className="text-slate-500 block mb-0.5">Payment Memo / Note</label>
+                                  <label className="text-ink-3 block mb-0.5">Payment Memo / Note</label>
                                   <input
                                     type="text"
                                     placeholder="Optional note"
                                     value={line.notes || ""}
                                     onChange={(e) => handleUpdatePaymentLine(idx, { notes: e.target.value })}
-                                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-800"
+                                    className="w-full rounded border border-line px-2 py-1 text-xs text-ink"
                                   />
                                 </div>
                               )}
@@ -5723,22 +5735,22 @@ export const PosBillingPage: React.FC = () => {
                   const svg = generateQrCodeSvg(upiUri, 110);
 
                   return (
-                    <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 flex flex-col sm:flex-row items-center gap-4">
-                      <div className="shrink-0 bg-white p-2 rounded-lg border border-indigo-200 shadow-xs flex items-center justify-center">
+                    <div className="rounded-lg border border-accent bg-accent-soft p-3 flex flex-col sm:flex-row items-center gap-4">
+                      <div className="shrink-0 bg-surface p-2 rounded-lg border border-accent shadow-xs flex items-center justify-center">
                         <div dangerouslySetInnerHTML={{ __html: svg }} />
                       </div>
-                      <div className="flex-1 space-y-1.5 text-xs text-slate-700">
+                      <div className="flex-1 space-y-1.5 text-xs text-ink">
                         <div className="flex items-center gap-1.5">
-                          <QrCode className="h-4 w-4 text-indigo-600" />
-                          <span className="font-bold text-indigo-900">Dynamic UPI Payment QR</span>
+                          <QrCode className="h-4 w-4 text-accent" />
+                          <span className="font-semibold text-accent">Dynamic UPI Payment QR</span>
                         </div>
-                        <p className="text-[11px] text-slate-600">
+                        <p className="text-xs text-ink-2">
                           {activeUpi.qrSubtext} for exact bill amount of{" "}
-                          <strong className="text-indigo-900 font-bold">₹ {upiLine.amount.toFixed(2)}</strong>.
+                          <strong className="text-accent font-semibold">{formatINR(upiLine.amount)}</strong>.
                         </p>
-                        <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                          <span>VPA: <strong className="text-slate-700 font-mono">{activeUpi.vpa}</strong></span>
-                          <span>Payee: <strong className="text-slate-700 font-mono">{activeUpi.payeeName}</strong></span>
+                        <div className="flex items-center gap-3 text-xs text-ink-3">
+                          <span>VPA: <strong className="text-ink font-mono">{activeUpi.vpa}</strong></span>
+                          <span>Payee: <strong className="text-ink font-mono">{activeUpi.payeeName}</strong></span>
                         </div>
                         <div className="pt-1">
                           <button
@@ -5748,7 +5760,7 @@ export const PosBillingPage: React.FC = () => {
                               if (idx >= 0) handleUpdatePaymentLine(idx, { status: "received" });
                               showNotification("UPI payment marked as received!", "success");
                             }}
-                            className="px-2.5 py-1 rounded bg-indigo-600 text-white text-[11px] font-semibold hover:bg-indigo-700 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                            className="px-2.5 py-1 rounded bg-accent text-accent-ink text-xs font-semibold hover:bg-accent-hover transition-colors cursor-pointer inline-flex items-center gap-1.5"
                           >
                             <CheckCircle className="h-3.5 w-3.5" />
                             <span>Mark as Received</span>
@@ -5764,42 +5776,42 @@ export const PosBillingPage: React.FC = () => {
                   <div
                     className={`rounded-lg border p-3 text-xs space-y-2 ${
                       !hasNamedCustomer
-                        ? "border-rose-300 bg-rose-50/60 text-rose-900"
-                        : "border-amber-300 bg-amber-50/50 text-amber-900"
+                        ? "border-danger-line bg-danger-bg text-danger"
+                        : "border-warn-line bg-warn-bg text-warn"
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-bold">
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <div className="flex items-center gap-2 font-semibold">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
                       <span>Credit Sale (Udhari) Check</span>
                     </div>
 
                     {!hasNamedCustomer ? (
-                      <p className="text-xs text-rose-700 font-semibold">
+                      <p className="text-xs text-danger font-semibold">
                         Credit sales require a registered customer. Please select or add a customer to put ₹{" "}
                         {creditLine.amount.toFixed(2)} on credit.
                       </p>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1">
                         <div>
-                          <span className="text-slate-500 block">Customer</span>
-                          <span className="font-bold text-slate-800">{selectedCustomer?.name || customerName}</span>
+                          <span className="text-ink-3 block">Customer</span>
+                          <span className="font-semibold text-ink">{selectedCustomer?.name || customerName}</span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">Current Balance</span>
-                          <span className="font-bold text-slate-800">
-                            ₹ {customerBalance.toFixed(2)}
+                          <span className="text-ink-3 block">Current Balance</span>
+                          <span className="font-semibold text-ink">
+                            {formatINR(customerBalance)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">Credit Limit</span>
-                          <span className="font-bold text-slate-800">
+                          <span className="text-ink-3 block">Credit Limit</span>
+                          <span className="font-semibold text-ink">
                             {customerCreditLimit > 0 ? `₹ ${customerCreditLimit.toFixed(2)}` : "No limit"}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">New Balance After Sale</span>
-                          <span className="font-bold text-amber-950">
-                            ₹ {(customerBalance + creditLine.amount).toFixed(2)}
+                          <span className="text-ink-3 block">New Balance After Sale</span>
+                          <span className="font-semibold text-warn">
+                            {formatINR((customerBalance + creditLine.amount))}
                           </span>
                         </div>
                       </div>
@@ -5809,7 +5821,7 @@ export const PosBillingPage: React.FC = () => {
 
                 {/* 6. Print Output Format Selector */}
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                  <label className="text-xs font-semibold text-ink block mb-1.5">
                     Print Action
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -5825,10 +5837,10 @@ export const PosBillingPage: React.FC = () => {
                           type="button"
                           disabled={isFinalizing}
                           onClick={() => setPrintFormat(item.key)}
-                          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-3 text-xs font-semibold border transition-all cursor-pointer disabled:opacity-50 ${
+                          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-3 text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
                             isSelected
-                              ? "border-blue-600 bg-blue-50 text-blue-700 font-bold shadow-xs"
-                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              ? "border-accent bg-accent-soft text-accent font-semibold shadow-xs"
+                              : "border-line bg-surface text-ink-2 hover:bg-surface-subtle"
                           }`}
                         >
                           <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -5850,9 +5862,9 @@ export const PosBillingPage: React.FC = () => {
                         ? `Send via WhatsApp — customer (${customerPhone}) or any other number`
                         : "Send this bill via WhatsApp to any number"
                     }
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="ui-focus flex h-8 flex-1 items-center justify-center gap-1.5 rounded border border-line bg-surface px-3 text-sm text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-2" />
                     <span>{`WhatsApp Bill ${customerPhone ? `(${customerPhone.slice(-4)})` : ""}`}</span>
                   </button>
                   <button
@@ -5864,25 +5876,27 @@ export const PosBillingPage: React.FC = () => {
                         ? `Email invoice to ${selectedCustomer.email}`
                         : "Customer has no email address on file"
                     }
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-line bg-surface-subtle px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
-                    <Mail className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <Mail className="h-3.5 w-3.5 text-ink-3 shrink-0" />
                     <span>Email Invoice {selectedCustomer?.email ? `(${selectedCustomer.email.split("@")[0]})` : ""}</span>
                   </button>
                 </div>
               </div>
 
               {/* Modal Footer (Sized cleanly on 1 line at >= 1366px screen width) */}
-              <div className="border-t border-slate-200 bg-slate-50 px-4 sm:px-5 py-3 flex items-center justify-between gap-3 shrink-0">
-                <div className="text-[11px] text-slate-500 font-mono hidden sm:block">
-                  Esc: Cancel | Ctrl+S: Save | F12: Save & Print
+              <div className="border-t border-line-soft bg-surface-subtle px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
+                <div className="hidden items-center gap-3 text-xs text-ink-2 xl:flex">
+                  <span className="inline-flex items-center gap-1"><Kbd keys="Esc" /> cancel</span>
+                  <span className="inline-flex items-center gap-1"><Kbd keys="Ctrl+S" /> save</span>
+                  <span className="inline-flex items-center gap-1"><Kbd keys="F12" /> save and print</span>
                 </div>
                 <div className="flex items-center gap-2 ml-auto">
                   <button
                     type="button"
                     disabled={isFinalizing}
                     onClick={() => setIsTenderModalOpen(false)}
-                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    className="ui-focus h-8 rounded border border-transparent px-3 text-sm text-ink-2 hover:bg-surface-hover hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     Cancel (Esc)
                   </button>
@@ -5890,17 +5904,17 @@ export const PosBillingPage: React.FC = () => {
                     type="button"
                     disabled={isFinalizing || tenderCalc.nonCashOverpaid}
                     onClick={() => handleFinalizeAndPrint(false)}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
+                    className="ui-focus flex h-8 items-center gap-1.5 rounded border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     title="Save bill without printing (Ctrl+S)"
                   >
-                    <Save className="h-3.5 w-3.5 text-slate-600" />
+                    <Save className="h-3.5 w-3.5 text-ink-2" />
                     <span>{isFinalizing ? "Saving..." : "Save (Ctrl+S)"}</span>
                   </button>
                   <button
                     type="button"
                     disabled={isFinalizing || tenderCalc.nonCashOverpaid}
                     onClick={() => handleFinalizeAndPrint(true)}
-                    className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-md hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
+                    className="ui-focus flex h-10 items-center gap-2 rounded border border-accent bg-accent px-4 text-base font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     title="Save and print bill (F12 or Enter)"
                   >
                     <Printer className="h-3.5 w-3.5" />
@@ -5922,17 +5936,17 @@ export const PosBillingPage: React.FC = () => {
         isOpen={isRecallModalOpen}
         onClose={() => setIsRecallModalOpen(false)}
         ariaLabel="Recall Held Bills"
-        className="fixed inset-0 flex items-center justify-center bg-black/40 p-4 select-none z-[60]"
+        className="fixed inset-0 flex items-center justify-center bg-scrim p-4 select-none z-[60]"
       >
-        <div className="w-full max-w-md rounded-card bg-surface shadow-modal overflow-hidden border border-border-main">
-          <div className="flex items-center justify-between border-b border-border-main px-4 py-3 bg-canvas">
-            <h3 className="text-xs font-bold text-text-main">Recall Held Bills</h3>
-            <span className="text-[10px] text-text-muted mr-auto ml-3">
+        <div className="w-full max-w-md rounded bg-surface shadow-dialog overflow-hidden border border-line">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3 bg-canvas">
+            <h3 className="text-xs font-semibold text-ink">Recall Held Bills</h3>
+            <span className="text-xs text-ink-2 mr-auto ml-3">
               {shortcutLabel("recallBill", "pos")} · ↑↓ to choose · Enter to recall · Esc to close
             </span>
             <button
               onClick={() => setIsRecallModalOpen(false)}
-              className="text-text-muted hover:text-text-main p-1 rounded-btn hover:bg-surface transition-colors cursor-pointer"
+              className="text-ink-2 hover:text-ink p-1 rounded hover:bg-surface transition-colors cursor-pointer"
               aria-label="Close recall dialog"
             >
               <X className="h-4 w-4" />
@@ -5945,7 +5959,7 @@ export const PosBillingPage: React.FC = () => {
                 role="listbox"
                 aria-label="Held bills"
                 tabIndex={0}
-                className="max-h-72 overflow-y-auto divide-y divide-border-main focus:outline-none"
+                className="max-h-72 overflow-y-auto divide-y divide-line focus:outline-none"
                 onKeyDown={(e) => {
                   if (heldBills.length === 0) return;
                   if (e.key === "ArrowDown") {
@@ -5968,7 +5982,7 @@ export const PosBillingPage: React.FC = () => {
                 }}
               >
                 {heldBills.length === 0 ? (
-                  <div className="py-8 text-center text-text-muted text-xs">No bills are currently on hold.</div>
+                  <div className="py-8 text-center text-ink-2 text-xs">No bills are currently on hold.</div>
                 ) : (
                   heldBills.map((b, index) => (
                     <div
@@ -5979,16 +5993,16 @@ export const PosBillingPage: React.FC = () => {
                       onClick={() => handleRecallBill(b.id)}
                       onFocus={() => setRecallIndex(index)}
                       className={`flex cursor-pointer items-center justify-between px-4 py-3 hover:bg-surface-hover text-xs transition-colors ${
-                        index === recallIndex ? "bg-surface-hover outline-none ring-2 ring-inset ring-accent/40" : ""
+                        index === recallIndex ? "bg-surface-hover outline-none ring-2 ring-inset ring-accent" : ""
                       }`}
                     >
                       <div>
-                        <p className="font-semibold text-text-main">{b.customer_name}</p>
-                        <p className="text-[11px] text-text-muted">
+                        <p className="font-semibold text-ink">{b.customer_name}</p>
+                        <p className="text-xs text-ink-2">
                           {b.items_count} items | Held: {b.held_at ? new Date(b.held_at).toLocaleTimeString() : "—"}
                         </p>
                       </div>
-                      <span className="rounded-btn bg-accent-soft px-2.5 py-1 text-[11px] font-bold text-accent">
+                      <span className="rounded bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent">
                         {index + 1}. Recall →
                       </span>
                     </div>
@@ -6016,24 +6030,24 @@ export const PosBillingPage: React.FC = () => {
 
       {/* Invoice Revision Diff Confirmation Modal */}
       {isDiffModalOpen && editingInvoice && editDiff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100">
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-card border border-border-main bg-surface shadow-modal overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded border border-line bg-surface shadow-dialog overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-border-main bg-canvas px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-line bg-canvas px-5 py-3.5">
               <div className="flex items-center gap-2.5">
                 <History className="h-5 w-5 text-accent" />
                 <div>
-                  <h3 className="text-sm font-bold text-text-main">
+                  <h3 className="text-sm font-semibold text-ink">
                     Confirm Revision: {editingInvoice.invoice_number}
                   </h3>
-                  <p className="text-[11px] text-text-muted">
+                  <p className="text-xs text-ink-2">
                     Review item differences before reversing stock and saving changes.
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsDiffModalOpen(false)}
-                className="rounded-btn p-1.5 text-text-muted hover:bg-surface hover:text-text-main transition-colors cursor-pointer"
+                className="rounded p-1.5 text-ink-2 hover:bg-surface hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -6043,77 +6057,77 @@ export const PosBillingPage: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {/* Diff Summary Cards */}
               <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase">Original Total</span>
-                  <p className="font-mono text-sm font-bold text-slate-700">₹ {editDiff.oldTotal.toFixed(2)}</p>
+                <div className="rounded-lg border border-line bg-surface-subtle p-3">
+                  <span className="text-xs font-semibold text-ink-3 uppercase">Original Total</span>
+                  <p className="font-mono text-sm font-semibold text-ink">{formatINR(editDiff.oldTotal)}</p>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase">Revised Total</span>
-                  <p className="font-mono text-sm font-bold text-blue-700">₹ {editDiff.newTotal.toFixed(2)}</p>
+                <div className="rounded-lg border border-line bg-surface-subtle p-3">
+                  <span className="text-xs font-semibold text-ink-3 uppercase">Revised Total</span>
+                  <p className="font-mono text-sm font-semibold text-accent">{formatINR(editDiff.newTotal)}</p>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase">Net Difference</span>
+                <div className="rounded-lg border border-line bg-surface-subtle p-3">
+                  <span className="text-xs font-semibold text-ink-3 uppercase">Net Difference</span>
                   <p
-                    className={`font-mono text-sm font-bold ${
+                    className={`font-mono text-sm font-semibold ${
                       editDiff.totalDiff > 0
-                        ? "text-emerald-600"
+                        ? "text-ok"
                         : editDiff.totalDiff < 0
-                        ? "text-red-600"
-                        : "text-slate-600"
+                        ? "text-danger"
+                        : "text-ink-2"
                     }`}
                   >
-                    {editDiff.totalDiff >= 0 ? "+" : ""}₹ {editDiff.totalDiff.toFixed(2)}
+                    {editDiff.totalDiff >= 0 ? "+" : ""}{formatINR(editDiff.totalDiff)}
                   </p>
                 </div>
               </div>
 
               {/* Items Changed Table */}
-              <div className="rounded-lg border border-slate-200 overflow-hidden">
-                <div className="bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 border-b border-slate-200">
+              <div className="rounded-lg border border-line overflow-hidden">
+                <div className="bg-canvas px-3 py-2 text-xs font-semibold text-ink border-b border-line">
                   Item Modifications ({editDiff.changes.length})
                 </div>
-                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                <div className="max-h-56 overflow-y-auto divide-y divide-line-soft">
                   {editDiff.changes.length === 0 ? (
-                    <div className="p-4 text-center text-slate-400">No line item modifications detected.</div>
+                    <div className="p-4 text-center text-ink-3">No line item modifications detected.</div>
                   ) : (
                     editDiff.changes.map((chg, idx) => (
                       <div key={idx} className="flex items-center justify-between p-3 text-xs">
                         <div className="flex items-center gap-2">
                           {chg.type === "ADDED" && (
-                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <span className="rounded bg-ok-bg px-1.5 py-0.5 text-xs font-semibold text-ok">
                               + Added
                             </span>
                           )}
                           {chg.type === "REMOVED" && (
-                            <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                            <span className="rounded bg-danger-bg px-1.5 py-0.5 text-xs font-semibold text-danger">
                               - Removed
                             </span>
                           )}
                           {chg.type === "MODIFIED" && (
-                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent">
                               • Changed
                             </span>
                           )}
                           <div>
-                            <p className="font-bold text-slate-800">{chg.productName}</p>
-                            <p className="font-mono text-[10px] text-slate-400">Batch: {chg.batchNo}</p>
+                            <p className="font-semibold text-ink">{chg.productName}</p>
+                            <p className="font-mono text-xs text-ink-3">Batch: {chg.batchNo}</p>
                           </div>
                         </div>
 
                         <div className="text-right font-mono">
                           {chg.type === "MODIFIED" && (
-                            <p className="text-slate-600">
-                              Qty: {chg.oldQty} → <strong>{chg.newQty}</strong> (₹{chg.oldAmount?.toFixed(2)} → ₹{chg.newAmount?.toFixed(2)})
+                            <p className="text-ink-2">
+                              Qty: {chg.oldQty} → <strong>{chg.newQty}</strong> ({formatINR(chg.oldAmount ?? 0)} → {formatINR(chg.newAmount ?? 0)})
                             </p>
                           )}
                           {chg.type === "ADDED" && (
-                            <p className="text-emerald-700 font-bold">
-                              Qty: {chg.newQty} (₹{chg.newAmount?.toFixed(2)})
+                            <p className="text-ok font-semibold">
+                              Qty: {chg.newQty} ({formatINR(chg.newAmount ?? 0)})
                             </p>
                           )}
                           {chg.type === "REMOVED" && (
-                            <p className="text-red-700 line-through">
-                              Qty: {chg.oldQty} (₹{chg.oldAmount?.toFixed(2)})
+                            <p className="text-danger line-through">
+                              Qty: {chg.oldQty} ({formatINR(chg.oldAmount ?? 0)})
                             </p>
                           )}
                         </div>
@@ -6125,31 +6139,31 @@ export const PosBillingPage: React.FC = () => {
 
               {/* Revision Reason */}
               <div>
-                <label className="text-xs font-bold text-slate-700">Reason for Revision (Audit Trail):</label>
+                <label className="text-xs font-semibold text-ink">Reason for Revision (Audit Trail):</label>
                 <input
                   type="text"
                   value={editReason}
                   onChange={(e) => setEditReason(e.target.value)}
                   placeholder="e.g., Customer altered quantity, corrected item..."
-                  className="w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none mt-1"
+                  className="w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none mt-1"
                   autoFocus
                 />
               </div>
 
               {/* Print Notice */}
-              <div className="flex items-center justify-between border-t border-slate-200 pt-3">
-                <span className="text-xs text-slate-500">
+              <div className="flex items-center justify-between border-t border-line pt-3">
+                <span className="text-xs text-ink-3">
                   Print preview with your saved layout will open upon confirming revision.
                 </span>
               </div>
             </div>
 
             {/* Footer */}
-            <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 flex justify-end gap-2">
+            <div className="border-t border-line bg-surface-subtle px-5 py-3 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsDiffModalOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas"
               >
                 Back to Editing (Esc)
               </button>
@@ -6157,7 +6171,7 @@ export const PosBillingPage: React.FC = () => {
                 type="button"
                 disabled={isFinalizing}
                 onClick={handleSaveEditedInvoice}
-                className="flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-50 transition-all"
+                className="flex items-center gap-2 rounded-lg bg-accent px-5 py-2 text-xs font-semibold text-accent-ink shadow-md hover:bg-accent-hover disabled:opacity-50 transition-colors"
               >
                 <Check className="h-4 w-4" />
                 <span>{isFinalizing ? "Saving & Printing..." : "Confirm & Save Revision (Enter)"}</span>

@@ -191,40 +191,40 @@ export const ReportsHub: React.FC = () => {
 
   const getCategoryIcon = (catId: string) => {
     switch (catId) {
-      case "sales": return <Receipt className="w-4 h-4 text-blue-600" />;
-      case "gst": return <Building className="w-4 h-4 text-indigo-600" />;
-      case "inventory": return <Package className="w-4 h-4 text-amber-600" />;
-      case "purchase": return <Truck className="w-4 h-4 text-emerald-600" />;
-      case "supplier": return <Briefcase className="w-4 h-4 text-purple-600" />;
-      case "customer": return <Users className="w-4 h-4 text-cyan-600" />;
-      case "profit": return <TrendingUp className="w-4 h-4 text-teal-600" />;
-      case "pharmacy": return <ShieldAlert className="w-4 h-4 text-rose-600" />;
-      default: return <FileBarChart className="w-4 h-4 text-gray-600" />;
+      case "sales": return <Receipt className="w-4 h-4 text-accent" />;
+      case "gst": return <Building className="w-4 h-4 text-accent" />;
+      case "inventory": return <Package className="w-4 h-4 text-warn" />;
+      case "purchase": return <Truck className="w-4 h-4 text-ok" />;
+      case "supplier": return <Briefcase className="w-4 h-4 text-accent" />;
+      case "customer": return <Users className="w-4 h-4 text-accent" />;
+      case "profit": return <TrendingUp className="w-4 h-4 text-ok" />;
+      case "pharmacy": return <ShieldAlert className="w-4 h-4 text-danger" />;
+      default: return <FileBarChart className="w-4 h-4 text-ink-2" />;
     }
   };
 
   return (
     <div className="flex h-[calc(100vh-4rem)] bg-canvas overflow-hidden select-none font-sans">
       {/* Left Sidebar: Categories & Navigation */}
-      <div className="w-64 bg-surface border-r border-border-main flex flex-col shrink-0">
-        <div className="p-4 border-b border-border-main bg-canvas">
+      <div className="w-64 bg-surface border-r border-line flex flex-col shrink-0">
+        <div className="p-4 border-b border-line bg-canvas">
           <div className="flex items-center gap-2">
             <FileBarChart className="w-5 h-5 text-accent" />
             <div>
-              <h1 className="font-bold text-text-main text-sm">Reports & Analytics</h1>
-              <p className="text-[11px] text-text-muted">LamSuite Pluggable Intelligence</p>
+              <h1 className="font-semibold text-ink text-sm">Reports & Analytics</h1>
+              <p className="text-xs text-ink-2">LamSuite Pluggable Intelligence</p>
             </div>
           </div>
 
           {/* Quick Search */}
           <div className="mt-3 relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-2" />
             <input
               type="text"
               placeholder="Search reports (Ctrl+K)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full text-xs pl-8 pr-2.5 py-1.5 border border-border-main rounded-btn bg-surface focus:border-accent focus:outline-none text-text-main placeholder-text-muted/60"
+              className="w-full text-xs pl-8 pr-2.5 py-1.5 border border-line rounded bg-surface focus:border-accent focus:outline-none text-ink placeholder-ink-3/60"
             />
           </div>
         </div>
@@ -234,22 +234,22 @@ export const ReportsHub: React.FC = () => {
           <button
             type="button"
             onClick={() => setSelectedCategory("all")}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-btn text-xs font-medium transition-colors ${
+            className={`w-full flex items-center justify-between px-3 py-2 rounded text-xs font-medium transition-colors ${
               selectedCategory === "all"
                 ? "bg-accent-soft text-accent font-semibold"
-                : "text-text-muted hover:bg-canvas hover:text-text-main"
+                : "text-ink-2 hover:bg-canvas hover:text-ink"
             }`}
           >
             <div className="flex items-center gap-2.5">
-              <Layers className="w-4 h-4 text-text-muted" />
+              <Layers className="w-4 h-4 text-ink-2" />
               <span>All Reports</span>
             </div>
-            <span className="text-[10px] bg-canvas border border-border-main px-1.5 py-0.5 rounded text-text-muted font-mono tabular-nums">
+            <span className="text-xs bg-canvas border border-line px-1.5 py-0.5 rounded text-ink-2 font-mono tabular-nums">
               {accessibleReports.length}
             </span>
           </button>
 
-          <div className="pt-2 pb-1 px-3 text-[10px] font-semibold text-text-muted uppercase tracking-wider">
+          <div className="pt-2 pb-1 px-3 text-xs font-semibold text-ink-2 ">
             Categories
           </div>
 
@@ -262,17 +262,17 @@ export const ReportsHub: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-btn text-xs font-medium transition-colors ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded text-xs font-medium transition-colors ${
                   selectedCategory === cat.id
                     ? "bg-accent-soft text-accent font-semibold"
-                    : "text-text-muted hover:bg-canvas hover:text-text-main"
+                    : "text-ink-2 hover:bg-canvas hover:text-ink"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   {getCategoryIcon(cat.id)}
                   <span>{cat.label}</span>
                 </div>
-                <span className="text-[10px] bg-canvas border border-border-main px-1.5 py-0.5 rounded text-text-muted font-mono tabular-nums">
+                <span className="text-xs bg-canvas border border-line px-1.5 py-0.5 rounded text-ink-2 font-mono tabular-nums">
                   {count}
                 </span>
               </button>
@@ -281,17 +281,17 @@ export const ReportsHub: React.FC = () => {
         </div>
 
         {/* Counter permission-document badge */}
-        <div className="p-3 border-t border-border-main bg-canvas flex items-center justify-between text-[11px] text-text-muted">
+        <div className="p-3 border-t border-line bg-canvas flex items-center justify-between text-xs text-ink-2">
           <div className="flex items-center gap-1.5">
             <Shield className="w-3.5 h-3.5 text-accent" />
             <span>
               Counter:{" "}
-              <strong className="text-text-main font-semibold">
+              <strong className="text-ink font-semibold">
                 {counterDocument.counterName || counterDocument.counterCode || "Unclaimed"}
               </strong>
             </span>
           </div>
-          <span className="text-[10px] text-accent bg-accent-soft px-2 py-0.5 rounded-full border border-accent/20 font-semibold">
+          <span className="text-xs text-accent bg-accent-soft px-2 py-0.5 rounded-full border border-accent font-semibold">
             Zero Drift
           </span>
         </div>
@@ -300,7 +300,7 @@ export const ReportsHub: React.FC = () => {
       {/* Main Workspace Area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Tab Header Bar */}
-        <div className="bg-surface border-b border-border-main flex items-center justify-between px-2 pt-1.5 shrink-0 shadow-2xs">
+        <div className="bg-surface border-b border-line flex items-center justify-between px-2 pt-1.5 shrink-0 shadow-2xs">
           <div className="flex items-center gap-1 overflow-x-auto flex-1 no-scrollbar">
             {openTabIds.map((tabId) => {
               const rep = reportRegistry.get(tabId);
@@ -314,10 +314,10 @@ export const ReportsHub: React.FC = () => {
                     setActiveTabId(tabId);
                     setSearchParams({ report: tabId });
                   }}
-                  className={`group flex items-center gap-2 px-3 py-2 rounded-t-btn text-xs font-medium cursor-pointer border-t-2 transition-all ${
+                  className={`group flex items-center gap-2 px-3 py-2 rounded-t-btn text-xs font-medium cursor-pointer border-t-2 transition-colors ${
                     isActive
                       ? "bg-canvas border-accent text-accent font-semibold shadow-xs"
-                      : "bg-transparent border-transparent text-text-muted hover:bg-canvas/50 hover:text-text-main"
+                      : "bg-transparent border-transparent text-ink-2 hover:bg-canvas hover:text-ink"
                   }`}
                 >
                   {getCategoryIcon(rep.category)}
@@ -325,7 +325,7 @@ export const ReportsHub: React.FC = () => {
                   <button
                     type="button"
                     onClick={(e) => closeTab(tabId, e)}
-                    className="p-0.5 rounded-btn hover:bg-border-main text-text-muted hover:text-text-main transition-colors"
+                    className="p-0.5 rounded hover:bg-line text-ink-2 hover:text-ink transition-colors"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -341,7 +341,7 @@ export const ReportsHub: React.FC = () => {
                 setSearchParams({});
               }}
               title="Browse all available reports"
-              className={`p-1.5 rounded-btn hover:bg-canvas text-text-muted hover:text-text-main transition-colors ml-1 ${
+              className={`p-1.5 rounded hover:bg-canvas text-ink-2 hover:text-ink transition-colors ml-1 ${
                 activeTabId === "" ? "bg-accent-soft text-accent" : ""
               }`}
             >
@@ -351,8 +351,8 @@ export const ReportsHub: React.FC = () => {
 
           {/* Quick Recents / Favorites Chips */}
           <div className="hidden lg:flex items-center gap-2 px-3 py-1">
-            <span className="text-[11px] text-text-muted font-medium flex items-center gap-1">
-              <Star className="w-3 h-3 text-status-warning fill-status-warning" /> Pinned:
+            <span className="text-xs text-ink-2 font-medium flex items-center gap-1">
+              <Star className="w-3 h-3 text-warn fill-status-warning" /> Pinned:
             </span>
             {favorites.slice(0, 3).map((fId) => {
               const rep = reportRegistry.get(fId);
@@ -362,7 +362,7 @@ export const ReportsHub: React.FC = () => {
                   key={fId}
                   type="button"
                   onClick={() => openReport(fId)}
-                  className="text-[11px] bg-canvas border border-border-main hover:bg-border-main text-text-main px-2 py-0.5 rounded-btn transition-colors truncate max-w-[120px]"
+                  className="text-xs bg-canvas border border-line hover:bg-line text-ink px-2 py-0.5 rounded transition-colors truncate max-w-[120px]"
                 >
                   {rep.title.split("(")[0].trim()}
                 </button>
@@ -379,8 +379,8 @@ export const ReportsHub: React.FC = () => {
             /* Catalog / Reports Directory when no tab or '+' clicked */
             <div className="flex-1 overflow-y-auto p-6 max-w-6xl mx-auto w-full">
               <div className="mb-6">
-                <h2 className="text-[26px] font-bold text-text-main tracking-tight">Reports Directory</h2>
-                <p className="text-xs text-text-muted mt-1">
+                <h2 className="text-lg font-semibold text-ink ">Reports Directory</h2>
+                <p className="text-xs text-ink-2 mt-1">
                   Select a report to open it in a dedicated tab. All calculations are synchronized with your store dashboard.
                 </p>
               </div>
@@ -393,36 +393,36 @@ export const ReportsHub: React.FC = () => {
                     <div
                       key={rep.id}
                       onClick={() => openReport(rep.id)}
-                      className="bg-surface border border-border-main rounded-card p-4 shadow-xs hover:border-accent cursor-pointer transition-all flex flex-col justify-between group"
+                      className="bg-surface border border-line rounded p-4 shadow-xs hover:border-accent cursor-pointer transition-colors flex flex-col justify-between group"
                     >
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <div className="p-2 bg-canvas rounded-btn group-hover:bg-accent-soft transition-colors">
+                          <div className="p-2 bg-canvas rounded group-hover:bg-accent-soft transition-colors">
                             {getCategoryIcon(rep.category)}
                           </div>
                           <button
                             type="button"
                             onClick={(e) => toggleFavorite(rep.id, e)}
-                            className="p-1 rounded-btn hover:bg-canvas text-text-muted transition-colors"
+                            className="p-1 rounded hover:bg-canvas text-ink-2 transition-colors"
                           >
                             <Star
                               className={`w-4 h-4 ${
-                                isFav ? "text-status-warning fill-status-warning" : "text-border-main hover:text-status-warning"
+                                isFav ? "text-warn fill-status-warning" : "text-line hover:text-warn"
                               }`}
                             />
                           </button>
                         </div>
 
-                        <h3 className="font-semibold text-text-main text-sm group-hover:text-accent transition-colors">
+                        <h3 className="font-semibold text-ink text-sm group-hover:text-accent transition-colors">
                           {rep.title}
                         </h3>
-                        <p className="text-xs text-text-muted mt-1 line-clamp-2">
+                        <p className="text-xs text-ink-2 mt-1 line-clamp-2">
                           {rep.description}
                         </p>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-border-main flex items-center justify-between text-xs text-text-muted">
-                        <span className="capitalize text-[11px] font-medium bg-canvas border border-border-main px-2 py-0.5 rounded-full text-text-muted">
+                      <div className="mt-4 pt-3 border-t border-line flex items-center justify-between text-xs text-ink-2">
+                        <span className="capitalize text-xs font-medium bg-canvas border border-line px-2 py-0.5 rounded-full text-ink-2">
                           {rep.category}
                         </span>
                         <span className="flex items-center gap-1 text-accent font-semibold group-hover:translate-x-1 transition-transform">

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { SummaryStrip } from "../components/ui/SummaryStrip";
+import { formatINR } from "../components/ui/format";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Truck,
@@ -299,21 +301,21 @@ export const PurchasesPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2.5 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-all max-w-lg border ${
+          className={`fixed top-4 right-4 z-50 flex items-center gap-2.5 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
-              ? "bg-slate-900 text-slate-100 border-emerald-500/50"
-              : "bg-red-800 text-white border-red-600"
+              ? "bg-ink text-accent-ink border-ok"
+              : "bg-danger text-accent-ink border-danger"
           }`}
         >
           {notification.type === "success" ? (
-            <CheckCircle className="h-4 w-4 text-emerald-400 shrink-0" />
+            <CheckCircle className="h-4 w-4 text-ok shrink-0" />
           ) : (
-            <AlertCircle className="h-4 w-4 text-red-200 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-accent-ink shrink-0" />
           )}
           <span className="font-medium">{notification.message}</span>
           <button
             onClick={() => setNotification(null)}
-            className="text-slate-400 hover:text-white p-0.5 cursor-pointer ml-auto"
+            className="text-ink-3 hover:text-accent-ink p-0.5 cursor-pointer ml-auto"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -321,25 +323,25 @@ export const PurchasesPage: React.FC = () => {
       )}
 
       {/* Top Action & Navigation Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-3 shadow-2xs">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate("/pos")}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 rounded border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
             title="Return to POS Billing"
           >
             <span>Back to POS</span>
           </button>
-          <div className="h-6 w-px bg-[var(--color-border)]" />
+          <div className="h-6 w-px bg-line" />
           <div className="flex items-center gap-2.5">
-            <div className="rounded-[10px] bg-[var(--color-accent-soft)] p-2 text-[var(--color-accent)] border border-[var(--color-accent-soft)]">
+            <div className="rounded bg-accent-soft p-2 text-accent border border-accent-soft">
               <Truck className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-2">
+              <h1 className="text-sm font-semibold text-ink flex items-center gap-2">
                 <span>Purchase Operations & Inward Stock</span>
               </h1>
-              <p className="text-[11px] text-[var(--color-text-muted)]">
+              <p className="text-xs text-ink-2">
                 Inward bills, batch stocks, supplier double-entry ledger, POs, and ITC tracking.
               </p>
             </div>
@@ -349,9 +351,9 @@ export const PurchasesPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsImportModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2 text-xs font-bold text-[var(--color-text)] shadow-2xs hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 rounded border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink shadow-2xs hover:bg-surface-hover transition-colors cursor-pointer"
           >
-            <Upload className="h-4 w-4 text-[var(--color-accent)]" />
+            <Upload className="h-4 w-4 text-accent" />
             <span>Import Invoices (Excel/CSV)</span>
           </button>
           <button
@@ -359,7 +361,7 @@ export const PurchasesPage: React.FC = () => {
               setPoToConvert(null);
               setIsEntryFormOpen(true);
             }}
-            className="flex items-center gap-2 rounded-[10px] bg-[var(--color-accent)] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+            className="flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover cursor-pointer transition-colors"
           >
             <Plus className="h-4 w-4" />
             <span>New Inward Bill (F2)</span>
@@ -367,54 +369,31 @@ export const PurchasesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Overview Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Total Inward Purchases</span>
-            <div className="rounded-[8px] bg-[var(--color-accent-soft)] p-2 text-[var(--color-accent)]">
-              <Truck className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-[26px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">₹ {totalPurchasesAmount.toFixed(2)}</div>
-          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 font-mono">{purchasesList.length} Inward bills recorded</div>
-        </div>
-
-        <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Outstanding Payables</span>
-            <div className="rounded-[8px] bg-[var(--color-warning-bg)] p-2 text-[var(--color-warning-text)]">
-              <CreditCard className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-[26px] font-bold font-mono text-[var(--color-warning-text)] tabular-nums leading-tight">₹ {totalOutstanding.toFixed(2)}</div>
-          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 font-mono">Across {suppliers.length} active suppliers</div>
-        </div>
-
-        <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Input Tax Credit (ITC)</span>
-            <div className="rounded-[8px] bg-[var(--color-success-bg)] p-2 text-[var(--color-success-text)]">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-[26px] font-bold font-mono text-[var(--color-success-text)] tabular-nums leading-tight">₹ {totalItc.toFixed(2)}</div>
-          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">Available for GSTR-3B offset</div>
-        </div>
-
-        <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Pending POs</span>
-            <div className="rounded-[8px] bg-[var(--color-surface-subtle)] p-2 text-[var(--color-text-muted)]">
-              <ShoppingBag className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 text-[26px] font-bold font-mono text-[var(--color-text)] tabular-nums leading-tight">
-            {ordersList.filter((o) => o.status === "pending" || o.status === "partially_received").length} Active
-          </div>
-          <div className="text-[11px] text-[var(--color-text-muted)] mt-1">Purchase Orders awaiting inward receipt</div>
-        </div>
-      </div>
+      {/* Key figures — one quiet row, not stat cards. */}
+      <SummaryStrip
+        ariaLabel="Purchase summary"
+        items={[
+          {
+            id: "total",
+            label: "Total Inward Purchases",
+            value: formatINR(totalPurchasesAmount),
+            hint: `${purchasesList.length} Inward bills recorded`,
+          },
+          {
+            id: "outstanding",
+            label: "Outstanding Payables",
+            value: formatINR(totalOutstanding),
+            hint: `Across ${suppliers.length} active suppliers`,
+          },
+          { id: "itc", label: "Input Tax Credit (ITC)", value: formatINR(totalItc), hint: "Available for GSTR-3B offset" },
+          {
+            id: "pos",
+            label: "Pending POs",
+            value: `${ordersList.filter((o) => o.status === "pending" || o.status === "partially_received").length} Active`,
+            hint: "Purchase Orders awaiting inward receipt",
+          },
+        ]}
+      />
 
       {/* Main Tabs Navigation — the shared tab pattern (Masters, Settings › Billing) */}
       <TabBar
@@ -422,7 +401,7 @@ export const PurchasesPage: React.FC = () => {
         ariaLabel="Purchase sections"
         activeId={activeTab}
         onChange={setActiveTab}
-        className="rounded-t-[14px]"
+        className="rounded-t"
         tabs={[
           { id: "bills", label: "Inward Purchase Bills", icon: Receipt, count: purchasesList.length },
           { id: "orders", label: "Purchase Orders & Requests", icon: ShoppingBag, count: ordersList.length },
@@ -436,23 +415,23 @@ export const PurchasesPage: React.FC = () => {
       {activeTab === "bills" && (
         <div className="space-y-3">
           {/* Filters Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-2xs text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-3 shadow-2xs text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search Bill #, Supplier, Inv #..."
-                  className="w-56 rounded-[10px] border border-[var(--color-border)] pl-8 pr-3 py-1.5 text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                  className="w-56 rounded border border-line pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-ink-2 focus:border-accent focus:outline-none bg-surface"
                 />
               </div>
 
               <select
                 value={selectedSupplierFilter}
                 onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-                className="rounded-[10px] border border-[var(--color-border)] px-2.5 py-1.5 text-xs bg-[var(--color-surface)] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="rounded border border-line px-2.5 py-1.5 text-xs bg-surface text-ink focus:border-accent focus:outline-none"
               >
                 <option value="all">All Suppliers</option>
                 {suppliers.map((s) => (
@@ -465,7 +444,7 @@ export const PurchasesPage: React.FC = () => {
               <select
                 value={paymentStatusFilter}
                 onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                className="rounded-[10px] border border-[var(--color-border)] px-2.5 py-1.5 text-xs bg-[var(--color-surface)] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="rounded border border-line px-2.5 py-1.5 text-xs bg-surface text-ink focus:border-accent focus:outline-none"
               >
                 <option value="all">All Payment Statuses</option>
                 <option value="paid">Paid</option>
@@ -476,7 +455,7 @@ export const PurchasesPage: React.FC = () => {
 
             {/* Date Range Chips */}
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wide mr-1">Period:</span>
+              <span className="text-xs font-semibold text-ink-2 mr-1">Period:</span>
               {(
                 [
                   { id: "today", label: "Today" },
@@ -488,10 +467,10 @@ export const PurchasesPage: React.FC = () => {
                 <button
                   key={chip.id}
                   onClick={() => setDateFilterPreset(chip.id)}
-                  className={`rounded-[8px] px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === chip.id
-                      ? "bg-[var(--color-accent)] text-white shadow-2xs"
-                      : "bg-[var(--color-canvas)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)]"
+                      ? "bg-accent text-accent-ink shadow-2xs"
+                      : "bg-canvas text-ink-2 hover:bg-surface-hover border border-line"
                   }`}
                 >
                   {chip.label}
@@ -502,9 +481,9 @@ export const PurchasesPage: React.FC = () => {
 
           {/* A register the store refused to answer says so, instead of showing an empty book. */}
           {listError && (
-            <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+            <div className="mb-3 flex items-center justify-between rounded border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
               <div className="flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                <AlertCircle className="h-4 w-4 text-danger shrink-0" />
                 <span>
                   <strong>Could not read the inward register from the store.</strong> {listError}. No bills are
                   listed until the store answers.
@@ -512,7 +491,7 @@ export const PurchasesPage: React.FC = () => {
               </div>
               <button
                 onClick={() => loadAllData()}
-                className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+                className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
               >
                 Retry
               </button>
@@ -520,10 +499,10 @@ export const PurchasesPage: React.FC = () => {
           )}
 
           {/* Table */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs overflow-hidden">
+          <div className="rounded border border-line bg-surface shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--color-border)] bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px]">
+                <thead className="border-b border-line bg-canvas text-ink-2 font-semibold text-xs">
                   <tr>
                     <th className="px-4 py-3">Bill Number</th>
                     <th className="px-4 py-3">Supplier Name</th>
@@ -537,47 +516,47 @@ export const PurchasesPage: React.FC = () => {
                     <th className="px-4 py-3 text-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
+                <tbody className="divide-y divide-line">
                   {filteredPurchases.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-[var(--color-text-muted)]">
-                        <Truck className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
+                      <td colSpan={10} className="py-12 text-center text-ink-2">
+                        <Truck className="mx-auto h-8 w-8 text-ink-2 opacity-40 mb-1" />
                         <p className="font-semibold text-xs">No purchase bills match the selected filters</p>
                         {listError ? (
-                          <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-1">
+                          <p className="text-xs text-danger mt-1">
                             The store could not be reached, so this register is empty. It is not showing bills from
                             this machine.
                           </p>
                         ) : (
-                          <p className="text-[11px] text-[var(--color-text-muted)]">Press "New Inward Bill" to record an invoice</p>
+                          <p className="text-xs text-ink-2">Press "New Inward Bill" to record an invoice</p>
                         )}
                       </td>
                     </tr>
                   ) : (
                     filteredPurchases.map((p) => (
-                      <tr key={p.id} className="hover:bg-[var(--color-surface-hover)] transition-colors">
+                      <tr key={p.id} className="hover:bg-surface-hover transition-colors">
                         <td
                           onClick={() => setSelectedPurchaseId(p.id)}
-                          className="px-4 py-3 font-bold font-mono text-[var(--color-accent)] cursor-pointer hover:underline"
+                          className="px-4 py-3 font-semibold font-mono text-accent cursor-pointer hover:underline"
                         >
                           {p.purchase_number}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-[var(--color-text)]">{p.supplier_name}</td>
-                        <td className="px-4 py-3 font-mono text-[var(--color-text-muted)]">{p.supplier_invoice_no}</td>
-                        <td className="px-4 py-3 text-[var(--color-text-muted)] font-mono">{p.purchase_date}</td>
-                        <td className="px-4 py-3 text-right font-mono text-[var(--color-text-muted)] tabular-nums">₹ {Number(p.subtotal || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-[var(--color-text-muted)] tabular-nums">₹ {Number(p.tax_total || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-black font-mono text-[var(--color-text)] tabular-nums">
-                          ₹ {Number(p.grand_total || 0).toFixed(2)}
+                        <td className="px-4 py-3 font-semibold text-ink">{p.supplier_name}</td>
+                        <td className="px-4 py-3 font-mono text-ink-2">{p.supplier_invoice_no}</td>
+                        <td className="px-4 py-3 text-ink-2 font-mono">{p.purchase_date}</td>
+                        <td className="px-4 py-3 text-right font-mono text-ink-2 tabular-nums">{formatINR(Number(p.subtotal || 0))}</td>
+                        <td className="px-4 py-3 text-right font-mono text-ink-2 tabular-nums">{formatINR(Number(p.tax_total || 0))}</td>
+                        <td className="px-4 py-3 text-right font-semibold font-mono text-ink tabular-nums">
+                          {formatINR(Number(p.grand_total || 0))}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                               (p.payment_status || "unpaid") === "paid"
-                                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
+                                ? "bg-accent-soft text-accent border border-accent-soft"
                                 : (p.payment_status || "unpaid") === "partial"
-                                ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                                : "bg-[var(--color-canvas)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
+                                ? "bg-warn-bg text-warn border border-warn-line"
+                                : "bg-canvas text-ink-2 border border-line"
                             }`}
                           >
                             {(p.payment_status || "unpaid").toUpperCase()}
@@ -585,10 +564,10 @@ export const PurchasesPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                               p.status === "received"
-                                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
-                                : "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]"
+                                ? "bg-accent-soft text-accent border border-accent-soft"
+                                : "bg-danger-bg text-danger border border-danger-line"
                             }`}
                           >
                             {(p.status || "received").toUpperCase()}
@@ -598,7 +577,7 @@ export const PurchasesPage: React.FC = () => {
                           <div className="flex items-center justify-center gap-1.5">
                             <button
                               onClick={() => setSelectedPurchaseId(p.id)}
-                              className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] rounded-[6px] hover:bg-[var(--color-accent-soft)] transition-colors cursor-pointer"
+                              className="p-1 text-ink-2 hover:text-accent rounded hover:bg-accent-soft transition-colors cursor-pointer"
                               title="View full purchase details"
                             >
                               <Eye className="h-4 w-4" />
@@ -608,14 +587,14 @@ export const PurchasesPage: React.FC = () => {
                                 setEditingPurchaseId(p.id);
                                 setIsEntryFormOpen(true);
                               }}
-                              className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-accent)] rounded-[6px] hover:bg-[var(--color-accent-soft)] transition-colors cursor-pointer"
+                              className="p-1 text-ink-2 hover:text-accent rounded hover:bg-accent-soft transition-colors cursor-pointer"
                               title="Edit / Revise purchase bill"
                             >
                               <SlidersHorizontal className="h-4 w-4" />
                             </button>
                             <button
                               onClick={() => navigate(`/returns/purchases?purchaseId=${p.id}`)}
-                              className="p-1 text-[var(--color-warning-text)] hover:text-[var(--color-text)] rounded-[6px] hover:bg-[var(--color-warning-bg)] transition-colors cursor-pointer"
+                              className="p-1 text-warn hover:text-ink rounded hover:bg-warn-bg transition-colors cursor-pointer"
                               title="Return items / Debit Note"
                             >
                               <RotateCcw className="h-4 w-4" />
@@ -635,8 +614,8 @@ export const PurchasesPage: React.FC = () => {
       {/* TAB 2: Purchase Orders & Requisitions */}
       {activeTab === "orders" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-2xs">
-            <div className="text-xs text-[var(--color-text-muted)]">
+          <div className="flex items-center justify-between rounded border border-line bg-surface p-3 shadow-2xs">
+            <div className="text-xs text-ink-2">
               Track purchase requisitions (PR) and purchase orders (PO). Convert directly to inward bills when delivered.
             </div>
             <div className="flex items-center gap-2">
@@ -645,7 +624,7 @@ export const PurchasesPage: React.FC = () => {
                   setPoModalMode("pr");
                   setIsPoModalOpen(true);
                 }}
-                className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+                className="rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
               >
                 + New Request (PR)
               </button>
@@ -654,7 +633,7 @@ export const PurchasesPage: React.FC = () => {
                   setPoModalMode("po");
                   setIsPoModalOpen(true);
                 }}
-                className="rounded-[10px] bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+                className="rounded bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover cursor-pointer transition-colors"
               >
                 + New Purchase Order (PO)
               </button>
@@ -663,9 +642,9 @@ export const PurchasesPage: React.FC = () => {
 
           {/* A book the store refused to answer says so, instead of showing an empty one. */}
           {ordersError && (
-            <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+            <div className="mb-3 flex items-center justify-between rounded border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
               <div className="flex items-center gap-2">
-                <ShoppingBag className="h-4 w-4 text-rose-500 shrink-0" />
+                <ShoppingBag className="h-4 w-4 text-danger shrink-0" />
                 <span>
                   <strong>Could not read the order book from the store.</strong> {ordersError}. No orders are
                   listed until the store answers.
@@ -673,16 +652,16 @@ export const PurchasesPage: React.FC = () => {
               </div>
               <button
                 onClick={() => loadAllData()}
-                className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+                className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
               >
                 Retry
               </button>
             </div>
           )}
 
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs overflow-hidden">
+          <div className="rounded border border-line bg-surface shadow-2xs overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)]">
+              <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                 <tr>
                   <th className="px-4 py-3">PO Number</th>
                   <th className="px-4 py-3">Supplier</th>
@@ -694,16 +673,16 @@ export const PurchasesPage: React.FC = () => {
                   <th className="px-4 py-3 text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
+              <tbody className="divide-y divide-line">
                 {ordersList.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-[var(--color-text-muted)]">
-                      <ShoppingBag className="mx-auto h-8 w-8 text-[var(--color-text-muted)] opacity-40 mb-1" />
+                    <td colSpan={8} className="py-12 text-center text-ink-2">
+                      <ShoppingBag className="mx-auto h-8 w-8 text-ink-2 opacity-40 mb-1" />
                       <p className="font-semibold text-xs">
                         {ordersError ? "The order book could not be read" : "No purchase orders created yet"}
                       </p>
                       {ordersError && (
-                        <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-1">
+                        <p className="text-xs text-danger mt-1">
                           The store could not be reached, so this book is empty. It is not showing orders from this
                           machine.
                         </p>
@@ -712,23 +691,23 @@ export const PurchasesPage: React.FC = () => {
                   </tr>
                 ) : (
                   ordersList.map((po) => (
-                    <tr key={po.id} className="hover:bg-[var(--color-surface-hover)] transition-colors">
-                      <td className="px-4 py-3 font-bold font-mono text-[var(--color-accent)]">{po.po_number}</td>
-                      <td className="px-4 py-3 font-semibold text-[var(--color-text)]">{po.supplier_name}</td>
-                      <td className="px-4 py-3 text-[var(--color-text-muted)] font-mono">{po.po_date}</td>
-                      <td className="px-4 py-3 text-[var(--color-text-muted)] font-mono">{po.expected_delivery_date || "-"}</td>
+                    <tr key={po.id} className="hover:bg-surface-hover transition-colors">
+                      <td className="px-4 py-3 font-semibold font-mono text-accent">{po.po_number}</td>
+                      <td className="px-4 py-3 font-semibold text-ink">{po.supplier_name}</td>
+                      <td className="px-4 py-3 text-ink-2 font-mono">{po.po_date}</td>
+                      <td className="px-4 py-3 text-ink-2 font-mono">{po.expected_delivery_date || "-"}</td>
                       <td className="px-4 py-3 text-center font-mono">{po.items?.length || 0}</td>
-                      <td className="px-4 py-3 text-right font-bold font-mono text-[var(--color-text)] tabular-nums">
-                        ₹ {Number(po.total_amount || 0).toFixed(2)}
+                      <td className="px-4 py-3 text-right font-semibold font-mono text-ink tabular-nums">
+                        {formatINR(Number(po.total_amount || 0))}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             po.status === "completed"
-                              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
+                              ? "bg-accent-soft text-accent border border-accent-soft"
                               : po.status === "partially_received"
-                              ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                              : "bg-[var(--color-canvas)] text-[var(--color-text)] border border-[var(--color-border)]"
+                              ? "bg-warn-bg text-warn border border-warn-line"
+                              : "bg-canvas text-ink border border-line"
                           }`}
                         >
                           {po.status.toUpperCase()}
@@ -738,12 +717,12 @@ export const PurchasesPage: React.FC = () => {
                         {po.status !== "completed" && po.status !== "cancelled" ? (
                           <button
                             onClick={() => handleConvertPO(po)}
-                            className="rounded-[6px] bg-[var(--color-accent)] px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+                            className="rounded bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover cursor-pointer transition-colors"
                           >
                             Inward Bill
                           </button>
                         ) : (
-                          <span className="text-[var(--color-text-muted)] text-[11px]">Fulfilled</span>
+                          <span className="text-ink-2 text-xs">Fulfilled</span>
                         )}
                       </td>
                     </tr>
@@ -760,24 +739,24 @@ export const PurchasesPage: React.FC = () => {
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Supplier Picker & Balance Overview */}
-            <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs space-y-3">
+            <div className="rounded border border-line bg-surface p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold text-[var(--color-text)] uppercase tracking-wide">Select Supplier</h3>
+                <h3 className="text-xs font-semibold text-ink ">Select Supplier</h3>
                 <button
                   onClick={() => setIsQuickAddSupplierOpen(true)}
-                  className="text-[11px] font-bold text-[var(--color-accent)] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-accent hover:underline cursor-pointer"
                 >
                   + Add New
                 </button>
               </div>
 
               {suppliersError && (
-                <div className="rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
+                <div className="rounded border border-danger-line bg-danger-bg px-3 py-2 text-xs text-danger">
                   <strong>Could not read the supplier book from the store.</strong> {suppliersError}. The picker is
                   empty because the store did not answer, not because the shop has no suppliers.
                   <button
                     onClick={() => loadAllData()}
-                    className="ml-2 font-bold underline hover:no-underline cursor-pointer"
+                    className="ml-2 font-semibold underline hover:no-underline cursor-pointer"
                   >
                     Retry
                   </button>
@@ -787,21 +766,21 @@ export const PurchasesPage: React.FC = () => {
               <select
                 value={selectedLedgerSupplierId}
                 onChange={(e) => setSelectedLedgerSupplierId(e.target.value)}
-                className="w-full rounded-[10px] border border-[var(--color-border)] p-2 text-xs font-medium bg-[var(--color-surface)] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                className="w-full rounded border border-line p-2 text-xs font-medium bg-surface text-ink focus:border-accent focus:outline-none"
               >
                 {suppliers.length === 0 && (
                   <option value="">{suppliersError ? "No suppliers read" : "No suppliers on the store"}</option>
                 )}
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} (Bal: ₹{Number(s.outstanding_balance || 0).toFixed(2)})
+                    {s.name} (Bal: {formatINR(Number(s.outstanding_balance || 0))})
                   </option>
                 ))}
               </select>
 
               {supplierStatement?.supplier && (
-                <div className="rounded-[10px] bg-[var(--color-canvas)] p-3 text-xs space-y-2 border border-[var(--color-border)]">
-                  <div className="font-bold text-[var(--color-text)] text-sm">{supplierStatement.supplier.name}</div>
+                <div className="rounded bg-canvas p-3 text-xs space-y-2 border border-line">
+                  <div className="font-semibold text-ink text-sm">{supplierStatement.supplier.name}</div>
                   {supplierStatement.supplier.phone && <div>Phone: {supplierStatement.supplier.phone}</div>}
                   {supplierStatement.supplier.gstin && <div className="font-mono">GSTIN: {supplierStatement.supplier.gstin}</div>}
                   <div>
@@ -811,16 +790,16 @@ export const PurchasesPage: React.FC = () => {
                       ? "not set on the account"
                       : `${supplierStatement.supplier.credit_period_days} Days`}
                   </div>
-                  <div className="border-t border-[var(--color-border)] pt-2 flex justify-between font-black text-sm">
+                  <div className="border-t border-line pt-2 flex justify-between font-semibold text-sm">
                     <span>Closing Balance:</span>
-                    <span className="text-[var(--color-accent)] font-mono tabular-nums">₹ {supplierStatement.summary.closingBalance.toFixed(2)}</span>
+                    <span className="text-accent font-mono tabular-nums">{formatINR(supplierStatement.summary.closingBalance)}</span>
                   </div>
                 </div>
               )}
 
               <button
                 onClick={() => setIsPaymentModalOpen(true)}
-                className="w-full flex items-center justify-center gap-2 rounded-[10px] bg-[var(--color-accent)] py-2 text-xs font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+                className="w-full flex items-center justify-center gap-2 rounded bg-accent py-2 text-xs font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover cursor-pointer transition-colors"
               >
                 <CreditCard className="h-4 w-4" />
                 <span>Record Supplier Payment</span>
@@ -828,20 +807,20 @@ export const PurchasesPage: React.FC = () => {
             </div>
 
             {/* Statement Ledger History */}
-            <div className="lg:col-span-2 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs flex flex-col">
-              <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-3 mb-3">
-                <h3 className="text-xs font-bold text-[var(--color-text)] uppercase tracking-wide">
+            <div className="lg:col-span-2 rounded border border-line bg-surface p-4 shadow-2xs flex flex-col">
+              <div className="flex items-center justify-between border-b border-line pb-3 mb-3">
+                <h3 className="text-xs font-semibold text-ink ">
                   Ledger Statement Entries
                 </h3>
-                <span className="text-[11px] text-[var(--color-text-muted)] font-mono">
+                <span className="text-xs text-ink-2 font-mono">
                   {supplierStatement?.entries.length || 0} Transactions
                 </span>
               </div>
 
               {statementError && (
-                <div className="mb-3 flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+                <div className="mb-3 flex items-center justify-between rounded border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
                   <div className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-rose-500 shrink-0" />
+                    <Building2 className="h-4 w-4 text-danger shrink-0" />
                     <span>
                       <strong>Could not read this account from the store.</strong> {statementError}. No statement is
                       shown until the store answers.
@@ -849,7 +828,7 @@ export const PurchasesPage: React.FC = () => {
                   </div>
                   <button
                     onClick={() => selectedLedgerSupplierId && loadStatement(selectedLedgerSupplierId)}
-                    className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+                    className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
                   >
                     Retry
                   </button>
@@ -858,50 +837,50 @@ export const PurchasesPage: React.FC = () => {
 
               <div className="flex-1 overflow-x-auto max-h-80 overflow-y-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)] sticky top-0">
+                  <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line sticky top-0">
                     <tr>
                       <th className="px-3 py-2">Date</th>
                       <th className="px-3 py-2">Type / Ref</th>
                       <th className="px-3 py-2 text-right">Debit (₹)</th>
                       <th className="px-3 py-2 text-right">Credit (₹)</th>
-                      <th className="px-3 py-2 text-right font-bold">Balance (₹)</th>
+                      <th className="px-3 py-2 text-right font-semibold">Balance (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
+                  <tbody className="divide-y divide-line">
                     {statementError ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-rose-700 dark:text-rose-300">
+                        <td colSpan={5} className="py-8 text-center text-danger">
                           The statement could not be read, so nothing is listed.
                         </td>
                       </tr>
                     ) : !supplierStatement ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-[var(--color-text-muted)]">
+                        <td colSpan={5} className="py-8 text-center text-ink-2">
                           Select a supplier to read its statement from the store.
                         </td>
                       </tr>
                     ) : supplierStatement.entries.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-[var(--color-text-muted)]">
+                        <td colSpan={5} className="py-8 text-center text-ink-2">
                           No transactions recorded for this supplier
                         </td>
                       </tr>
                     ) : (
                       supplierStatement.entries.map((e, idx) => (
-                        <tr key={idx} className="hover:bg-[var(--color-surface-hover)] transition-colors">
-                          <td className="px-3 py-2 text-[var(--color-text-muted)] font-mono">{e.entry_date}</td>
+                        <tr key={idx} className="hover:bg-surface-hover transition-colors">
+                          <td className="px-3 py-2 text-ink-2 font-mono">{e.entry_date}</td>
                           <td className="px-3 py-2">
-                            <span className="font-bold font-mono text-[var(--color-text)]">{e.reference_number}</span>
-                            <div className="text-[10px] text-[var(--color-text-muted)]">{e.notes}</div>
+                            <span className="font-semibold font-mono text-ink">{e.reference_number}</span>
+                            <div className="text-xs text-ink-2">{e.notes}</div>
                           </td>
-                          <td className="px-3 py-2 text-right text-[var(--color-accent)] font-medium font-mono tabular-nums">
+                          <td className="px-3 py-2 text-right text-accent font-medium font-mono tabular-nums">
                             {e.debit_amount > 0 ? `₹${e.debit_amount.toFixed(2)}` : "-"}
                           </td>
-                          <td className="px-3 py-2 text-right text-[var(--color-danger-text)] font-medium font-mono tabular-nums">
+                          <td className="px-3 py-2 text-right text-danger font-medium font-mono tabular-nums">
                             {e.credit_amount > 0 ? `₹${e.credit_amount.toFixed(2)}` : "-"}
                           </td>
-                          <td className="px-3 py-2 text-right font-bold text-[var(--color-text)] font-mono tabular-nums">
-                            ₹{e.running_balance.toFixed(2)}
+                          <td className="px-3 py-2 text-right font-semibold text-ink font-mono tabular-nums">
+                            {formatINR(e.running_balance)}
                           </td>
                         </tr>
                       ))
@@ -913,13 +892,13 @@ export const PurchasesPage: React.FC = () => {
           </div>
 
           {/* Ageing Analysis Table */}
-          <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs">
-            <h3 className="text-xs font-bold text-[var(--color-text)] uppercase tracking-wide mb-3">
+          <div className="rounded border border-line bg-surface p-4 shadow-2xs">
+            <h3 className="text-xs font-semibold text-ink mb-3">
               Supplier Payables Ageing Analysis (Days Overdue)
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)]">
+                <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                   <tr>
                     <th className="px-3 py-2.5">Supplier Name</th>
                     <th className="px-3 py-2.5 text-center">Credit Days</th>
@@ -927,19 +906,19 @@ export const PurchasesPage: React.FC = () => {
                     <th className="px-3 py-2.5 text-right">1 - 30 Days</th>
                     <th className="px-3 py-2.5 text-right">31 - 60 Days</th>
                     <th className="px-3 py-2.5 text-right">61 - 90 Days</th>
-                    <th className="px-3 py-2.5 text-right text-[var(--color-danger-text)] font-bold">90+ Days</th>
-                    <th className="px-3 py-2.5 text-right font-black">Total Outstanding</th>
+                    <th className="px-3 py-2.5 text-right text-danger font-semibold">90+ Days</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Total Outstanding</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
+                <tbody className="divide-y divide-line">
                   {ageingError && (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-rose-700 dark:text-rose-300">
+                      <td colSpan={8} className="py-8 text-center text-danger">
                         <strong>Could not read the payables from the store.</strong> {ageingError}. An empty list here
                         does not mean nothing is owed.
                         <button
                           onClick={() => loadAllData()}
-                          className="ml-2 font-bold underline hover:no-underline cursor-pointer"
+                          className="ml-2 font-semibold underline hover:no-underline cursor-pointer"
                         >
                           Retry
                         </button>
@@ -947,16 +926,16 @@ export const PurchasesPage: React.FC = () => {
                     </tr>
                   )}
                   {ageingList.map((a, idx) => (
-                    <tr key={idx} className="hover:bg-[var(--color-surface-hover)] transition-colors">
-                      <td className="px-3 py-2 font-bold text-[var(--color-text)]">{a.supplier_name}</td>
-                      <td className="px-3 py-2 text-center text-[var(--color-text-muted)] font-mono">{a.credit_period_days}d</td>
-                      <td className="px-3 py-2 text-right text-[var(--color-text-muted)] font-mono tabular-nums">₹{a.current.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right text-[var(--color-text-muted)] font-mono tabular-nums">₹{a.days_1_30.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right text-[var(--color-warning-text)] font-medium font-mono tabular-nums">₹{a.days_31_60.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right text-[var(--color-warning-text)] font-medium font-mono tabular-nums">₹{a.days_61_90.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right text-[var(--color-danger-text)] font-bold font-mono tabular-nums">₹{a.days_90_plus.toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right font-black text-[var(--color-text)] font-mono tabular-nums">
-                        ₹{a.total_outstanding.toFixed(2)}
+                    <tr key={idx} className="hover:bg-surface-hover transition-colors">
+                      <td className="px-3 py-2 font-semibold text-ink">{a.supplier_name}</td>
+                      <td className="px-3 py-2 text-center text-ink-2 font-mono">{a.credit_period_days}d</td>
+                      <td className="px-3 py-2 text-right text-ink-2 font-mono tabular-nums">{formatINR(a.current)}</td>
+                      <td className="px-3 py-2 text-right text-ink-2 font-mono tabular-nums">{formatINR(a.days_1_30)}</td>
+                      <td className="px-3 py-2 text-right text-warn font-medium font-mono tabular-nums">{formatINR(a.days_31_60)}</td>
+                      <td className="px-3 py-2 text-right text-warn font-medium font-mono tabular-nums">{formatINR(a.days_61_90)}</td>
+                      <td className="px-3 py-2 text-right text-danger font-semibold font-mono tabular-nums">{formatINR(a.days_90_plus)}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-ink font-mono tabular-nums">
+                        {formatINR(a.total_outstanding)}
                       </td>
                     </tr>
                   ))}
@@ -969,33 +948,33 @@ export const PurchasesPage: React.FC = () => {
 
       {/* TAB 4: Reports View */}
       {activeTab === "reports" && (
-        <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xs space-y-4 text-xs">
-          <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-3">
+        <div className="rounded border border-line bg-surface p-5 shadow-2xs space-y-4 text-xs">
+          <div className="flex items-center justify-between border-b border-line pb-3">
             <div>
-              <h3 className="text-sm font-bold text-[var(--color-text)]">Inward Tax Credit (ITC / GSTR-2) Summary</h3>
-              <p className="text-[11px] text-[var(--color-text-muted)]">
+              <h3 className="text-sm font-semibold text-ink">Inward Tax Credit (ITC / GSTR-2) Summary</h3>
+              <p className="text-xs text-ink-2">
                 Breakdown of Input Tax Credit eligible for GST return filing
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-[10px] bg-[var(--color-canvas)] p-3.5 border border-[var(--color-border)]">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">CGST Input Credit</span>
-              <div className="text-lg font-bold font-mono text-[var(--color-text)] tabular-nums mt-1">
-                ₹ {purchasesList.reduce((a, b) => a + (b.cgst_total || 0), 0).toFixed(2)}
+            <div className="rounded bg-canvas p-3.5 border border-line">
+              <span className="text-xs font-semibold text-ink-2 ">CGST Input Credit</span>
+              <div className="text-lg font-semibold font-mono text-ink tabular-nums mt-1">
+                {formatINR(purchasesList.reduce((a, b) => a + (b.cgst_total || 0), 0))}
               </div>
             </div>
-            <div className="rounded-[10px] bg-[var(--color-canvas)] p-3.5 border border-[var(--color-border)]">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">SGST Input Credit</span>
-              <div className="text-lg font-bold font-mono text-[var(--color-text)] tabular-nums mt-1">
-                ₹ {purchasesList.reduce((a, b) => a + (b.sgst_total || 0), 0).toFixed(2)}
+            <div className="rounded bg-canvas p-3.5 border border-line">
+              <span className="text-xs font-semibold text-ink-2 ">SGST Input Credit</span>
+              <div className="text-lg font-semibold font-mono text-ink tabular-nums mt-1">
+                {formatINR(purchasesList.reduce((a, b) => a + (b.sgst_total || 0), 0))}
               </div>
             </div>
-            <div className="rounded-[10px] bg-[var(--color-canvas)] p-3.5 border border-[var(--color-border)]">
-              <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">IGST Input Credit</span>
-              <div className="text-lg font-bold font-mono text-[var(--color-accent)] tabular-nums mt-1">
-                ₹ {purchasesList.reduce((a, b) => a + (b.igst_total || 0), 0).toFixed(2)}
+            <div className="rounded bg-canvas p-3.5 border border-line">
+              <span className="text-xs font-semibold text-ink-2 ">IGST Input Credit</span>
+              <div className="text-lg font-semibold font-mono text-accent tabular-nums mt-1">
+                {formatINR(purchasesList.reduce((a, b) => a + (b.igst_total || 0), 0))}
               </div>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { formatINR } from "../components/ui/format";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -94,10 +95,10 @@ const hasComplianceData = (inv: InvoiceRecord): boolean =>
 
 const complianceStatusClass = (status?: string): string => {
   const s = (status || "").toLowerCase();
-  if (s.includes("cancelled") || s.includes("failed")) return "bg-rose-100 text-rose-800";
-  if (s.includes("generated") || s.includes("active")) return "bg-emerald-100 text-emerald-800";
-  if (s.includes("expired") || s.includes("pending")) return "bg-amber-100 text-amber-800";
-  return "bg-slate-100 text-slate-700";
+  if (s.includes("cancelled") || s.includes("failed")) return "bg-danger-bg text-danger";
+  if (s.includes("generated") || s.includes("active")) return "bg-ok-bg text-ok";
+  if (s.includes("expired") || s.includes("pending")) return "bg-warn-bg text-warn";
+  return "bg-canvas text-ink";
 };
 
 const sumCollectedTenders = (inv: InvoiceRecord): number => {
@@ -875,36 +876,36 @@ export const BillsPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-all max-w-lg border ${
+          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
-              ? "bg-slate-900 text-slate-100 border-emerald-500/50"
-              : "bg-red-800 text-white border-red-600"
+              ? "bg-ink text-accent-ink border-ok"
+              : "bg-danger text-accent-ink border-danger"
           }`}
         >
           <div className="flex items-start gap-2.5">
             {notification.type === "success" ? (
-              <CheckCircle className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle className="h-4 w-4 text-ok shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="h-4 w-4 text-red-200 shrink-0 mt-0.5" />
+              <AlertCircle className="h-4 w-4 text-accent-ink shrink-0 mt-0.5" />
             )}
             <div className="flex-1 overflow-hidden">
               <p className="font-medium break-all leading-relaxed">{notification.message}</p>
             </div>
             <button
               onClick={() => setNotification(null)}
-              className="text-slate-400 hover:text-white p-0.5 cursor-pointer ml-1"
+              className="text-ink-3 hover:text-accent-ink p-0.5 cursor-pointer ml-1"
             >
               <XCircle className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {notification.actions && notification.actions.length > 0 && (
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-700/60 mt-0.5">
+            <div className="flex items-center gap-2 pt-2 border-t border-ink mt-0.5">
               {notification.actions.map((act, i) => (
                 <button
                   key={i}
                   onClick={act.onClick}
-                  className="flex items-center gap-1.5 rounded-md bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] font-bold text-emerald-400 border border-slate-700 shadow-xs cursor-pointer transition-colors"
+                  className="flex items-center gap-1.5 rounded bg-surface hover:bg-surface-hover px-2.5 py-1 text-xs font-medium text-ink border border-line cursor-pointer transition-colors"
                 >
                   {act.icon === "folder" ? (
                     <FolderOpen className="h-3 w-3" />
@@ -920,23 +921,23 @@ export const BillsPage: React.FC = () => {
       )}
 
       {/* Top Header & Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-3 shadow-2xs">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate("/pos")}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 rounded border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
             title="Return to POS Billing (Esc)"
           >
-            <ArrowLeft className="h-4 w-4 text-[var(--color-text-muted)]" />
+            <ArrowLeft className="h-4 w-4 text-ink-2" />
             <span>Back to POS (Esc)</span>
           </button>
-          <div className="h-6 w-px bg-[var(--color-border)]" />
+          <div className="h-6 w-px bg-line" />
           <div>
-            <h1 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-[var(--color-accent)]" />
+            <h1 className="text-sm font-semibold text-ink flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-accent" />
               <span>Invoices & Past Bills Register</span>
             </h1>
-            <p className="text-[11px] text-[var(--color-text-muted)]">
+            <p className="text-xs text-ink-2">
               Search, reprint, audit, edit, or cancel customer tax invoices.
             </p>
           </div>
@@ -944,26 +945,26 @@ export const BillsPage: React.FC = () => {
 
         {/* Global Search Input */}
         <div className="relative w-80">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--color-text-faint)]" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-3" />
           <input
             ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search invoice no, customer, mobile, product..."
-            className="w-full rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] py-1.5 pl-9 pr-3 text-xs text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+            className="w-full rounded border border-line bg-surface py-1.5 pl-9 pr-3 text-xs text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
           />
         </div>
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface px-4 py-2 shadow-2xs">
         {/* Date Range Chips */}
         <div
           className="flex items-center gap-1.5"
           title={`Previous period (${shortcutLabel("periodPrev", "bills")}) / Next period (${shortcutLabel("periodNext", "bills")})`}
         >
-          <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider mr-1">Period:</span>
+          <span className="text-xs font-semibold text-ink-2 mr-1">Period:</span>
           {(
             [
               { id: "today", label: "Today" },
@@ -985,10 +986,10 @@ export const BillsPage: React.FC = () => {
                 }
               }}
               title={`Show ${chip.label} (remembered as this counter's default period)`}
-              className={`rounded-[8px] px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 dateRange === chip.id
-                  ? "bg-[var(--color-accent)] text-white shadow-2xs"
-                  : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+                  ? "bg-accent text-accent-ink shadow-2xs"
+                  : "bg-surface-subtle text-ink-2 hover:text-ink"
               }`}
             >
               {chip.label}
@@ -999,14 +1000,14 @@ export const BillsPage: React.FC = () => {
         {/* Mode & Status Filters */}
         <div className="flex items-center gap-3">
           <div
-            className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]"
+            className="flex items-center gap-1.5 text-xs text-ink-2"
             title={`Cycle payment filter (${shortcutLabel("filterPayment", "bills")})`}
           >
-            <span className="text-[11px] font-bold uppercase tracking-wider">Payment:</span>
+            <span className="text-xs font-semibold ">Payment:</span>
             <select
               value={paymentModeFilter}
               onChange={(e) => setPaymentModeFilter(e.target.value)}
-              className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs font-medium text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="rounded border border-line bg-surface px-2 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
             >
               {BILLS_PAYMENT_MODES.map((mode) => (
                 <option key={mode} value={mode}>
@@ -1017,14 +1018,14 @@ export const BillsPage: React.FC = () => {
           </div>
 
           <div
-            className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]"
+            className="flex items-center gap-1.5 text-xs text-ink-2"
             title={`Cycle status filter (${shortcutLabel("filterStatus", "bills")})`}
           >
-            <span className="text-[11px] font-bold uppercase tracking-wider">Status:</span>
+            <span className="text-xs font-semibold ">Status:</span>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs font-medium text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="rounded border border-line bg-surface px-2 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
             >
               {BILLS_STATUSES.map((status) => (
                 <option key={status} value={status}>
@@ -1037,10 +1038,10 @@ export const BillsPage: React.FC = () => {
           <button
             onClick={handleRefreshSync}
             disabled={isRefreshingServer}
-            className="flex items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded border border-line px-2.5 py-1 text-xs text-ink-2 hover:bg-surface-hover hover:text-ink cursor-pointer disabled:opacity-50"
             title="Refresh & Pull from Server"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingServer ? "animate-spin text-emerald-500" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingServer ? "animate-spin text-ok" : ""}`} />
             <span>Sync</span>
           </button>
         </div>
@@ -1048,16 +1049,16 @@ export const BillsPage: React.FC = () => {
 
       {/* A register the store refused to answer says so, instead of showing what this till kept. */}
       {loadError && (
-        <div className="flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+        <div className="flex items-center justify-between rounded border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-danger shrink-0" />
             <span>
               <strong>Could not read the register from the store.</strong> {loadError}. No bills are listed until the store answers.
             </span>
           </div>
           <button
             onClick={() => loadInvoices(currentPage)}
-            className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+            className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
           >
             Retry
           </button>
@@ -1074,37 +1075,37 @@ export const BillsPage: React.FC = () => {
         const displayCounter = displayStore?.counter_code || counterState.counterCode || "C01";
 
         return (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[11px] text-[var(--color-text-muted)] shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-surface-subtle px-3 py-1.5 text-xs text-ink-2 shadow-2xs">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-                <span>🏪 Store:</span>
+              <span className="font-semibold text-ink flex items-center gap-1.5">
+                <span>Store:</span>
                 <strong className="font-mono">{displayStoreName}</strong>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)] font-mono font-bold">
+                <span className="text-xs px-1.5 py-0.2 rounded bg-surface border border-line text-ink font-mono font-semibold">
                   {displayStoreCode}
                 </span>
-                <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
+                <span className="text-xs font-mono text-ink-2">
                   (Store ID: {displayStoreId})
                 </span>
               </span>
               <span>•</span>
-              <span>Counter: <strong className="font-mono text-[var(--color-text)]">{displayCounter}</strong></span>
+              <span>Counter: <strong className="font-mono text-ink">{displayCounter}</strong></span>
             </div>
 
             <div className="flex items-center gap-2">
               {serverTotalCount !== null && (
-                <span className="font-mono text-[11px]">
+                <span className="font-mono text-xs">
                   Showing <strong>{invoices.length}</strong> of <strong>{serverTotalCount}</strong> matching bills ({serverTotalStoreInvoices ?? serverTotalCount} in store)
                 </span>
               )}
               {serverTotalCount !== null && serverTotalCount !== invoices.length && !loading && (
-                <span className="text-[10px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                <span className="text-xs font-semibold text-warn bg-warn-bg px-1.5 py-0.5 rounded border border-warn-line">
                   Filtered / Paged View
                 </span>
               )}
               <button
                 onClick={() => loadInvoices(currentPage)}
                 title="Reload live from server"
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] text-[11px] font-semibold text-[var(--color-text)] cursor-pointer transition-colors"
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-surface hover:bg-surface-hover border border-line text-xs font-semibold text-ink cursor-pointer transition-colors"
               >
                 <RefreshCw className="h-3 w-3" />
                 <span>Reload</span>
@@ -1115,26 +1116,26 @@ export const BillsPage: React.FC = () => {
       })()}
 
       {/* Invoices List Table */}
-      <div className="flex-1 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xs overflow-hidden flex flex-col">
+      <div className="flex-1 rounded border border-line bg-surface shadow-2xs overflow-hidden flex flex-col">
         <div className="overflow-y-auto flex-1">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] border-b border-[var(--color-border)] z-10">
+            <thead className="sticky top-0 bg-surface-subtle text-ink-2 border-b border-line z-10">
               <tr>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Invoice No</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Date & Time</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Customer</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Mobile</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-right">Net Amount</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Tender</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-center">Status</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] text-center">Action</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Invoice No</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Date & Time</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Customer</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Mobile</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2 text-right">Net Amount</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Tender</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2 text-center">Status</th>
+                <th className="px-4 py-2.5 text-xs font-semibold text-ink-2 text-center">Action</th>
               </tr>
             </thead>
-            <tbody ref={tableRef} className="divide-y divide-[var(--color-border-subtle)]">
+            <tbody ref={tableRef} className="divide-y divide-line-soft">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[var(--color-text-muted)]">
-                    <RefreshCw className="mx-auto h-6 w-6 animate-spin text-[var(--color-accent)] mb-2" />
+                  <td colSpan={8} className="py-12 text-center text-ink-2">
+                    <RefreshCw className="mx-auto h-6 w-6 animate-spin text-accent mb-2" />
                     <span>Loading invoices from server...</span>
                   </td>
                 </tr>
@@ -1142,15 +1143,15 @@ export const BillsPage: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="py-12 text-center">
                     <div className="max-w-md mx-auto p-4 flex flex-col items-center">
-                      <Receipt className="h-10 w-10 text-[var(--color-text-faint)] mb-3" />
-                      <h4 className="text-sm font-bold text-[var(--color-text)]">No invoices found matching criteria</h4>
+                      <Receipt className="h-10 w-10 text-ink-3 mb-3" />
+                      <h4 className="text-sm font-semibold text-ink">No invoices found matching criteria</h4>
 
                       {loadError ? (
-                        <p className="text-xs text-[var(--color-danger-text)] bg-[var(--color-danger-bg)]/40 border border-[var(--color-danger-border)] p-2.5 rounded-lg mt-2 mb-3">
+                        <p className="text-xs text-danger bg-danger-bg border border-danger-line p-2.5 rounded-lg mt-2 mb-3">
                           The store could not be reached, so this register is empty. It is not showing bills from this machine.
                         </p>
                       ) : (
-                        <p className="text-xs text-[var(--color-text-muted)] mt-1.5 mb-3">
+                        <p className="text-xs text-ink-2 mt-1.5 mb-3">
                           No bills found for Period: <strong>{dateRange}</strong>, Payment: <strong>{paymentModeFilter}</strong>, Status: <strong>{statusFilter}</strong>.
                         </p>
                       )}
@@ -1160,7 +1161,7 @@ export const BillsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setDateRange("all")}
-                            className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-[var(--color-accent)] text-white hover:opacity-90 transition-opacity cursor-pointer"
+                            className="px-3 py-1.5 text-xs font-semibold rounded bg-accent text-accent-ink hover:opacity-90 transition-opacity cursor-pointer"
                           >
                             View All Time
                           </button>
@@ -1174,14 +1175,14 @@ export const BillsPage: React.FC = () => {
                             setSearchQuery("");
                             loadInvoices(1);
                           }}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold rounded bg-surface-subtle border border-line text-ink hover:bg-surface-hover transition-colors cursor-pointer"
                         >
                           Reset All Filters
                         </button>
                         <button
                           type="button"
                           onClick={() => loadInvoices(1)}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-btn bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold rounded bg-surface-subtle border border-line text-ink hover:bg-surface-hover transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                           <span>Reload From Server</span>
@@ -1203,22 +1204,22 @@ export const BillsPage: React.FC = () => {
                       }}
                       className={`cursor-pointer transition-colors ${
                         isHighlighted
-                          ? "bg-[var(--color-accent-soft)] ring-1 ring-inset ring-[var(--color-accent)] font-medium text-[var(--color-text)]"
-                          : "hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]"
-                      } ${isCancelled ? "opacity-75 bg-[var(--color-danger-bg)]/20" : ""}`}
+                          ? "bg-accent-soft ring-1 ring-inset ring-accent font-medium text-ink"
+                          : "hover:bg-surface-hover text-ink"
+                      } ${isCancelled ? "opacity-75 bg-danger-bg" : ""}`}
                     >
-                      <td className="px-4 py-2.5 font-mono font-bold text-slate-900">
+                      <td className="px-4 py-2.5 font-mono font-semibold text-ink">
                         <div className="flex items-center gap-1.5">
-                          <span className={isCancelled ? "line-through text-red-500" : "text-blue-700"}>
+                          <span className={isCancelled ? "line-through text-danger" : "text-accent"}>
                             {inv.invoice_number}
                           </span>
                           {inv.module_key === "quotation" ? (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 uppercase border border-amber-200">
+                            <span className="rounded bg-warn-bg px-1.5 py-0.2 text-xs font-semibold text-warn uppercase border border-warn-line">
                               Quote
                             </span>
                           ) : null}
                           {inv.is_revised ? (
-                            <span className="rounded bg-purple-100 px-1.5 py-0.2 text-[9px] font-bold text-purple-700 uppercase">
+                            <span className="rounded bg-accent-soft px-1.5 py-0.2 text-xs font-semibold text-accent uppercase">
                               Revised
                             </span>
                           ) : null}
@@ -1226,58 +1227,58 @@ export const BillsPage: React.FC = () => {
                             <span
                               data-testid="inter-store-badge"
                               title={`Sent to ${inv.inter_store_to_store || "a linked store"} — ${inv.inter_store_status}`}
-                              className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-bold text-sky-800 uppercase border border-sky-200"
+                              className="rounded bg-accent-soft px-1.5 py-0.2 text-xs font-semibold text-accent uppercase border border-accent"
                             >
                               Sent{inv.inter_store_to_store ? ` · ${inv.inter_store_to_store}` : ""}
                             </span>
                           ) : null}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600">
+                      <td className="px-4 py-2.5 text-ink-2">
                         <span>{formatDisplayDate(inv)}</span>
                         {formatDisplayTime(inv) ? (
-                          <span className="ml-1 text-[10px] text-slate-400 font-mono">
+                          <span className="ml-1 text-xs text-ink-3 font-mono">
                             {formatDisplayTime(inv)}
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-2.5 font-semibold text-slate-800">
+                      <td className="px-4 py-2.5 font-semibold text-ink">
                         {inv.customer_name || "Walk-in Customer"}
                       </td>
-                      <td className="px-4 py-2.5 text-slate-500 font-mono">
+                      <td className="px-4 py-2.5 text-ink-3 font-mono">
                         {inv.customer_phone || "-"}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
-                        <span className={isCancelled ? "line-through text-red-400" : ""}>
-                          ₹ {Number(inv.grand_total || 0).toFixed(2)}
+                      <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink">
+                        <span className={isCancelled ? "line-through text-danger" : ""}>
+                          {formatINR(Number(inv.grand_total || 0))}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600">
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <td className="px-4 py-2.5 text-ink-2">
+                        <span className="rounded bg-canvas px-2 py-0.5 text-xs font-semibold text-ink">
                           {inv.payment_mode || "Cash"}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-center">
                         {inv.module_key === "quotation" ? (
                           inv.status === "converted" ? (
-                            <span className="rounded-full bg-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-accent)] border border-[var(--color-accent-soft)]">
+                            <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent border border-accent-soft">
                               Converted
                             </span>
                           ) : inv.status === "cancelled" ? (
-                            <span className="rounded-full bg-[var(--color-danger-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+                            <span className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger border border-danger-line">
                               Cancelled
                             </span>
                           ) : (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                            <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn border border-warn-line">
                               Open Quote
                             </span>
                           )
                         ) : isCancelled ? (
-                          <span className="rounded-full bg-[var(--color-danger-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+                          <span className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger border border-danger-line">
                             Cancelled
                           </span>
                         ) : (
-                          <span className="rounded-full bg-[var(--color-success-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-success-text)] border border-[var(--color-success-border)]">
+                          <span className="rounded-full bg-ok-bg px-2 py-0.5 text-xs font-semibold text-ok border border-ok-line">
                             Issued
                           </span>
                         )}
@@ -1290,7 +1291,7 @@ export const BillsPage: React.FC = () => {
                                 e.stopPropagation();
                                 navigate(`/pos?convertQuotation=${inv.id}`);
                               }}
-                              className="rounded-[8px] bg-[var(--color-accent)] border border-[var(--color-accent)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--color-accent-hover)] transition-colors cursor-pointer"
+                              className="rounded bg-accent border border-accent px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-accent-hover transition-colors cursor-pointer"
                               title="Load this quotation into POS and convert to a bill"
                             >
                               Convert
@@ -1301,7 +1302,7 @@ export const BillsPage: React.FC = () => {
                               e.stopPropagation();
                               openDetailModal(inv);
                             }}
-                            className="rounded-[8px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-accent)] transition-colors cursor-pointer"
+                            className="rounded bg-surface-subtle border border-line px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-hover hover:text-accent transition-colors cursor-pointer"
                           >
                             View / Actions
                           </button>
@@ -1316,22 +1317,22 @@ export const BillsPage: React.FC = () => {
         </div>
 
         {/* Footer shortcuts & Pagination Bar */}
-        <div className="flex flex-wrap items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-canvas)] px-4 py-2 text-[11px] text-[var(--color-text-muted)] font-medium gap-2">
+        <div className="flex flex-wrap items-center justify-between border-t border-line bg-canvas px-4 py-2 text-xs text-ink-2 font-medium gap-2">
           <div className="flex items-center gap-4">
-            <span><kbd className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 shadow-2xs font-mono">↑/↓</kbd> Select Invoice</span>
-            <span><kbd className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 shadow-2xs font-mono">Enter</kbd> Open Details</span>
-            <span><kbd className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 shadow-2xs font-mono">Esc</kbd> Return to POS</span>
+            <span><kbd className="rounded border border-line bg-surface px-1.5 py-0.5 shadow-2xs font-mono">↑/↓</kbd> Select Invoice</span>
+            <span><kbd className="rounded border border-line bg-surface px-1.5 py-0.5 shadow-2xs font-mono">Enter</kbd> Open Details</span>
+            <span><kbd className="rounded border border-line bg-surface px-1.5 py-0.5 shadow-2xs font-mono">Esc</kbd> Return to POS</span>
           </div>
 
           <div className="flex items-center gap-3">
-            <span>Total Shown: <strong className="font-mono text-[var(--color-text)]">{invoices.length}</strong></span>
+            <span>Total Shown: <strong className="font-mono text-ink">{invoices.length}</strong></span>
             {totalPages > 1 && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={currentPage <= 1 || loading}
                   onClick={() => loadInvoices(currentPage - 1)}
-                  className="px-2 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] disabled:opacity-40 cursor-pointer"
+                  className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-hover disabled:opacity-40 cursor-pointer"
                 >
                   Prev
                 </button>
@@ -1340,7 +1341,7 @@ export const BillsPage: React.FC = () => {
                   type="button"
                   disabled={currentPage >= totalPages || loading}
                   onClick={() => loadInvoices(currentPage + 1)}
-                  className="px-2 py-0.5 rounded border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] disabled:opacity-40 cursor-pointer"
+                  className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-hover disabled:opacity-40 cursor-pointer"
                 >
                   Next
                 </button>
@@ -1355,45 +1356,45 @@ export const BillsPage: React.FC = () => {
         isOpen={isDetailModalOpen && Boolean(selectedInvoice)}
         onClose={() => setIsDetailModalOpen(false)}
         ariaLabel="Invoice details"
-        className="fixed inset-0 flex items-center justify-center bg-black/40 p-4 font-sans"
+        className="fixed inset-0 flex items-center justify-center bg-scrim p-4 font-sans"
       >
         {selectedInvoice && (
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-modal overflow-hidden">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded border border-line bg-surface shadow-dialog overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3">
+            <div className="flex items-center justify-between border-b border-line bg-surface px-5 py-3">
               <div className="flex items-center gap-3">
-                <Receipt className="h-5 w-5 text-[var(--color-accent)]" />
+                <Receipt className="h-5 w-5 text-accent" />
                 <div>
-                  <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
                     <span className="font-mono">
                       {selectedInvoice.module_key === "quotation" ? "Quotation" : "Tax Invoice"}: {selectedInvoice.invoice_number}
                     </span>
                     {selectedInvoice.status === "cancelled" ? (
-                      <span className="rounded-full bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-danger-text)]">
+                      <span className="rounded-full bg-danger-bg border border-danger-line px-2 py-0.5 text-xs font-semibold text-danger">
                         Cancelled
                       </span>
                     ) : selectedInvoice.module_key === "quotation" ? (
                       selectedInvoice.status === "converted" ? (
-                        <span className="rounded-full bg-[var(--color-accent-soft)] border border-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-accent)]">
+                        <span className="rounded-full bg-accent-soft border border-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
                           Converted to Bill
                         </span>
                       ) : (
-                        <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        <span className="rounded-full bg-warn-bg border border-warn-line px-2 py-0.5 text-xs font-semibold text-warn">
                           Open Quote
                         </span>
                       )
                     ) : (
-                      <span className="rounded-full bg-[var(--color-accent-soft)] border border-[var(--color-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-accent)]">
+                      <span className="rounded-full bg-accent-soft border border-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
                         Issued
                       </span>
                     )}
                     {selectedInvoice.is_revised ? (
-                      <span className="rounded-full bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-2 py-0.5 text-[10px] font-bold text-[var(--color-warning-text)]">
+                      <span className="rounded-full bg-warn-bg border border-warn-line px-2 py-0.5 text-xs font-semibold text-warn">
                         Revised Bill
                       </span>
                     ) : null}
                   </h3>
-                  <p className="text-[11px] text-[var(--color-text-muted)] font-mono">
+                  <p className="text-xs text-ink-2 font-mono">
                     Billed on {formatDisplayDate(selectedInvoice)} • {selectedInvoice.user_counter || "Counter 01"}
                   </p>
                 </div>
@@ -1401,7 +1402,7 @@ export const BillsPage: React.FC = () => {
 
               <button
                 onClick={() => setIsDetailModalOpen(false)}
-                className="rounded-[6px] p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
+                className="rounded p-1.5 text-ink-2 hover:bg-surface-hover hover:text-ink cursor-pointer"
               >
                 <XCircle className="h-5 w-5" />
               </button>
@@ -1410,38 +1411,38 @@ export const BillsPage: React.FC = () => {
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {/* Customer & Bill Meta */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded border border-line bg-canvas p-3">
                 <div>
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Customer Name</span>
-                  <p className="font-bold text-[var(--color-text)] mt-0.5">{selectedInvoice.customer_name || "Walk-in Customer"}</p>
+                  <span className="text-xs font-semibold text-ink-2 ">Customer Name</span>
+                  <p className="font-semibold text-ink mt-0.5">{selectedInvoice.customer_name || "Walk-in Customer"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Mobile Number</span>
-                  <p className="font-mono font-medium text-[var(--color-text)] mt-0.5">{selectedInvoice.customer_phone || "Not specified"}</p>
+                  <span className="text-xs font-semibold text-ink-2 ">Mobile Number</span>
+                  <p className="font-mono font-medium text-ink mt-0.5">{selectedInvoice.customer_phone || "Not specified"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Payment Mode</span>
-                  <p className="font-semibold text-[var(--color-accent)] mt-0.5">{selectedInvoice.payment_mode || "Cash"}</p>
+                  <span className="text-xs font-semibold text-ink-2 ">Payment Mode</span>
+                  <p className="font-semibold text-accent mt-0.5">{selectedInvoice.payment_mode || "Cash"}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">GSTIN / Place of Supply</span>
-                  <p className="font-mono text-[var(--color-text-muted)] mt-0.5">
+                  <span className="text-xs font-semibold text-ink-2 ">GSTIN / Place of Supply</span>
+                  <p className="font-mono text-ink-2 mt-0.5">
                     {selectedInvoice.customer_gstin || "Unregistered"} ({selectedInvoice.place_of_supply || stateLabel(companySettingsService.getSettings().state_code)})
                   </p>
                 </div>
               </div>
 
               {selectedInvoice.status === "cancelled" && (
-                <div className="rounded-[10px] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] p-3 text-[var(--color-danger-text)]">
-                  <span className="font-bold uppercase tracking-wider text-[10px]">Cancellation Reason:</span>
+                <div className="rounded border border-danger-line bg-danger-bg p-3 text-danger">
+                  <span className="font-semibold text-xs">Cancellation Reason:</span>
                   <p className="font-medium text-xs mt-0.5">{selectedInvoice.cancel_reason || "No reason specified"}</p>
                 </div>
               )}
 
               {/* Items Table */}
-              <div className="rounded-[10px] border border-[var(--color-border)] overflow-hidden">
+              <div className="rounded border border-line overflow-hidden">
                 <table className="w-full text-left">
-                  <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] border-b border-[var(--color-border)] uppercase tracking-wider text-[11px] font-bold">
+                  <thead className="bg-canvas text-ink-2 border-b border-line text-xs font-semibold">
                     <tr>
                       <th className="px-3 py-2">Item & Description</th>
                       <th className="px-3 py-2">Batch</th>
@@ -1452,24 +1453,24 @@ export const BillsPage: React.FC = () => {
                       <th className="px-3 py-2 text-right">Total (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
+                  <tbody className="divide-y divide-line">
                     {selectedInvoiceItems.map((item, idx) => (
-                      <tr key={item.id || idx} className="hover:bg-[var(--color-surface-hover)]">
-                        <td className="px-3 py-2 font-bold text-[var(--color-text)]">{item.product_name}</td>
-                        <td className="px-3 py-2 font-mono text-[var(--color-text-muted)]">{item.batch_no}</td>
-                        <td className="px-3 py-2 font-mono text-[var(--color-text-muted)]">{formatExpiryDisplay(item.expiry_date)}</td>
+                      <tr key={item.id || idx} className="hover:bg-surface-hover">
+                        <td className="px-3 py-2 font-semibold text-ink">{item.product_name}</td>
+                        <td className="px-3 py-2 font-mono text-ink-2">{item.batch_no}</td>
+                        <td className="px-3 py-2 font-mono text-ink-2">{formatExpiryDisplay(item.expiry_date)}</td>
                         <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">
                           {item.qty} {item.loose_qty ? `+ ${item.loose_qty}L` : ""}
                           {(item.free_qty || item.free_loose_qty) ? (
-                            <span className="ml-1 text-[10px] text-[var(--color-text-muted)]">
+                            <span className="ml-1 text-xs text-ink-2">
                               (+{item.free_qty || 0}P{item.free_loose_qty ? `+${item.free_loose_qty}L` : ""} free)
                             </span>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">₹ {item.unit_price.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">{formatINR(item.unit_price)}</td>
                         <td className="px-3 py-2 text-right font-mono">{item.gst_percent}%</td>
-                        <td className="px-3 py-2 text-right font-mono font-bold text-[var(--color-text)] tabular-nums">
-                          ₹ {item.total_amount.toFixed(2)}
+                        <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums">
+                          {formatINR(item.total_amount)}
                         </td>
                       </tr>
                     ))}
@@ -1479,19 +1480,19 @@ export const BillsPage: React.FC = () => {
 
               {/* Totals Breakdown */}
               <div className="flex justify-end">
-                <div className="w-64 space-y-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3 text-xs">
-                  <div className="flex justify-between text-[var(--color-text-muted)]">
+                <div className="w-64 space-y-1 rounded border border-line bg-canvas p-3 text-xs">
+                  <div className="flex justify-between text-ink-2">
                     <span>Taxable Subtotal:</span>
-                    <span className="font-mono tabular-nums text-[var(--color-text)]">
-                      ₹ {Number(selectedInvoice.taxable_subtotal ?? selectedInvoice.subtotal ?? 0).toFixed(2)}
+                    <span className="font-mono tabular-nums text-ink">
+                      {formatINR(Number(selectedInvoice.taxable_subtotal ?? selectedInvoice.subtotal ?? 0))}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[var(--color-text-muted)]">
+                  <div className="flex justify-between text-ink-2">
                     <span>GST Tax Total:</span>
-                    <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {selectedInvoice.tax_total.toFixed(2)}</span>
+                    <span className="font-mono tabular-nums text-ink">{formatINR(selectedInvoice.tax_total)}</span>
                   </div>
                   {selectedInvoice.round_off !== 0 && (
-                    <div className="flex justify-between text-[var(--color-text-muted)]">
+                    <div className="flex justify-between text-ink-2">
                       <span>Round-Off:</span>
                       <span className="font-mono tabular-nums">
                         {selectedInvoice.round_off > 0 ? "+" : ""}
@@ -1499,18 +1500,18 @@ export const BillsPage: React.FC = () => {
                       </span>
                     </div>
                   )}
-                  <div className="border-t border-[var(--color-border)] pt-1 flex justify-between font-bold text-sm text-[var(--color-text)]">
+                  <div className="border-t border-line pt-1 flex justify-between font-semibold text-sm text-ink">
                     <span>Grand Total:</span>
-                    <span className="font-mono text-[var(--color-accent)] tabular-nums">₹ {Number(selectedInvoice.grand_total || 0).toFixed(2)}</span>
+                    <span className="font-mono text-accent tabular-nums">{formatINR(Number(selectedInvoice.grand_total || 0))}</span>
                   </div>
                 </div>
               </div>
 
               {/* Payment Tenders & Receipts Breakdown */}
-              <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+              <div className="rounded border border-line bg-surface p-3">
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[var(--color-text)] text-xs uppercase tracking-wider">
-                    <CreditCard className="h-4 w-4 text-[var(--color-accent)]" />
+                  <div className="flex items-center gap-1.5 font-semibold text-ink text-xs ">
+                    <CreditCard className="h-4 w-4 text-accent" />
                     <span>Payment Tenders & Receipts ({selectedInvoice.payments?.length || 0})</span>
                   </div>
                   {(() => {
@@ -1521,10 +1522,10 @@ export const BillsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleOpenReceivePayment}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer transition-colors shadow-xs"
+                          className="flex items-center gap-1 px-2.5 py-1 rounded bg-surface hover:bg-surface-hover text-ink font-semibold text-xs cursor-pointer transition-colors shadow-xs border border-line"
                         >
                           <PlusCircle className="h-3.5 w-3.5" />
-                          <span>Receive Payment (₹{balDue.toFixed(2)} due)</span>
+                          <span>Receive Payment ({formatINR(balDue)} due)</span>
                         </button>
                       );
                     }
@@ -1532,9 +1533,9 @@ export const BillsPage: React.FC = () => {
                   })()}
                 </div>
 
-                <div className="overflow-hidden rounded border border-[var(--color-border)]">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] border-b border-[var(--color-border)] uppercase tracking-wider font-bold">
+                <div className="overflow-hidden rounded border border-line">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-canvas text-ink-2 border-b border-line font-semibold">
                       <tr>
                         <th className="px-3 py-1.5">Mode</th>
                         <th className="px-3 py-1.5 text-right">Amount</th>
@@ -1543,7 +1544,7 @@ export const BillsPage: React.FC = () => {
                         <th className="px-3 py-1.5">Details</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--color-border)]">
+                    <tbody className="divide-y divide-line">
                       {selectedInvoice.payments && selectedInvoice.payments.length > 0 ? (
                         selectedInvoice.payments.map((p, idx) => {
                           let extra: any = {};
@@ -1553,28 +1554,28 @@ export const BillsPage: React.FC = () => {
                             // ignore
                           }
                           return (
-                            <tr key={p.id || idx} className="hover:bg-[var(--color-surface-hover)]">
-                              <td className="px-3 py-1.5 font-bold text-[var(--color-text)]">{p.payment_mode}</td>
-                              <td className="px-3 py-1.5 text-right font-mono font-bold tabular-nums text-[var(--color-text)]">
-                                ₹ {p.amount.toFixed(2)}
+                            <tr key={p.id || idx} className="hover:bg-surface-hover">
+                              <td className="px-3 py-1.5 font-semibold text-ink">{p.payment_mode}</td>
+                              <td className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums text-ink">
+                                {formatINR(p.amount)}
                               </td>
-                              <td className="px-3 py-1.5 font-mono text-[var(--color-text-muted)]">
+                              <td className="px-3 py-1.5 font-mono text-ink-2">
                                 {p.reference_no || "—"}
                               </td>
                               <td className="px-3 py-1.5">
                                 <span
-                                  className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                  className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold  ${
                                     p.status === "refunded"
-                                      ? "bg-rose-100 text-rose-800"
+                                      ? "bg-danger-bg text-danger"
                                       : p.status === "pending_clearance"
-                                      ? "bg-amber-100 text-amber-800"
-                                      : "bg-emerald-100 text-emerald-800"
+                                      ? "bg-warn-bg text-warn"
+                                      : "bg-ok-bg text-ok"
                                   }`}
                                 >
                                   {p.status || "received"}
                                 </span>
                               </td>
-                              <td className="px-3 py-1.5 text-[var(--color-text-muted)]">
+                              <td className="px-3 py-1.5 text-ink-2">
                                 {extra.bank_name ? `Bank: ${extra.bank_name} ` : ""}
                                 {extra.card_last_four ? `Card: •••• ${extra.card_last_four} ` : ""}
                                 {extra.card_network ? `(${extra.card_network}) ` : ""}
@@ -1587,30 +1588,30 @@ export const BillsPage: React.FC = () => {
                         })
                       ) : (
                         <tr>
-                          <td className="px-3 py-1.5 font-bold text-[var(--color-text)]">{selectedInvoice.payment_mode || "Cash"}</td>
-                          <td className="px-3 py-1.5 text-right font-mono font-bold tabular-nums text-[var(--color-text)]">
-                            ₹ {(Number(selectedInvoice.paid_amount) || 0).toFixed(2)}
+                          <td className="px-3 py-1.5 font-semibold text-ink">{selectedInvoice.payment_mode || "Cash"}</td>
+                          <td className="px-3 py-1.5 text-right font-mono font-semibold tabular-nums text-ink">
+                            {formatINR((Number(selectedInvoice.paid_amount) || 0))}
                           </td>
-                          <td className="px-3 py-1.5 font-mono text-[var(--color-text-muted)]">—</td>
+                          <td className="px-3 py-1.5 font-mono text-ink-2">—</td>
                           <td className="px-3 py-1.5">
                             {(() => {
                               const status = selectedInvoice.payment_status || "paid";
                               const style =
                                 status === "unpaid"
-                                  ? "bg-rose-100 text-rose-800"
+                                  ? "bg-danger-bg text-danger"
                                   : status === "partially_paid"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-emerald-100 text-emerald-800";
+                                  ? "bg-warn-bg text-warn"
+                                  : "bg-ok-bg text-ok";
                               const label =
                                 status === "unpaid" ? "unpaid" : status === "partially_paid" ? "partial" : "received";
                               return (
-                                <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${style}`}>
+                                <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold ${style}`}>
                                   {label}
                                 </span>
                               );
                             })()}
                           </td>
-                          <td className="px-3 py-1.5 text-[var(--color-text-muted)]">No tender records synced</td>
+                          <td className="px-3 py-1.5 text-ink-2">No tender records synced</td>
                         </tr>
                       )}
                     </tbody>
@@ -1620,24 +1621,24 @@ export const BillsPage: React.FC = () => {
 
               {/* Statutory compliance references (IRN / e-way bill) */}
               {hasComplianceData(selectedInvoice) && (
-                <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+                <div className="rounded border border-line bg-surface p-3">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5 font-bold text-[var(--color-text)] text-xs uppercase tracking-wider">
-                      <CheckCircle className="h-4 w-4 text-[var(--color-accent)]" />
+                    <div className="flex items-center gap-1.5 font-semibold text-ink text-xs ">
+                      <CheckCircle className="h-4 w-4 text-accent" />
                       <span>Statutory References</span>
                     </div>
-                    <span className="text-[10px] text-[var(--color-text-muted)]">
+                    <span className="text-xs text-ink-2">
                       Central compliance registry
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                    <div className="rounded border border-[var(--color-border)] bg-[var(--color-canvas)] p-2.5 space-y-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded border border-line bg-canvas p-2.5 space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[var(--color-text)] uppercase tracking-wider text-[10px]">
+                        <span className="font-semibold text-ink text-xs">
                           E-Invoice (IRN)
                         </span>
                         <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${complianceStatusClass(
+                          className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold  ${complianceStatusClass(
                             selectedInvoice.irn_status_effective || selectedInvoice.irn_status || (selectedInvoice.irn_applicable ? "pending" : "not_applicable")
                           )}`}
                         >
@@ -1646,33 +1647,33 @@ export const BillsPage: React.FC = () => {
                       </div>
                       {selectedInvoice.irn ? (
                         <>
-                          <p className="font-mono break-all text-[var(--color-text)]">{selectedInvoice.irn}</p>
-                          <p className="text-[var(--color-text-muted)]">
+                          <p className="font-mono break-all text-ink">{selectedInvoice.irn}</p>
+                          <p className="text-ink-2">
                             Ack No: <span className="font-mono">{selectedInvoice.irn_ack_no || "—"}</span>
                             {" · "}Ack Date:{" "}
                             <span className="font-mono">{formatComplianceDate(selectedInvoice.irn_ack_date)}</span>
                           </p>
                           {selectedInvoice.irn_cancel_reason && (
-                            <p className="text-[var(--color-danger-text)]">
+                            <p className="text-danger">
                               Cancelled: {selectedInvoice.irn_cancel_reason}
                             </p>
                           )}
                         </>
                       ) : (
-                        <p className="text-[var(--color-text-muted)]">
+                        <p className="text-ink-2">
                           {selectedInvoice.irn_applicable
                             ? "IRN not recorded yet — generate it on the government portal and record it in the admin panel."
                             : "Not applicable for this invoice."}
                         </p>
                       )}
                     </div>
-                    <div className="rounded border border-[var(--color-border)] bg-[var(--color-canvas)] p-2.5 space-y-1">
+                    <div className="rounded border border-line bg-canvas p-2.5 space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[var(--color-text)] uppercase tracking-wider text-[10px]">
+                        <span className="font-semibold text-ink text-xs">
                           E-Way Bill
                         </span>
                         <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${complianceStatusClass(
+                          className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold  ${complianceStatusClass(
                             selectedInvoice.ewb_status_effective || selectedInvoice.ewb_status || (selectedInvoice.ewb_applicable ? "pending" : "not_applicable")
                           )}`}
                         >
@@ -1681,15 +1682,15 @@ export const BillsPage: React.FC = () => {
                       </div>
                       {selectedInvoice.ewb_number ? (
                         <>
-                          <p className="font-mono font-bold text-[var(--color-text)]">{selectedInvoice.ewb_number}</p>
-                          <p className="text-[var(--color-text-muted)]">
+                          <p className="font-mono font-semibold text-ink">{selectedInvoice.ewb_number}</p>
+                          <p className="text-ink-2">
                             Generated: <span className="font-mono">{formatComplianceDate(selectedInvoice.ewb_date)}</span>
                             {" · "}Valid Until:{" "}
                             <span className="font-mono">{formatComplianceDate(selectedInvoice.ewb_valid_until)}</span>
                           </p>
                         </>
                       ) : (
-                        <p className="text-[var(--color-text-muted)]">
+                        <p className="text-ink-2">
                           {selectedInvoice.ewb_applicable
                             ? "E-way bill not recorded yet."
                             : "Not applicable for this invoice."}
@@ -1702,16 +1703,16 @@ export const BillsPage: React.FC = () => {
 
               {/* Audit History Log */}
               {selectedInvoiceAudit.length > 0 && (
-                <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
-                  <h4 className="font-bold text-[var(--color-text)] text-xs mb-2 uppercase tracking-wider">Audit & Revision Trail</h4>
+                <div className="rounded border border-line bg-surface p-3">
+                  <h4 className="font-semibold text-ink text-xs mb-2 ">Audit & Revision Trail</h4>
                   <div className="space-y-1.5">
                     {selectedInvoiceAudit.map((entry, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-[11px] text-[var(--color-text-muted)]">
-                        <span className="rounded-full bg-[var(--color-canvas)] border border-[var(--color-border)] px-2 py-0.5 font-bold uppercase text-[9px] text-[var(--color-text)]">
+                      <div key={idx} className="flex items-start gap-2 text-xs text-ink-2">
+                        <span className="rounded-full bg-canvas border border-line px-2 py-0.5 font-semibold uppercase text-xs text-ink">
                           {entry.action}
                         </span>
-                        <span className="font-semibold text-[var(--color-text)]">{entry.user}</span>
-                        <span className="font-mono text-[var(--color-text-muted)]">
+                        <span className="font-semibold text-ink">{entry.user}</span>
+                        <span className="font-mono text-ink-2">
                           ({new Date(entry.timestamp).toLocaleString()})
                         </span>
                         <span>— {entry.diffSummary || entry.reason}</span>
@@ -1723,12 +1724,12 @@ export const BillsPage: React.FC = () => {
             </div>
 
             {/* Modal Actions Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface px-5 py-3">
               {/* Reprints */}
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => handleReprint()}
-                  className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors shadow-xs"
+                  className="flex items-center gap-1.5 rounded bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover cursor-pointer transition-colors shadow-xs"
                   title="Print Bill Preview"
                 >
                   <Printer className="h-3.5 w-3.5" />
@@ -1736,14 +1737,14 @@ export const BillsPage: React.FC = () => {
                 </button>
                 <button
                   onClick={handleSavePdf}
-                  className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+                  className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Save PDF</span>
                 </button>
                 <button
                   onClick={handleWhatsAppShare}
-                  className="flex items-center gap-1 rounded-[10px] bg-[var(--color-accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--color-border)] cursor-pointer transition-colors"
+                  className="flex items-center gap-1 rounded bg-accent-soft px-2.5 py-1.5 text-xs font-semibold text-accent hover:bg-line cursor-pointer transition-colors"
                   title="Send via WhatsApp — customer or any other number"
                 >
                   <Share2 className="h-3.5 w-3.5" />
@@ -1755,7 +1756,7 @@ export const BillsPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   onClick={handleDuplicateAsNewBill}
-                  className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+                  className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
                   title="Load into POS cart as a new bill"
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -1769,7 +1770,7 @@ export const BillsPage: React.FC = () => {
                         setIsDetailModalOpen(false);
                         navigate(`/pos?convertQuotation=${selectedInvoice.id}`);
                       }}
-                      className="flex items-center gap-1 rounded-[10px] bg-[var(--color-accent)] border border-[var(--color-accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+                      className="flex items-center gap-1 rounded bg-accent border border-accent px-3 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover cursor-pointer transition-colors"
                       title="Load into POS cart and convert this quotation into a tax invoice"
                     >
                       <FileText className="h-3.5 w-3.5" />
@@ -1781,7 +1782,7 @@ export const BillsPage: React.FC = () => {
                     {selectedInvoice.inter_store_status ? (
                       <span
                         data-testid="inter-store-sent-note"
-                        className="rounded-[10px] border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-800"
+                        className="rounded border border-accent bg-accent-soft px-2 py-1 text-xs font-semibold text-accent"
                       >
                         Sent to {selectedInvoice.inter_store_to_store || "linked store"} · {selectedInvoice.inter_store_status.replace(/_/g, " ")}
                       </span>
@@ -1789,7 +1790,7 @@ export const BillsPage: React.FC = () => {
                     <button
                       onClick={() => void handleOpenSendToStore()}
                       disabled={isLoadingSendTargets || !counterSessionService.allowsInterStore("send")}
-                      className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors disabled:opacity-50"
+                      className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors disabled:opacity-50"
                       title={`Send this bill to a linked buyer store (${shortcutLabel("sendToStore", "bills")})`}
                     >
                       <Send className="h-3.5 w-3.5" />
@@ -1800,7 +1801,7 @@ export const BillsPage: React.FC = () => {
                         setIsDetailModalOpen(false);
                         navigate(`/returns/sales?invoiceId=${selectedInvoice.id}`);
                       }}
-                      className="flex items-center gap-1 rounded-[10px] bg-[var(--color-surface)] border border-[var(--color-warning-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-warning-text)] hover:bg-[var(--color-warning-bg)] cursor-pointer transition-colors"
+                      className="flex items-center gap-1 rounded bg-surface border border-warn-line px-3 py-1.5 text-xs font-semibold text-warn hover:bg-warn-bg cursor-pointer transition-colors"
                       title="Issue credit note / process customer return"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -1808,14 +1809,14 @@ export const BillsPage: React.FC = () => {
                     </button>
                     <button
                       onClick={() => openApprovalDialog("edit")}
-                      className="flex items-center gap-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+                      className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
                     >
                       <Edit className="h-3.5 w-3.5" />
                       <span>Edit Bill</span>
                     </button>
                     <button
                       onClick={() => openApprovalDialog("cancel")}
-                      className="flex items-center gap-1 rounded-[10px] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-danger-text)] hover:bg-red-700 hover:text-white cursor-pointer transition-colors"
+                      className="flex items-center gap-1 rounded bg-danger-bg border border-danger-line px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger hover:text-accent-ink cursor-pointer transition-colors"
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       <span>Cancel Bill</span>
@@ -1842,24 +1843,24 @@ export const BillsPage: React.FC = () => {
         isOpen={isReceivePaymentModalOpen && Boolean(selectedInvoice)}
         onClose={() => setIsReceivePaymentModalOpen(false)}
         ariaLabel="Receive payment"
-        className="fixed inset-0 flex items-center justify-center bg-black/50 p-4 font-sans animate-in fade-in duration-100"
+        className="fixed inset-0 flex items-center justify-center bg-scrim p-4 font-sans duration-100"
       >
         {selectedInvoice && (
-          <div className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal overflow-hidden border border-[var(--color-border)]">
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5 bg-[var(--color-canvas)]">
+          <div className="w-full max-w-md rounded bg-surface shadow-dialog overflow-hidden border border-line">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-canvas">
               <div>
-                <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-1.5">
-                  <CreditCard className="h-4 w-4 text-emerald-600" />
+                <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                  <CreditCard className="h-4 w-4 text-ok" />
                   <span>Receive Payment - #{selectedInvoice.invoice_number}</span>
                 </h3>
-                <p className="text-[11px] text-[var(--color-text-muted)]">
+                <p className="text-xs text-ink-2">
                   Customer: {selectedInvoice.customer_name || "Walk-in Customer"}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsReceivePaymentModalOpen(false)}
-                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] p-1 rounded-btn hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer"
+                className="text-ink-2 hover:text-ink p-1 rounded hover:bg-surface-hover transition-colors cursor-pointer"
               >
                 <XCircle className="h-4 w-4" />
               </button>
@@ -1867,13 +1868,13 @@ export const BillsPage: React.FC = () => {
 
             <div className="p-5 space-y-3.5 text-xs">
               <div>
-                <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                <label className="text-xs font-semibold text-ink-2 block mb-1">
                   Payment Mode
                 </label>
                 <select
                   value={receiptMode}
                   onChange={(e) => setReceiptMode(e.target.value)}
-                  className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-accent focus:outline-none"
                 >
                   {["Cash", "UPI", "Card", "Bank Transfer", "Cheque"].map((m) => (
                     <option key={m} value={m}>
@@ -1884,7 +1885,7 @@ export const BillsPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                <label className="text-xs font-semibold text-ink-2 block mb-1">
                   Receipt Amount (₹)
                 </label>
                 <input
@@ -1892,13 +1893,13 @@ export const BillsPage: React.FC = () => {
                   step="0.01"
                   value={receiptAmount === 0 ? "" : receiptAmount}
                   onChange={(e) => setReceiptAmount(parseFloat(e.target.value) || 0)}
-                  className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-sm font-mono font-bold text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-sm font-mono font-semibold text-ink focus:border-accent focus:outline-none"
                   placeholder="0.00"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                <label className="text-xs font-semibold text-ink-2 block mb-1">
                   Transaction ID / Reference (Optional)
                 </label>
                 <input
@@ -1906,12 +1907,12 @@ export const BillsPage: React.FC = () => {
                   value={receiptReference}
                   onChange={(e) => setReceiptReference(e.target.value)}
                   placeholder="e.g. UTR / Approval code / Cheque No."
-                  className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                <label className="text-xs font-semibold text-ink-2 block mb-1">
                   Receipt Note
                 </label>
                 <input
@@ -1919,16 +1920,16 @@ export const BillsPage: React.FC = () => {
                   value={receiptNotes}
                   onChange={(e) => setReceiptNotes(e.target.value)}
                   placeholder="Optional memo"
-                  className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="border-t border-[var(--color-border)] bg-[var(--color-canvas)] px-5 py-3 flex items-center justify-end gap-2">
+            <div className="border-t border-line bg-canvas px-5 py-3 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsReceivePaymentModalOpen(false)}
-                className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
+                className="rounded border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer"
               >
                 Cancel
               </button>
@@ -1936,7 +1937,7 @@ export const BillsPage: React.FC = () => {
                 type="button"
                 disabled={isSubmittingReceipt || receiptAmount <= 0}
                 onClick={handleRecordReceipt}
-                className="flex items-center gap-1.5 rounded-[8px] bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex items-center gap-1.5 rounded bg-surface px-4 py-1.5 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer border border-line"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{isSubmittingReceipt ? "Recording..." : "Record Payment Receipt"}</span>
@@ -1953,11 +1954,11 @@ export const BillsPage: React.FC = () => {
           if (!isSendingToStore) setIsSendDialogOpen(false);
         }}
         ariaLabel="Send to store"
-        className="fixed inset-0 flex items-center justify-center bg-black/50 p-4 font-sans"
+        className="fixed inset-0 flex items-center justify-center bg-scrim p-4 font-sans"
       >
         {selectedInvoice && (
           <div
-            className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal overflow-hidden border border-[var(--color-border)]"
+            className="w-full max-w-md rounded bg-surface shadow-dialog overflow-hidden border border-line"
             onKeyDown={(e) => {
               if (e.key === "Enter" && !isSendingToStore) {
                 e.preventDefault();
@@ -1965,13 +1966,13 @@ export const BillsPage: React.FC = () => {
               }
             }}
           >
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5 bg-[var(--color-canvas)]">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-canvas">
               <div>
-                <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-1.5">
-                  <Send className="h-4 w-4 text-[var(--color-accent)]" />
+                <h3 className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                  <Send className="h-4 w-4 text-accent" />
                   <span>Send to Store - #{selectedInvoice.invoice_number}</span>
                 </h3>
-                <p className="text-[11px] text-[var(--color-text-muted)]">
+                <p className="text-xs text-ink-2">
                   The buyer store converts this bill into a purchase. A bill can be sent only once.
                 </p>
               </div>
@@ -1979,35 +1980,35 @@ export const BillsPage: React.FC = () => {
                 type="button"
                 onClick={() => setIsSendDialogOpen(false)}
                 disabled={isSendingToStore}
-                className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] p-1 rounded-btn hover:bg-[var(--color-surface-hover)] transition-colors cursor-pointer disabled:opacity-50"
+                className="text-ink-2 hover:text-ink p-1 rounded hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50"
               >
                 <XCircle className="h-4 w-4" />
               </button>
             </div>
 
             <div className="p-5 space-y-3.5 text-xs">
-              <div className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] px-3 py-2.5">
+              <div className="flex items-center justify-between rounded border border-line bg-canvas px-3 py-2.5">
                 <div>
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Invoice</span>
-                  <p className="font-mono font-bold text-[var(--color-text)] mt-0.5">{selectedInvoice.invoice_number}</p>
+                  <span className="text-xs font-semibold text-ink-2 ">Invoice</span>
+                  <p className="font-mono font-semibold text-ink mt-0.5">{selectedInvoice.invoice_number}</p>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Grand Total</span>
-                  <p className="font-mono font-bold text-[var(--color-accent)] tabular-nums mt-0.5">
-                    ₹ {Number(selectedInvoice.grand_total || 0).toFixed(2)}
+                  <span className="text-xs font-semibold text-ink-2 ">Grand Total</span>
+                  <p className="font-mono font-semibold text-accent tabular-nums mt-0.5">
+                    {formatINR(Number(selectedInvoice.grand_total || 0))}
                   </p>
                 </div>
               </div>
 
               {sendTargets.length > 1 ? (
                 <div>
-                  <label className="text-[11px] font-semibold text-[var(--color-text-muted)] block mb-1">
+                  <label className="text-xs font-semibold text-ink-2 block mb-1">
                     Buyer Store
                   </label>
                   <select
                     value={sendTargetId ?? ""}
                     onChange={(e) => setSendTargetId(Number(e.target.value))}
-                    className="w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                    className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-accent focus:outline-none"
                   >
                     {sendTargets.map((link) => (
                       <option key={link.id} value={link.counterpart.store_id}>
@@ -2023,10 +2024,10 @@ export const BillsPage: React.FC = () => {
                 const target = sendTargets.find((t) => t.counterpart.store_id === sendTargetId);
                 if (!target) return null;
                 return (
-                  <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
-                    <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">Sending To</span>
-                    <p className="font-bold text-[var(--color-text)] mt-0.5">{target.counterpart.name}</p>
-                    <p className="font-mono text-[11px] text-[var(--color-text-muted)] mt-0.5">
+                  <div className="rounded border border-line bg-surface px-3 py-2.5">
+                    <span className="text-xs font-semibold text-ink-2 ">Sending To</span>
+                    <p className="font-semibold text-ink mt-0.5">{target.counterpart.name}</p>
+                    <p className="font-mono text-xs text-ink-2 mt-0.5">
                       GSTIN: {target.counterpart.gstin || "Unregistered"}
                     </p>
                   </div>
@@ -2034,12 +2035,12 @@ export const BillsPage: React.FC = () => {
               })()}
             </div>
 
-            <div className="border-t border-[var(--color-border)] bg-[var(--color-canvas)] px-5 py-3 flex items-center justify-end gap-2">
+            <div className="border-t border-line bg-canvas px-5 py-3 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsSendDialogOpen(false)}
                 disabled={isSendingToStore}
-                className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer disabled:opacity-50"
+                className="rounded border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -2047,7 +2048,7 @@ export const BillsPage: React.FC = () => {
                 type="button"
                 disabled={isSendingToStore || sendTargetId === null}
                 onClick={() => void handleConfirmSendToStore()}
-                className="flex items-center gap-1.5 rounded-[8px] bg-[var(--color-accent)] px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="flex items-center gap-1.5 rounded bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 title={`Confirm send (Enter)`}
               >
                 <Send className="h-3.5 w-3.5" />

@@ -3,38 +3,43 @@
 @tailwind utilities;
 
 @layer base {
+  /* Design tokens: Direction A "Ledger". See docs/ui-redesign/proposal.md §4.
+     Contrast (WCAG): ink 17.5:1, ink-2 8.0:1, ink-3 5.6:1 on surface / 5.1:1 on
+     canvas, accent 6.8:1, ok 4.8:1, warn 5.5:1, danger 5.8:1 on their tints. */
   :root {
-    /* Surfaces & Canvas */
-    --color-canvas: #F5F6F2;
-    --color-surface: #FFFFFF;
-    --color-surface-subtle: #F0F2ED;
-    --color-surface-hover: #EAECE6;
-    --color-border: #E3E7E2;
-    --color-border-subtle: #EDF0EB;
+    --canvas: #F2F3F5;
+    --surface: #FFFFFF;
+    --surface-subtle: #F7F8FA;
+    --surface-hover: #EEF0F3;
+    --line: #D8DCE2;
+    --line-soft: #ECEEF1;
 
-    /* Typography */
-    --color-text: #14201D;
-    --color-text-muted: #5B6B66;
-    --color-text-faint: #8E9C97;
+    --ink: #151A22;
+    --ink-2: #485160;
+    --ink-3: #5F6877;
+    --ink-disabled: #9AA1AC;
 
-    /* Primary Brand Accent */
-    --color-accent: #0B6B5E;
-    --color-accent-hover: #09584D;
-    --color-accent-soft: #E3F2EE;
+    /* One accent: primary action, focus and selection only. */
+    --accent: #1F4FD1;
+    --accent-hover: #1A43B3;
+    --accent-soft: #EAF0FD;
+    --accent-ink: #FFFFFF;
 
-    /* Top Navigation */
-    --color-nav-bg: #0E1F1B;
-    --color-nav-text: #C9D8D3;
-    --color-nav-hover: #19332D;
-    --color-nav-border: #1F3B34;
+    /* Status only, always with a word and an icon. */
+    --ok: #1B7A3A;
+    --ok-bg: #E6F4EA;
+    --ok-line: #9FD3AE;
+    --warn: #8A5600;
+    --warn-bg: #FDF2DA;
+    --warn-line: #EBC77A;
+    --danger: #B42318;
+    --danger-bg: #FDECEA;
+    --danger-line: #F2A9A2;
 
-    /* Status Colors */
-    --color-warning-text: #8A5200;
-    --color-warning-bg: #FDF1DC;
-    --color-warning-border: #F5C070;
-    --color-danger-text: #B42318;
-    --color-danger-bg: #FDECEA;
-    --color-danger-border: #F8A59D;
+    --radius: 4px;
+    --motion: 120ms;
+    --shadow-dropdown: 0 4px 12px rgba(21, 26, 34, 0.12), 0 1px 3px rgba(21, 26, 34, 0.08);
+    --shadow-dialog: 0 12px 32px rgba(21, 26, 34, 0.18), 0 2px 6px rgba(21, 26, 34, 0.08);
 
     color-scheme: light;
   }
@@ -44,19 +49,196 @@
     padding: 0;
     overflow-x: hidden;
     user-select: none;
-    background-color: var(--color-canvas);
-    color: var(--color-text);
-    font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', 'Noto Sans Malayalam', sans-serif;
+    font-variant-numeric: tabular-nums lining-nums;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* Form controls take the app font, never the OS one. */
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  /* Visible focus everywhere. ":focus-visible" is missing on Safari 15.0-15.3:
+     there the second rule is dropped as invalid, so the ring always shows. */
+  :focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
   }
 }
 
-/* Tabular Mono styling for figures, codes, and amounts */
+/* Native controls drawn the same on Windows, macOS and Linux (WebView2, WKWebView, WebKitGTK).
+   Behaviour stays native; only the closed control's look is ours. The open list of a <select>
+   is still drawn by the OS (see docs/ui-redesign/proposal.md, known gaps). */
+@layer base {
+  select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-color: var(--surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235F6877' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 6px center;
+    background-size: 14px 14px;
+    padding-right: 26px !important;
+    border-radius: var(--radius);
+    color: var(--ink);
+  }
+  select:disabled {
+    color: var(--ink-disabled);
+    background-color: var(--surface-subtle);
+  }
+  select::-ms-expand {
+    display: none;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 1px solid var(--ink-3);
+    background-color: var(--surface);
+    background-position: center;
+    background-repeat: no-repeat;
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background-color var(--motion), border-color var(--motion);
+  }
+  input[type="checkbox"] {
+    border-radius: 3px;
+  }
+  input[type="radio"] {
+    border-radius: 9999px;
+  }
+  input[type="checkbox"]:checked {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
+    background-size: 12px 12px;
+  }
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
+    background-size: 12px 12px;
+  }
+  input[type="radio"]:checked {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 4px var(--surface);
+    background-color: var(--accent);
+  }
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled {
+    cursor: not-allowed;
+    border-color: var(--line);
+    background-color: var(--surface-subtle);
+  }
+  input[type="checkbox"]:focus-visible,
+  input[type="radio"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Number spinners differ per OS and are easy to hit by accident at the till. */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-height: 28px;
+    color: var(--ink);
+    background-color: var(--surface);
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="month"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    opacity: 0.6;
+    cursor: pointer;
+  }
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
+  input[type="file"]::file-selector-button,
+  input[type="file"]::-webkit-file-upload-button {
+    margin-right: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    padding: 4px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Focus ring for shared components. On Safari 15.0-15.3 (no :focus-visible)
+     the second rule is invalid and dropped, so the ring shows on every focus. */
+  .ui-focus:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+  }
+  .ui-focus:focus:not(:focus-visible) {
+    box-shadow: none;
+  }
+  /* Text fields always show focus, by keyboard or pointer. */
+  .ui-field:focus,
+  .ui-field:focus-within {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+}
+
+/* Amounts and codes: tabular figures (Plex Sans figures are tabular by default;
+   this keeps the Malayalam fallback and any other face in step). */
 .mono-amount,
-.font-mono {
-  font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
+.font-mono,
+.tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* =========================================
@@ -106,9 +288,9 @@ html[data-density="comfortable"] table td {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-border);
+  background: var(--line);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-muted);
+  background: var(--ink-3);
 }

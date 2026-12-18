@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { formatINR } from "../ui/format";
 import {
   X,
   Printer,
@@ -183,64 +184,64 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
-        <div className="w-full max-w-2xl bg-[var(--color-surface)] shadow-modal flex flex-col h-full overflow-hidden border-l border-[var(--color-border)] font-sans">
+      <div className="fixed inset-0 z-50 flex justify-end bg-scrim">
+        <div className="w-full max-w-2xl bg-surface shadow-dialog flex flex-col h-full overflow-hidden border-l border-line font-sans">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-4 bg-[var(--color-surface)]">
+          <div className="flex items-center justify-between border-b border-line px-5 py-4 bg-surface">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold font-mono text-[var(--color-text)]">{doc.purchase_number}</h3>
+                <h3 className="text-base font-semibold font-mono text-ink">{doc.purchase_number}</h3>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                     doc.status === "received"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
-                      : "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]"
+                      ? "bg-accent-soft text-accent border border-accent-soft"
+                      : "bg-danger-bg text-danger border border-danger-line"
                   }`}
                 >
                   {(doc.status || "received").toUpperCase()}
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                     (doc.payment_status || "unpaid") === "paid"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
+                      ? "bg-accent-soft text-accent border border-accent-soft"
                       : (doc.payment_status || "unpaid") === "partial"
-                      ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                      : "bg-[var(--color-canvas)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
+                      ? "bg-warn-bg text-warn border border-warn-line"
+                      : "bg-canvas text-ink-2 border border-line"
                   }`}
                 >
                   {(doc.payment_status || "unpaid").toUpperCase()}
                 </span>
               </div>
-              <p className="text-xs text-[var(--color-text-muted)] mt-0.5 font-mono">Supplier Inv #: {doc.supplier_invoice_no}</p>
+              <p className="text-xs text-ink-2 mt-0.5 font-mono">Supplier Inv #: {doc.supplier_invoice_no}</p>
             </div>
 
-            <button onClick={onClose} className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] rounded-[6px] cursor-pointer">
+            <button onClick={onClose} className="p-1 text-ink-2 hover:text-ink rounded cursor-pointer">
               <X className="h-5 w-5" />
             </button>
           </div>
 
           {/* Action Toolbar */}
-          <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-5 py-2.5 bg-[var(--color-canvas)] overflow-x-auto">
+          <div className="flex items-center gap-2 border-b border-line px-5 py-2.5 bg-canvas overflow-x-auto">
             <button
               onClick={() => setIsPrintOpen(true)}
-              className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] border border-[var(--color-border)] shadow-2xs hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 rounded bg-surface px-3 py-1.5 text-xs font-semibold text-ink border border-line shadow-2xs hover:bg-surface-hover cursor-pointer transition-colors"
             >
-              <Printer className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+              <Printer className="h-3.5 w-3.5 text-accent" />
               <span>Print GRN</span>
             </button>
 
             <button
               onClick={() => setIsBarcodeOpen(true)}
-              className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] border border-[var(--color-border)] shadow-2xs hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 rounded bg-surface px-3 py-1.5 text-xs font-semibold text-ink border border-line shadow-2xs hover:bg-surface-hover cursor-pointer transition-colors"
             >
-              <Barcode className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+              <Barcode className="h-3.5 w-3.5 text-accent" />
               <span>Barcodes</span>
             </button>
 
             {doc.status !== "cancelled" && (doc.payment_status || "unpaid") !== "paid" && (
               <button
                 onClick={() => setIsPaymentOpen(true)}
-                className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] cursor-pointer transition-colors"
+                className="flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover cursor-pointer transition-colors"
               >
                 <CreditCard className="h-3.5 w-3.5" />
                 <span>Pay Supplier</span>
@@ -250,9 +251,9 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
             {doc.status !== "cancelled" && (
               <button
                 onClick={() => navigate(`/returns/purchases?purchaseId=${doc.id}`)}
-                className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-warning-text)] border border-[var(--color-warning-border)] shadow-2xs hover:bg-[var(--color-warning-bg)] cursor-pointer transition-colors"
+                className="flex items-center gap-1.5 rounded bg-surface px-3 py-1.5 text-xs font-semibold text-warn border border-warn-line shadow-2xs hover:bg-warn-bg cursor-pointer transition-colors"
               >
-                <RotateCcw className="h-3.5 w-3.5 text-[var(--color-warning-text)]" />
+                <RotateCcw className="h-3.5 w-3.5 text-warn" />
                 <span>Return / Debit Note</span>
               </button>
             )}
@@ -260,7 +261,7 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
             {doc.status !== "cancelled" && (
               <button
                 onClick={() => setIsCancelConfirmOpen(true)}
-                className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-danger-text)] border border-[var(--color-danger-border)] shadow-2xs hover:bg-[var(--color-danger-bg)] ml-auto cursor-pointer transition-colors"
+                className="flex items-center gap-1.5 rounded bg-surface px-3 py-1.5 text-xs font-semibold text-danger border border-danger-line shadow-2xs hover:bg-danger-bg ml-auto cursor-pointer transition-colors"
               >
                 <Ban className="h-3.5 w-3.5" />
                 <span>Cancel Bill</span>
@@ -271,32 +272,32 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
           {/* Body Content */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
             {/* Metadata Box */}
-            <div className="grid grid-cols-2 gap-3 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3.5">
+            <div className="grid grid-cols-2 gap-3 rounded border border-line bg-canvas p-3.5">
               <div>
-                <div className="text-[11px] text-[var(--color-text-muted)] font-medium uppercase tracking-wider">Supplier Details</div>
-                <div className="font-bold text-[var(--color-text)] text-sm mt-0.5">{doc.supplier_name}</div>
-                {doc.supplier_gstin && <div className="font-mono text-[var(--color-text-muted)]">GSTIN: {doc.supplier_gstin}</div>}
-                <div className="text-[var(--color-text-muted)]">POS: {doc.place_of_supply || "State"}</div>
+                <div className="text-xs text-ink-2 font-medium ">Supplier Details</div>
+                <div className="font-semibold text-ink text-sm mt-0.5">{doc.supplier_name}</div>
+                {doc.supplier_gstin && <div className="font-mono text-ink-2">GSTIN: {doc.supplier_gstin}</div>}
+                <div className="text-ink-2">POS: {doc.place_of_supply || "State"}</div>
               </div>
 
               <div>
-                <div className="text-[11px] text-[var(--color-text-muted)] font-medium uppercase tracking-wider">Dates & Status</div>
-                <div className="mt-0.5 text-[var(--color-text)]"><b>Invoice Date:</b> <span className="font-mono">{doc.purchase_date}</span></div>
-                {doc.due_date && <div className="text-[var(--color-text)]"><b>Due Date:</b> <span className="font-mono">{doc.due_date}</span></div>}
-                <div className="text-[var(--color-text)]"><b>ITC:</b> {doc.itc_eligibility?.toUpperCase() || "ELIGIBLE"}</div>
-                {doc.is_interstate === 1 && <div className="font-semibold text-[var(--color-accent)]">Interstate IGST</div>}
+                <div className="text-xs text-ink-2 font-medium ">Dates & Status</div>
+                <div className="mt-0.5 text-ink"><b>Invoice Date:</b> <span className="font-mono">{doc.purchase_date}</span></div>
+                {doc.due_date && <div className="text-ink"><b>Due Date:</b> <span className="font-mono">{doc.due_date}</span></div>}
+                <div className="text-ink"><b>ITC:</b> {doc.itc_eligibility?.toUpperCase() || "ELIGIBLE"}</div>
+                {doc.is_interstate === 1 && <div className="font-semibold text-accent">Interstate IGST</div>}
               </div>
             </div>
 
             {/* Line Items Table */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h4 className="font-bold text-[var(--color-text)]">Item Inward Grid ({items.length} Lines)</h4>
+                <h4 className="font-semibold text-ink">Item Inward Grid ({items.length} Lines)</h4>
               </div>
 
-              <div className="rounded-[10px] border border-[var(--color-border)] overflow-hidden">
+              <div className="rounded border border-line overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--color-canvas)] text-[var(--color-text-muted)] font-bold uppercase tracking-wider text-[11px] border-b border-[var(--color-border)]">
+                  <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                     <tr>
                       <th className="px-3 py-2">Item / Batch</th>
                       <th className="px-2 py-2 text-center">Packs</th>
@@ -307,22 +308,22 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
                       <th className="px-3 py-2 text-right">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
+                  <tbody className="divide-y divide-line">
                     {items.map((it, idx) => (
-                      <tr key={idx} className="hover:bg-[var(--color-surface-hover)]">
+                      <tr key={idx} className="hover:bg-surface-hover">
                         <td className="px-3 py-2">
-                          <div className="font-bold text-[var(--color-text)]">{it.product_name}</div>
-                          <div className="text-[11px] text-[var(--color-text-muted)] font-mono">
+                          <div className="font-semibold text-ink">{it.product_name}</div>
+                          <div className="text-xs text-ink-2 font-mono">
                             Batch: {it.batch_no} | Exp: {it.expiry_date?.slice(0, 7) || "-"}
                           </div>
                         </td>
                         <td className="px-2 py-2 text-center font-mono font-medium">{it.pack_qty}</td>
-                        <td className="px-2 py-2 text-center text-[var(--color-text-muted)] font-mono">{it.free_qty || 0}</td>
-                        <td className="px-2 py-2 text-center font-bold font-mono text-[var(--color-accent)]">{it.total_units}</td>
-                        <td className="px-2 py-2 text-right font-mono tabular-nums">₹{it.purchase_rate.toFixed(2)}</td>
+                        <td className="px-2 py-2 text-center text-ink-2 font-mono">{it.free_qty || 0}</td>
+                        <td className="px-2 py-2 text-center font-semibold font-mono text-accent">{it.total_units}</td>
+                        <td className="px-2 py-2 text-right font-mono tabular-nums">{formatINR(it.purchase_rate)}</td>
                         <td className="px-2 py-2 text-center font-mono">{it.gst_percent}%</td>
-                        <td className="px-3 py-2 text-right font-bold font-mono text-[var(--color-text)] tabular-nums">
-                          ₹{it.total_amount.toFixed(2)}
+                        <td className="px-3 py-2 text-right font-semibold font-mono text-ink tabular-nums">
+                          {formatINR(it.total_amount)}
                         </td>
                       </tr>
                     ))}
@@ -332,52 +333,52 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
             </div>
 
             {/* Financial Summary */}
-            <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-canvas)] p-3.5 space-y-1.5 ml-auto w-72 text-xs">
-              <div className="flex justify-between text-[var(--color-text-muted)]">
+            <div className="rounded border border-line bg-canvas p-3.5 space-y-1.5 ml-auto w-72 text-xs">
+              <div className="flex justify-between text-ink-2">
                 <span>Taxable Subtotal:</span>
-                <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {Number(doc.subtotal || 0).toFixed(2)}</span>
+                <span className="font-mono tabular-nums text-ink">{formatINR(Number(doc.subtotal || 0))}</span>
               </div>
               {Number(doc.discount_total || 0) > 0 && (
-                <div className="flex justify-between text-[var(--color-accent)]">
+                <div className="flex justify-between text-accent">
                   <span>Discounts:</span>
-                  <span className="font-mono tabular-nums">- ₹ {Number(doc.discount_total || 0).toFixed(2)}</span>
+                  <span className="font-mono tabular-nums">- {formatINR(Number(doc.discount_total || 0))}</span>
                 </div>
               )}
               {doc.is_interstate === 1 ? (
-                <div className="flex justify-between text-[var(--color-text-muted)]">
+                <div className="flex justify-between text-ink-2">
                   <span>IGST Tax:</span>
-                  <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {Number(doc.igst_total || 0).toFixed(2)}</span>
+                  <span className="font-mono tabular-nums text-ink">{formatINR(Number(doc.igst_total || 0))}</span>
                 </div>
               ) : (
                 <>
-                  <div className="flex justify-between text-[var(--color-text-muted)]">
+                  <div className="flex justify-between text-ink-2">
                     <span>CGST:</span>
-                    <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {Number(doc.cgst_total || 0).toFixed(2)}</span>
+                    <span className="font-mono tabular-nums text-ink">{formatINR(Number(doc.cgst_total || 0))}</span>
                   </div>
-                  <div className="flex justify-between text-[var(--color-text-muted)]">
+                  <div className="flex justify-between text-ink-2">
                     <span>SGST:</span>
-                    <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {Number(doc.sgst_total || 0).toFixed(2)}</span>
+                    <span className="font-mono tabular-nums text-ink">{formatINR(Number(doc.sgst_total || 0))}</span>
                   </div>
                 </>
               )}
               {Number(doc.round_off || 0) !== 0 && (
-                <div className="flex justify-between text-[var(--color-text-muted)]">
+                <div className="flex justify-between text-ink-2">
                   <span>Round Off:</span>
-                  <span className="font-mono tabular-nums text-[var(--color-text)]">₹ {Number(doc.round_off || 0).toFixed(2)}</span>
+                  <span className="font-mono tabular-nums text-ink">{formatINR(Number(doc.round_off || 0))}</span>
                 </div>
               )}
-              <div className="flex justify-between font-black text-[var(--color-text)] text-sm border-t border-[var(--color-border)] pt-1.5">
+              <div className="flex justify-between font-semibold text-ink text-sm border-t border-line pt-1.5">
                 <span>Grand Total:</span>
-                <span className="text-[var(--color-accent)] font-mono tabular-nums">₹ {Number(doc.grand_total || 0).toFixed(2)}</span>
+                <span className="text-accent font-mono tabular-nums">{formatINR(Number(doc.grand_total || 0))}</span>
               </div>
-              <div className="flex justify-between text-[var(--color-text-muted)] border-t border-[var(--color-border)] pt-1">
+              <div className="flex justify-between text-ink-2 border-t border-line pt-1">
                 <span>Paid Amount:</span>
-                <span className="font-semibold font-mono text-[var(--color-accent)] tabular-nums">₹ {Number(doc.paid_amount || 0).toFixed(2)}</span>
+                <span className="font-semibold font-mono text-accent tabular-nums">{formatINR(Number(doc.paid_amount || 0))}</span>
               </div>
-              <div className="flex justify-between font-bold text-[var(--color-text)]">
+              <div className="flex justify-between font-semibold text-ink">
                 <span>Balance Due:</span>
-                <span className="text-[var(--color-danger-text)] font-mono tabular-nums">
-                  ₹ {Math.max(0, Number(doc.grand_total || 0) - Number(doc.paid_amount || 0)).toFixed(2)}
+                <span className="text-danger font-mono tabular-nums">
+                  {formatINR(Math.max(0, Number(doc.grand_total || 0) - Number(doc.paid_amount || 0)))}
                 </span>
               </div>
             </div>
@@ -387,44 +388,44 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
 
       {/* Cancel Confirmation Modal */}
       {isCancelConfirmOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] p-5 shadow-modal border border-[var(--color-border)] space-y-3 font-sans">
-            <div className="flex items-center gap-2 text-[var(--color-danger-text)] font-bold text-sm">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-5 shadow-dialog border border-line space-y-3 font-sans">
+            <div className="flex items-center gap-2 text-danger font-semibold text-sm">
               <AlertTriangle className="h-5 w-5 shrink-0" />
               <span>Cancel Purchase Bill {doc.purchase_number}?</span>
             </div>
-            <p className="text-xs text-[var(--color-text-muted)]">
+            <p className="text-xs text-ink-2">
               Cancelling will revert batch stock and deduct the invoice credit from the supplier ledger. Stock cannot be reverted if units have already been sold.
             </p>
 
             {cancelError && (
-              <div className="rounded-[10px] bg-[var(--color-danger-bg)] p-2 text-xs text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+              <div className="rounded bg-danger-bg p-2 text-xs text-danger border border-danger-line">
                 {cancelError}
               </div>
             )}
 
             <div>
-              <label className="text-xs font-semibold text-[var(--color-text)] block mb-1">Reason for cancellation *</label>
+              <label className="text-xs font-semibold text-ink block mb-1">Reason for cancellation *</label>
               <input
                 type="text"
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="e.g. Inward data entry error / Supplier invoice revised"
-                className="w-full rounded-[10px] border border-[var(--color-border)] p-2 text-xs text-[var(--color-text)] focus:border-[var(--color-danger-text)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line p-2 text-xs text-ink focus:border-danger focus:outline-none bg-surface"
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setIsCancelConfirmOpen(false)}
-                className="rounded-[10px] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
+                className="rounded border border-line px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer"
               >
                 Back
               </button>
               <button
                 onClick={handleCancel}
                 disabled={isCancelling}
-                className="rounded-[10px] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] px-4 py-1.5 text-xs font-bold text-[var(--color-danger-text)] shadow-2xs hover:bg-red-700 hover:text-white disabled:opacity-50 cursor-pointer transition-colors"
+                className="rounded bg-danger-bg border border-danger-line px-4 py-1.5 text-xs font-semibold text-danger shadow-2xs hover:bg-danger hover:text-accent-ink disabled:opacity-50 cursor-pointer transition-colors"
               >
                 Confirm Cancel
               </button>

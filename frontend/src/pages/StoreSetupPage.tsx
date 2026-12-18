@@ -65,7 +65,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex flex-col justify-center items-center p-4 font-sans text-text-main select-none">
+    <div className="min-h-screen bg-canvas flex flex-col justify-center items-center p-4 font-sans text-ink select-none">
       <div className="w-full max-w-xl">
         {/* Header */}
         <div className="relative text-center mb-6">
@@ -73,26 +73,26 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
             <button
               type="button"
               onClick={onCancel}
-              className="absolute left-0 top-0 px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-xs font-medium text-text-muted transition-colors"
+              className="absolute left-0 top-0 px-3 py-1.5 rounded border border-line bg-surface hover:bg-canvas text-xs font-medium text-ink-2 transition-colors"
             >
               ← Back to Stores
             </button>
           )}
-          <div className="w-14 h-14 rounded-card bg-accent flex items-center justify-center text-white mx-auto shadow-xs mb-3">
+          <div className="w-14 h-14 rounded bg-accent flex items-center justify-center text-accent-ink mx-auto shadow-xs mb-3">
             <Building2 className="w-7 h-7" />
           </div>
-          <h1 className="text-[26px] font-bold tracking-tight text-text-main">LamSuite Billing Setup</h1>
-          <p className="text-xs text-text-muted mt-1">
+          <h1 className="text-lg font-semibold text-ink">LamSuite Billing Setup</h1>
+          <p className="text-xs text-ink-2 mt-1">
             Enter your counter activation code
           </p>
         </div>
 
         {/* Main Card */}
-        <div className="bg-surface border border-border-main rounded-card p-6 sm:p-8 shadow-xs">
+        <div className="bg-surface border border-line rounded p-6 sm:p-8 shadow-xs">
           {errorMsg && (
             <div
               role="alert"
-              className="mb-4 bg-status-danger/10 border border-status-danger/20 rounded-btn p-3 text-xs text-status-danger flex items-start gap-2.5"
+              className="mb-4 bg-danger-bg border border-danger-line rounded p-3 text-xs text-danger flex items-start gap-2.5"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{errorMsg}</span>
@@ -106,21 +106,21 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                 <RefreshCw className="w-12 h-12 text-accent animate-spin" />
               </div>
               <div className="space-y-2">
-                <h3 className="text-base font-bold text-text-main">Bringing the counter online</h3>
-                <p className="text-xs text-accent font-mono animate-pulse">{progressStep}</p>
+                <h3 className="text-base font-semibold text-ink">Bringing the counter online</h3>
+                <p className="text-xs text-accent font-mono">{progressStep}</p>
               </div>
 
               {/* Progress Bar */}
-              <div className="w-full bg-canvas rounded-full h-2.5 overflow-hidden border border-border-main">
+              <div className="w-full bg-canvas rounded-full h-2.5 overflow-hidden border border-line">
                 <div
-                  className="bg-accent h-2.5 rounded-full transition-all duration-300"
+                  className="bg-accent h-2.5 rounded-full transition-colors duration-300"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
 
-              <div className="flex justify-between text-[11px] text-text-muted">
+              <div className="flex justify-between text-xs text-ink-2">
                 <span>OS Secure Token Vault</span>
-                <span className="font-mono font-bold text-text-main tabular-nums">{progressPercent}%</span>
+                <span className="font-mono font-semibold text-ink tabular-nums">{progressPercent}%</span>
               </div>
             </div>
           ) : (
@@ -128,12 +128,12 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
               <div>
                 <label
                   htmlFor="counter-activation-code"
-                  className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1"
+                  className="block text-xs font-semibold text-ink-2 mb-1"
                 >
                   Counter activation code
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-text-muted absolute left-3 top-3" aria-hidden="true" />
+                  <KeyRound className="w-4 h-4 text-ink-2 absolute left-3 top-3" aria-hidden="true" />
                   <input
                     id="counter-activation-code"
                     type="text"
@@ -147,7 +147,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                       setActivationCode(raw.startsWith("{") ? raw : raw.toUpperCase());
                     }}
                     placeholder="LAM-C01-XXXX-XXXX"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-surface border border-border-main rounded-btn text-text-main font-mono text-xs focus:border-accent focus:outline-none"
+                    className="w-full pl-9 pr-3.5 py-2.5 bg-surface border border-line rounded text-ink font-mono text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
@@ -155,16 +155,16 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
               {/* Submit Button */}
               <button
                 type="submit"
-                className="w-full mt-4 py-2.5 px-4 bg-accent hover:bg-accent/90 text-white text-xs font-semibold rounded-btn shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="w-full mt-4 py-2.5 px-4 bg-accent hover:bg-accent-hover text-accent-ink text-xs font-semibold rounded shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <span>Activate this counter</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
 
               {/* Server Endpoint Indicator & Switcher */}
-              <div className="pt-3 border-t border-border-main text-center">
+              <div className="pt-3 border-t border-line text-center">
                 {!isEditingServer ? (
-                  <div className="flex items-center justify-between text-[11px] text-text-muted">
+                  <div className="flex items-center justify-between text-xs text-ink-2">
                     <span className="tabular-nums">Version {APP_VERSION}</span>
                     <button
                       type="button"
@@ -172,21 +172,21 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                         setCustomServerInput(currentApiUrl);
                         setIsEditingServer(true);
                       }}
-                      className="text-text-muted hover:text-accent hover:underline cursor-pointer text-[11px]"
+                      className="text-ink-2 hover:text-accent hover:underline cursor-pointer text-xs"
                     >
                       Server settings
                     </button>
                   </div>
                 ) : (
-                  <div className="bg-canvas p-3 rounded-btn border border-border-main space-y-2 text-left">
+                  <div className="bg-canvas p-3 rounded border border-line space-y-2 text-left">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="backend-api-endpoint" className="text-[11px] font-bold text-text-main">
+                      <label htmlFor="backend-api-endpoint" className="text-xs font-semibold text-ink">
                         Backend API endpoint
                       </label>
                       <button
                         type="button"
                         onClick={() => setIsEditingServer(false)}
-                        className="text-[10px] text-text-muted hover:text-text-main cursor-pointer"
+                        className="text-xs text-ink-2 hover:text-ink cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -198,7 +198,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                         value={customServerInput}
                         onChange={(e) => setCustomServerInput(e.target.value)}
                         placeholder="http://127.0.0.1:8000"
-                        className="flex-1 px-2.5 py-1.5 bg-surface border border-border-main rounded-btn text-text-main text-xs font-mono"
+                        className="flex-1 px-2.5 py-1.5 bg-surface border border-line rounded text-ink text-xs font-mono"
                       />
                       <button
                         type="button"
@@ -210,12 +210,12 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                             setIsEditingServer(false);
                           }
                         }}
-                        className="px-3 py-1.5 bg-accent text-white text-xs font-semibold rounded-btn cursor-pointer"
+                        className="px-3 py-1.5 bg-accent text-accent-ink text-xs font-semibold rounded cursor-pointer"
                       >
                         Save
                       </button>
                     </div>
-                    <div className="flex gap-2 text-[10px]">
+                    <div className="flex gap-2 text-xs">
                       <button
                         type="button"
                         onClick={() => {
@@ -228,7 +228,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                       >
                         Local Dev (127.0.0.1:8000)
                       </button>
-                      <span className="text-text-muted">•</span>
+                      <span className="text-ink-2">•</span>
                       <button
                         type="button"
                         onClick={() => {

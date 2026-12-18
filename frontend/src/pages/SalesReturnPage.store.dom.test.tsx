@@ -162,7 +162,7 @@ describe("the returns screen reads and writes the store", () => {
     expect(noteNumber).toBeInTheDocument();
     // The row is the store's bill: the bill it credits and the money it credits, as filed.
     expect(noteNumber.closest("tr")?.textContent).toContain(ORIGINAL_NUMBER);
-    expect(noteNumber.closest("tr")?.textContent).toContain("₹ 28.00");
+    expect(noteNumber.closest("tr")?.textContent).toContain("₹28.00");
 
     const list = server.sent("GET", "/api/invoices");
     expect(list).toHaveLength(1);

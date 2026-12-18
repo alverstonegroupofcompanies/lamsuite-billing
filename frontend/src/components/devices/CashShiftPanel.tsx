@@ -131,24 +131,24 @@ export const CashShiftPanel: React.FC = () => {
       ? null
       : Math.round((Number(countedCash) - expected) * 100) / 100;
 
-  const card = "rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xs";
+  const card = "rounded border border-line bg-surface p-4 shadow-2xs";
 
   return (
     <div className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-[var(--color-text)] flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-emerald-600" />
+          <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-ok" />
             Cash Shift · {counterName || "This counter"}
           </h3>
-          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+          <p className="text-xs text-ink-2 mt-0.5">
             The drawer the server holds for this workstation: its float, its own movements and the cash it booked.
           </p>
         </div>
         <button
           onClick={refresh}
           disabled={isLoading}
-          className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-colors disabled:opacity-50 cursor-pointer"
+          className="flex items-center gap-1.5 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors disabled:opacity-50 cursor-pointer"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
           Refresh
@@ -156,16 +156,16 @@ export const CashShiftPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>
+        <div className="mt-3 rounded-lg border border-danger-line bg-danger-bg px-3 py-2 text-xs text-danger">{error}</div>
       )}
       {notice && (
-        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+        <div className="mt-3 rounded-lg border border-ok-line bg-ok-bg px-3 py-2 text-xs text-ok">
           {notice}
         </div>
       )}
 
       <div className="mt-3">
-        <label className="text-xs font-medium text-[var(--color-text-muted)]">
+        <label className="text-xs font-medium text-ink-2">
           Counter PIN
           <input
             type="password"
@@ -174,16 +174,16 @@ export const CashShiftPanel: React.FC = () => {
             value={pin}
             onChange={(e) => setPin(e.target.value)}
             placeholder="••••"
-            className="mt-1 block w-32 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="mt-1 block w-32 rounded border border-line bg-surface px-2.5 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent"
           />
         </label>
       </div>
 
       {isLoading && !view ? (
-        <p className="mt-3 text-xs text-[var(--color-text-muted)]">Loading shift…</p>
+        <p className="mt-3 text-xs text-ink-2">Loading shift…</p>
       ) : !activeShift ? (
         <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="text-xs font-medium text-[var(--color-text-muted)]">
+          <label className="text-xs font-medium text-ink-2">
             Opening float (cash in drawer)
             <input
               type="number"
@@ -192,18 +192,18 @@ export const CashShiftPanel: React.FC = () => {
               value={openingCash}
               onChange={(e) => setOpeningCash(e.target.value)}
               placeholder="0.00"
-              className="mt-1 block w-40 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+              className="mt-1 block w-40 rounded border border-line bg-surface px-2.5 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </label>
           <button
             onClick={handleOpenShift}
             disabled={isBusy}
-            className="rounded-[10px] bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+            className="rounded bg-surface px-3.5 py-2 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 transition-colors cursor-pointer border border-line"
           >
             {isBusy ? "Opening…" : "Open Shift"}
           </button>
           {(view?.recent.length ?? 0) > 0 && (
-            <div className="text-[11px] text-[var(--color-text-muted)]">
+            <div className="text-xs text-ink-2">
               {view!.recent.length} shift{view!.recent.length === 1 ? "" : "s"} closed here recently; the newest counted{" "}
               {money(view!.recent[0].closing_discrepancy)} variance.
             </div>
@@ -213,33 +213,33 @@ export const CashShiftPanel: React.FC = () => {
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Opened</div>
-                <div className="font-semibold text-[var(--color-text)]">
+              <div className="rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5">
+                <div className="text-xs text-ink-2">Opened</div>
+                <div className="font-semibold text-ink">
                   {activeShift.opened_at ? new Date(activeShift.opened_at).toLocaleString("en-IN") : "—"}
                 </div>
               </div>
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Opening Float</div>
-                <div className="font-semibold text-[var(--color-text)]">{money(activeShift.opening_float)}</div>
+              <div className="rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5">
+                <div className="text-xs text-ink-2">Opening Float</div>
+                <div className="font-semibold text-ink">{money(activeShift.opening_float)}</div>
               </div>
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Cash Sales</div>
-                <div className="font-semibold text-[var(--color-text)]">{money(activeShift.cash_sales)}</div>
+              <div className="rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5">
+                <div className="text-xs text-ink-2">Cash Sales</div>
+                <div className="font-semibold text-ink">{money(activeShift.cash_sales)}</div>
               </div>
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">Expected Drawer</div>
-                <div className="font-bold text-emerald-700">{money(expected)}</div>
+              <div className="rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5">
+                <div className="text-xs text-ink-2">Expected Drawer</div>
+                <div className="font-semibold text-ok">{money(expected)}</div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--color-border)] p-2.5">
-              <div className="text-[11px] font-medium text-[var(--color-text-muted)]">
+            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-2.5">
+              <div className="text-xs font-medium text-ink-2">
                 <span className="flex items-center gap-1">
                   {movementType === "cash_in" ? (
-                    <ArrowUpCircle className="w-3.5 h-3.5 text-emerald-600" />
+                    <ArrowUpCircle className="w-3.5 h-3.5 text-ok" />
                   ) : (
-                    <ArrowDownCircle className="w-3.5 h-3.5 text-rose-600" />
+                    <ArrowDownCircle className="w-3.5 h-3.5 text-danger" />
                   )}
                   Cash movement
                 </span>
@@ -248,7 +248,7 @@ export const CashShiftPanel: React.FC = () => {
                     value={movementType}
                     aria-label="Cash movement kind"
                     onChange={(e) => setMovementType(e.target.value as "cash_in" | "cash_drop")}
-                    className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs text-[var(--color-text)]"
+                    className="rounded border border-line bg-surface px-2 py-1.5 text-xs text-ink"
                   >
                     <option value="cash_in">Cash in</option>
                     <option value="cash_drop">Cash drop</option>
@@ -261,19 +261,19 @@ export const CashShiftPanel: React.FC = () => {
                     onChange={(e) => setMovementAmount(e.target.value)}
                     placeholder="Amount"
                     title="Cash movement amount"
-                    className="w-24 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs text-[var(--color-text)]"
+                    className="w-24 rounded border border-line bg-surface px-2 py-1.5 text-xs text-ink"
                   />
                   <input
                     type="text"
                     value={movementReason}
                     onChange={(e) => setMovementReason(e.target.value)}
                     placeholder="Reason"
-                    className="w-32 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-xs text-[var(--color-text)]"
+                    className="w-32 rounded border border-line bg-surface px-2 py-1.5 text-xs text-ink"
                   />
                   <button
                     onClick={handleMovement}
                     disabled={isBusy}
-                    className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] disabled:opacity-50 cursor-pointer"
+                    className="rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50 cursor-pointer"
                   >
                     Record
                   </button>
@@ -282,12 +282,12 @@ export const CashShiftPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-2.5">
-            <div className="text-xs font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+          <div className="space-y-2 rounded-lg border border-line p-2.5">
+            <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-ink-2" />
               Close Shift
             </div>
-            <label className="block text-[11px] font-medium text-[var(--color-text-muted)]">
+            <label className="block text-xs font-medium text-ink-2">
               Cash counted in drawer
               <input
                 type="number"
@@ -296,25 +296,25 @@ export const CashShiftPanel: React.FC = () => {
                 value={countedCash}
                 onChange={(e) => setCountedCash(e.target.value)}
                 placeholder="0.00"
-                className="mt-1 block w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+                className="mt-1 block w-full rounded border border-line bg-surface px-2.5 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent"
               />
             </label>
-            <label className="block text-[11px] font-medium text-[var(--color-text-muted)]">
+            <label className="block text-xs font-medium text-ink-2">
               Notes
               <input
                 type="text"
                 value={closeNotes}
                 onChange={(e) => setCloseNotes(e.target.value)}
                 placeholder="Handover / denomination notes"
-                className="mt-1 block w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)]"
+                className="mt-1 block w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs text-ink"
               />
             </label>
             {variance !== null && (
               <div
                 className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
                   Math.abs(variance) < 0.01
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    : "border-rose-200 bg-rose-50 text-rose-700"
+                    ? "border-ok-line bg-ok-bg text-ok"
+                    : "border-danger-line bg-danger-bg text-danger"
                 }`}
               >
                 <span>{variance < 0 ? "Short by" : variance > 0 ? "Over by" : "Balanced"}</span>
@@ -324,7 +324,7 @@ export const CashShiftPanel: React.FC = () => {
             <button
               onClick={handleCloseShift}
               disabled={isBusy || countedCash.trim() === ""}
-              className="w-full rounded-[10px] bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full rounded bg-surface px-3.5 py-2 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 transition-colors cursor-pointer"
             >
               {isBusy ? "Closing…" : "Close Shift & Record Variance"}
             </button>

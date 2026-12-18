@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from "react";
+import { formatINR } from "./ui/format";
 import ReactDOM from "react-dom";
 import { Search, ChevronDown, X, Check, Package } from "lucide-react";
 import {
@@ -63,7 +64,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
         regex.test(part) ? (
           <mark
             key={i}
-            className="rounded-xs bg-amber-200 px-0.5 font-bold text-amber-950 dark:bg-amber-800/80 dark:text-amber-100"
+            className="rounded-xs bg-warn-bg px-0.5 font-semibold text-warn"
           >
             {part}
           </mark>
@@ -466,29 +467,29 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
         onClick={() => {
           if (!disabled) setIsOpen((prev) => !prev);
         }}
-        className={`flex items-center justify-between w-full rounded-btn border bg-surface px-2.5 py-2 text-xs transition-colors cursor-pointer select-none ${
+        className={`flex items-center justify-between w-full rounded border bg-surface px-2.5 py-2 text-xs transition-colors cursor-pointer select-none ${
           disabled
-            ? "opacity-50 cursor-not-allowed border-border-main"
+            ? "opacity-50 cursor-not-allowed border-line"
             : isOpen
-            ? "border-accent ring-1 ring-accent/20"
-            : "border-border-main hover:border-accent/80 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/20"
+            ? "border-accent ring-1 ring-accent"
+            : "border-line hover:border-accent focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
         }`}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1 pr-1">
           {selectedOption ? (
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <Package className="h-4 w-4 text-accent shrink-0" />
-              <span className="font-semibold text-text-main truncate">
+              <span className="font-semibold text-ink truncate">
                 {selectedOption.productName}
               </span>
-              <span className="shrink-0 font-mono text-[10px] bg-canvas border border-border-main px-1.5 py-0.5 rounded text-text-muted font-medium">
+              <span className="shrink-0 font-mono text-xs bg-canvas border border-line px-1.5 py-0.5 rounded text-ink-2 font-medium">
                 Batch: {selectedOption.batchNo}
               </span>
               <span
-                className={`shrink-0 font-mono text-[10px] ${
+                className={`shrink-0 font-mono text-xs ${
                   selectedOption.stockQty <= 0
-                    ? "text-status-danger font-bold"
-                    : "text-text-muted"
+                    ? "text-danger font-semibold"
+                    : "text-ink-2"
                 }`}
               >
                 ({selectedOption.stockQty} on hand)
@@ -497,33 +498,33 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
           ) : allowCustomValue && customValue ? (
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <Package className="h-4 w-4 text-accent shrink-0" />
-              <span className="shrink-0 font-mono text-[10px] bg-canvas border border-border-main px-1.5 py-0.5 rounded text-text-main font-semibold uppercase">
+              <span className="shrink-0 font-mono text-xs bg-canvas border border-line px-1.5 py-0.5 rounded text-ink font-semibold uppercase">
                 Batch: {customValue}
               </span>
-              <span className="truncate text-[10px] font-medium text-accent">New batch</span>
+              <span className="truncate text-xs font-medium text-accent">New batch</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-text-muted">
-              <Search className="h-3.5 w-3.5 shrink-0 text-text-muted/70" />
+            <div className="flex items-center gap-2 text-ink-2">
+              <Search className="h-3.5 w-3.5 shrink-0 text-ink-3" />
               <span className="truncate">{placeholder}</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0 text-text-muted">
+        <div className="flex items-center gap-1 shrink-0 text-ink-2">
           {selectedOption && !disabled && (
             <button
               type="button"
               onClick={handleClear}
               title="Clear selection"
-              className="p-0.5 rounded hover:bg-canvas hover:text-text-main transition-colors mr-0.5"
+              className="p-0.5 rounded hover:bg-canvas hover:text-ink transition-colors mr-0.5"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
           <ChevronDown
             className={`h-4 w-4 transition-transform duration-150 ${
-              isOpen ? "rotate-180 text-accent" : "text-text-muted"
+              isOpen ? "rotate-180 text-accent" : "text-ink-2"
             }`}
           />
         </div>
@@ -544,12 +545,12 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
               width: `${dropdownCoords.width}px`,
               zIndex: 9999,
             }}
-            className="flex flex-col max-h-72 rounded-card border border-border-main bg-surface shadow-modal overflow-hidden text-xs animate-in fade-in duration-100"
+            className="flex flex-col max-h-72 rounded border border-line bg-surface shadow-dialog overflow-hidden text-xs duration-100"
           >
             {/* Search Input Header */}
-            <div className="p-2 border-b border-border-main bg-canvas shrink-0">
+            <div className="p-2 border-b border-line bg-canvas shrink-0">
               <div className="relative flex items-center">
-                <Search className="absolute left-2.5 h-3.5 w-3.5 text-text-muted pointer-events-none" />
+                <Search className="absolute left-2.5 h-3.5 w-3.5 text-ink-2 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -557,13 +558,13 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder="Search product name or batch number..."
-                  className="w-full rounded-btn border border-border-main bg-surface pl-8 pr-7 py-1.5 text-xs text-text-main focus:border-accent focus:outline-none placeholder:text-text-muted"
+                  className="w-full rounded border border-line bg-surface pl-8 pr-7 py-1.5 text-xs text-ink focus:border-accent focus:outline-none placeholder:text-ink-2"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery("")}
-                    className="absolute right-2 text-text-muted hover:text-text-main p-0.5"
+                    className="absolute right-2 text-ink-2 hover:text-ink p-0.5"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -572,12 +573,12 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
             </div>
 
             {/* Results List */}
-            <div className="overflow-y-auto divide-y divide-border-main/50 flex-1">
+            <div className="overflow-y-auto divide-y divide-line/50 flex-1">
               {filteredOptions.length === 0 ? (
-                <div className="p-6 text-center text-xs text-text-muted">
+                <div className="p-6 text-center text-xs text-ink-2">
                   <Search className="mx-auto h-5 w-5 opacity-40 mb-1.5" />
-                  <p className="font-medium text-text-main">No batches found</p>
-                  <p className="text-[11px] text-text-muted mt-0.5">
+                  <p className="font-medium text-ink">No batches found</p>
+                  <p className="text-xs text-ink-2 mt-0.5">
                     No matching product name or batch for &ldquo;{searchQuery}&rdquo;
                   </p>
                 </div>
@@ -596,7 +597,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                       onClick={() => selectOption(opt)}
                       className={`flex items-center justify-between px-3 py-2 cursor-pointer transition-colors ${
                         isHighlighted
-                          ? "bg-accent-soft text-text-main border-l-3 border-l-accent pl-2.5"
+                          ? "bg-accent-soft text-ink border-l-3 border-l-accent pl-2.5"
                           : isCurrent
                           ? "bg-surface-hover/70"
                           : "hover:bg-surface-hover"
@@ -605,22 +606,22 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                       <div className="min-w-0 flex-1 pr-2">
                         {/* Primary: Product Name */}
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-xs text-text-main truncate">
+                          <span className="font-semibold text-xs text-ink truncate">
                             <HighlightMatch text={opt.productName} query={searchQuery} />
                           </span>
                         </div>
 
                         {/* Secondary: Batch, Stock, Expiry, Rate */}
-                        <div className="flex items-center gap-2 text-[11px] text-text-muted mt-0.5 font-mono">
-                          <span className="bg-canvas border border-border-main px-1.5 py-0.2 rounded text-[10px] text-text-main font-semibold">
+                        <div className="flex items-center gap-2 text-xs text-ink-2 mt-0.5 font-mono">
+                          <span className="bg-canvas border border-line px-1.5 py-0.2 rounded text-xs text-ink font-semibold">
                             Batch: <HighlightMatch text={opt.batchNo} query={searchQuery} />
                           </span>
                           <span>•</span>
                           <span
                             className={
                               opt.stockQty <= 0
-                                ? "text-status-danger font-semibold"
-                                : "text-text-main"
+                                ? "text-danger font-semibold"
+                                : "text-ink"
                             }
                           >
                             Stock: {opt.stockQty}
@@ -628,7 +629,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                           <span>•</span>
                           <span>Exp: {opt.formattedExpiry}</span>
                           {opt.batch.status && opt.batch.status !== "active" && (
-                            <span className="rounded bg-red-100 px-1.5 py-0.2 text-[10px] font-bold uppercase text-red-700 border border-red-200">
+                            <span className="rounded bg-danger-bg px-1.5 py-0.2 text-xs font-semibold uppercase text-danger border border-danger-line">
                               {opt.batch.status}
                             </span>
                           )}
@@ -636,14 +637,14 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                             opt.batch,
                             companySettingsService.getSettings().near_expiry_warning_days ?? 90
                           ) && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold uppercase text-amber-800 border border-amber-200">
+                            <span className="rounded bg-warn-bg px-1.5 py-0.2 text-xs font-semibold uppercase text-warn border border-warn-line">
                               Expiring Soon
                             </span>
                           )}
                           {(opt.sellingRate || opt.mrp) && (
                             <>
                               <span>•</span>
-                              <span>₹{Number(opt.sellingRate || opt.mrp || 0).toFixed(2)}</span>
+                              <span>{formatINR(Number(opt.sellingRate || opt.mrp || 0))}</span>
                             </>
                           )}
                         </div>
@@ -667,7 +668,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                   aria-selected={highlightedIndex === filteredOptions.length}
                   onMouseEnter={() => setHighlightedIndex(filteredOptions.length)}
                   onClick={selectCustomValue}
-                  className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer text-xs font-bold text-accent border-t border-border-main ${
+                  className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer text-xs font-semibold text-accent border-t border-line ${
                     highlightedIndex === filteredOptions.length
                       ? "bg-accent-soft"
                       : "hover:bg-surface-hover"
@@ -675,17 +676,17 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                 >
                   <Package className="h-4 w-4" />
                   <span className="truncate">Use new batch &quot;{customText}&quot;</span>
-                  <span className="ml-auto font-mono text-[10px] font-normal text-text-muted">Enter</span>
+                  <span className="ml-auto font-mono text-xs font-normal text-ink-2">Enter</span>
                 </div>
               )}
             </div>
 
             {/* Footer with total count */}
-            <div className="px-3 py-1.5 bg-canvas border-t border-border-main text-[10px] text-text-muted flex justify-between items-center shrink-0">
+            <div className="px-3 py-1.5 bg-canvas border-t border-line text-xs text-ink-2 flex justify-between items-center shrink-0">
               <span>
                 {filteredOptions.length} batch{filteredOptions.length === 1 ? "" : "es"} available
               </span>
-              <span className="font-mono text-[9px] text-text-muted/80">
+              <span className="font-mono text-xs text-ink-3">
                 ↑↓ Navigate • ↵ Select • Esc Close
               </span>
             </div>

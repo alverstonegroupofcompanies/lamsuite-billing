@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import { Kbd } from "./Kbd";
 
 /**
  * One tab pattern for every screen that splits into sections (Masters, Purchases,
  * Settings › Billing). A tablist with roving focus: Tab enters on the active tab,
  * the arrows, Home and End move between tabs and select them. At narrow widths the bar
- * scrolls sideways with faded edges, so a tab is never wrapped onto a second line
+ * scrolls sideways with edge markers, so a tab is never wrapped onto a second line
  * or hidden.
  */
 
@@ -110,7 +111,7 @@ export function TabBar<T extends string>({
 
   return (
     <div
-      className={`relative border-b border-border-main bg-surface ${sticky ? "sticky top-0 z-20" : ""} ${className}`}
+      className={`relative border-b border-line bg-surface ${sticky ? "sticky top-0 z-20" : ""} ${className}`}
     >
       <div
         ref={scrollerRef}
@@ -140,18 +141,18 @@ export function TabBar<T extends string>({
               tabIndex={active ? 0 : -1}
               data-index={index}
               onClick={() => onChange(tab.id)}
-              className={`group relative flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-t-btn transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
-                md ? "px-4 py-3 text-[15px]" : "px-3 py-2 text-[13px]"
+              className={`ui-focus group relative flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-t transition-colors duration-100 ${
+                md ? "h-10 px-3 text-base" : "h-8 px-2.5 text-sm"
               } ${
                 active
-                  ? "font-semibold text-text-main"
-                  : "font-medium text-text-muted hover:bg-canvas hover:text-text-main"
+                  ? "font-medium text-ink"
+                  : "font-normal text-ink-2 hover:bg-surface-hover hover:text-ink"
               }`}
             >
               {Icon && (
                 <Icon
                   aria-hidden="true"
-                  className={`${md ? "h-[18px] w-[18px]" : "h-4 w-4"} shrink-0 ${active ? "text-accent" : "text-text-muted group-hover:text-text-main"}`}
+                  className={`h-4 w-4 shrink-0 ${active ? "text-ink" : "text-ink-2 group-hover:text-ink"}`}
                 />
               )}
               <span>{tab.label}</span>
@@ -159,26 +160,19 @@ export function TabBar<T extends string>({
                 <span
                   data-testid={`${idPrefix}-count-${tab.id}`}
                   aria-label={tab.count === null ? "count loading" : `${tab.count} items`}
-                  className={`min-w-[1.75rem] rounded-full px-2 py-0.5 text-center font-mono text-[12px] font-semibold tabular-nums leading-none ${
-                    active ? "bg-accent text-white" : "bg-canvas text-text-muted border border-border-main"
-                  }`}
+                  className="min-w-[24px] rounded border border-line bg-surface-subtle px-1.5 py-0.5 text-center text-xs font-medium tabular-nums leading-none text-ink-2"
                 >
                   {tab.count === null ? "…" : countFormat.format(tab.count)}
                 </span>
               )}
               {tab.hint && (
-                <kbd
-                  aria-hidden="true"
-                  className={`hidden rounded border px-1 py-px font-mono text-[10px] font-medium leading-tight xl:inline ${
-                    active ? "border-accent text-accent" : "border-border-main text-text-muted"
-                  }`}
-                >
-                  {tab.hint}
-                </kbd>
+                <span aria-hidden="true">
+                  <Kbd keys={tab.hint} />
+                </span>
               )}
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-2 bottom-0 h-[3px] rounded-t-full transition-colors ${
+                className={`pointer-events-none absolute inset-x-2 bottom-0 h-[2px] transition-colors duration-100 ${
                   active ? "bg-accent" : "bg-transparent"
                 }`}
               />
@@ -189,12 +183,12 @@ export function TabBar<T extends string>({
       <div
         aria-hidden="true"
         data-fade="left"
-        className={`pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-surface to-transparent transition-opacity ${fade.left ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute inset-y-0 left-0 w-3 border-r border-line bg-surface transition-opacity duration-100 ${fade.left ? "opacity-100" : "opacity-0"}`}
       />
       <div
         aria-hidden="true"
         data-fade="right"
-        className={`pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface to-transparent transition-opacity ${fade.right ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute inset-y-0 right-0 w-3 border-l border-line bg-surface transition-opacity duration-100 ${fade.right ? "opacity-100" : "opacity-0"}`}
       />
     </div>
   );

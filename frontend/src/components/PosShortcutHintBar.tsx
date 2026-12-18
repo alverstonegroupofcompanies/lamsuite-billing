@@ -1,5 +1,6 @@
 import React from "react";
-import { Keyboard, HelpCircle } from "lucide-react";
+import { HelpCircle } from "lucide-react";
+import { Kbd } from "./ui/Kbd";
 import { shortcutLabel } from "../lib/keyboard/centralKeyMap";
 
 export type PosFocusContext = "search" | "grid" | "cell_edit" | "modal";
@@ -92,37 +93,26 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
       break;
   }
 
+  // One quiet line of hints. Hints that do not fit are cut at the edge (never wrapped);
+  // the full list is one key away in the shortcuts dialog.
   return (
     <div
-      className={`flex items-center justify-between gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] px-3 py-1.5 text-xs select-none shadow-2xs ${className}`}
+      className={`flex h-8 shrink-0 items-center gap-2 border-t border-line-soft bg-surface px-3 text-xs text-ink-2 select-none ${className}`}
       role="region"
       aria-label="Keyboard Shortcuts Bar"
     >
-      <div className="flex flex-wrap items-center gap-1.5 py-0.5">
-        <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] mr-1.5 shrink-0">
-          <Keyboard className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-          <span className="hidden sm:inline">Keys:</span>
-        </div>
-
+      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
         {hints.map((hint, idx) => (
           <button
             key={idx}
             type="button"
             tabIndex={-1}
             onClick={hint.onClick}
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[8px] text-[11px] font-medium whitespace-nowrap transition-colors shrink-0 ${
-              hint.highlight
-                ? "bg-[var(--color-accent)] text-white font-bold hover:bg-[var(--color-accent-hover)] shadow-2xs"
-                : hint.onClick
-                ? "bg-[var(--color-surface-subtle)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] cursor-pointer"
-                : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 ${
+              hint.onClick ? "cursor-pointer hover:bg-surface-hover hover:text-ink" : "cursor-default"
+            } ${hint.highlight ? "font-medium text-ink" : ""}`}
           >
-            <kbd className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-[4px] shadow-2xs ${
-              hint.highlight ? "bg-black/30 text-white" : "bg-[var(--color-surface)] text-[var(--color-accent)] border border-[var(--color-border)]"
-            }`}>
-              {hint.key}
-            </kbd>
+            <Kbd keys={hint.key} />
             <span>{hint.label}</span>
           </button>
         ))}
@@ -132,12 +122,12 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
         type="button"
         tabIndex={-1}
         onClick={onOpenShortcutsModal}
-        className="flex items-center gap-1.5 rounded-[8px] bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] px-2 py-0.5 text-[11px] font-bold text-[var(--color-text-muted)] hover:text-[var(--color-text)] shrink-0 transition-colors cursor-pointer"
+        className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-ink-2 hover:bg-surface-hover hover:text-ink"
         title="View All Keyboard Shortcuts (?)"
       >
-        <HelpCircle className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-        <span className="hidden md:inline">Shortcuts</span>
-        <kbd className="font-mono text-[10px] bg-[var(--color-surface)] text-[var(--color-accent)] px-1 py-0.2 rounded-[4px] font-bold border border-[var(--color-border)]">?</kbd>
+        <HelpCircle aria-hidden="true" className="h-3.5 w-3.5" />
+        <span>All shortcuts</span>
+        <Kbd keys="?" />
       </button>
     </div>
   );

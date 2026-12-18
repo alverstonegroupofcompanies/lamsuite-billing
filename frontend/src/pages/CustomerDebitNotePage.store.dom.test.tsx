@@ -215,7 +215,7 @@ describe("the debit note screen reads and writes the store", () => {
     const row = number.closest("tr")!;
     // The money on the row is the store's verdict, not a till's preview.
     expect(row.textContent).toContain("Coastal Drugs");
-    expect(row.textContent).toContain("₹1000.00");
+    expect(row.textContent).toContain("₹1,000.00");
     expect(row.textContent).toContain("₹970.00");
     expect(row.textContent).toContain("+₹30.00");
     expect(row.textContent).toContain("Option B");

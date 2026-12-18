@@ -59,7 +59,7 @@ describe("SupplierPaymentModal — the store's book", () => {
       return el;
     });
     expect(picker.options[0].textContent).toContain("MedLife Distributors");
-    expect(picker.options[0].textContent).toContain("5000.00");
+    expect(picker.options[0].textContent).toContain("5,000.00");
   });
 
   it("names a refused directory instead of showing a supplier list with nobody in it", async () => {

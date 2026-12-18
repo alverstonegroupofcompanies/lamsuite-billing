@@ -78,16 +78,16 @@ export const LockOverlay: React.FC = () => {
   return (
     <div
       data-lock-overlay="true"
-      className="fixed inset-0 z-50 bg-black/50 flex flex-col items-center justify-center p-4 font-sans text-[var(--color-text)] select-none"
+      className="fixed inset-0 z-50 bg-scrim flex flex-col items-center justify-center p-4 font-sans text-ink select-none"
     >
-      <div className="max-w-sm w-full bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[14px] p-6 sm:p-8 shadow-modal text-center space-y-5">
-        <div className="mx-auto w-16 h-16 rounded-[12px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-accent)]">
+      <div className="max-w-sm w-full bg-surface border border-line rounded p-6 sm:p-8 shadow-dialog text-center space-y-5">
+        <div className="mx-auto w-16 h-16 rounded bg-surface-subtle border border-line flex items-center justify-center text-accent">
           <Lock className="w-8 h-8" />
         </div>
 
         <div>
-          <h2 className="text-base font-bold text-[var(--color-text)]">{state.counterName}</h2>
-          <p className="text-xs text-[var(--color-text-muted)]">
+          <h2 className="text-base font-semibold text-ink">{state.counterName}</h2>
+          <p className="text-xs text-ink-2">
             {`${state.counterCode ? `${state.counterCode} • ` : ""}${
               state.lockReason === "launch"
                 ? "Enter the counter PIN to start"
@@ -101,7 +101,7 @@ export const LockOverlay: React.FC = () => {
         {errorMsg && (
           <div
             role="alert"
-            className="p-2.5 rounded-[10px] bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger-text)] flex items-center justify-center gap-2"
+            className="p-2.5 rounded bg-danger-bg border border-danger-line text-xs text-danger flex items-center justify-center gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
@@ -113,7 +113,7 @@ export const LockOverlay: React.FC = () => {
             <div>
               <label
                 htmlFor="counter-unlock-pin"
-                className="block text-[11px] text-[var(--color-text-muted)] mb-1.5 font-medium uppercase tracking-wider"
+                className="block text-xs text-ink-2 mb-1.5 font-medium "
               >
                 Unlock PIN
               </label>
@@ -128,14 +128,14 @@ export const LockOverlay: React.FC = () => {
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
                 placeholder="••••••"
-                className="w-full tracking-widest text-center text-xl font-mono py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[10px] text-[var(--color-text)] focus:border-[var(--color-accent)] focus:ring-1 focus:ring-[var(--color-accent)] focus:outline-none"
+                className="w-full tracking-widest text-center text-lg font-mono py-2.5 bg-surface border border-line rounded text-ink focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={isBusy || pin === "" || state.ownerResetRequired}
-              className="w-full py-2.5 bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white font-bold text-xs rounded-[10px] shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-2.5 bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-xs rounded shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isBusy ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
@@ -148,17 +148,17 @@ export const LockOverlay: React.FC = () => {
             </button>
           </form>
         ) : (
-          <p className="text-xs text-[var(--color-text-muted)]">
+          <p className="text-xs text-ink-2">
             This counter has no unlock PIN yet. Ask the store owner to set one in Admin Panel → Counters.
           </p>
         )}
 
-        <div className="pt-2 border-t border-[var(--color-border)]">
+        <div className="pt-2 border-t border-line">
           <button
             type="button"
             onClick={handleLogout}
             disabled={isBusy || isLoggingOut}
-            className="w-full py-2 text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)] rounded-[10px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+            className="w-full py-2 text-xs font-medium text-ink-2 hover:text-ink hover:bg-surface-subtle rounded flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{isLoggingOut ? "Logging out..." : "Log out"}</span>

@@ -12,19 +12,19 @@ export function CanonicalReceiptView({ document }: { document: ServerDocument })
   return (
     <section aria-label="Saved bill" className="space-y-1 text-xs">
       <div className="flex items-center justify-between">
-        <span className="text-[var(--color-text-muted)]">Bill number</span>
+        <span className="text-ink-2">Bill number</span>
         <span className="font-mono font-semibold">{receipt.number}</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[var(--color-text-muted)]">Grand total</span>
+        <span className="text-ink-2">Grand total</span>
         <span className="font-mono tabular-nums">{receipt.grandTotal.toFixed(2)}</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[var(--color-text-muted)]">Tax</span>
+        <span className="text-ink-2">Tax</span>
         <span className="font-mono tabular-nums">{receipt.taxTotal.toFixed(2)}</span>
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[var(--color-text-muted)]">Discount</span>
+        <span className="text-ink-2">Discount</span>
         <span className="font-mono tabular-nums">{receipt.discountTotal.toFixed(2)}</span>
       </div>
 

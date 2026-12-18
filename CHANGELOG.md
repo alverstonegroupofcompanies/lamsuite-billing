@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 3.3.0 — 2026-12-17
+
+### A new look on every screen
+
+- One light, quiet interface throughout the app: shared buttons, fields, dialogs, tables and status tags. No emoji, no entrance animations, no oversized headings.
+- Amounts on screen read as ₹1,23,456.00. Print templates are unchanged.
+- Tables keep their header visible, put amounts on the right in tabular figures, and only draw the rows you can see, so long product lists scroll without lag.
+- Drop-downs, checkboxes, radios, number and date fields look the same on every machine.
+- Text is IBM Plex Sans, and Malayalam product names render properly.
+
+### At the counter
+
+- The header is one 40 px bar: the store chip (Ctrl+Alt+S), Sell / Buy / Stock / Admin menus you can drive with the arrow keys, a "More" group so nothing is cut off on a small screen, and the status cluster — Jump (Ctrl+K), the connection in words, the counter chip, the clock, Lock (Ctrl+L) and Shortcuts (?).
+- Billing is its own item in the nav (F1). "Save as quotation", "Save as sales order", "Open sales orders" and "Columns" moved into the bill bar's **More** menu; Columns keeps Ctrl+Shift+C.
+- The bill is a single line of fields, then Hold / Recall / Find bill / More, with the grid taking the rest of the height. The selected row is tinted with an accent bar; a warning is amber, has an icon, and says the reason in words.
+- Totals sit in one band with Net payable as the largest figure and one Checkout button. When you settle, the summary stays pinned above the payment lines and Save & Print is the only highlighted button.
+
+### Typing and keys
+
+- Enter moves to the next field in forms instead of stopping at the keyboard.
+- Shift+F9 opens Data migration. The published key map is now 103 bindings with no conflicts.
+
+### Windows 7 and 8.1
+
+- The build targets the oldest supported webviews (WebView2 109, Safari 15) and loads its polyfills first, so the redesigned screens still open on the legacy installers.
+- The window can no longer be resized below 800 × 450.
+
+### Faster to open
+
+- 16 heavy screens now load when you open them. The main bundle went from 3.47 MB to 2.25 MB.
+
 ## 3.2.19 — 2026-12-16
 
 ### Loading a product list

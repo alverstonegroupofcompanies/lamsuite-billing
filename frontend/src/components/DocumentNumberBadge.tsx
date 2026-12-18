@@ -21,23 +21,23 @@ export const DocumentNumberBadge: React.FC<DocumentNumberBadgeProps> = ({
 
   return (
     <div className="leading-tight">
-      <span className="text-[11px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
+      <span className="text-xs font-semibold text-ink-2 ">
         {label}
       </span>
       {saved ? (
         <p
-          className="text-xs font-bold font-mono text-[var(--color-accent)]"
+          className="text-xs font-semibold font-mono text-accent"
           title="The number saved on the last bill from this till"
         >
           {saved}
         </p>
       ) : (
-        <p className="text-xs font-mono text-[var(--color-text-muted)]" title="No bill has been saved from this till yet">
+        <p className="text-xs font-mono text-ink-2" title="No bill has been saved from this till yet">
           &mdash;
         </p>
       )}
       {next && (
-        <p className="text-[10px] font-mono text-[var(--color-text-faint)]" title="The number this till will use next">
+        <p className="text-xs font-mono text-ink-3" title="The number this till will use next">
           Next: {next}
         </p>
       )}

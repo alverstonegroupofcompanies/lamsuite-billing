@@ -14,7 +14,7 @@ export function TearOffLengthInput({
 }) {
   return (
     <label className="block">
-      <span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+      <span className="block text-xs font-semibold text-ink-2 mb-1">
         Tear-off length (mm)
       </span>
       <input
@@ -25,9 +25,9 @@ export function TearOffLengthInput({
         disabled={disabled}
         value={clampTearOffMm(value)}
         onChange={(e) => onChange(clampTearOffMm(e.target.value === "" ? 0 : e.target.value))}
-        className="w-24 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded p-1.5 text-slate-800 dark:text-slate-100"
+        className="w-24 text-xs bg-surface border border-line rounded p-1.5 text-ink"
       />
-      <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+      <span className="block text-xs text-ink-3 mt-1">
         Extra paper fed after the last line, before the cut or tear (0–{MAX_TEAR_OFF_MM}).
       </span>
     </label>

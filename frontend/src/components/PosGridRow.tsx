@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Trash2, X, Check } from "lucide-react";
+import { formatINR } from "./ui/format";
+import { Trash2, X, Check, Pencil, AlertTriangle } from "lucide-react";
 import { SmartQtyInput } from "./SmartQtyInput";
 import { formatExpiryDisplay, calculateDerivedLooseRate } from "../lib/billing/unitConversion";
 import type { PosCartLine } from "../lib/billing/posCartService";
@@ -121,18 +122,19 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   const isRateAboveMrp = Boolean(line && line.unit_price > applicableMrp + 0.01);
 
   // Row styling
-  let rowClass = "transition-all cursor-pointer text-[var(--color-text)] ";
+  // Rows divide with a hairline; the selected row gets the accent tint and a 3px bar on its first cell.
+  let rowClass = "cursor-pointer text-ink [&>td]:border-b [&>td]:border-line-soft transition-colors duration-100 ";
   if (isDraft) {
-    rowClass += "bg-[var(--color-surface)] border-t border-dashed border-[var(--color-border)] hover:bg-[var(--color-surface)] ";
+    rowClass += "bg-surface ";
     if (isSelected) {
-      rowClass += "ring-2 ring-inset ring-[var(--color-accent)] ";
+      rowClass += "ring-2 ring-inset ring-accent ";
     }
   } else if (isSelected) {
-    rowClass += "bg-[var(--color-accent-soft)] ring-2 ring-inset ring-[var(--color-accent)] font-semibold shadow-2xs ";
+    rowClass += "bg-accent-soft [&>td:first-child]:shadow-[inset_3px_0_0_var(--accent)] ";
   } else if (isWarningRow) {
-    rowClass += "bg-[var(--color-warning-bg)]/40 hover:bg-[var(--color-warning-bg)]/70 ";
+    rowClass += "bg-warn-bg [&>td:first-child]:shadow-[inset_3px_0_0_var(--warn)] ";
   } else {
-    rowClass += "hover:bg-[var(--color-surface-hover)] ";
+    rowClass += "hover:bg-surface-hover ";
   }
 
   return (
@@ -147,9 +149,9 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
         switch (col.id) {
           case "idx":
             return (
-              <td key="idx" className="px-3 py-2 text-center text-text-muted font-mono text-[11px]">
+              <td key="idx" className="px-2 py-1.5 text-center text-ink-2 font-mono text-xs">
                 {isDraft ? (
-                  <span className="text-accent font-bold text-xs select-none">+</span>
+                  <span className="text-accent font-semibold text-xs select-none">+</span>
                 ) : (
                   idx + 1
                 )}
@@ -158,7 +160,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "product_name":
             return (
-              <td key="product_name" className="px-3 py-2 font-semibold text-text-main">
+              <td key="product_name" className="px-2 py-1.5 font-semibold text-ink">
                 {isDraft && !line ? (
                   <div className="relative w-full">
                     <input
@@ -170,7 +172,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                       onBlur={onSearchBlur}
                       onKeyDown={onSearchKeyDown}
                       placeholder="Scan barcode or type product name (e.g. 3*paracetamol)"
-                      className="w-full rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 transition-all font-normal"
+                      className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs text-ink placeholder-ink-2 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent transition-colors font-normal"
                       aria-label="Scan barcode or type product name"
                       aria-haspopup="listbox"
                       aria-expanded={isDropdownOpen}
@@ -186,13 +188,13 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                             e.stopPropagation();
                             onChangeProduct();
                           }}
-                          className="font-bold text-left hover:underline hover:text-accent cursor-pointer"
+                          className="font-semibold text-left hover:underline hover:text-accent cursor-pointer"
                           title="Click to change this line's product"
                         >
                           {line.product.name}
                         </button>
                       ) : (
-                        <span className="font-bold">{line.product.name}</span>
+                        <span className="font-semibold">{line.product.name}</span>
                       )}
 
                       {/* Pack conversion chip */}
@@ -202,10 +204,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                           e.stopPropagation();
                           onEditConversion?.();
                         }}
-                        className={`inline-flex items-center gap-1 rounded-[6px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium transition-colors cursor-pointer ${
                           line.product.units_per_pack > 1
                             ? "border-accent-soft bg-accent-soft text-accent hover:opacity-90"
-                            : "border-border-main bg-canvas text-text-muted hover:bg-surface"
+                            : "border-line bg-canvas text-ink-2 hover:bg-surface"
                         }`}
                         title="Click or press Ctrl+E to adjust packaging & unit conversion"
                       >
@@ -214,7 +216,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                             ? `1 ${line.product.unit_name || "pack"} = ${line.product.units_per_pack} ${line.product.sub_unit_name || "pcs"}`
                             : (line.product.unit_name || "pc")}
                         </span>
-                        <span className="text-[9px] text-text-muted opacity-75">✏️</span>
+                        <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
                       </button>
 
                       {/* Alt+E Edit button */}
@@ -224,11 +226,11 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                           e.stopPropagation();
                           onEditProductBatch?.();
                         }}
-                        className="inline-flex items-center gap-1 rounded-[6px] border border-border-main bg-canvas hover:bg-surface px-1.5 py-0.5 text-[10px] font-medium text-text-muted hover:text-accent transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded border border-line bg-canvas hover:bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2 hover:text-accent transition-colors cursor-pointer"
                         title="Click or press Alt+E to edit product, batch, expiry & rate"
                       >
                         <span>Edit Alt+E</span>
-                        <span className="text-[9px] text-text-muted opacity-75">✏️</span>
+                        <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
                       </button>
 
                       {/* Clear / Cancel item button if in draft state or freshly added */}
@@ -243,11 +245,11 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                               onRemoveLine?.();
                             }
                           }}
-                          className="inline-flex items-center gap-0.5 rounded-[6px] border border-border-main bg-canvas hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 px-1 py-0.5 text-[10px] text-text-muted transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-0.5 rounded border border-line bg-canvas hover:bg-danger-bg hover:border-danger-line hover:text-danger px-1 py-0.5 text-xs text-ink-2 transition-colors cursor-pointer"
                           title="Remove item (Esc)"
                         >
                           <X className="h-3 w-3" />
-                          <span className="text-[9px] font-mono opacity-80">Esc</span>
+                          <span className="text-xs font-mono opacity-80">Esc</span>
                         </button>
                       )}
 
@@ -256,10 +258,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         line.product.schedule_type === "H1" ||
                         line.product.schedule_type === "X") && (
                         <span
-                          className={`rounded-btn px-1.5 py-0.2 text-[10px] font-black border ${
+                          className={`rounded px-1.5 py-0.2 text-xs font-semibold border ${
                             doctorName.trim()
-                              ? "bg-accent-soft text-accent border-accent/30"
-                              : "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)] animate-pulse"
+                              ? "bg-accent-soft text-accent border-accent"
+                              : "bg-danger-bg text-danger border-danger-line"
                           }`}
                           title={
                             doctorName.trim()
@@ -267,7 +269,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                               : `Schedule ${line.product.schedule_type}: Doctor details required by law!`
                           }
                         >
-                          Rx Sch-{line.product.schedule_type} {!doctorName.trim() ? "⚠️" : ""}
+                          Rx Sch-{line.product.schedule_type}{!doctorName.trim() ? " · doctor needed" : ""}
                         </span>
                       )}
                     </div>
@@ -275,7 +277,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                     {/* Generic name / composition: exact same rendering in both states */}
                     {(line.product.generic_name || line.product.strength) && (
                       <div
-                        className="text-[11px] font-normal text-text-muted truncate max-w-[280px]"
+                        className="text-xs font-normal text-ink-2 truncate max-w-[280px]"
                         title={`${line.product.generic_name || ""} ${line.product.strength || ""}`.trim()}
                       >
                         {[line.product.generic_name, line.product.strength].filter(Boolean).join(" • ")}
@@ -283,8 +285,8 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                     )}
 
                     {line.isNegativeStock && (
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-[var(--color-warning-text)]">
-                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-warning-text)] animate-pulse" />
+                      <div className="mt-0.5 flex items-center gap-1 text-xs font-medium text-warn">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-warn" />
                         {(line.availableStockSnapshot ?? 0) <= 0
                           ? "Stock 0 (Selling beyond available)"
                           : `Short by ${line.shortageQty || Math.max(1, line.qty - (line.availableStockSnapshot ?? 0))}`}
@@ -301,7 +303,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             return (
               <td
                 key="batch_no"
-                className="px-3 py-2 font-mono text-[11px] text-text-muted"
+                className="px-2 py-1.5 font-mono text-xs text-ink-2"
                 onClick={(e) => {
                   if (line) {
                     e.stopPropagation();
@@ -316,7 +318,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                     title="Click to change this line's batch"
                   >
                     <span>{line.selectedBatch.batch_no}</span>
-                    <span className="text-[9px] text-text-muted opacity-75">✏️</span>
+                    <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
                   </button>
                 ) : (
                   <span className="opacity-40">-</span>
@@ -328,7 +330,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             return (
               <td
                 key="expiry_date"
-                className="px-3 py-2 font-mono text-[11px] text-text-muted"
+                className="px-2 py-1.5 font-mono text-xs text-ink-2"
                 onClick={(e) => {
                   if (line) {
                     e.stopPropagation();
@@ -343,7 +345,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                     title="Click to change this line's batch"
                   >
                     <span>{formatExpiryDisplay(line.selectedBatch.expiry_date)}</span>
-                    <span className="text-[9px] text-text-muted opacity-75">✏️</span>
+                    <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
                   </button>
                 ) : (
                   <span className="opacity-40">-</span>
@@ -353,7 +355,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "qty":
             return (
-              <td key="qty" className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
+              <td key="qty" className="px-2 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
                 {line ? (
                   <SmartQtyInput
                     inputId={isDraft ? "qty-input-draft" : `qty-input-${line.id}`}
@@ -376,15 +378,15 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "mrp":
             return (
-              <td key="mrp" className="px-3 py-2 text-right font-mono text-text-muted">
+              <td key="mrp" className="px-2 py-1.5 text-right font-mono text-ink-2">
                 {line ? (
                   <div className="flex flex-col items-end">
                     <span>
-                      ₹ {applicableMrp.toFixed(2)}
-                      <span className="text-[10px] text-text-muted ml-0.5 font-normal">/{unitLabel}</span>
+                      {formatINR(applicableMrp)}
+                      <span className="text-xs text-ink-2 ml-0.5 font-normal">/{unitLabel}</span>
                     </span>
                     {isRateAboveMrp && (
-                      <span className="inline-block mt-0.5 rounded px-1 py-0.2 text-[9px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                      <span className="inline-block mt-0.5 rounded px-1 py-0.2 text-xs font-semibold bg-danger-bg text-danger border border-danger-line">
                         Below Rate
                       </span>
                     )}
@@ -397,7 +399,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "rate":
             return (
-              <td key="rate" className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+              <td key="rate" className="px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                 {line ? (
                   <div className="flex flex-col items-end">
                     {isEditingRate ? (
@@ -439,16 +441,16 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                             onRateChange?.(next, line.rate_basis);
                           }
                         }}
-                        className="w-20 text-right rounded-[6px] border border-accent bg-[var(--color-surface)] px-1.5 py-0.5 text-xs font-mono font-bold text-[var(--color-text)] outline-none ring-2 ring-accent/30"
+                        className="w-20 text-right rounded border border-accent bg-surface px-1.5 py-0.5 text-xs font-mono font-semibold text-ink outline-none ring-2 ring-accent"
                       />
                     ) : (
                       <span
                         onClick={() => setIsEditingRate(true)}
-                        className="font-mono font-medium text-text-main cursor-pointer hover:underline hover:text-accent"
+                        className="font-mono font-medium text-ink cursor-pointer hover:underline hover:text-accent"
                         title="Click to edit selling rate"
                       >
-                        ₹ {line.unit_price.toFixed(2)}
-                        <span className="text-[10px] text-text-muted ml-0.5 font-normal">
+                        {formatINR(line.unit_price)}
+                        <span className="text-xs text-ink-2 ml-0.5 font-normal">
                           /{unitLabel}
                         </span>
                       </span>
@@ -456,10 +458,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
                     {isRateAboveMrp && (
                       <span
-                        className="inline-flex items-center gap-0.5 mt-0.5 rounded px-1 py-0.2 text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-300"
+                        className="inline-flex items-center gap-0.5 mt-0.5 rounded px-1 py-0.2 text-xs font-semibold bg-warn-bg text-warn border border-warn-line"
                         title={`Warning: Selling rate ₹${line.unit_price.toFixed(2)} is higher than MRP ₹${applicableMrp.toFixed(2)}`}
                       >
-                        ⚠️ Rate &gt; MRP
+                        <AlertTriangle aria-hidden="true" className="h-3 w-3" /> Rate &gt; MRP
                       </span>
                     )}
 
@@ -468,7 +470,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         type="button"
                         tabIndex={-1}
                         onClick={() => onRateChange?.(sellingRate, "sel_rate")}
-                        className="text-[9px] text-accent hover:underline mt-0.5 cursor-pointer font-medium"
+                        className="text-xs text-accent hover:underline mt-0.5 cursor-pointer font-medium"
                         title={`This line is billed at ${activeTradeBasis.toUpperCase()}, which excludes GST`}
                       >
                         billed on {activeTradeBasis.toUpperCase()} · revert
@@ -486,7 +488,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                             : (line.selectedBatch.selling_rate || line.product.sel_rate);
                           onRateChange?.(newPrice, nextBasis);
                         }}
-                        className="text-[9px] text-accent hover:underline mt-0.5 cursor-pointer font-medium"
+                        className="text-xs text-accent hover:underline mt-0.5 cursor-pointer font-medium"
                       >
                         {line.rate_basis === "loose_rate" ? "switch to pack rate" : "switch to unit rate"}
                       </button>
@@ -505,7 +507,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             const tradeRate = Number(line?.product?.[basis] ?? 0);
             const isBilledOn = line?.rate_basis === basis;
             return (
-              <td key={col.id} className="px-3 py-2 text-right font-mono" onClick={(e) => e.stopPropagation()}>
+              <td key={col.id} className="px-2 py-1.5 text-right font-mono" onClick={(e) => e.stopPropagation()}>
                 {line && tradeRate > 0 ? (
                   <button
                     type="button"
@@ -516,8 +518,8 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         isBilledOn ? "sel_rate" : basis
                       )
                     }
-                    className={`rounded-[6px] px-1.5 py-0.5 cursor-pointer transition-colors hover:bg-[var(--color-surface-hover)] ${
-                      isBilledOn ? "text-[var(--color-accent)] font-bold" : "text-text-muted"
+                    className={`rounded px-1.5 py-0.5 cursor-pointer transition-colors hover:bg-surface-hover ${
+                      isBilledOn ? "text-accent font-semibold" : "text-ink-2"
                     }`}
                     title={
                       isBilledOn
@@ -525,7 +527,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         : `Bill this line at ${basis.toUpperCase()} ₹${tradeRate.toFixed(2)} (excludes GST)`
                     }
                   >
-                    ₹ {tradeRate.toFixed(2)}
+                    {formatINR(tradeRate)}
                   </button>
                 ) : (
                   <span className="opacity-40">-</span>
@@ -538,7 +540,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             return (
               <td
                 key="discount"
-                className="px-3 py-2 text-center"
+                className="px-2 py-1.5 text-center"
                 onClick={(e) => {
                   if (line) {
                     e.stopPropagation();
@@ -550,10 +552,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                   <button
                     type="button"
                     id={`disc-input-${line.id}`}
-                    className={`group inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-xs font-mono font-semibold cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400 ${
+                    className={`group inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-warn ${
                       line.discount_percent > 0 || line.discount_amount > 0
-                        ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] hover:opacity-90 border border-[var(--color-warning-border)]"
-                        : "text-text-muted hover:bg-canvas hover:text-text-main"
+                        ? "bg-warn-bg text-warn hover:opacity-90 border border-warn-line"
+                        : "text-ink-2 hover:bg-canvas hover:text-ink"
                     }`}
                     title="Click or press Alt+I to edit item discount"
                     onKeyDown={(e) => {
@@ -579,21 +581,21 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "gst":
             return (
-              <td key="gst" className="px-3 py-2 text-center font-mono text-text-muted">
+              <td key="gst" className="px-2 py-1.5 text-center font-mono text-ink-2">
                 {line ? `${line.product.gst_percent}%` : <span className="opacity-40">-</span>}
               </td>
             );
 
           case "hsn":
             return (
-              <td key="hsn" className="px-3 py-2 text-center font-mono text-[11px] text-text-muted">
+              <td key="hsn" className="px-2 py-1.5 text-center font-mono text-xs text-ink-2">
                 {line?.product?.hsn_sac_code || <span className="opacity-40">-</span>}
               </td>
             );
 
           case "free_qty":
             return (
-              <td key="free_qty" className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
+              <td key="free_qty" className="px-2 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
                 {line ? (
                   <SmartQtyInput
                     inputId={isDraft ? "free-qty-input-draft" : `free-qty-input-${line.id}`}
@@ -615,28 +617,28 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "rack_shelf":
             return (
-              <td key="rack_shelf" className="px-3 py-2 text-center text-text-muted">
+              <td key="rack_shelf" className="px-2 py-1.5 text-center text-ink-2">
                 {line?.selectedBatch?.rack_location || line?.product?.rack_location || <span className="opacity-40">-</span>}
               </td>
             );
 
           case "current_stock":
             return (
-              <td key="current_stock" className="px-3 py-2 text-right font-mono font-semibold text-text-main">
+              <td key="current_stock" className="px-2 py-1.5 text-right font-mono font-semibold text-ink">
                 {line ? line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0 : <span className="opacity-40">-</span>}
               </td>
             );
 
           case "total":
             return (
-              <td key="total" className="px-3 py-2 text-right font-bold font-mono text-text-main">
+              <td key="total" className="px-2 py-1.5 text-right font-semibold font-mono text-ink">
                 {line ? `₹ ${line.calculated.total_amount.toFixed(2)}` : <span className="opacity-40">-</span>}
               </td>
             );
 
           case "actions":
             return (
-              <td key="actions" className="px-3 py-2 text-center">
+              <td key="actions" className="px-2 py-1.5 text-center">
                 {isDraft ? (
                   line ? (
                     <button
@@ -645,7 +647,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         e.stopPropagation();
                         onCommitDraft?.();
                       }}
-                      className="rounded-[6px] p-1 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer transition-colors"
+                      className="rounded p-1 text-ok hover:bg-ok-bg hover:text-ok cursor-pointer transition-colors"
                       title="Add to bill (Enter)"
                     >
                       <Check className="h-4 w-4" />
@@ -658,7 +660,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                       e.stopPropagation();
                       onRemoveLine?.();
                     }}
-                    className="rounded-[6px] p-1 text-text-muted hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)] cursor-pointer transition-colors"
+                    className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger cursor-pointer transition-colors"
                     title="Delete line (Delete)"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

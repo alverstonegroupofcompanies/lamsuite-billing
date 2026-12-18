@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { formatINR } from "../ui/format";
 import { X, CreditCard, Check, AlertCircle } from "lucide-react";
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
@@ -96,21 +97,21 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 font-sans">
-      <div className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal border border-[var(--color-border)] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-3.5 bg-[var(--color-surface)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 font-sans">
+      <div className="w-full max-w-md rounded bg-surface shadow-dialog border border-line overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface">
           <div className="flex items-center gap-2">
-            <CreditCard className="h-5 w-5 text-[var(--color-accent)]" />
-            <h3 className="text-sm font-bold text-[var(--color-text)]">Record Supplier Payment</h3>
+            <CreditCard className="h-5 w-5 text-accent" />
+            <h3 className="text-sm font-semibold text-ink">Record Supplier Payment</h3>
           </div>
-          <button onClick={onClose} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer">
+          <button onClick={onClose} className="text-ink-2 hover:text-ink cursor-pointer">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
           {loadError && (
-            <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-2.5 text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+            <div className="flex items-start gap-2 rounded bg-danger-bg p-2.5 text-danger border border-danger-line">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <div className="flex-1">
                 <span>
@@ -120,7 +121,7 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
                 <button
                   type="button"
                   onClick={loadSuppliers}
-                  className="ml-2 font-bold underline cursor-pointer"
+                  className="ml-2 font-semibold underline cursor-pointer"
                 >
                   Retry
                 </button>
@@ -128,26 +129,26 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
             </div>
           )}
           {error && (
-            <div className="flex items-center gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-2.5 text-[var(--color-danger-text)] border border-[var(--color-danger-border)]">
+            <div className="flex items-center gap-2 rounded bg-danger-bg p-2.5 text-danger border border-danger-line">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div>
-            <label htmlFor="supplier-payment-supplier" className="font-semibold text-[var(--color-text)] block mb-1">Supplier *</label>
+            <label htmlFor="supplier-payment-supplier" className="font-semibold text-ink block mb-1">Supplier *</label>
             <select
               id="supplier-payment-supplier"
               value={supplierId}
               onChange={(e) => setSupplierId(e.target.value)}
-              className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
             >
               {suppliers.length === 0 && (
                 <option value="">{loadError ? "No suppliers read" : "No suppliers on the store"}</option>
               )}
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} (Balance: ₹ {Number(s.outstanding_balance || 0).toFixed(2)})
+                  {s.name} (Balance: {formatINR(Number(s.outstanding_balance || 0))})
                 </option>
               ))}
             </select>
@@ -155,17 +156,17 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Payment Date *</label>
+              <label className="font-semibold text-ink block mb-1">Payment Date *</label>
               <input
                 type="date"
                 required
                 value={paymentDate}
                 onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)] font-mono"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface font-mono"
               />
             </div>
             <div>
-              <label htmlFor="supplier-payment-amount" className="font-semibold text-[var(--color-text)] block mb-1">Amount (₹) *</label>
+              <label htmlFor="supplier-payment-amount" className="font-semibold text-ink block mb-1">Amount (₹) *</label>
               <input
                 id="supplier-payment-amount"
                 type="number"
@@ -175,18 +176,18 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value === "" ? "" : Number(e.target.value))}
                 placeholder="0.00"
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs font-bold font-mono text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line px-3 py-2 text-xs font-semibold font-mono text-ink focus:border-accent focus:outline-none bg-surface"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Payment Mode</label>
+              <label className="font-semibold text-ink block mb-1">Payment Mode</label>
               <select
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as any)}
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-2.5 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line px-2.5 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
               >
                 <option value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</option>
                 <option value="UPI">UPI / QR Code</option>
@@ -195,40 +196,40 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[var(--color-text)] block mb-1">Ref # / UTR / Cheque #</label>
+              <label className="font-semibold text-ink block mb-1">Ref # / UTR / Cheque #</label>
               <input
                 type="text"
                 value={referenceNo}
                 onChange={(e) => setReferenceNo(e.target.value)}
                 placeholder="e.g. UTR-998822"
-                className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs font-mono text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+                className="w-full rounded border border-line px-3 py-2 text-xs font-mono text-ink focus:border-accent focus:outline-none bg-surface"
               />
             </div>
           </div>
 
           <div>
-            <label className="font-semibold text-[var(--color-text)] block mb-1">Notes / Remarks</label>
+            <label className="font-semibold text-ink block mb-1">Notes / Remarks</label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Cleared bill SUP-9901"
-              className="w-full rounded-[10px] border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none bg-[var(--color-surface)]"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none bg-surface"
             />
           </div>
 
-          <div className="border-t border-[var(--color-border)] pt-3 flex justify-end gap-2">
+          <div className="border-t border-line pt-3 flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-1.5 font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
+              className="rounded border border-line bg-surface px-3.5 py-1.5 font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] px-4 py-1.5 font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] disabled:opacity-50 cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-1.5 font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover disabled:opacity-50 cursor-pointer transition-colors"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Record Payment</span>

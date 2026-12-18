@@ -244,37 +244,37 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
     switch (status) {
       case "Active":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-ok-bg text-ok border border-ok-line">
+            <span className="w-1.5 h-1.5 rounded-full bg-ok" />
             Active
           </span>
         );
       case "Idle":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-warn-bg text-warn border border-warn-line">
+            <span className="w-1.5 h-1.5 rounded-full bg-warn" />
             Idle
           </span>
         );
       case "Locked":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-            <Lock className="w-3 h-3 text-blue-600" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-accent-soft text-accent border border-accent">
+            <Lock className="w-3 h-3 text-accent" />
             Locked
           </span>
         );
       case "Revoked":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-            <XCircle className="w-3 h-3 text-rose-600" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-danger-bg text-danger border border-danger-line">
+            <XCircle className="w-3 h-3 text-danger" />
             Revoked
           </span>
         );
       case "Offline":
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-canvas text-ink-2 border border-line">
+            <span className="w-1.5 h-1.5 rounded-full bg-ink-3" />
             Offline
           </span>
         );
@@ -284,16 +284,16 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
   return (
     <div className="space-y-4">
       {/* Header & Controls Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--color-surface)] p-4 rounded-xl border border-[var(--color-border)] shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-4 rounded-xl border border-line shadow-xs">
         <div>
           <div className="flex items-center gap-2">
-            <Laptop className="h-5 w-5 text-emerald-600" />
-            <h3 className="text-sm font-bold text-[var(--color-text)]">Logged-In Workstations & Counters</h3>
-            <span className="bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] text-xs px-2 py-0.5 rounded-full font-mono font-medium">
+            <Laptop className="h-5 w-5 text-ok" />
+            <h3 className="text-sm font-semibold text-ink">Logged-In Workstations & Counters</h3>
+            <span className="bg-surface-subtle text-ink-2 text-xs px-2 py-0.5 rounded-full font-mono font-medium">
               {devices.length}
             </span>
           </div>
-          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+          <p className="text-xs text-ink-2 mt-0.5">
             Real-time backend connection status, signed-in cashiers, app versions, and synchronization health.
           </p>
         </div>
@@ -302,48 +302,48 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
           {/* This Workstation Local IPv4 Badge */}
           {thisDeviceIpv4 && (
             <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-xs font-mono font-medium shadow-2xs dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-accent bg-accent-soft text-accent text-xs font-mono font-medium shadow-2xs"
               title="This workstation's detected local network IPv4 address"
             >
-              <span className="text-[9px] font-extrabold uppercase px-1 py-0.2 rounded bg-blue-200/80 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+              <span className="text-xs font-semibold uppercase px-1 py-0.2 rounded bg-accent-soft text-accent">
                 IPv4
               </span>
               <span>This Device:</span>
-              <span className="font-bold">{thisDeviceIpv4}</span>
+              <span className="font-semibold">{thisDeviceIpv4}</span>
             </div>
           )}
 
           {/* Public IP Badge */}
           {callerPublicIp && (
             <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-mono font-medium shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-ok-line bg-ok-bg text-ok text-xs font-mono font-medium shadow-2xs"
               title="Your workstation's detected Public WAN IP address"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <Globe className="w-3.5 h-3.5 text-ok shrink-0" />
               <span>Public IP:</span>
-              <span className="font-bold">{callerPublicIp}</span>
+              <span className="font-semibold">{callerPublicIp}</span>
             </div>
           )}
 
           {/* Search Box */}
           <div className="relative min-w-[180px]">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search workstation, counter, user..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--color-surface-subtle)] border border-[var(--color-border)] rounded-lg text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:outline-none focus:border-emerald-500 transition-colors"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface-subtle border border-line rounded-lg text-ink placeholder-ink-2 focus:outline-none focus:border-ok transition-colors"
             />
           </div>
 
           {/* Store Filter */}
-          <div className="flex items-center gap-1.5 bg-[var(--color-surface-subtle)] border border-[var(--color-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--color-text-muted)]">
-            <Building2 className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+          <div className="flex items-center gap-1.5 bg-surface-subtle border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2">
+            <Building2 className="w-3.5 h-3.5 text-ink-2" />
             <select
               value={storeFilter}
               onChange={(e) => setStoreFilter(e.target.value)}
-              className="bg-transparent focus:outline-none cursor-pointer text-xs font-medium text-[var(--color-text)]"
+              className="bg-transparent focus:outline-none cursor-pointer text-xs font-medium text-ink"
             >
               <option value="current">Current Store ({activeStore?.code || "STORE-01"})</option>
               <option value="all">All Stores (Cross-Branch)</option>
@@ -351,12 +351,12 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
           </div>
 
           {/* Status Filter */}
-          <div className="flex items-center gap-1.5 bg-[var(--color-surface-subtle)] border border-[var(--color-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--color-text-muted)]">
-            <Filter className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+          <div className="flex items-center gap-1.5 bg-surface-subtle border border-line rounded-lg px-2.5 py-1.5 text-xs text-ink-2">
+            <Filter className="w-3.5 h-3.5 text-ink-2" />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-transparent focus:outline-none cursor-pointer text-xs font-medium text-[var(--color-text)]"
+              className="bg-transparent focus:outline-none cursor-pointer text-xs font-medium text-ink"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
@@ -372,10 +372,10 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
             type="button"
             onClick={() => fetchDevices(false)}
             disabled={isLoading || isRefreshing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] text-xs font-semibold hover:bg-[var(--color-surface-subtle)] disabled:opacity-50 transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface text-ink text-xs font-semibold hover:bg-surface-subtle disabled:opacity-50 transition-colors shadow-xs"
             title="Refresh device list"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-[var(--color-text-muted)] ${isRefreshing || isLoading ? "animate-spin text-emerald-600" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-ink-2 ${isRefreshing || isLoading ? "animate-spin text-ok" : ""}`} />
             <span>Refresh</span>
           </button>
         </div>
@@ -383,11 +383,11 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
 
       {/* Other Stores Active Devices Alert */}
       {storeFilter === "current" && otherStoresActiveCount > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 bg-blue-50/90 border border-blue-200 rounded-xl text-xs text-blue-900 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 bg-accent-soft border border-accent rounded-xl text-xs text-accent shadow-2xs">
           <div className="flex items-center gap-2.5">
-            <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <Building2 className="w-4 h-4 text-accent shrink-0" />
             <div>
-              <span className="font-bold">Other Store Sessions Detected:</span>{" "}
+              <span className="font-semibold">Other Store Sessions Detected:</span>{" "}
               <span>
                 {otherStoresActiveCount} workstation{otherStoresActiveCount > 1 ? "s are" : " is"} currently logged in to{" "}
                 <strong>
@@ -400,7 +400,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
           <button
             type="button"
             onClick={() => setStoreFilter("all")}
-            className="self-start sm:self-auto shrink-0 px-2.5 py-1 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors cursor-pointer shadow-2xs"
+            className="self-start sm:self-auto shrink-0 px-2.5 py-1 text-xs font-semibold bg-accent hover:bg-accent-hover text-accent-ink rounded-lg transition-colors cursor-pointer shadow-2xs"
           >
             Show All Stores ({otherStoresActiveCount + devices.length})
           </button>
@@ -409,21 +409,21 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
 
       {/* Notifications */}
       {successMsg && (
-        <div className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="flex items-center gap-2 p-3 bg-ok-bg border border-ok-line rounded-xl text-xs text-ok">
+          <CheckCircle2 className="w-4 h-4 text-ok shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="flex items-center justify-between p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
+        <div className="flex items-center justify-between p-3.5 bg-danger-bg border border-danger-line rounded-xl text-xs text-danger">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-danger shrink-0" />
             <span>{errorMsg}</span>
           </div>
           <button
             type="button"
             onClick={() => fetchDevices(false)}
-            className="text-xs font-semibold text-rose-700 underline hover:text-rose-900"
+            className="text-xs font-semibold text-danger underline hover:text-danger"
           >
             Retry
           </button>
@@ -432,26 +432,26 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
 
       {/* Devices Table */}
       {isLoading && devices.length === 0 ? (
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-8 space-y-3">
-          <div className="flex items-center justify-center gap-2 text-xs text-[var(--color-text-muted)]">
-            <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
+        <div className="bg-surface border border-line rounded-xl p-8 space-y-3">
+          <div className="flex items-center justify-center gap-2 text-xs text-ink-2">
+            <RefreshCw className="h-4 w-4 animate-spin text-ok" />
             <span>Retrieving connected workstations from backend...</span>
           </div>
         </div>
       ) : devices.length === 0 ? (
         errorMsg ? (
-          <div className="bg-[var(--color-surface)] border border-dashed border-rose-200 rounded-xl p-10 text-center space-y-2">
-            <AlertCircle className="h-8 w-8 text-rose-400 mx-auto opacity-70" />
-            <h4 className="text-xs font-bold text-[var(--color-text)]">Unable to Load Workstations</h4>
-            <p className="text-[11px] text-[var(--color-text-muted)] max-w-sm mx-auto">
+          <div className="bg-surface border border-dashed border-danger-line rounded-xl p-10 text-center space-y-2">
+            <AlertCircle className="h-8 w-8 text-danger mx-auto opacity-70" />
+            <h4 className="text-xs font-semibold text-ink">Unable to Load Workstations</h4>
+            <p className="text-xs text-ink-2 max-w-sm mx-auto">
               The server could not return this store&apos;s device roster. Check the connection and store pairing, then retry.
             </p>
           </div>
         ) : (
-          <div className="bg-[var(--color-surface)] border border-dashed border-[var(--color-border)] rounded-xl p-10 text-center space-y-2">
-            <Monitor className="h-8 w-8 text-[var(--color-text-muted)] mx-auto opacity-40" />
-            <h4 className="text-xs font-bold text-[var(--color-text)]">No Connected Workstations Found</h4>
-            <p className="text-[11px] text-[var(--color-text-muted)] max-w-sm mx-auto">
+          <div className="bg-surface border border-dashed border-line rounded-xl p-10 text-center space-y-2">
+            <Monitor className="h-8 w-8 text-ink-2 mx-auto opacity-40" />
+            <h4 className="text-xs font-semibold text-ink">No Connected Workstations Found</h4>
+            <p className="text-xs text-ink-2 max-w-sm mx-auto">
               {searchQuery || statusFilter !== "all"
                 ? "No devices match the applied filter criteria. Try clearing your search."
                 : "When cash counters and workstations log in to the server, their active sessions will appear here in real time."}
@@ -459,11 +459,11 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
           </div>
         )
       ) : (
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-xs overflow-hidden">
+        <div className="bg-surface border border-line rounded-xl shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">
+                <tr className="bg-surface-subtle border-b border-line text-xs font-semibold text-ink-2 ">
                   <th className="py-3 px-4">Workstation / Counter</th>
                   <th className="py-3 px-4">Signed-In User</th>
                   <th className="py-3 px-4">Device IPv4</th>
@@ -474,42 +474,42 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-border-subtle)]">
+              <tbody className="divide-y divide-line-soft">
                 {devices.map((device) => {
                   return (
                     <tr
                       key={device.id}
-                      className={`hover:bg-[var(--color-surface-subtle)] transition-colors ${
-                        device.is_this_device ? "bg-emerald-50/20" : ""
+                      className={`hover:bg-surface-subtle transition-colors ${
+                        device.is_this_device ? "bg-ok-bg" : ""
                       }`}
                     >
                       {/* Workstation / Counter */}
                       <td className="py-3 px-4">
                         <div className="flex items-start gap-2">
-                          <Laptop className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                          <Laptop className="w-4 h-4 text-ok mt-0.5 shrink-0" />
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-[var(--color-text)]">
+                              <span className="font-semibold text-ink">
                                 {device.device_name || "Workstation"}
                               </span>
                               {device.is_this_device && (
-                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-xs font-semibold bg-ok-bg text-ok border border-ok-line">
                                   This device
                                 </span>
                               )}
                               {(storeFilter === "all" || (device.store_code && device.store_code !== activeStore?.code)) && (
-                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200" title={device.store_name || undefined}>
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-xs font-mono font-semibold bg-accent-soft text-accent border border-accent" title={device.store_name || undefined}>
                                   {device.store_code || `STORE-${device.store_id}`}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 flex items-center gap-1">
+                            <div className="text-xs text-ink-2 mt-0.5 flex items-center gap-1">
                               <span>Counter:</span>
-                              <span className="font-semibold text-[var(--color-text)]">
+                              <span className="font-semibold text-ink">
                                 {device.counter_name || "Unassigned"}
                               </span>
                               {device.counter_code && (
-                                <span className="font-mono text-[9px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-1 py-0.2 rounded">
+                                <span className="font-mono text-xs bg-surface-subtle border border-line px-1 py-0.2 rounded">
                                   {device.counter_code}
                                 </span>
                               )}
@@ -521,10 +521,10 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                       {/* User & Role */}
                       <td className="py-3 px-4">
                         <div>
-                          <span className="font-semibold text-[var(--color-text)] block">
+                          <span className="font-semibold text-ink block">
                             {device.user_name || "Cashier"}
                           </span>
-                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] border border-[var(--color-border)] mt-0.5">
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-xs font-medium bg-surface-subtle text-ink-2 border border-line mt-0.5">
                             {device.user_role || "Cashier"}
                           </span>
                         </div>
@@ -536,10 +536,10 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                           {/* Workstation Local / Device IPv4 */}
                           <div className="flex items-center gap-1.5">
                             <span
-                              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-slate-900 bg-slate-100 dark:bg-slate-800 dark:text-slate-100 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 shadow-2xs"
+                              className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-ink bg-canvas px-2 py-0.5 rounded border border-line shadow-2xs"
                               title="Workstation Local / Device IPv4 Address"
                             >
-                              <span className="text-[9px] font-extrabold uppercase px-1 py-0.2 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-200">
+                              <span className="text-xs font-semibold uppercase px-1 py-0.2 rounded bg-accent-soft text-accent">
                                 IPv4
                               </span>
                               <span>
@@ -551,18 +551,18 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                           {/* Public WAN IP if available and different from IPv4 */}
                           {device.public_ip && device.public_ip !== (device.device_ipv4 || device.ip_address) && (
                             <div
-                              className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-mono"
+                              className="inline-flex items-center gap-1 text-xs text-ok font-mono"
                               title="Public WAN IP Address"
                             >
-                              <Globe className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <Globe className="w-3 h-3 text-ok shrink-0" />
                               <span>WAN: {device.public_ip}</span>
                             </div>
                           )}
 
                           {/* Location */}
                           {device.location ? (
-                            <div className="text-[10px] text-[var(--color-text-muted)] flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-[var(--color-text-muted)] shrink-0" />
+                            <div className="text-xs text-ink-2 flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-ink-2 shrink-0" />
                               <span>{device.location}</span>
                             </div>
                           ) : null}
@@ -575,7 +575,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                       </td>
 
                       {/* Sign-In Time */}
-                      <td className="py-3 px-4 text-[var(--color-text-muted)]">
+                      <td className="py-3 px-4 text-ink-2">
                         <div className="flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5 opacity-60 shrink-0" />
                           <span>{formatDate(device.sign_in_time)}</span>
@@ -583,9 +583,9 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                       </td>
 
                       {/* Last Seen */}
-                      <td className="py-3 px-4 text-[var(--color-text)]">
+                      <td className="py-3 px-4 text-ink">
                         <div className="flex items-center gap-1">
-                          <Activity className={`w-3.5 h-3.5 shrink-0 ${device.status === "Active" ? "text-emerald-500" : "text-slate-400"}`} />
+                          <Activity className={`w-3.5 h-3.5 shrink-0 ${device.status === "Active" ? "text-ok" : "text-ink-3"}`} />
                           <span className="font-medium">
                             {formatRelativeTime(device.last_seen)}
                           </span>
@@ -595,16 +595,16 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                       {/* App Version & Unsynced Queue */}
                       <td className="py-3 px-4">
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-mono text-[11px] text-[var(--color-text)]">
+                          <span className="font-mono text-xs text-ink">
                             {device.app_version ? `v${device.app_version}` : "Version unknown"}
                           </span>
                           {device.unsynced_items_count > 0 ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded w-fit">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-warn bg-warn-bg border border-warn-line px-1.5 py-0.2 rounded w-fit">
                               <Layers className="w-2.5 h-2.5" />
                               {device.unsynced_items_count} unsynced
                             </span>
                           ) : (
-                            <span className="text-[10px] text-emerald-600 font-medium">
+                            <span className="text-xs text-ok font-medium">
                               Fully synced
                             </span>
                           )}
@@ -618,7 +618,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                           <button
                             type="button"
                             onClick={() => openRenameModal(device)}
-                            className="p-1 text-[var(--color-text-muted)] hover:text-emerald-600 hover:bg-[var(--color-surface-subtle)] rounded transition-colors"
+                            className="p-1 text-ink-2 hover:text-ok hover:bg-surface-subtle rounded transition-colors"
                             title="Rename workstation or counter"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -632,8 +632,8 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                               disabled={activeActionId === device.id}
                               className={`p-1 rounded transition-colors ${
                                 device.status === "Locked"
-                                  ? "text-blue-600 hover:bg-blue-50"
-                                  : "text-[var(--color-text-muted)] hover:text-blue-600 hover:bg-[var(--color-surface-subtle)]"
+                                  ? "text-accent hover:bg-accent-soft"
+                                  : "text-ink-2 hover:text-accent hover:bg-surface-subtle"
                               }`}
                               title={device.status === "Locked" ? "Unlock workstation" : "Lock workstation"}
                             >
@@ -651,7 +651,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                               type="button"
                               onClick={() => handleForceLogout(device.id, device.device_name || device.counter_name)}
                               disabled={activeActionId === device.id}
-                              className="p-1 text-[var(--color-text-muted)] hover:text-amber-600 hover:bg-amber-50 rounded transition-colors disabled:opacity-50"
+                              className="p-1 text-ink-2 hover:text-warn hover:bg-warn-bg rounded transition-colors disabled:opacity-50"
                               title="Force log out active session"
                             >
                               <PowerOff className="w-3.5 h-3.5" />
@@ -664,7 +664,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                               type="button"
                               onClick={() => handleRevokeDevice(device)}
                               disabled={activeActionId === device.id}
-                              className="p-1 text-[var(--color-text-muted)] hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-50"
+                              className="p-1 text-ink-2 hover:text-danger hover:bg-danger-bg rounded transition-colors disabled:opacity-50"
                               title="Revoke device permanently"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -683,18 +683,18 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
 
       {/* Rename Dialog Modal */}
       {renameDevice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 shadow-2xl max-w-sm w-full space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 duration-150">
+          <div className="bg-surface border border-line rounded-2xl p-5 shadow-2xl max-w-sm w-full space-y-4">
             <div>
-              <h3 className="text-sm font-bold text-[var(--color-text)]">Rename Workstation / Counter</h3>
-              <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+              <h3 className="text-sm font-semibold text-ink">Rename Workstation / Counter</h3>
+              <p className="text-xs text-ink-2 mt-0.5">
                 Update the display name for this device across all terminals and reports.
               </p>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-[var(--color-text)] block mb-1">
+                <label className="text-xs font-semibold text-ink block mb-1">
                   Device Name
                 </label>
                 <input
@@ -702,12 +702,12 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                   value={renameForm.device_name}
                   onChange={(e) => setRenameForm({ ...renameForm, device_name: e.target.value })}
                   placeholder="e.g. Main Cashier PC"
-                  className="w-full text-xs bg-[var(--color-surface-subtle)] border border-[var(--color-border)] rounded-lg px-3 py-1.5 text-[var(--color-text)] focus:outline-none focus:border-emerald-500"
+                  className="w-full text-xs bg-surface-subtle border border-line rounded-lg px-3 py-1.5 text-ink focus:outline-none focus:border-ok"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-[var(--color-text)] block mb-1">
+                <label className="text-xs font-semibold text-ink block mb-1">
                   Counter Name (Given at Sign-in)
                 </label>
                 <input
@@ -715,7 +715,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
                   value={renameForm.counter_name}
                   onChange={(e) => setRenameForm({ ...renameForm, counter_name: e.target.value })}
                   placeholder="e.g. Counter 1"
-                  className="w-full text-xs bg-[var(--color-surface-subtle)] border border-[var(--color-border)] rounded-lg px-3 py-1.5 text-[var(--color-text)] focus:outline-none focus:border-emerald-500"
+                  className="w-full text-xs bg-surface-subtle border border-line rounded-lg px-3 py-1.5 text-ink focus:outline-none focus:border-ok"
                 />
               </div>
             </div>
@@ -724,14 +724,14 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
               <button
                 type="button"
                 onClick={() => setRenameDevice(null)}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-subtle)]"
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-line text-ink-2 hover:bg-surface-subtle"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveRename}
-                className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-surface hover:bg-surface-hover text-ink shadow-xs border border-line"
               >
                 Save Changes
               </button>

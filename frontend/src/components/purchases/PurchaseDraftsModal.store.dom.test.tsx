@@ -60,7 +60,7 @@ describe("PurchaseDraftsModal reads the store's held bills", () => {
 
     await waitFor(() => expect(screen.getByText("Devi Pharma (1 item) - 10:15")).toBeInTheDocument());
     expect(screen.getByText("1 Items")).toBeInTheDocument();
-    expect(screen.getByText("Est: ₹ 1000.00")).toBeInTheDocument();
+    expect(screen.getByText("Est: ₹1,000.00")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Devi Pharma (1 item) - 10:15"));
     expect(onSelectDraft).toHaveBeenCalledTimes(1);

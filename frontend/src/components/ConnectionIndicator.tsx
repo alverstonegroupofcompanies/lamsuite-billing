@@ -37,13 +37,12 @@ function titleFor(snapshot: ConnectionSnapshot): string {
     : `The store server answered in ${snapshot.latencyMs} ms.`;
 }
 
+// Status by icon and word, never colour alone. Green/amber/red are status-only.
 const TONE: Record<string, string> = {
-  online:
-    "bg-accent-soft text-accent border border-accent/20",
-  slow: "bg-amber-50 text-amber-700 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800",
-  checking: "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] border border-[var(--color-border)]",
-  offline:
-    "bg-red-50 text-red-700 border border-red-300 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800",
+  online: "text-ok",
+  slow: "border border-warn-line bg-warn-bg text-warn",
+  checking: "text-ink-3",
+  offline: "border border-danger-line bg-danger-bg text-danger",
 };
 
 export function toneFor(snapshot: ConnectionSnapshot): string {
@@ -66,17 +65,17 @@ export function ConnectionIndicator({ store = connectionStore }: Props) {
       data-connection-tone={tone}
       data-latency-ms={snapshot.latencyMs ?? ""}
       title={titleFor(snapshot)}
-      className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-2xs ${TONE[tone]}`}
+      className={`flex h-7 items-center gap-1.5 rounded px-2 text-sm font-medium ${TONE[tone]}`}
     >
       {snapshot.state === "offline" ? (
-        <WifiOff className="h-3.5 w-3.5 shrink-0 animate-pulse" aria-hidden="true" />
+        <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
       ) : snapshot.state === "slow" ? (
-        <Gauge className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Gauge className="h-4 w-4 shrink-0" aria-hidden="true" />
       ) : (
-        <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Wifi className="h-4 w-4 shrink-0" aria-hidden="true" />
       )}
-      <span className="whitespace-nowrap">{label}</span>
-      {detail && <span className="text-[10px] font-mono opacity-75">{detail}</span>}
+      <span className={`whitespace-nowrap ${tone === "offline" ? "text-danger" : tone === "slow" ? "text-warn" : "text-ink-2"}`}>{label}</span>
+      {detail && <span className="hidden text-xs tabular text-ink-3 2xl:inline">{detail}</span>}
     </span>
   );
 }

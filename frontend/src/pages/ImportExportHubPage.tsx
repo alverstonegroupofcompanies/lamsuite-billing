@@ -89,16 +89,16 @@ export const ImportExportHubPage: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col p-6 bg-slate-50 min-h-screen overflow-auto">
+    <div className="flex-1 flex flex-col p-6 bg-surface-subtle min-h-screen overflow-auto">
       {hubNotice && (
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-2xs">
+        <div className="mb-4 flex items-center justify-between rounded-xl border border-ok-line bg-ok-bg px-4 py-3 text-xs font-semibold text-ok shadow-2xs">
           <div className="flex items-center gap-2">
-            <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+            <CheckCircle className="h-4 w-4 text-ok shrink-0" />
             <span>{hubNotice}</span>
           </div>
           <button
             onClick={() => setHubNotice(null)}
-            className="text-emerald-700 hover:underline text-[11px]"
+            className="text-ok hover:underline text-xs"
           >
             Dismiss
           </button>
@@ -106,13 +106,13 @@ export const ImportExportHubPage: React.FC = () => {
       )}
 
       {/* Page Header */}
-      <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+      <div className="flex items-center justify-between pb-6 border-b border-line">
         <div>
-          <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2.5">
-            <Layers className="h-6 w-6 text-blue-600" />
+          <h1 className="text-lg font-semibold text-ink flex items-center gap-2.5">
+            <Layers className="h-6 w-6 text-accent" />
             <span>Universal Import & Export Hub</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-ink-3 mt-1">
             Reads a spreadsheet, maps its columns and previews the batch — the store server files the rows
           </p>
         </div>
@@ -120,7 +120,7 @@ export const ImportExportHubPage: React.FC = () => {
         <div className="flex gap-2.5">
           <button
             onClick={() => setImportEntityId("items")}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 shadow-sm transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-accent-ink text-xs font-semibold hover:bg-accent-hover shadow-sm transition-colors cursor-pointer"
           >
             <Upload className="h-4 w-4" />
             <span>Launch Import Wizard</span>
@@ -129,7 +129,7 @@ export const ImportExportHubPage: React.FC = () => {
           {companySettingsService.isMigrationAllowed() && (
             <a
               href="/migration"
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-sm transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-accent text-accent-ink text-xs font-semibold hover:bg-accent-hover shadow-sm transition-colors cursor-pointer"
             >
               <Sparkles className="h-4 w-4" />
               <span>Store Data Migration Wizard</span>
@@ -138,24 +138,24 @@ export const ImportExportHubPage: React.FC = () => {
 
           <button
             onClick={() => setIsHistoryOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line text-ink text-xs font-semibold hover:bg-surface-subtle shadow-2xs transition-colors cursor-pointer"
           >
-            <History className="h-4 w-4 text-slate-500" />
+            <History className="h-4 w-4 text-ink-3" />
             <span>Import History & Rollback</span>
           </button>
         </div>
       </div>
 
       {/* Statutory GST Quick Actions Banner */}
-      <div className="mt-5 p-4 rounded-2xl bg-gradient-to-r from-blue-900 to-indigo-900 text-white shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="mt-5 p-4 rounded-2xl text-accent-ink shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/30 text-blue-200 uppercase tracking-wide">
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-accent-soft text-accent ">
               Statutory GST Compliance
             </span>
-            <span className="text-xs font-bold">One-Click Government Filing Reports</span>
+            <span className="text-xs font-semibold">One-Click Government Filing Reports</span>
           </div>
-          <p className="text-xs text-blue-100 mt-1">
+          <p className="text-xs text-accent-ink mt-1">
             Export GSTR-1, HSN Outward Supply Summary, and GSTR-2 Purchase Registers in statutory Excel format.
           </p>
         </div>
@@ -164,17 +164,17 @@ export const ImportExportHubPage: React.FC = () => {
           <button
             onClick={handleExportGstr1}
             disabled={isExportingGst}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-accent-ink text-xs font-semibold border border-white/20 transition-colors"
           >
-            <FileSpreadsheet className="h-4 w-4 text-emerald-400" />
+            <FileSpreadsheet className="h-4 w-4 text-ok" />
             <span>Export GSTR-1</span>
           </button>
           <button
             onClick={handleExportPurchaseRegister}
             disabled={isExportingGst}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-accent-ink text-xs font-semibold border border-white/20 transition-colors"
           >
-            <FileCheck className="h-4 w-4 text-blue-300" />
+            <FileCheck className="h-4 w-4 text-accent" />
             <span>Purchase Register</span>
           </button>
         </div>
@@ -189,10 +189,10 @@ export const ImportExportHubPage: React.FC = () => {
             <button
               key={cat.id}
               onClick={() => setActiveCategory(cat.id)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap border ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap border ${
                 isActive
-                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                  ? "bg-accent text-accent-ink border-accent shadow-xs"
+                  : "bg-surface text-ink-2 border-line hover:bg-canvas"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -209,40 +209,40 @@ export const ImportExportHubPage: React.FC = () => {
           return (
             <div
               key={def.id}
-              className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
+              className="p-5 rounded-2xl bg-surface border border-line shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-start justify-between">
                   <div>
-                    <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    <span className="text-xs font-semibold text-accent bg-accent-soft px-2 py-0.5 rounded-full ">
                       {def.category}
                     </span>
-                    <h3 className="text-sm font-bold text-slate-800 mt-1.5">{def.label}</h3>
+                    <h3 className="text-sm font-semibold text-ink mt-1.5">{def.label}</h3>
                   </div>
-                  <span className="text-[11px] text-slate-400 font-medium">
+                  <span className="text-xs text-ink-3 font-medium">
                     {fieldCount} fields
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+                <p className="text-xs text-ink-3 mt-2 leading-relaxed">
                   {def.description}
                 </p>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="mt-5 pt-4 border-t border-line-soft flex items-center justify-between gap-2">
                 <button
                   onClick={() => setExportEntityId(def.id)}
-                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-line hover:bg-surface-subtle text-ink text-xs font-semibold transition-colors"
                 >
-                  <Download className="h-3.5 w-3.5 text-blue-600" />
+                  <Download className="h-3.5 w-3.5 text-accent" />
                   <span>Export</span>
                 </button>
 
                 {def.category !== "reports" && (
                   <button
                     onClick={() => setImportEntityId(def.id)}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-2xs"
+                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-ink text-xs font-semibold transition-colors shadow-2xs"
                   >
-                    <Upload className="h-3.5 w-3.5 text-white" />
+                    <Upload className="h-3.5 w-3.5 text-accent-ink" />
                     <span>Import Wizard</span>
                   </button>
                 )}

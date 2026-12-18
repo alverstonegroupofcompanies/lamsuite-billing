@@ -246,9 +246,9 @@ export function StaffManagementPanel() {
 
   if (!canView) {
     return (
-      <div className="rounded-xl border border-slate-200 p-4">
-        <div className="text-xs font-bold text-slate-800">Staff &amp; Access</div>
-        <p className="mt-1 text-[10px] text-slate-500">
+      <div className="rounded-xl border border-line p-4">
+        <div className="text-xs font-semibold text-ink">Staff &amp; Access</div>
+        <p className="mt-1 text-xs text-ink-3">
           This counter's permission profile does not include Settings, so staff accounts cannot be managed here. The store owner sets what this counter may open in Admin Panel → Counters.
         </p>
       </div>
@@ -256,14 +256,14 @@ export function StaffManagementPanel() {
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+    <div className="space-y-3 rounded-xl border border-line p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <ShieldCheck className="h-3.5 w-3.5 text-ok" />
             Staff &amp; Access{terminalStoreName ? ` — ${terminalStoreName}` : " (This Store)"}
           </div>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-xs text-ink-3">
             Create operator accounts, set roles and PINs, unlock lockouts, or remove access. Every account here
             belongs to this branch only; multi-branch and global accounts are managed in the admin panel.
           </p>
@@ -273,7 +273,7 @@ export function StaffManagementPanel() {
             type="button"
             onClick={loadStaff}
             disabled={isLoading}
-            className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-xs font-semibold text-ink-2 hover:bg-surface-subtle disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
             Refresh
@@ -282,7 +282,7 @@ export function StaffManagementPanel() {
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700"
+              className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Staff
@@ -292,12 +292,12 @@ export function StaffManagementPanel() {
       </div>
 
       {successMsg && (
-        <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">
+        <div className="rounded border border-ok-line bg-ok-bg px-3 py-2 text-xs text-ok">
           {successMsg}
         </div>
       )}
       {errorMsg && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800">{errorMsg}</div>
+        <div className="rounded border border-danger-line bg-danger-bg px-3 py-2 text-xs text-danger">{errorMsg}</div>
       )}
 
       <input
@@ -305,19 +305,19 @@ export function StaffManagementPanel() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Filter by name, username, email or role"
-        className="w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+        className="w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
       />
 
       {isLoading && staff.length === 0 ? (
-        <p className="py-6 text-center text-xs text-slate-400">Loading staff accounts...</p>
+        <p className="py-6 text-center text-xs text-ink-3">Loading staff accounts...</p>
       ) : filtered.length === 0 ? (
-        <p className="py-6 text-center text-xs text-slate-400">
+        <p className="py-6 text-center text-xs text-ink-3">
           {query ? "No staff accounts match the filter." : "No staff accounts yet. Use Add Staff to create one."}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+            <thead className="bg-surface-subtle text-xs uppercase text-ink-3">
               <tr>
                 <th className="px-3 py-2">Staff</th>
                 <th className="px-3 py-2">Role</th>
@@ -326,32 +326,32 @@ export function StaffManagementPanel() {
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line-soft">
               {filtered.map((user) => {
                 const locked = isLocked(user);
                 const busy = activeId === user.id;
                 return (
-                  <tr key={user.id} className="text-slate-700">
+                  <tr key={user.id} className="text-ink">
                     <td className="px-3 py-2">
                       <div className="font-semibold">{user.name}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-xs text-ink-3">
                         {user.email || "—"}
                         {user.username ? ` • @${user.username}` : ""}
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-[10px] font-bold uppercase text-slate-500">
+                    <td className="px-3 py-2 text-xs font-semibold uppercase text-ink-3">
                       {String(user.role || "").replace(/_/g, " ")}
                     </td>
-                    <td className="px-3 py-2 text-[10px] text-slate-500">
+                    <td className="px-3 py-2 text-xs text-ink-3">
                       {user.store?.name || (user.store_id ? `Store ${user.store_id}` : "All stores (global)")}
                     </td>
                     <td className="px-3 py-2">
                       {locked ? (
-                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                        <span className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">
                           Locked
                         </span>
                       ) : (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        <span className="rounded-full bg-ok-bg px-2 py-0.5 text-xs font-semibold text-ok">
                           Active
                         </span>
                       )}
@@ -364,7 +364,7 @@ export function StaffManagementPanel() {
                             onClick={() => handleUnlock(user)}
                             disabled={busy}
                             title="Unlock account"
-                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 disabled:opacity-50"
+                            className="rounded p-1 text-ink-3 hover:bg-canvas hover:text-ok disabled:opacity-50"
                           >
                             <Unlock className="h-3.5 w-3.5" />
                           </button>
@@ -378,7 +378,7 @@ export function StaffManagementPanel() {
                             }}
                             disabled={busy}
                             title="Reset PIN"
-                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-50"
+                            className="rounded p-1 text-ink-3 hover:bg-canvas hover:text-accent disabled:opacity-50"
                           >
                             <KeyRound className="h-3.5 w-3.5" />
                           </button>
@@ -389,7 +389,7 @@ export function StaffManagementPanel() {
                             onClick={() => openEdit(user)}
                             disabled={busy}
                             title="Edit staff account"
-                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-50"
+                            className="rounded p-1 text-ink-3 hover:bg-canvas hover:text-accent disabled:opacity-50"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -400,7 +400,7 @@ export function StaffManagementPanel() {
                             onClick={() => handleDelete(user)}
                             disabled={busy}
                             title="Delete staff account"
-                            className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            className="rounded p-1 text-ink-3 hover:bg-danger-bg hover:text-danger disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -416,56 +416,56 @@ export function StaffManagementPanel() {
       )}
 
       {formMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-line bg-surface p-5 shadow-xl">
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-800">
+                <h3 className="text-sm font-semibold text-ink">
                   {formMode === "create" ? "Add Staff Account" : `Edit ${editingUser?.name || "Staff"}`}
                 </h3>
-                <p className="text-[10px] text-slate-500">
+                <p className="text-xs text-ink-3">
                   {formMode === "create"
                     ? "The account is created on the server and added to this terminal's offline cache."
                     : "Leave password and PIN blank to keep the current credentials."}
                 </p>
               </div>
-              <button type="button" onClick={closeForm} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+              <button type="button" onClick={closeForm} className="rounded p-1 text-ink-3 hover:bg-canvas">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">Full Name</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Full Name</label>
                 <input
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">Email (login id)</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Email (login id)</label>
                 <input
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">Username (optional)</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Username (optional)</label>
                 <input
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">Role</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Role</label>
                 <select
                   value={form.role}
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 >
                   {roleOptions.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -476,16 +476,16 @@ export function StaffManagementPanel() {
               </div>
 
               <div className="col-span-2">
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">
+                <label className="block text-xs font-semibold uppercase text-ink-2">
                   Assigned Store (fixed to this terminal)
                 </label>
-                <div className="mt-1 flex items-center gap-1.5 rounded border border-slate-200 bg-slate-50 px-2 py-2 text-xs text-slate-600">
-                  <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <div className="mt-1 flex items-center gap-1.5 rounded border border-line bg-surface-subtle px-2 py-2 text-xs text-ink-2">
+                  <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-3" />
                   <span className="font-semibold">{terminalStoreName || "This branch"}</span>
                 </div>
               </div>
               <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">
+                <label className="block text-xs font-semibold uppercase text-ink-2">
                   {formMode === "create" ? "Password" : "New Password (optional)"}
                 </label>
                 <input
@@ -493,11 +493,11 @@ export function StaffManagementPanel() {
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                   placeholder={formMode === "edit" ? "Leave blank to keep" : "Min 8 characters"}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-semibold uppercase text-slate-600">
+                <label className="block text-xs font-semibold uppercase text-ink-2">
                   {formMode === "create" ? "Quick PIN (4-6 digits)" : "New PIN (optional)"}
                 </label>
                 <input
@@ -505,7 +505,7 @@ export function StaffManagementPanel() {
                   maxLength={6}
                   value={form.pin}
                   onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, "") })}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
@@ -514,7 +514,7 @@ export function StaffManagementPanel() {
               <button
                 type="button"
                 onClick={closeForm}
-                className="rounded border border-slate-300 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                className="rounded border border-line px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-subtle"
               >
                 Cancel
               </button>
@@ -522,7 +522,7 @@ export function StaffManagementPanel() {
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
-                className="rounded bg-blue-600 px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
               >
                 {isSaving ? "Saving..." : formMode === "create" ? "Create Staff" : "Save Changes"}
               </button>
@@ -532,11 +532,11 @@ export function StaffManagementPanel() {
       )}
 
       {resetPinUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-line bg-surface p-5 shadow-xl">
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Reset PIN</h3>
-              <p className="text-[10px] text-slate-500">
+              <h3 className="text-sm font-semibold text-ink">Reset PIN</h3>
+              <p className="text-xs text-ink-3">
                 Set a new quick PIN for <strong>{resetPinUser.name}</strong>. The PIN is never shown again.
               </p>
             </div>
@@ -546,7 +546,7 @@ export function StaffManagementPanel() {
               value={newPin}
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
               placeholder="4-6 digit PIN"
-              className="w-full rounded border border-slate-300 p-2 text-xs tracking-widest focus:border-blue-500 focus:outline-none"
+              className="w-full rounded border border-line p-2 text-xs tracking-widest focus:border-accent focus:outline-none"
             />
             <div className="flex items-center justify-end gap-2">
               <button
@@ -555,7 +555,7 @@ export function StaffManagementPanel() {
                   setResetPinUser(null);
                   setNewPin("");
                 }}
-                className="rounded border border-slate-300 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                className="rounded border border-line px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-surface-subtle"
               >
                 Cancel
               </button>
@@ -563,7 +563,7 @@ export function StaffManagementPanel() {
                 type="button"
                 onClick={handleResetPin}
                 disabled={isSaving || newPin.length < 4}
-                className="rounded bg-blue-600 px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
               >
                 {isSaving ? "Saving..." : "Reset PIN"}
               </button>

@@ -1,8 +1,9 @@
 import React from "react";
-import { X, Keyboard, Command } from "lucide-react";
 import { APP_FULL_VERSION } from "../config/version";
-import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import { formatChord, shortcutsForScope } from "../lib/keyboard/centralKeyMap";
+import { Dialog } from "./ui/Dialog";
+import { Button } from "./ui/Button";
+import { Kbd } from "./ui/Kbd";
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -11,95 +12,68 @@ interface KeyboardShortcutsModalProps {
 
 interface ShortcutGroup {
   category: string;
-  shortcuts: { key: string; description: string }[];
+  shortcuts: { keys: string[]; description: string }[];
 }
 
+/** Every shortcut from the central key map, grouped by where it works. Opens with "?" anywhere. */
 export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen, onClose }) => {
-  useModalEscape(isOpen, onClose);
-
-  if (!isOpen) return null;
-
   const toShortcuts = (scope: Parameters<typeof shortcutsForScope>[0]) =>
-    shortcutsForScope(scope).map((s) => ({
-      key: s.keys.map(formatChord).join(" / "),
-      description: s.label,
-    }));
+    shortcutsForScope(scope).map((s) => ({ keys: s.keys, description: s.label }));
 
-  const shortcutGroups: ShortcutGroup[] = [
-    { category: "POS Counter & Billing", shortcuts: toShortcuts("pos") },
-    { category: "Bills Register", shortcuts: toShortcuts("bills") },
-    { category: "Invoice Edit", shortcuts: toShortcuts("edit") },
-    { category: "Purchase Inward & Goods Receipt", shortcuts: toShortcuts("purchase") },
-    { category: "Sales Returns & Credit Notes", shortcuts: toShortcuts("salesReturns") },
-    { category: "Supplier Bill Charges (Alt+F)", shortcuts: toShortcuts("modal") },
-    { category: "Stock Adjustment", shortcuts: toShortcuts("stock") },
-    { category: "Inter-Store Trading", shortcuts: toShortcuts("interStore") },
+  const groups: ShortcutGroup[] = [
+    { category: "Navigation and global", shortcuts: toShortcuts("global") },
+    { category: "POS billing", shortcuts: toShortcuts("pos") },
+    { category: "Bills register", shortcuts: toShortcuts("bills") },
+    { category: "Invoice edit", shortcuts: toShortcuts("edit") },
+    { category: "Purchase inward", shortcuts: toShortcuts("purchase") },
+    { category: "Sales returns", shortcuts: toShortcuts("salesReturns") },
+    { category: "Supplier bill charges (Alt+F)", shortcuts: toShortcuts("modal") },
+    { category: "Stock adjustment", shortcuts: toShortcuts("stock") },
+    { category: "Inter-store trading", shortcuts: toShortcuts("interStore") },
     { category: "Masters", shortcuts: toShortcuts("masters") },
-    { category: "Navigation & Global", shortcuts: toShortcuts("global") },
-  ];
+  ].filter((g) => g.shortcuts.length > 0);
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 p-4 select-none font-sans">
-      <div className="flex w-full max-w-2xl flex-col rounded-card border border-border-main bg-surface text-text-main shadow-modal overflow-hidden animate-in fade-in duration-100">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-border-main px-6 py-4 bg-canvas">
-          <div className="flex items-center gap-2.5">
-            <div className="rounded-btn bg-accent-soft p-2 text-accent">
-              <Keyboard className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-text-main">Keyboard Shortcuts & Cheatsheet</h2>
-              <p className="text-xs text-text-muted">Keyboard-first workflow for rapid retail counter billing</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-btn p-1.5 text-text-muted hover:bg-canvas hover:text-text-main transition-colors cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-6 max-h-[70vh] overflow-y-auto">
-          {shortcutGroups.map((group) => (
-            <div key={group.category} className="space-y-2 rounded-card border border-border-main bg-canvas p-3.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-accent border-b border-border-main pb-1.5">
-                {group.category}
-              </h3>
-              <div className="space-y-1.5">
-                {group.shortcuts.map((s) => (
-                  <div key={s.key} className="flex items-center justify-between text-xs py-0.5">
-                    <span className="text-text-main pr-2">{s.description}</span>
-                    <kbd className="shrink-0 rounded-md bg-surface px-2 py-0.5 font-mono text-[11px] font-semibold text-text-main border border-border-main shadow-xs">
-                      {s.key}
-                    </kbd>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Modal Footer */}
-        <div className="flex items-center justify-between border-t border-border-main bg-canvas px-6 py-3 text-xs text-text-muted">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <Command className="h-3.5 w-3.5 text-text-muted" />
-              <span>Press <strong className="text-text-main font-mono">Esc</strong> to exit anytime</span>
-            </div>
-            <span className="font-mono text-[10px] text-text-muted/60">
-              LamSuite Billing {APP_FULL_VERSION}
-            </span>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-btn bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-colors cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title="Keyboard shortcuts"
+      description="Every billing task can be done from the keyboard."
+      size="xl"
+      footerStart={
+        <span className="flex items-center gap-2">
+          <Kbd keys="Esc" /> close
+          <span className="text-ink-3">LamSuite Billing {APP_FULL_VERSION}</span>
+        </span>
+      }
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <div className="columns-1 gap-6 md:columns-2 xl:columns-3">
+        {groups.map((group) => (
+          <section key={group.category} className="mb-4 break-inside-avoid">
+            <h3 className="mb-1 border-b border-line-soft pb-1 text-sm font-medium text-ink-2">{group.category}</h3>
+            <dl>
+              {group.shortcuts.map((s) => (
+                <div key={s.description + s.keys.join()} className="flex items-center justify-between gap-3 py-0.5 text-sm">
+                  <dt className="text-ink">{s.description}</dt>
+                  <dd className="flex shrink-0 items-center gap-1">
+                    {s.keys.map((k, i) => (
+                      <React.Fragment key={k}>
+                        {i > 0 && <span className="text-xs text-ink-3">or</span>}
+                        <Kbd keys={formatChord(k)} />
+                      </React.Fragment>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
       </div>
-    </div>
+    </Dialog>
   );
 };

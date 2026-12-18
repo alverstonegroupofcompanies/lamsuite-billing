@@ -444,32 +444,32 @@ export const SettingsPage: React.FC = () => {
       {/* Toast Alert */}
       {notification && (
         <div
-          className={`fixed right-6 top-16 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-all ${
+          className={`fixed right-6 top-16 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
             notification.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-800"
+              ? "border-ok-line bg-ok-bg text-ok"
+              : "border-danger-line bg-danger-bg text-danger"
           }`}
         >
-          {notification.type === "success" ? <CheckCircle className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-red-600" />}
+          {notification.type === "success" ? <CheckCircle className="h-4 w-4 text-ok" /> : <AlertCircle className="h-4 w-4 text-danger" />}
           <span className="font-medium">{notification.message}</span>
         </div>
       )}
 
       {/* Header bar */}
-      <div className="flex items-center justify-between rounded-card border border-border-main bg-surface p-4 shadow-xs">
+      <div className="flex items-center justify-between rounded border border-line bg-surface p-4 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-btn bg-accent-soft text-accent">
+          <div className="flex h-10 w-10 items-center justify-center rounded bg-accent-soft text-accent">
             <Settings className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-[26px] font-bold text-text-main tracking-tight">System Settings & Terminal Control</h1>
-            <p className="text-xs text-text-muted mt-0.5">Configure store profile, billing defaults, sequences, printing, and security</p>
+            <h1 className="text-lg font-semibold text-ink ">System Settings & Terminal Control</h1>
+            <p className="text-xs text-ink-2 mt-0.5">Configure store profile, billing defaults, sequences, printing, and security</p>
           </div>
         </div>
 
         <button
           onClick={() => handleSaveAllSettings()}
-          className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 transition-colors"
+          className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-colors"
         >
           <Save className="h-4 w-4" />
           <span>Save All Changes</span>
@@ -479,7 +479,7 @@ export const SettingsPage: React.FC = () => {
       {/* Main Container with Sidebar Tabs */}
       <div className="flex flex-1 gap-4 overflow-hidden">
         {/* Settings Navigation Sidebar */}
-        <div className="w-56 shrink-0 overflow-y-auto rounded-card border border-border-main bg-surface p-2 shadow-xs text-xs space-y-1">
+        <div className="w-56 shrink-0 overflow-y-auto rounded border border-line bg-surface p-2 shadow-xs text-xs space-y-1">
           {[
             { id: "general", label: "General & Workspace", icon: Store },
             { id: "updates", label: "Software Updates", icon: RefreshCw },
@@ -499,18 +499,18 @@ export const SettingsPage: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id as any)}
-                className={`flex w-full items-center justify-between rounded-btn px-3 py-2 text-left font-medium transition-colors ${
+                className={`flex w-full items-center justify-between rounded px-3 py-2 text-left font-medium transition-colors ${
                   isActive
                     ? "bg-accent-soft text-accent font-semibold"
-                    : "text-text-muted hover:bg-canvas hover:text-text-main"
+                    : "text-ink-2 hover:bg-canvas hover:text-ink"
                 }`}
               >
                 <div className="flex items-center gap-2.5 truncate">
-                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-accent" : "text-text-muted"}`} />
+                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-accent" : "text-ink-2"}`} />
                   <span className="truncate">{item.label}</span>
                 </div>
                 {badgeCount > 0 && (
-                  <span className="shrink-0 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold px-1.5 py-0.5 text-[10px]">
+                  <span className="shrink-0 rounded-full bg-warn-bg text-warn font-semibold px-1.5 py-0.5 text-xs">
                     {badgeCount}
                   </span>
                 )}
@@ -520,72 +520,72 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {/* Tab Content Panel */}
-        <div className="flex-1 overflow-y-auto rounded-card border border-border-main bg-surface p-6 shadow-xs">
+        <div className="flex-1 overflow-y-auto rounded border border-line bg-surface p-6 shadow-xs">
           {/* TAB 1: General & Workspace */}
           {activeTab === "general" && (
             <div className="max-w-2xl space-y-6">
               <div>
-                <h2 className="text-sm font-semibold text-text-main">Store Profile & Display Information</h2>
-                <p className="text-xs text-text-muted mt-0.5">Business identity printed on receipts and customer tax invoices.</p>
+                <h2 className="text-sm font-semibold text-ink">Store Profile & Display Information</h2>
+                <p className="text-xs text-ink-2 mt-0.5">Business identity printed on receipts and customer tax invoices.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Legal Store Name *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Legal Store Name *</label>
                   <input
                     type="text"
                     value={settings.store_name}
                     onChange={(e) => setSettings({ ...settings, store_name: e.target.value })}
-                    className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Trading Display Name</label>
+                  <label className="block text-xs font-semibold text-ink-2">Trading Display Name</label>
                   <input
                     type="text"
                     value={settings.display_name || ""}
                     onChange={(e) => setSettings({ ...settings, display_name: e.target.value })}
-                    className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Store Phone Number *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Store Phone Number *</label>
                   <input
                     type="text"
                     value={settings.phone}
                     onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                    className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs font-mono font-medium text-text-main focus:border-accent focus:outline-none tabular-nums"
+                    className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs font-mono font-medium text-ink focus:border-accent focus:outline-none tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Store Email</label>
+                  <label className="block text-xs font-semibold text-ink-2">Store Email</label>
                   <input
                     type="email"
                     value={settings.email || ""}
                     onChange={(e) => setSettings({ ...settings, email: e.target.value })}
-                    className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Store Address</label>
+                <label className="block text-xs font-semibold text-ink-2">Store Address</label>
                 <textarea
                   rows={2}
                   value={settings.address}
                   onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                  className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none"
+                  className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
 
-              <div className="pt-4 border-t border-border-main">
-                <h3 className="text-xs font-semibold text-text-main">Workspace Appearance & Environment</h3>
+              <div className="pt-4 border-t border-line">
+                <h3 className="text-xs font-semibold text-ink">Workspace Appearance & Environment</h3>
                 <div className="grid grid-cols-2 gap-4 mt-3">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Grid Density</label>
+                    <label className="block text-xs font-semibold text-ink-2">Grid Density</label>
                     <select
                       value={settings.workspace.density}
                       onChange={(e) => {
@@ -594,14 +594,14 @@ export const SettingsPage: React.FC = () => {
                         setSettings({ ...settings, workspace: nextWs });
                         applyWorkspaceSettings(nextWs);
                       }}
-                      className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none cursor-pointer"
+                      className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none cursor-pointer"
                     >
                       <option value="compact">Compact (Dense Data)</option>
                       <option value="comfortable">Comfortable</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Font Size</label>
+                    <label className="block text-xs font-semibold text-ink-2">Font Size</label>
                     <select
                       value={settings.workspace.fontSize}
                       onChange={(e) => {
@@ -610,7 +610,7 @@ export const SettingsPage: React.FC = () => {
                         setSettings({ ...settings, workspace: nextWs });
                         applyWorkspaceSettings(nextWs);
                       }}
-                      className="mt-1 w-full rounded-btn border border-border-main bg-surface p-2 text-xs text-text-main focus:border-accent focus:outline-none cursor-pointer"
+                      className="mt-1 w-full rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none cursor-pointer"
                     >
                       <option value="sm">Small (12px)</option>
                       <option value="base">Standard (14px)</option>
@@ -620,8 +620,8 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 <div className="mt-4">
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Startup Landing Screen</label>
-                  <p className="text-[11px] text-slate-500 mb-1">Choose the screen that opens when the application starts.</p>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Startup Landing Screen</label>
+                  <p className="text-xs text-ink-3 mb-1">Choose the screen that opens when the application starts.</p>
                   <select
                     value={settings.workspace.defaultLandingPage || "dashboard"}
                     onChange={(e) =>
@@ -630,7 +630,7 @@ export const SettingsPage: React.FC = () => {
                         workspace: { ...settings.workspace, defaultLandingPage: e.target.value as any },
                       })
                     }
-                    className="w-full max-w-sm rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none cursor-pointer"
+                    className="w-full max-w-sm rounded border border-line p-2 text-xs focus:border-accent focus:outline-none cursor-pointer"
                   >
                     <option value="dashboard">Store Dashboard (Overview & Reports)</option>
                     <option value="pos">POS Billing Counter (Fast Retail Checkout)</option>
@@ -640,9 +640,9 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-slate-200">
-                  <h4 className="text-xs font-bold text-slate-800">Top Navigation Modules Visibility</h4>
-                  <p className="text-[11px] text-slate-500 mb-2.5">
+                <div className="mt-5 pt-4 border-t border-line">
+                  <h4 className="text-xs font-semibold text-ink">Top Navigation Modules Visibility</h4>
+                  <p className="text-xs text-ink-3 mb-2.5">
                     Select which module tabs appear in the top navigation bar for this workstation.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
@@ -666,7 +666,7 @@ export const SettingsPage: React.FC = () => {
                       return (
                         <label
                           key={mod.id}
-                          className="flex items-center gap-2 rounded border border-slate-200 p-2 text-xs hover:bg-slate-50 cursor-pointer"
+                          className="flex items-center gap-2 rounded border border-line p-2 text-xs hover:bg-surface-subtle cursor-pointer"
                         >
                           <input
                             type="checkbox"
@@ -677,9 +677,9 @@ export const SettingsPage: React.FC = () => {
                                 : (settings.enabled_menu_items || []).filter((id) => id !== mod.id);
                               setSettings({ ...settings, enabled_menu_items: next });
                             }}
-                            className="rounded text-blue-600 focus:ring-blue-500"
+                            className="rounded text-accent focus:ring-accent"
                           />
-                          <span className="font-medium text-slate-700">{mod.label}</span>
+                          <span className="font-medium text-ink">{mod.label}</span>
                         </label>
                       );
                     })}
@@ -687,22 +687,22 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 {/* Software Updates Quick Access in General Tab */}
-                <div className="rounded-lg border border-slate-200 p-4 space-y-3 bg-slate-50/50">
+                <div className="rounded-lg border border-line p-4 space-y-3 bg-surface-subtle">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Software Updates & Version</div>
-                      <p className="text-[11px] text-slate-500">
+                      <div className="text-xs font-semibold text-ink">Software Updates & Version</div>
+                      <p className="text-xs text-ink-3">
                         Check for new versions of LamSuite Billing Desktop.
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-mono font-bold text-indigo-700">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft border border-accent px-2.5 py-0.5 text-xs font-mono font-semibold text-accent">
                       Installed: {APP_FULL_VERSION}
                     </span>
                   </div>
                   <button
                     onClick={handleManualCheckUpdate}
                     disabled={isCheckingUpdate}
-                    className="flex items-center gap-1.5 rounded bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                    className="flex items-center gap-1.5 rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${isCheckingUpdate ? "animate-spin" : ""}`} />
                     <span>{isCheckingUpdate ? "Checking for Updates..." : "Check for Updates"}</span>
@@ -725,8 +725,8 @@ export const SettingsPage: React.FC = () => {
             <div className="max-w-3xl space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-800">Billing Policies & Payment Modes</h2>
-                  <p className="text-xs text-slate-500">Tax policies, payment tenders, split rules, and reference capture.</p>
+                  <h2 className="text-sm font-semibold text-ink">Billing Policies & Payment Modes</h2>
+                  <p className="text-xs text-ink-3">Tax policies, payment tenders, split rules, and reference capture.</p>
                 </div>
               </div>
               <TabBar
@@ -747,7 +747,7 @@ export const SettingsPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="settings-gstin" className="block text-[11px] font-semibold uppercase text-slate-600">GSTIN (15 Digits)</label>
+                  <label htmlFor="settings-gstin" className="block text-xs font-semibold uppercase text-ink-2">GSTIN (15 Digits)</label>
                   <input
                     id="settings-gstin"
                     type="text"
@@ -760,16 +760,16 @@ export const SettingsPage: React.FC = () => {
                         setSettings({ ...settings, state_code: code });
                       }
                     }}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs font-mono uppercase focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs font-mono uppercase focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="settings-state-code" className="block text-[11px] font-semibold uppercase text-slate-600">State Code</label>
+                  <label htmlFor="settings-state-code" className="block text-xs font-semibold uppercase text-ink-2">State Code</label>
                   <select
                     id="settings-state-code"
                     value={stateCodeOf(settings.state_code) ?? ""}
                     onChange={(e) => setSettings({ ...settings, state_code: e.target.value })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="" disabled>
                       Select GST state
@@ -785,11 +785,11 @@ export const SettingsPage: React.FC = () => {
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">GST Registration Type</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">GST Registration Type</label>
                   <select
                     value={settings.gst_type || "regular"}
                     onChange={(e) => setSettings({ ...settings, gst_type: e.target.value as any })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="regular">Regular GST (Tax Invoice with CGST/SGST/IGST)</option>
                     <option value="composition">Composition Scheme (Bill of Supply, 0% Tax)</option>
@@ -797,22 +797,22 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Sales Tax Mode</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Sales Tax Mode</label>
                   <select
                     value={settings.tax_mode}
                     onChange={(e) => setSettings({ ...settings, tax_mode: e.target.value as any })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="inclusive">GST Inclusive (MRP includes tax)</option>
                     <option value="exclusive">GST Exclusive (Tax calculated over rate)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Purchase Inward Tax Mode</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Purchase Inward Tax Mode</label>
                   <select
                     value={settings.purchase_tax_mode}
                     onChange={(e) => setSettings({ ...settings, purchase_tax_mode: e.target.value as any })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="exclusive">GST Exclusive (Standard)</option>
                     <option value="inclusive">GST Inclusive</option>
@@ -826,20 +826,20 @@ export const SettingsPage: React.FC = () => {
                   id="allow_tax_override_per_bill"
                   checked={Boolean(settings.allow_tax_override_per_bill)}
                   onChange={(e) => setSettings({ ...settings, allow_tax_override_per_bill: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-line text-accent focus:ring-accent"
                 />
-                <label htmlFor="allow_tax_override_per_bill" className="text-xs font-medium text-slate-700 cursor-pointer">
+                <label htmlFor="allow_tax_override_per_bill" className="text-xs font-medium text-ink cursor-pointer">
                   Allow cashiers to override Tax Mode / GST Type per bill in POS
                 </label>
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Default Rate Basis</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Default Rate Basis</label>
                   <select
                     value={settings.default_rate_basis}
                     onChange={(e) => setSettings({ ...settings, default_rate_basis: e.target.value as any })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="sel_rate">Selling Rate</option>
                     <option value="mrp">MRP</option>
@@ -848,21 +848,21 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Credit Period (Days)</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Credit Period (Days)</label>
                   <input
                     type="number"
                     value={settings.credit_period_days}
                     onChange={(e) => setSettings({ ...settings, credit_period_days: Number(e.target.value) })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Default HSN/SAC</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Default HSN/SAC</label>
                   <input
                     type="text"
                     value={settings.default_hsn_code}
                     onChange={(e) => setSettings({ ...settings, default_hsn_code: e.target.value })}
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs font-mono focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs font-mono focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
@@ -873,27 +873,27 @@ export const SettingsPage: React.FC = () => {
                   id="round_off_toggle"
                   checked={settings.round_off_enabled}
                   onChange={(e) => setSettings({ ...settings, round_off_enabled: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-line text-accent focus:ring-accent"
                 />
-                <label htmlFor="round_off_toggle" className="text-xs text-slate-700 font-medium">
+                <label htmlFor="round_off_toggle" className="text-xs text-ink font-medium">
                   Enable Statutory Whole-Rupee Round-Off (e.g. ₹123.40 rounded to ₹123.00)
                 </label>
               </div>
 
               {/* Out-of-Stock & Negative Inventory Billing Policy */}
-              <div className="mt-6 pt-4 border-t border-slate-200 space-y-4">
+              <div className="mt-6 pt-4 border-t border-line space-y-4">
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  <h3 className="text-xs font-semibold text-ink">
                     Out-of-Stock & Negative Inventory Billing Policy
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-ink-3">
                     Control how the POS counter handles stock shortages, unstocked products, and expired batches.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                    <label className="block text-xs font-semibold uppercase text-ink-2">
                       Allow Selling Out-of-Stock Items
                     </label>
                     <select
@@ -910,7 +910,7 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     >
                       <option value="always">Always (Fast Counter - Add with warning badge)</option>
                       <option value="ask">Ask each time (Show single confirmation)</option>
@@ -919,7 +919,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600">
+                    <label className="block text-xs font-semibold uppercase text-ink-2">
                       Expired Batches Sale Policy
                     </label>
                     <select
@@ -936,7 +936,7 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     >
                       <option value="warn_confirm">Warn and require explicit confirmation</option>
                       <option value="block">Strictly block expired batches</option>
@@ -961,9 +961,9 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs text-slate-700">
+                    <span className="text-xs text-ink">
                       Show non-blocking warning badge on cart lines when selling beyond stock
                     </span>
                   </label>
@@ -984,9 +984,9 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs text-slate-700">
+                    <span className="text-xs text-ink">
                       Require Manager PIN authorization to sell out-of-stock items
                     </span>
                   </label>
@@ -994,15 +994,15 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Keyboard & Product Entry Workflow */}
-              <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <h3 className="text-sm font-semibold text-slate-900 border-b pb-2 flex items-center justify-between">
+              <div className="rounded-lg border border-line bg-surface p-5 shadow-sm space-y-4">
+                <h3 className="text-sm font-semibold text-ink border-b pb-2 flex items-center justify-between">
                   <span>Product Entry & Keyboard Navigation</span>
-                  <span className="text-[11px] font-normal text-slate-500">POS High-Speed Billing Workflow</span>
+                  <span className="text-xs font-normal text-ink-3">POS High-Speed Billing Workflow</span>
                 </h3>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">Product Entry Style</label>
+                    <label className="block text-xs font-medium text-ink">Product Entry Style</label>
                     <select
                       value={settings.keyboard?.productEntryStyle || "inline_row"}
                       onChange={(e) =>
@@ -1019,18 +1019,18 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     >
                       <option value="inline_row">Inline row inside grid (Default - Continuous rapid billing)</option>
                       <option value="search_bar">Search bar above grid (Legacy layout)</option>
                     </select>
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-xs text-ink-3 mt-1">
                       Inline row shares table columns directly beneath items for an uninterrupted keyboard flow.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">Inline Row Position</label>
+                    <label className="block text-xs font-medium text-ink">Inline Row Position</label>
                     <select
                       value={settings.keyboard?.entryRowPosition || "bottom"}
                       onChange={(e) =>
@@ -1048,18 +1048,18 @@ export const SettingsPage: React.FC = () => {
                         })
                       }
                       disabled={(settings.keyboard?.productEntryStyle || "inline_row") === "search_bar"}
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none disabled:bg-canvas disabled:text-ink-3"
                     >
                       <option value="bottom">Bottom of grid (Pinned below cart items)</option>
                       <option value="top">Top of grid (Pinned above cart items)</option>
                     </select>
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-xs text-ink-3 mt-1">
                       Pinned row stays permanently visible even when the cart contains 100+ items.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">Add Line Behavior</label>
+                    <label className="block text-xs font-medium text-ink">Add Line Behavior</label>
                     <select
                       value={settings.keyboard?.addLineMode || "immediate"}
                       onChange={(e) =>
@@ -1076,12 +1076,12 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     >
                       <option value="immediate">Immediately on selection (default)</option>
                       <option value="after_enter">After Enter</option>
                     </select>
-                    <p className="text-[11px] text-slate-500 mt-1">
+                    <p className="text-xs text-ink-3 mt-1">
                       Immediately adds line and updates totals on product selection; Enter confirms line quantity.
                     </p>
                   </div>
@@ -1093,20 +1093,20 @@ export const SettingsPage: React.FC = () => {
           {billingSubTab === "payments" && (
             <div className="space-y-6">
               {/* UPI & Instant QR Settlement Settings (Item 10) */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="rounded-xl border border-line bg-surface p-5 shadow-xs space-y-5">
+                <div className="flex items-center justify-between border-b border-line-soft pb-3">
                   <div className="flex items-center gap-2">
-                    <QrCode className="h-4 w-4 text-indigo-600" />
+                    <QrCode className="h-4 w-4 text-accent" />
                     <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      <h3 className="text-xs font-semibold text-ink">
                         UPI Payment & Instant QR Settlement
                       </h3>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-ink-3">
                         Configure statutory UPI VPAs, payee handles, multiple counter accounts, and test live QR codes.
                       </p>
                     </div>
                   </div>
-                  <label className="flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-1 rounded-lg">
+                  <label className="flex items-center gap-2 cursor-pointer bg-surface-subtle border border-line px-3 py-1 rounded-lg">
                     <input
                       type="checkbox"
                       checked={settings.payments?.upi?.enabled ?? true}
@@ -1126,9 +1126,9 @@ export const SettingsPage: React.FC = () => {
                           },
                         });
                       }}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs font-bold text-slate-800">
+                    <span className="text-xs font-semibold text-ink">
                       Enable UPI Payments
                     </span>
                   </label>
@@ -1136,7 +1136,7 @@ export const SettingsPage: React.FC = () => {
 
                 {/* Display Preferences */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer border border-slate-100 rounded-lg p-2.5 hover:bg-slate-50">
+                  <label className="flex items-center gap-2 cursor-pointer border border-line-soft rounded-lg p-2.5 hover:bg-surface-subtle">
                     <input
                       type="checkbox"
                       checked={settings.payments?.upi?.showInSettlement ?? true}
@@ -1157,14 +1157,14 @@ export const SettingsPage: React.FC = () => {
                           },
                         });
                       }}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs font-medium text-slate-700">
+                    <span className="text-xs font-medium text-ink">
                       Show QR in POS settlement dialog
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-2 cursor-pointer border border-slate-100 rounded-lg p-2.5 hover:bg-slate-50">
+                  <label className="flex items-center gap-2 cursor-pointer border border-line-soft rounded-lg p-2.5 hover:bg-surface-subtle">
                     <input
                       type="checkbox"
                       checked={settings.payments?.upi?.showOnPrintedBills ?? true}
@@ -1185,15 +1185,15 @@ export const SettingsPage: React.FC = () => {
                           },
                         });
                       }}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs font-medium text-slate-700">
+                    <span className="text-xs font-medium text-ink">
                       Show QR on printed bills & receipts
                     </span>
                   </label>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600">QR Subtext Note</label>
+                    <label className="block text-xs font-semibold uppercase text-ink-2">QR Subtext Note</label>
                     <input
                       type="text"
                       value={settings.payments?.upi?.qrSubtext ?? "Scan with any UPI app to pay"}
@@ -1214,7 +1214,7 @@ export const SettingsPage: React.FC = () => {
                         });
                       }}
                       placeholder="e.g. Scan with any UPI app to pay"
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-indigo-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1223,8 +1223,8 @@ export const SettingsPage: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="text-xs font-bold text-slate-800">Store UPI Accounts & Counter Overrides</h4>
-                      <p className="text-[11px] text-slate-500">
+                      <h4 className="text-xs font-semibold text-ink">Store UPI Accounts & Counter Overrides</h4>
+                      <p className="text-xs text-ink-3">
                         Define store accounts. You can set a primary default and assign dedicated accounts to specific counters.
                       </p>
                     </div>
@@ -1257,7 +1257,7 @@ export const SettingsPage: React.FC = () => {
                           },
                         });
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold cursor-pointer transition-colors"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-soft text-accent hover:bg-accent-soft border border-accent text-xs font-semibold cursor-pointer transition-colors"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add UPI Account</span>
@@ -1265,9 +1265,9 @@ export const SettingsPage: React.FC = () => {
                   </div>
 
                   {/* Accounts Table */}
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <div className="overflow-x-auto rounded-xl border border-line">
                     <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      <thead className="bg-surface-subtle text-xs font-semibold text-ink-3 border-b border-line">
                         <tr>
                           <th className="px-3 py-2.5">Default</th>
                           <th className="px-3 py-2.5">UPI ID (VPA)</th>
@@ -1277,7 +1277,7 @@ export const SettingsPage: React.FC = () => {
                           <th className="px-3 py-2.5 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-line-soft">
                         {((settings.payments?.upi?.accounts && settings.payments.upi.accounts.length > 0)
                           ? settings.payments.upi.accounts
                           : [
@@ -1292,7 +1292,7 @@ export const SettingsPage: React.FC = () => {
                         ).map((acc, accIdx) => {
                           const isValid = validateUpiId(acc.upiId);
                           return (
-                            <tr key={acc.id || accIdx} className="hover:bg-slate-50/60">
+                            <tr key={acc.id || accIdx} className="hover:bg-surface-subtle">
                               <td className="px-3 py-2.5">
                                 <input
                                   type="radio"
@@ -1320,7 +1320,7 @@ export const SettingsPage: React.FC = () => {
                                       },
                                     });
                                   }}
-                                  className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                  className="h-4 w-4 text-accent focus:ring-accent cursor-pointer"
                                 />
                               </td>
                               <td className="px-3 py-2.5">
@@ -1351,16 +1351,16 @@ export const SettingsPage: React.FC = () => {
                                     placeholder="storename@bank"
                                     className={`w-48 rounded border p-1.5 text-xs font-mono focus:outline-none ${
                                       acc.upiId.length === 0
-                                        ? "border-slate-300"
+                                        ? "border-line"
                                         : isValid
-                                        ? "border-emerald-400 bg-emerald-50/30 text-emerald-900"
-                                        : "border-red-300 bg-red-50/30 text-red-700"
+                                        ? "border-ok-line bg-ok-bg text-ok"
+                                        : "border-danger-line bg-danger-bg text-danger"
                                     }`}
                                   />
                                   {acc.upiId.length > 0 && (
                                     <span
-                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                        isValid ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                                      className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
+                                        isValid ? "bg-ok-bg text-ok" : "bg-danger-bg text-danger"
                                       }`}
                                     >
                                       {isValid ? "Valid" : "Invalid VPA"}
@@ -1392,7 +1392,7 @@ export const SettingsPage: React.FC = () => {
                                     });
                                   }}
                                   placeholder="Store / Payee Name"
-                                  className="w-40 rounded border border-slate-300 p-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                                  className="w-40 rounded border border-line p-1.5 text-xs focus:outline-none focus:border-accent"
                                 />
                               </td>
                               <td className="px-3 py-2.5">
@@ -1418,7 +1418,7 @@ export const SettingsPage: React.FC = () => {
                                     });
                                   }}
                                   placeholder="e.g. 5912 (Optional)"
-                                  className="w-28 rounded border border-slate-300 p-1.5 text-xs font-mono focus:outline-none"
+                                  className="w-28 rounded border border-line p-1.5 text-xs font-mono focus:outline-none"
                                 />
                               </td>
                               <td className="px-3 py-2.5">
@@ -1445,7 +1445,7 @@ export const SettingsPage: React.FC = () => {
                                     });
                                   }}
                                   placeholder="e.g. Counter 01, Counter 02"
-                                  className="w-40 rounded border border-slate-300 p-1.5 text-xs focus:outline-none"
+                                  className="w-40 rounded border border-line p-1.5 text-xs focus:outline-none"
                                 />
                               </td>
                               <td className="px-3 py-2.5 text-right space-x-2">
@@ -1459,7 +1459,7 @@ export const SettingsPage: React.FC = () => {
                                     });
                                   }}
                                   disabled={!isValid}
-                                  className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                                  className="px-2.5 py-1 rounded bg-accent-soft text-accent hover:bg-accent-soft border border-accent text-xs font-semibold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
                                 >
                                   <QrCode className="h-3 w-3" />
                                   <span>Test QR</span>
@@ -1484,7 +1484,7 @@ export const SettingsPage: React.FC = () => {
                                         },
                                       });
                                     }}
-                                    className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                                    className="p-1 text-ink-3 hover:text-danger cursor-pointer"
                                     title="Delete UPI Account"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -1510,9 +1510,9 @@ export const SettingsPage: React.FC = () => {
                           payments: { ...settings.payments, enableQuickDenominations: e.target.checked },
                         })
                       }
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded border-line text-accent focus:ring-accent"
                     />
-                    <span className="text-xs font-medium text-slate-700">
+                    <span className="text-xs font-medium text-ink">
                       Show Cash Denomination quick buttons (+₹100, +₹200, +₹500, +₹2000)
                     </span>
                   </label>
@@ -1520,13 +1520,13 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Credit & Security Policies */}
-              <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b pb-2">
+              <div className="rounded-lg border border-line bg-surface p-5 shadow-xs space-y-4">
+                <h3 className="text-xs font-semibold text-ink border-b pb-2">
                   Customer Credit (Udhari) & Print Rules
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600">Credit Limit Breach Action</label>
+                    <label className="block text-xs font-semibold uppercase text-ink-2">Credit Limit Breach Action</label>
                     <select
                       value={settings.payments?.creditPolicy || "block_on_exceed"}
                       onChange={(e) =>
@@ -1535,7 +1535,7 @@ export const SettingsPage: React.FC = () => {
                           payments: { ...settings.payments, creditPolicy: e.target.value as any },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                     >
                       <option value="warn_on_exceed">Warn but allow cashier to proceed</option>
                       <option value="block_on_exceed">Block checkout strictly when limit is exceeded</option>
@@ -1553,9 +1553,9 @@ export const SettingsPage: React.FC = () => {
                             payments: { ...settings.payments, printShowReferences: e.target.checked },
                           })
                         }
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        className="rounded border-line text-accent focus:ring-accent"
                       />
-                      <span className="text-xs font-medium text-slate-700">
+                      <span className="text-xs font-medium text-ink">
                         Print payment references (masked) on customer receipts
                       </span>
                     </label>
@@ -1567,10 +1567,10 @@ export const SettingsPage: React.FC = () => {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    <h3 className="text-xs font-semibold text-ink">
                       Payment Modes & Reference Rules
                     </h3>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-ink-3">
                       Configure requirement rules, formats, duplicate checks, and captured fields per tender.
                     </p>
                   </div>
@@ -1590,20 +1590,20 @@ export const SettingsPage: React.FC = () => {
                     return (
                       <div
                         key={modeCfg.id}
-                        className={`rounded-lg border p-4 transition-all ${
-                          modeCfg.enabled ? "border-slate-300 bg-white" : "border-slate-200 bg-slate-50 opacity-70"
+                        className={`rounded-lg border p-4 transition-colors ${
+                          modeCfg.enabled ? "border-line bg-surface" : "border-line bg-surface-subtle opacity-70"
                         }`}
                       >
                         <div className="flex items-center justify-between border-b pb-2 mb-3">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs text-slate-800">{modeCfg.name}</span>
+                            <span className="font-semibold text-xs text-ink">{modeCfg.name}</span>
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded text-xs font-semibold uppercase ${
                                 modeCfg.referenceRequirement === "required"
-                                  ? "bg-red-100 text-red-700"
+                                  ? "bg-danger-bg text-danger"
                                   : modeCfg.referenceRequirement === "optional"
-                                  ? "bg-blue-100 text-blue-700"
-                                  : "bg-slate-100 text-slate-600"
+                                  ? "bg-accent-soft text-accent"
+                                  : "bg-canvas text-ink-2"
                               }`}
                             >
                               Ref: {modeCfg.referenceRequirement}
@@ -1614,9 +1614,9 @@ export const SettingsPage: React.FC = () => {
                               type="checkbox"
                               checked={modeCfg.enabled}
                               onChange={(e) => updateMode({ enabled: e.target.checked })}
-                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                              className="rounded border-line text-accent focus:ring-accent"
                             />
-                            <span className="text-[11px] font-medium text-slate-600">Enabled</span>
+                            <span className="text-xs font-medium text-ink-2">Enabled</span>
                           </label>
                         </div>
 
@@ -1624,11 +1624,11 @@ export const SettingsPage: React.FC = () => {
                           <div className="space-y-3">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                               <div>
-                                <label className="block text-[11px] font-medium text-slate-600">Reference Requirement</label>
+                                <label className="block text-xs font-medium text-ink-2">Reference Requirement</label>
                                 <select
                                   value={modeCfg.referenceRequirement}
                                   onChange={(e) => updateMode({ referenceRequirement: e.target.value as any })}
-                                  className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                                  className="mt-1 w-full rounded border border-line p-1.5 text-xs focus:border-accent focus:outline-none"
                                 >
                                   <option value="off">Off (No reference field)</option>
                                   <option value="optional">Optional (Cashier may fill)</option>
@@ -1639,20 +1639,20 @@ export const SettingsPage: React.FC = () => {
                               {modeCfg.referenceRequirement !== "off" && (
                                 <>
                                   <div>
-                                    <label className="block text-[11px] font-medium text-slate-600">Field Label</label>
+                                    <label className="block text-xs font-medium text-ink-2">Field Label</label>
                                     <input
                                       type="text"
                                       value={modeCfg.referenceLabel}
                                       onChange={(e) => updateMode({ referenceLabel: e.target.value })}
-                                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                                      className="mt-1 w-full rounded border border-line p-1.5 text-xs focus:border-accent focus:outline-none"
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-[11px] font-medium text-slate-600">Duplicate Check</label>
+                                    <label className="block text-xs font-medium text-ink-2">Duplicate Check</label>
                                     <select
                                       value={modeCfg.duplicateCheck || "off"}
                                       onChange={(e) => updateMode({ duplicateCheck: e.target.value as any })}
-                                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                                      className="mt-1 w-full rounded border border-line p-1.5 text-xs focus:border-accent focus:outline-none"
                                     >
                                       <option value="off">Off (Allow same reference)</option>
                                       <option value="warn">Warn on duplicate</option>
@@ -1664,8 +1664,8 @@ export const SettingsPage: React.FC = () => {
                             </div>
 
                             {/* Extra Field Toggles */}
-                            <div className="border-t border-slate-100 pt-2">
-                              <span className="text-[11px] font-semibold text-slate-500 block mb-1.5">Optional Extra Fields</span>
+                            <div className="border-t border-line-soft pt-2">
+                              <span className="text-xs font-semibold text-ink-3 block mb-1.5">Optional Extra Fields</span>
                               <div className="flex flex-wrap gap-4 text-xs">
                                 {modeCfg.id === "upi" && (
                                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -1677,7 +1677,7 @@ export const SettingsPage: React.FC = () => {
                                           extraFields: { ...modeCfg.extraFields, payerVpa: e.target.checked },
                                         })
                                       }
-                                      className="rounded border-slate-300 text-blue-600"
+                                      className="rounded border-line text-accent"
                                     />
                                     <span>Payer UPI ID</span>
                                   </label>
@@ -1693,7 +1693,7 @@ export const SettingsPage: React.FC = () => {
                                             extraFields: { ...modeCfg.extraFields, cardLastFour: e.target.checked },
                                           })
                                         }
-                                        className="rounded border-slate-300 text-blue-600"
+                                        className="rounded border-line text-accent"
                                       />
                                       <span>Masked Last 4 Digits</span>
                                     </label>
@@ -1706,7 +1706,7 @@ export const SettingsPage: React.FC = () => {
                                             extraFields: { ...modeCfg.extraFields, cardNetwork: e.target.checked },
                                           })
                                         }
-                                        className="rounded border-slate-300 text-blue-600"
+                                        className="rounded border-line text-accent"
                                       />
                                       <span>Card Network</span>
                                     </label>
@@ -1722,7 +1722,7 @@ export const SettingsPage: React.FC = () => {
                                           extraFields: { ...modeCfg.extraFields, bankName: e.target.checked },
                                         })
                                       }
-                                      className="rounded border-slate-300 text-blue-600"
+                                      className="rounded border-line text-accent"
                                     />
                                     <span>Bank Name</span>
                                   </label>
@@ -1737,7 +1737,7 @@ export const SettingsPage: React.FC = () => {
                                           extraFields: { ...modeCfg.extraFields, chequeDate: e.target.checked },
                                         })
                                       }
-                                      className="rounded border-slate-300 text-blue-600"
+                                      className="rounded border-line text-accent"
                                     />
                                     <span>Cheque Date (Post-dated)</span>
                                   </label>
@@ -1751,7 +1751,7 @@ export const SettingsPage: React.FC = () => {
                                         extraFields: { ...modeCfg.extraFields, notes: e.target.checked },
                                       })
                                     }
-                                    className="rounded border-slate-300 text-blue-600"
+                                    className="rounded border-line text-accent"
                                   />
                                   <span>Remarks / Note</span>
                                 </label>
@@ -1782,13 +1782,13 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "printing" && (
             <div className="max-w-2xl space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Receipt & Invoice Printing Configuration</h2>
-                <p className="text-xs text-slate-500">Paper formats, silent ESC/POS thermal printing, and statutory drug license headers.</p>
+                <h2 className="text-sm font-semibold text-ink">Receipt & Invoice Printing Configuration</h2>
+                <p className="text-xs text-ink-3">Paper formats, silent ESC/POS thermal printing, and statutory drug license headers.</p>
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Default Paper Size</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Default Paper Size</label>
                   <select
                     value={settings.printing.paperSize}
                     onChange={(e) =>
@@ -1797,7 +1797,7 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, paperSize: e.target.value as any },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="thermal_80mm">Thermal 3-Inch (80mm)</option>
                     <option value="thermal_58mm">Thermal 2-Inch (58mm)</option>
@@ -1811,7 +1811,7 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Active Template</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Active Template</label>
                   <select
                     value={settings.printing.activeTemplate}
                     onChange={(e) =>
@@ -1820,7 +1820,7 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, activeTemplate: e.target.value as any },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="thermal_standard">Standard Thermal 80mm</option>
                     <option value="thermal_compact">Compact Thermal 58mm</option>
@@ -1829,7 +1829,7 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Print Copies</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Print Copies</label>
                   <input
                     type="number"
                     min="1"
@@ -1840,24 +1840,24 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, copies: Number(e.target.value) },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase text-slate-600">Drug Licenses (20B, 21B)</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Drug Licenses (20B, 21B)</label>
                 <input
                   type="text"
                   value={drugLicenseInput}
                   onChange={(e) => setDrugLicenseInput(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs font-mono focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs font-mono focus:border-accent focus:outline-none"
                   placeholder="20B-123456, 21B-123457"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase text-slate-600">Receipt Footer Note</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Receipt Footer Note</label>
                 <input
                   type="text"
                   value={settings.printing.footerNote}
@@ -1867,12 +1867,12 @@ export const SettingsPage: React.FC = () => {
                       printing: { ...settings.printing, footerNote: e.target.value },
                     })
                   }
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase text-slate-600">Terms & Conditions</label>
+                <label className="block text-xs font-semibold uppercase text-ink-2">Terms & Conditions</label>
                 <textarea
                   rows={2}
                   value={settings.printing.termsAndConditions}
@@ -1882,23 +1882,23 @@ export const SettingsPage: React.FC = () => {
                       printing: { ...settings.printing, termsAndConditions: e.target.value },
                     })
                   }
-                  className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                 />
               </div>
 
               {/* Print Preview Mode Setting */}
-              <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 dark:border-blue-900/50 dark:bg-blue-950/20">
-                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+              <div className="rounded-lg border border-accent bg-accent-soft p-3.5">
+                <label className="block text-xs font-semibold text-ink mb-1">
                   Print Preview Behavior
                 </label>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                <p className="text-xs text-ink-3 mb-2">
                   Control whether the interactive Print Preview modal appears before sending jobs to the printer. Shift+Click bypasses preview anytime.
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   <label className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer ${
                     (settings.printing.previewMode || "always") === "always"
-                      ? "bg-white dark:bg-slate-800 border-blue-600 text-blue-700 dark:text-blue-400 font-semibold shadow-sm"
-                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "bg-surface border-accent text-accent font-semibold shadow-sm"
+                      : "border-line text-ink"
                   }`}>
                     <input
                       type="radio"
@@ -1911,15 +1911,15 @@ export const SettingsPage: React.FC = () => {
                           printing: { ...settings.printing, previewMode: "always" },
                         })
                       }
-                      className="text-blue-600"
+                      className="text-accent"
                     />
                     <span>Always Show Preview (Recommended)</span>
                   </label>
 
                   <label className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer ${
                     settings.printing.previewMode === "skip_thermal"
-                      ? "bg-white dark:bg-slate-800 border-blue-600 text-blue-700 dark:text-blue-400 font-semibold shadow-sm"
-                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "bg-surface border-accent text-accent font-semibold shadow-sm"
+                      : "border-line text-ink"
                   }`}>
                     <input
                       type="radio"
@@ -1932,15 +1932,15 @@ export const SettingsPage: React.FC = () => {
                           printing: { ...settings.printing, previewMode: "skip_thermal" },
                         })
                       }
-                      className="text-blue-600"
+                      className="text-accent"
                     />
                     <span>Skip for Thermal (Quick Counter)</span>
                   </label>
 
                   <label className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer ${
                     settings.printing.previewMode === "never"
-                      ? "bg-white dark:bg-slate-800 border-blue-600 text-blue-700 dark:text-blue-400 font-semibold shadow-sm"
-                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "bg-surface border-accent text-accent font-semibold shadow-sm"
+                      : "border-line text-ink"
                   }`}>
                     <input
                       type="radio"
@@ -1953,7 +1953,7 @@ export const SettingsPage: React.FC = () => {
                           printing: { ...settings.printing, previewMode: "never" },
                         })
                       }
-                      className="text-blue-600"
+                      className="text-accent"
                     />
                     <span>Never Show Preview (Direct Print)</span>
                   </label>
@@ -1962,7 +1962,7 @@ export const SettingsPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Default Copy Marker</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Default Copy Marker</label>
                   <select
                     value={settings.printing.defaultCopyMarker || "Original for Recipient"}
                     onChange={(e) =>
@@ -1971,7 +1971,7 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, defaultCopyMarker: e.target.value },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   >
                     <option value="Original for Recipient">Original for Recipient</option>
                     <option value="Duplicate for Transporter">Duplicate for Transporter</option>
@@ -1981,7 +1981,7 @@ export const SettingsPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Jurisdiction Note</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Jurisdiction Note</label>
                   <input
                     type="text"
                     value={settings.printing.jurisdictionNote || "Subject to local jurisdiction."}
@@ -1991,13 +1991,13 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, jurisdictionNote: e.target.value },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-2">
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={settings.printing.printHsnSummary ?? true}
@@ -2007,11 +2007,11 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, printHsnSummary: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                   <span>Print HSN / GST Tax Summary Table</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={settings.printing.printUpiQrCode}
@@ -2021,11 +2021,11 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, printUpiQrCode: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                   <span>Print Dynamic UPI QR Code on Slip & Invoice</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={settings.printing.printDoctorDetails ?? true}
@@ -2035,11 +2035,11 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, printDoctorDetails: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                   <span>Print Patient & Doctor Details</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={settings.printing.printDrugLicenses ?? true}
@@ -2049,27 +2049,27 @@ export const SettingsPage: React.FC = () => {
                         printing: { ...settings.printing, printDrugLicenses: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                   <span>Print Store Drug Licenses (20B, 21B) & GSTIN</span>
                 </label>
               </div>
 
               {/* Dot Matrix Continuous Stationery Configuration */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="border-b border-slate-100 pb-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-                    <Sliders className="h-4 w-4 text-emerald-600" />
+              <div className="rounded-xl border border-line bg-surface p-5 shadow-sm space-y-4">
+                <div className="border-b border-line-soft pb-3">
+                  <h3 className="text-xs font-semibold text-ink flex items-center gap-2">
+                    <Sliders className="h-4 w-4 text-ok" />
                     <span>Dot Matrix Continuous Stationery Settings</span>
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-ink-3">
                     Fine-tune paper handling, end-of-job head positioning, and command sets for continuous tractor-feed forms (TVS, Epson MSP).
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       After Last Printed Line
                     </label>
                     <select
@@ -2083,20 +2083,20 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface"
                     >
                       <option value="stop_immediately">Stop immediately (default - no extra feed)</option>
                       <option value="feed_tear_off">Feed N lines for tear-off</option>
                       <option value="form_feed">Form feed to top of next page</option>
                     </select>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Default stops print head right after content to save paper for the next invoice.
                     </p>
                   </div>
 
                   {settings.printing.dotMatrixEndOfJob === "feed_tear_off" && (
                     <div>
-                      <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                      <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                         Tear-off Feed Lines (0 - 10)
                       </label>
                       <input
@@ -2113,16 +2113,16 @@ export const SettingsPage: React.FC = () => {
                             },
                           })
                         }
-                        className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                        className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none"
                       />
-                      <p className="mt-1 text-[10px] text-slate-500">
+                      <p className="mt-1 text-xs text-ink-3">
                         Blank lines to advance past printer tear-off bar.
                       </p>
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Hardware Page Length
                     </label>
                     <select
@@ -2136,20 +2136,20 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface"
                     >
                       <option value="66">66 Lines (11-inch Standard Fanfold)</option>
                       <option value="72">72 Lines (12-inch Legal Fanfold)</option>
                       <option value="33">33 Lines (5.5-inch Half-Page)</option>
                       <option value="continuous">Continuous (Roll / No Fixed Perforations)</option>
                     </select>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Used only to repeat headers on multi-page bills. Never pads short bills.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Command Set Profile
                     </label>
                     <select
@@ -2163,19 +2163,19 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white font-mono"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface font-mono"
                     >
                       <option value="esc_p">ESC/P Standard (Epson LX, FX, LQ, Citizen)</option>
                       <option value="tvs_native">TVS Native (MSP 240/245/250 Star)</option>
                       <option value="plain_ascii">Plain ASCII (Generic / Text-Only Driver)</option>
                     </select>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Clean mode reset without trailing paper ejects.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Default Loaded Paper Width
                     </label>
                     <select
@@ -2189,20 +2189,20 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white font-mono"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface font-mono"
                     >
                       <option value="6in">6-inch (50 Columns Usable - Narrow Form)</option>
                       <option value="10in">10-inch (80 Columns - Standard Fanfold)</option>
                       <option value="12in">12-inch (120 Columns - Continuous Form)</option>
                       <option value="15in">15-inch (132 Columns - Wide Carriage)</option>
                     </select>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Loaded continuous paper width. Printable width is also switchable per job in preview.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Printer Carriage Width (Hardware)
                     </label>
                     <select
@@ -2216,23 +2216,23 @@ export const SettingsPage: React.FC = () => {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white font-mono"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface font-mono"
                     >
                       <option value="80">80 Columns (10-inch Standard Platen)</option>
                       <option value="120">120 Columns (12-inch Platen - TVS 245)</option>
                       <option value="132">132 Columns (15-inch Wide Carriage)</option>
                       <option value="136">136 Columns (15-inch Extended Platen)</option>
                     </select>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Physical width of printer platen. Narrow paper is dynamically centered against this width.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Horizontal Paper Alignment
                     </label>
-                    <label className="flex items-center gap-2 pt-2 cursor-pointer text-xs text-slate-700">
+                    <label className="flex items-center gap-2 pt-2 cursor-pointer text-xs text-ink">
                       <input
                         type="checkbox"
                         checked={settings.printing.dotMatrixAutoCenter !== false}
@@ -2245,11 +2245,11 @@ export const SettingsPage: React.FC = () => {
                             },
                           })
                         }
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        className="rounded border-line text-accent focus:ring-accent"
                       />
                       <span className="font-medium">Auto-center narrow paper in wide carriage</span>
                     </label>
-                    <p className="mt-1 text-[10px] text-slate-500">
+                    <p className="mt-1 text-xs text-ink-3">
                       Centers 6&quot; or 10&quot; paper automatically (e.g. +30 cols for 6&quot; on 12&quot; printer).
                     </p>
                   </div>
@@ -2257,14 +2257,14 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Native Printer Diagnostics & Hardware Test Print */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="rounded-xl border border-line bg-surface p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-line-soft pb-3">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-                      <Printer className="h-4 w-4 text-blue-600" />
+                    <h3 className="text-xs font-semibold text-ink flex items-center gap-2">
+                      <Printer className="h-4 w-4 text-accent" />
                       <span>Hardware Printer Diagnostics & Test Spool</span>
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-ink-3">
                       Verify physical printer connectivity and test Windows print spooler acceptance directly.
                     </p>
                   </div>
@@ -2272,7 +2272,7 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     onClick={handleRefreshPrinters}
                     disabled={isScanningPrinters}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-ink bg-canvas hover:bg-surface-hover rounded-lg transition disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${isScanningPrinters ? "animate-spin" : ""}`} />
                     <span>Scan Printers</span>
@@ -2281,13 +2281,13 @@ export const SettingsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Target System Printer
                     </label>
                     <select
                       value={selectedTestPrinter}
                       onChange={(e) => setSelectedTestPrinter(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white font-mono"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface font-mono"
                     >
                       {detectedPrinters.length === 0 ? (
                         <option value="">No printers detected</option>
@@ -2300,21 +2300,21 @@ export const SettingsPage: React.FC = () => {
                       )}
                     </select>
                     {detectedPrinters.length > 0 && (
-                      <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                      <div className="mt-1 flex items-center gap-2 text-xs text-ink-3">
                         <span>Status:</span>
                         {(() => {
                           const curr = detectedPrinters.find((p) => p.name === selectedTestPrinter);
                           const st = curr?.status || "ready";
                           return (
                             <span
-                              className={`font-semibold px-1.5 py-0.5 rounded text-[10px] ${
+                              className={`font-semibold px-1.5 py-0.5 rounded text-xs ${
                                 st === "ready"
-                                  ? "bg-emerald-100 text-emerald-800"
+                                  ? "bg-ok-bg text-ok"
                                   : st === "offline"
-                                  ? "bg-rose-100 text-rose-800"
+                                  ? "bg-danger-bg text-danger"
                                   : st === "paper_out"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-slate-100 text-slate-800"
+                                  ? "bg-warn-bg text-warn"
+                                  : "bg-canvas text-ink"
                               }`}
                             >
                               {st.toUpperCase()}
@@ -2332,13 +2332,13 @@ export const SettingsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                    <label className="block text-xs font-semibold uppercase text-ink-2 mb-1">
                       Test Format / Paper Size
                     </label>
                     <select
                       value={selectedTestPaper}
                       onChange={(e) => setSelectedTestPaper(e.target.value as PaperSize)}
-                      className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none bg-white"
+                      className="w-full rounded-lg border border-line p-2 text-xs focus:border-accent focus:outline-none bg-surface"
                     >
                       <option value="thermal_80mm">Thermal 80mm ESC/POS Receipt</option>
                       <option value="thermal_58mm">Thermal 58mm ESC/POS Receipt</option>
@@ -2368,16 +2368,16 @@ export const SettingsPage: React.FC = () => {
                   return (
                     <div className="space-y-2 pt-1">
                       {compat.warning && (
-                        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs flex items-start gap-2.5">
-                          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="p-3 rounded-lg border border-warn-line bg-warn-bg text-warn text-xs flex items-start gap-2.5">
+                          <AlertCircle className="h-4 w-4 text-warn shrink-0 mt-0.5" />
                           <div className="flex-1">
-                            <span className="font-bold">Printer Profile Mismatch Warning: </span>
+                            <span className="font-semibold">Printer Profile Mismatch Warning: </span>
                             <span>{compat.warning}</span>
                             {compat.suggestedPaper && (
                               <button
                                 type="button"
                                 onClick={() => setSelectedTestPaper(compat.suggestedPaper!)}
-                                className="ml-2 px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold transition inline-block text-[11px]"
+                                className="ml-2 px-2 py-0.5 rounded bg-warn-bg hover:bg-warn text-warn font-semibold transition inline-block text-xs"
                               >
                                 Switch to {compat.suggestedPaper === "thermal_80mm" ? "Thermal 80mm" : compat.suggestedPaper}
                               </button>
@@ -2386,8 +2386,8 @@ export const SettingsPage: React.FC = () => {
                         </div>
                       )}
                       {compat.driverWarning && (
-                        <div className="p-2.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-900 text-xs flex items-start gap-2">
-                          <AlertCircle className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="p-2.5 rounded-lg border border-accent bg-accent-soft text-accent text-xs flex items-start gap-2">
+                          <AlertCircle className="h-4 w-4 text-accent shrink-0 mt-0.5" />
                           <div>
                             <span className="font-semibold">Driver Notice: </span>
                             <span>{compat.driverWarning}</span>
@@ -2399,11 +2399,11 @@ export const SettingsPage: React.FC = () => {
                 })()}
 
                 {/* Dot Matrix Manual Alignment & Calibration Bar */}
-                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="rounded-lg border border-line bg-surface-subtle p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold text-slate-800">Dot Matrix Alignment & Calibration Tools</span>
-                      <p className="text-[11px] text-slate-500">
+                      <span className="text-xs font-semibold text-ink">Dot Matrix Alignment & Calibration Tools</span>
+                      <p className="text-xs text-ink-3">
                         Manually align tractor paper and verify print head boundary with zero paper waste.
                       </p>
                     </div>
@@ -2412,7 +2412,7 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         onClick={handleFeedOneLine}
                         disabled={!selectedTestPrinter}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition disabled:opacity-50"
+                        className="px-2.5 py-1.5 text-xs font-semibold text-ink bg-surface hover:bg-canvas border border-line rounded-lg transition disabled:opacity-50"
                         title="Send single CRLF (0x0D 0x0A) to advance paper exactly 1 line"
                       >
                         Feed 1 Line
@@ -2421,7 +2421,7 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         onClick={handleFormFeed}
                         disabled={!selectedTestPrinter}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition disabled:opacity-50"
+                        className="px-2.5 py-1.5 text-xs font-semibold text-ink bg-surface hover:bg-canvas border border-line rounded-lg transition disabled:opacity-50"
                         title="Send Form Feed (0x0C) to advance paper to next page perforation"
                       >
                         Form Feed
@@ -2430,21 +2430,21 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         onClick={handleSendHardwareTestPrint}
                         disabled={isTestingPrinter || !selectedTestPrinter}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition shadow-sm disabled:opacity-50 shrink-0"
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-xs rounded-lg transition shadow-sm disabled:opacity-50 shrink-0"
                         title="Prints exactly 3 lines with NO trailing form feed or empty page ejection"
                       >
-                        <Printer className={`h-3.5 w-3.5 ${isTestingPrinter ? "animate-bounce" : ""}`} />
+                        <Printer className={`h-3.5 w-3.5 ${isTestingPrinter ? "" : ""}`} />
                         <span>{isTestingPrinter ? "Spooling..." : "Test Print (3 Lines)"}</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Set Top of Form (TOF) Guide */}
-                  <details className="text-[11px] text-slate-600 bg-white rounded border border-slate-200 p-2">
-                    <summary className="font-semibold text-slate-700 cursor-pointer select-none hover:text-blue-600">
+                  <details className="text-xs text-ink-2 bg-surface rounded border border-line p-2">
+                    <summary className="font-semibold text-ink cursor-pointer select-none hover:text-accent">
                       ℹ️ How to Set Top of Form (TOF) on Dot Matrix Printers (TVS / Epson)
                     </summary>
-                    <ol className="list-decimal pl-5 mt-2 space-y-1 text-slate-600">
+                    <ol className="list-decimal pl-5 mt-2 space-y-1 text-ink-2">
                       <li>Power on the printer and engage continuous fanfold paper into the tractor pins.</li>
                       <li>Rotate the platen knob or click <strong>Feed 1 Line</strong> until the horizontal page perforation is aligned right at the print head or ribbon line.</li>
                       <li>Press the physical <strong>"Set TOF"</strong> or <strong>"Load/Eject"</strong> button on the printer control panel to lock this position as Line 1.</li>
@@ -2459,14 +2459,14 @@ export const SettingsPage: React.FC = () => {
                       <div
                         className={`text-xs font-medium p-2 rounded-lg flex items-center gap-1.5 ${
                           testPrintFeedback.success
-                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                            : "bg-rose-50 text-rose-800 border border-rose-200"
+                            ? "bg-ok-bg text-ok border border-ok-line"
+                            : "bg-danger-bg text-danger border border-danger-line"
                         }`}
                       >
                         {testPrintFeedback.success ? (
-                          <CheckCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+                          <CheckCircle className="h-4 w-4 shrink-0 text-ok" />
                         ) : (
-                          <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                          <AlertCircle className="h-4 w-4 shrink-0 text-danger" />
                         )}
                         <span className="truncate">{testPrintFeedback.text}</span>
                       </div>
@@ -2476,14 +2476,14 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Print Spooler Audit Log */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="rounded-xl border border-line bg-surface p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-line-soft pb-3">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-purple-600" />
+                    <h3 className="text-xs font-semibold text-ink flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-accent" />
                       <span>Print Spooler Audit Log</span>
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-ink-3">
                       Real-time log of spooler job IDs, target devices, status, and failure reasons.
                     </p>
                   </div>
@@ -2491,7 +2491,7 @@ export const SettingsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleRefreshLogs}
-                      className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition"
+                      className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-ink bg-canvas hover:bg-surface-hover rounded transition"
                     >
                       <RefreshCw className="h-3 w-3" />
                       <span>Refresh</span>
@@ -2500,7 +2500,7 @@ export const SettingsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleClearLogs}
-                        className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded transition"
+                        className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-danger bg-danger-bg hover:bg-danger-bg rounded transition"
                       >
                         <Trash2 className="h-3 w-3" />
                         <span>Clear Log</span>
@@ -2510,13 +2510,13 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 {printLogs.length === 0 ? (
-                  <div className="text-center py-6 text-xs text-slate-400">
+                  <div className="text-center py-6 text-xs text-ink-3">
                     No print spooler records found yet. Dispatched print jobs will be logged here.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left text-[11px]">
-                      <thead className="bg-slate-50 text-slate-600 uppercase font-semibold sticky top-0 border-b border-slate-200">
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-line rounded-lg">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-surface-subtle text-ink-2 uppercase font-semibold sticky top-0 border-b border-line">
                         <tr>
                           <th className="p-2">Timestamp</th>
                           <th className="p-2">Document</th>
@@ -2527,37 +2527,37 @@ export const SettingsPage: React.FC = () => {
                           <th className="p-2 text-right">Raw Bytes</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-line-soft">
                         {printLogs.map((log) => (
-                          <tr key={log.id} className="hover:bg-slate-50/50">
-                            <td className="p-2 whitespace-nowrap text-slate-500 font-mono">
+                          <tr key={log.id} className="hover:bg-surface-subtle">
+                            <td className="p-2 whitespace-nowrap text-ink-3 font-mono">
                               {new Date(log.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                             </td>
-                            <td className="p-2 font-medium text-slate-800">
+                            <td className="p-2 font-medium text-ink">
                               {log.documentNumber || log.documentType}
                             </td>
-                            <td className="p-2 text-slate-700 max-w-[150px] truncate" title={log.printerName}>
+                            <td className="p-2 text-ink max-w-[150px] truncate" title={log.printerName}>
                               {log.printerName}
                             </td>
-                            <td className="p-2 uppercase text-slate-500 font-mono text-[10px]">
+                            <td className="p-2 uppercase text-ink-3 font-mono text-xs">
                               {log.paperSize}
                             </td>
                             <td className="p-2">
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                className={`px-1.5 py-0.5 rounded text-xs font-semibold ${
                                   log.status === "success"
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-rose-100 text-rose-800"
+                                    ? "bg-ok-bg text-ok"
+                                    : "bg-danger-bg text-danger"
                                 }`}
                               >
                                 {log.status.toUpperCase()}
                               </span>
                             </td>
-                            <td className="p-2 text-slate-600 max-w-[200px] truncate" title={log.errorMessage || log.id}>
+                            <td className="p-2 text-ink-2 max-w-[200px] truncate" title={log.errorMessage || log.id}>
                               {log.status === "success" ? (
-                                <span className="font-mono text-slate-500">{log.id}</span>
+                                <span className="font-mono text-ink-3">{log.id}</span>
                               ) : (
-                                <span className="text-rose-600 font-semibold">{log.errorMessage || "Spooler rejected job"}</span>
+                                <span className="text-danger font-semibold">{log.errorMessage || "Spooler rejected job"}</span>
                               )}
                             </td>
                             <td className="p-2 text-right">
@@ -2565,13 +2565,13 @@ export const SettingsPage: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedHexDumpLog(log)}
-                                  className="px-2 py-0.5 text-[10px] font-mono font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition"
+                                  className="px-2 py-0.5 text-xs font-mono font-semibold text-accent bg-accent-soft hover:bg-accent-soft border border-accent rounded transition"
                                   title="View hexadecimal byte dump of this print job"
                                 >
                                   {log.rawBytesLength ? `${log.rawBytesLength} B` : "Hex Dump"}
                                 </button>
                               ) : (
-                                <span className="text-slate-400 font-mono text-[10px]">—</span>
+                                <span className="text-ink-3 font-mono text-xs">—</span>
                               )}
                             </td>
                           </tr>
@@ -2584,34 +2584,34 @@ export const SettingsPage: React.FC = () => {
 
               {/* Hex Dump Modal Viewer */}
               {selectedHexDumpLog && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-                  <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
-                    <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+                  <div className="bg-surface rounded-xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-line">
+                    <div className="flex items-center justify-between p-4 border-b border-line bg-surface-subtle">
                       <div>
-                        <h4 className="text-sm font-bold text-slate-800">
+                        <h4 className="text-sm font-semibold text-ink">
                           Spooler Job Raw Byte Diagnostic ({selectedHexDumpLog.documentNumber || selectedHexDumpLog.documentType})
                         </h4>
-                        <p className="text-xs text-slate-500 font-mono">
+                        <p className="text-xs text-ink-3 font-mono">
                           Target: {selectedHexDumpLog.printerName} | Length: {selectedHexDumpLog.rawBytesLength ?? 0} bytes
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSelectedHexDumpLog(null)}
-                        className="text-slate-400 hover:text-slate-700 font-bold px-2 py-1"
+                        className="text-ink-3 hover:text-ink font-semibold px-2 py-1"
                       >
                         ✕
                       </button>
                     </div>
 
-                    <div className="p-4 overflow-y-auto flex-1 bg-slate-950 font-mono text-xs text-emerald-400">
+                    <div className="p-4 overflow-y-auto flex-1 bg-surface-subtle text-xs text-ink">
                       <pre className="whitespace-pre overflow-x-auto leading-relaxed">
                         {selectedHexDumpLog.hexDump || "No hex dump available."}
                       </pre>
                     </div>
 
-                    <div className="p-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-                      <span className="text-xs text-slate-500">
+                    <div className="p-3 border-t border-line bg-surface-subtle flex items-center justify-between">
+                      <span className="text-xs text-ink-3">
                         Inspecting raw escape bytes sent directly to Windows Spooler.
                       </span>
                       <button
@@ -2622,7 +2622,7 @@ export const SettingsPage: React.FC = () => {
                             showNotification("Hex dump copied to clipboard", "success");
                           }
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition"
+                        className="px-3 py-1.5 text-xs font-semibold bg-surface border border-line hover:bg-canvas rounded-lg transition"
                       >
                         Copy Hex Dump
                       </button>
@@ -2637,16 +2637,16 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "columns" && (
             <div className="max-w-3xl space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Billing Screen Layout & Presets</h2>
-                <p className="text-xs text-slate-500">
+                <h2 className="text-sm font-semibold text-ink">Billing Screen Layout & Presets</h2>
+                <p className="text-xs text-ink-3">
                   Configure visible POS table columns, metadata headers, and industry presets (Pharmacy, Retail, Fast Counter).
                 </p>
               </div>
 
               {/* Presets Cards */}
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                <h3 className="text-xs font-semibold text-ink mb-2.5 flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-warn" />
                   <span>Screen Layout Presets</span>
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -2655,25 +2655,25 @@ export const SettingsPage: React.FC = () => {
                     return (
                       <div
                         key={p.id}
-                        className={`rounded-xl border p-3.5 flex flex-col justify-between transition-all ${
+                        className={`rounded-xl border p-3.5 flex flex-col justify-between transition-colors ${
                           isActive
-                            ? "border-blue-500 bg-blue-50/60 ring-2 ring-blue-500/20 shadow-xs"
-                            : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs"
+                            ? "border-accent bg-accent-soft ring-2 ring-accent shadow-xs"
+                            : "border-line bg-surface hover:border-line hover:shadow-xs"
                         }`}
                       >
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-slate-900 text-xs">{p.name}</span>
+                            <span className="font-semibold text-ink text-xs">{p.name}</span>
                             {p.isBuiltin && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-semibold text-slate-600">
+                              <span className="rounded bg-canvas px-1.5 py-0.2 text-xs font-semibold text-ink-2">
                                 Default
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 leading-snug">{p.description}</p>
+                          <p className="text-xs text-ink-3 leading-snug">{p.description}</p>
                         </div>
 
-                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                        <div className="mt-3 pt-2.5 border-t border-line-soft flex items-center justify-between">
                           <button
                             type="button"
                             onClick={async () => {
@@ -2686,10 +2686,10 @@ export const SettingsPage: React.FC = () => {
                               });
                               showNotification(`Applied ${p.name} preset!`);
                             }}
-                            className={`text-xs font-bold px-2.5 py-1 rounded transition-colors ${
+                            className={`text-xs font-semibold px-2.5 py-1 rounded transition-colors ${
                               isActive
-                                ? "bg-blue-600 text-white"
-                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                ? "bg-accent text-accent-ink"
+                                : "bg-canvas text-ink hover:bg-surface-hover"
                             }`}
                           >
                             {isActive ? "Active Preset" : "Apply Preset"}
@@ -2703,7 +2703,7 @@ export const SettingsPage: React.FC = () => {
                                 loadData();
                                 showNotification("Preset removed");
                               }}
-                              className="text-rose-500 hover:text-rose-700 p-1 rounded hover:bg-rose-50"
+                              className="text-danger hover:text-danger p-1 rounded hover:bg-danger-bg"
                               title="Delete preset"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -2717,14 +2717,14 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Grid Columns List */}
-              <div className="pt-2 border-t border-slate-200 space-y-3">
+              <div className="pt-2 border-t border-line space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                      <ColumnsIcon className="h-3.5 w-3.5 text-blue-600" />
+                    <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                      <ColumnsIcon className="h-3.5 w-3.5 text-accent" />
                       <span>POS Grid Table Columns</span>
                     </h3>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-ink-3">
                       Toggle columns to show/hide, rename headers, and adjust order using arrow buttons.
                     </p>
                   </div>
@@ -2740,24 +2740,24 @@ export const SettingsPage: React.FC = () => {
                       });
                       showNotification("Reset all columns and layout to pharmacy default.");
                     }}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded"
+                    className="flex items-center gap-1 text-xs font-semibold text-ink-2 hover:text-ink bg-canvas hover:bg-surface-hover px-2.5 py-1 rounded"
                   >
                     <RotateCcw className="h-3 w-3" />
                     <span>Reset Layout</span>
                   </button>
                 </div>
 
-                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 overflow-hidden bg-white">
+                <div className="divide-y divide-line-soft rounded-lg border border-line overflow-hidden bg-surface">
                   {(settings.invoice_columns || DEFAULT_COLUMNS).map((col, idx) => (
-                    <div key={col.id} className="flex items-center justify-between p-2.5 hover:bg-slate-50 text-xs">
+                    <div key={col.id} className="flex items-center justify-between p-2.5 hover:bg-surface-subtle text-xs">
                       <div className="flex items-center gap-3">
-                        <span className="font-mono text-slate-400 text-[11px] w-5 text-right">{idx + 1}.</span>
+                        <span className="font-mono text-ink-3 text-xs w-5 text-right">{idx + 1}.</span>
                         <button
                           type="button"
                           disabled={col.required}
                           onClick={() => toggleColumnVisibility(col.id)}
                           className={`rounded p-1 ${
-                            col.visible ? "text-blue-600 hover:bg-blue-50" : "text-slate-300 hover:bg-slate-100"
+                            col.visible ? "text-accent hover:bg-accent-soft" : "text-ink-3 hover:bg-canvas"
                           } disabled:opacity-40`}
                           title={col.required ? "Required column" : col.visible ? "Hide column" : "Show column"}
                         >
@@ -2768,16 +2768,16 @@ export const SettingsPage: React.FC = () => {
                             type="text"
                             value={col.label}
                             onChange={(e) => updateColumnLabel(col.id, e.target.value)}
-                            className="rounded border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+                            className="rounded border border-line px-2 py-0.5 text-xs font-medium text-ink focus:border-accent focus:outline-none"
                           />
-                          <span className="ml-2 text-[10px] font-mono text-slate-400">ID: {col.id}</span>
+                          <span className="ml-2 text-xs font-mono text-ink-3">ID: {col.id}</span>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
                         {col.required && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
-                            <Lock className="h-2.5 w-2.5 text-slate-400" />
+                          <span className="inline-flex items-center gap-0.5 rounded bg-canvas px-1.5 py-0.2 text-xs font-medium text-ink-2">
+                            <Lock className="h-2.5 w-2.5 text-ink-3" />
                             Required
                           </span>
                         )}
@@ -2791,7 +2791,7 @@ export const SettingsPage: React.FC = () => {
                             newCols.forEach((c, i) => (c.order = i + 1));
                             setSettings({ ...settings, invoice_columns: newCols });
                           }}
-                          className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded hover:bg-slate-100"
+                          className="p-1 text-ink-3 hover:text-ink disabled:opacity-30 rounded hover:bg-canvas"
                           title="Move up"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
@@ -2806,14 +2806,14 @@ export const SettingsPage: React.FC = () => {
                             newCols.forEach((c, i) => (c.order = i + 1));
                             setSettings({ ...settings, invoice_columns: newCols });
                           }}
-                          className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded hover:bg-slate-100"
+                          className="p-1 text-ink-3 hover:text-ink disabled:opacity-30 rounded hover:bg-canvas"
                           title="Move down"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            col.visible ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            col.visible ? "bg-ok-bg text-ok" : "bg-canvas text-ink-3"
                           }`}
                         >
                           {col.visible ? "Visible" : "Hidden"}
@@ -2825,22 +2825,22 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* Header Fields List */}
-              <div className="pt-2 border-t border-slate-200 space-y-3">
+              <div className="pt-2 border-t border-line space-y-3">
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5 text-accent" />
                     <span>Billing Header Metadata Fields</span>
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-ink-3">
                     Control which patient details, doctor fields, and payment options appear in the POS top section.
                   </p>
                 </div>
 
-                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 overflow-hidden bg-white">
+                <div className="divide-y divide-line-soft rounded-lg border border-line overflow-hidden bg-surface">
                   {(settings.header_fields || DEFAULT_HEADER_FIELDS).map((field, idx) => (
-                    <div key={field.id} className="flex items-center justify-between p-2.5 hover:bg-slate-50 text-xs">
+                    <div key={field.id} className="flex items-center justify-between p-2.5 hover:bg-surface-subtle text-xs">
                       <div className="flex items-center gap-3">
-                        <span className="font-mono text-slate-400 text-[11px] w-5 text-right">{idx + 1}.</span>
+                        <span className="font-mono text-ink-3 text-xs w-5 text-right">{idx + 1}.</span>
                         <button
                           type="button"
                           disabled={field.required}
@@ -2851,27 +2851,27 @@ export const SettingsPage: React.FC = () => {
                             setSettings({ ...settings, header_fields: updated });
                           }}
                           className={`rounded p-1 ${
-                            field.visible ? "text-blue-600 hover:bg-blue-50" : "text-slate-300 hover:bg-slate-100"
+                            field.visible ? "text-accent hover:bg-accent-soft" : "text-ink-3 hover:bg-canvas"
                           } disabled:opacity-40`}
                         >
                           {field.visible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                         </button>
                         <div>
-                          <span className="font-medium text-slate-800">{field.label}</span>
-                          <span className="ml-2 text-[10px] font-mono text-slate-400">ID: {field.id}</span>
+                          <span className="font-medium text-ink">{field.label}</span>
+                          <span className="ml-2 text-xs font-mono text-ink-3">ID: {field.id}</span>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
                         {field.required && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
-                            <Lock className="h-2.5 w-2.5 text-slate-400" />
+                          <span className="inline-flex items-center gap-0.5 rounded bg-canvas px-1.5 py-0.2 text-xs font-medium text-ink-2">
+                            <Lock className="h-2.5 w-2.5 text-ink-3" />
                             Required
                           </span>
                         )}
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            field.visible ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            field.visible ? "bg-ok-bg text-ok" : "bg-canvas text-ink-3"
                           }`}
                         >
                           {field.visible ? "Visible" : "Hidden"}
@@ -2888,13 +2888,13 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "security" && (
             <div className="max-w-2xl space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Security, Shift Handover & Lockout</h2>
-                <p className="text-xs text-slate-500">Cashier PIN authentication, idle timeout lock, and Windows Hello biometrics.</p>
+                <h2 className="text-sm font-semibold text-ink">Security, Shift Handover & Lockout</h2>
+                <p className="text-xs text-ink-3">Cashier PIN authentication, idle timeout lock, and Windows Hello biometrics.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Auto Idle Sign-Out (Minutes)</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Auto Idle Sign-Out (Minutes)</label>
                   <input
                     type="number"
                     min="1"
@@ -2905,11 +2905,11 @@ export const SettingsPage: React.FC = () => {
                         security: { ...settings.security, idleTimeoutMinutes: Number(e.target.value) },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Max Failed Logins Lockout</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Max Failed Logins Lockout</label>
                   <input
                     type="number"
                     min="3"
@@ -2920,14 +2920,14 @@ export const SettingsPage: React.FC = () => {
                         security: { ...settings.security, maxFailedLogins: Number(e.target.value) },
                       })
                     }
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase text-slate-600">Multi-Counter Login Roles</label>
+                  <label className="block text-xs font-semibold uppercase text-ink-2">Multi-Counter Login Roles</label>
                   <input
                     type="text"
                     value={(settings.security.allowMultiCounterRoles || []).join(", ")}
@@ -2944,16 +2944,16 @@ export const SettingsPage: React.FC = () => {
                       })
                     }
                     placeholder="e.g. manager, store_owner"
-                    className="mt-1 w-full rounded border border-slate-300 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
                   />
-                  <p className="mt-1 text-[10px] text-slate-500">
+                  <p className="mt-1 text-xs text-ink-3">
                     Default: one active counter per user. Listed roles may stay signed in on several counters.
                   </p>
                 </div>
               </div>
 
               <div className="pt-2">
-                <label className="flex items-center gap-2 text-xs text-slate-700">
+                <label className="flex items-center gap-2 text-xs text-ink">
                   <input
                     type="checkbox"
                     checked={settings.security.allowBiometricSignIn}
@@ -2963,7 +2963,7 @@ export const SettingsPage: React.FC = () => {
                         security: { ...settings.security, allowBiometricSignIn: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                   <span>Allow Biometric Sign-in (Windows Hello / macOS Touch ID)</span>
                 </label>
@@ -2977,13 +2977,13 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "integrations" && (
             <div className="max-w-2xl space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Customer Wallet & Email Dispatch</h2>
-                <p className="text-xs text-slate-500">Configure store credit wallets and SMTP server for electronic invoices.</p>
+                <h2 className="text-sm font-semibold text-ink">Customer Wallet & Email Dispatch</h2>
+                <p className="text-xs text-ink-3">Configure store credit wallets and SMTP server for electronic invoices.</p>
               </div>
 
-              <div className="rounded-lg border border-slate-200 p-4 space-y-3">
+              <div className="rounded-lg border border-line p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-slate-800">Customer Pre-paid / Store Credit Wallet</div>
+                  <div className="text-xs font-semibold text-ink">Customer Pre-paid / Store Credit Wallet</div>
                   <input
                     type="checkbox"
                     checked={settings.wallet.enabled}
@@ -2993,12 +2993,12 @@ export const SettingsPage: React.FC = () => {
                         wallet: { ...settings.wallet, enabled: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">Max Credit Limit (₹)</label>
+                    <label className="block text-xs font-semibold text-ink-2">Max Credit Limit (₹)</label>
                     <input
                       type="number"
                       value={settings.wallet.maxCreditLimit}
@@ -3008,11 +3008,11 @@ export const SettingsPage: React.FC = () => {
                           wallet: { ...settings.wallet, maxCreditLimit: Number(e.target.value) },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">Wallet Ref Prefix</label>
+                    <label className="block text-xs font-semibold text-ink-2">Wallet Ref Prefix</label>
                     <input
                       type="text"
                       value={settings.wallet.referencePrefix}
@@ -3022,15 +3022,15 @@ export const SettingsPage: React.FC = () => {
                           wallet: { ...settings.wallet, referencePrefix: e.target.value },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-2 text-xs font-mono uppercase"
+                      className="mt-1 w-full rounded border border-line p-2 text-xs font-mono uppercase"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-200 p-4 space-y-3">
+              <div className="rounded-lg border border-line p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-slate-800">Outbound Email (SMTP) Dispatch</div>
+                  <div className="text-xs font-semibold text-ink">Outbound Email (SMTP) Dispatch</div>
                   <input
                     type="checkbox"
                     checked={settings.smtp.enabled}
@@ -3040,40 +3040,40 @@ export const SettingsPage: React.FC = () => {
                         smtp: { ...settings.smtp, enabled: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-line text-accent"
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">SMTP Host</label>
+                    <label className="block text-xs font-semibold text-ink-2">SMTP Host</label>
                     <input
                       type="text"
                       value={settings.smtp.host}
                       onChange={(e) =>
                         setSettings({ ...settings, smtp: { ...settings.smtp, host: e.target.value } })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs"
+                      className="mt-1 w-full rounded border border-line p-1.5 text-xs"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">Port</label>
+                    <label className="block text-xs font-semibold text-ink-2">Port</label>
                     <input
                       type="number"
                       value={settings.smtp.port}
                       onChange={(e) =>
                         setSettings({ ...settings, smtp: { ...settings.smtp, port: Number(e.target.value) } })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs font-mono"
+                      className="mt-1 w-full rounded border border-line p-1.5 text-xs font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">Encryption</label>
+                    <label className="block text-xs font-semibold text-ink-2">Encryption</label>
                     <select
                       value={settings.smtp.encryption}
                       onChange={(e) =>
                         setSettings({ ...settings, smtp: { ...settings.smtp, encryption: e.target.value as any } })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs"
+                      className="mt-1 w-full rounded border border-line p-1.5 text-xs"
                     >
                       <option value="tls">TLS</option>
                       <option value="ssl">SSL</option>
@@ -3084,15 +3084,15 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {/* WhatsApp Gateway (OpenWA) Card */}
-              <div className="rounded-lg border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/30 dark:bg-emerald-950/20 p-4 space-y-4">
+              <div className="rounded-lg border border-ok-line bg-ok-bg p-4 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <MessageCircle className="w-4 h-4 text-emerald-600" />
+                    <MessageCircle className="w-4 h-4 text-ok" />
                     <div>
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <div className="text-xs font-semibold text-ink">
                         WhatsApp Gateway Dispatch (OpenWA)
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-xs text-ink-3">
                         Automated invoice dispatch with high-fidelity PDF attachment via OpenWA.
                       </div>
                     </div>
@@ -3106,23 +3106,23 @@ export const SettingsPage: React.FC = () => {
                         whatsapp: { ...(settings.whatsapp || DEFAULT_SETTINGS.whatsapp), enabled: e.target.checked },
                       })
                     }
-                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                    className="rounded border-line text-ok focus:ring-ok"
                   />
                 </div>
 
                 {/* Test Feedback */}
                 {waTestFeedback && (
                   <div
-                    className={`p-2.5 rounded-md text-[11px] font-medium flex items-center gap-2 ${
+                    className={`p-2.5 rounded-md text-xs font-medium flex items-center gap-2 ${
                       waTestFeedback.success
-                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200"
-                        : "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200"
+                        ? "bg-ok-bg text-ok"
+                        : "bg-danger-bg text-danger"
                     }`}
                   >
                     {waTestFeedback.success ? (
-                      <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <CheckCircle className="w-3.5 h-3.5 text-ok shrink-0" />
                     ) : (
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <AlertCircle className="w-3.5 h-3.5 text-danger shrink-0" />
                     )}
                     <span>{waTestFeedback.message}</span>
                   </div>
@@ -3130,7 +3130,7 @@ export const SettingsPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600">OpenWA Gateway URL</label>
+                    <label className="block text-xs font-semibold text-ink-2">OpenWA Gateway URL</label>
                     <input
                       type="text"
                       value={settings.whatsapp?.apiUrl ?? ""}
@@ -3141,18 +3141,18 @@ export const SettingsPage: React.FC = () => {
                           whatsapp: { ...(settings.whatsapp || DEFAULT_SETTINGS.whatsapp), apiUrl: e.target.value },
                         })
                       }
-                      className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs font-mono"
+                      className="mt-1 w-full rounded border border-line p-1.5 text-xs font-mono"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-semibold text-slate-600">Active Session</label>
+                      <label className="block text-xs font-semibold text-ink-2">Active Session</label>
                       <button
                         type="button"
                         onClick={handleFetchWaSessions}
                         disabled={isFetchingWaSessions}
-                        className="text-[10px] text-emerald-700 hover:underline flex items-center gap-1 disabled:opacity-50"
+                        className="text-xs text-ok hover:underline flex items-center gap-1 disabled:opacity-50"
                       >
                         <RefreshCw className={`w-2.5 h-2.5 ${isFetchingWaSessions ? "animate-spin" : ""}`} />
                         <span>{isFetchingWaSessions ? "Fetching..." : "Fetch"}</span>
@@ -3168,7 +3168,7 @@ export const SettingsPage: React.FC = () => {
                             whatsapp: { ...(settings.whatsapp || DEFAULT_SETTINGS.whatsapp), sessionId: e.target.value },
                           })
                         }
-                        className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs font-mono"
+                        className="mt-1 w-full rounded border border-line p-1.5 text-xs font-mono"
                       >
                         {waSessions.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -3187,7 +3187,7 @@ export const SettingsPage: React.FC = () => {
                           })
                         }
                         placeholder="default"
-                        className="mt-1 w-full rounded border border-slate-300 p-1.5 text-xs font-mono"
+                        className="mt-1 w-full rounded border border-line p-1.5 text-xs font-mono"
                       />
                     )}
                   </div>
@@ -3195,11 +3195,11 @@ export const SettingsPage: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold text-slate-600">OpenWA API Key</label>
+                    <label className="block text-xs font-semibold text-ink-2">OpenWA API Key</label>
                     <button
                       type="button"
                       onClick={() => setShowWaApiKey(!showWaApiKey)}
-                      className="text-[10px] text-slate-500 hover:text-slate-800"
+                      className="text-xs text-ink-3 hover:text-ink"
                     >
                       {showWaApiKey ? "Hide Key" : "Show Key"}
                     </button>
@@ -3214,15 +3214,15 @@ export const SettingsPage: React.FC = () => {
                       })
                     }
                     placeholder="Enter operator / admin API key"
-                    className="w-full rounded border border-slate-300 p-1.5 text-xs font-mono"
+                    className="w-full rounded border border-line p-1.5 text-xs font-mono"
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">
+                  <p className="text-xs text-ink-3 mt-1">
                     API key from your OpenWA instance. You can also configure this centrally from Admin Panel.
                   </p>
                 </div>
 
                 {/* Dispatch Options */}
-                <div className="space-y-2 pt-1 border-t border-slate-200/60 dark:border-slate-800">
+                <div className="space-y-2 pt-1 border-t border-line">
                   <div className="flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -3234,9 +3234,9 @@ export const SettingsPage: React.FC = () => {
                           whatsapp: { ...(settings.whatsapp || DEFAULT_SETTINGS.whatsapp), sendPdfInvoice: e.target.checked },
                         })
                       }
-                      className="rounded border-slate-300 text-emerald-600"
+                      className="rounded border-line text-ok"
                     />
-                    <label htmlFor="opt_send_pdf" className="text-xs text-slate-700 cursor-pointer">
+                    <label htmlFor="opt_send_pdf" className="text-xs text-ink cursor-pointer">
                       Attach high-resolution vector PDF invoice with dispatch
                     </label>
                   </div>
@@ -3252,9 +3252,9 @@ export const SettingsPage: React.FC = () => {
                           whatsapp: { ...(settings.whatsapp || DEFAULT_SETTINGS.whatsapp), autoSendOnBillSave: e.target.checked },
                         })
                       }
-                      className="rounded border-slate-300 text-emerald-600"
+                      className="rounded border-line text-ok"
                     />
-                    <label htmlFor="opt_auto_send" className="text-xs text-slate-700 cursor-pointer">
+                    <label htmlFor="opt_auto_send" className="text-xs text-ink cursor-pointer">
                       Auto-send WhatsApp bill when saving invoice (requires customer phone)
                     </label>
                   </div>
@@ -3265,7 +3265,7 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     onClick={handleTestWaConnection}
                     disabled={isTestingWa}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold text-xs flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-3 py-1.5 bg-surface hover:bg-surface-hover text-ink rounded font-semibold text-xs flex items-center gap-1.5 disabled:opacity-50 border border-line"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isTestingWa ? "animate-spin" : ""}`} />
                     <span>{isTestingWa ? "Testing Connection..." : "Test Connection"}</span>
@@ -3279,8 +3279,8 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "sync_devices" && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Logged-In Devices</h2>
-                <p className="text-xs text-slate-500">Workstation sessions signed in on this store.</p>
+                <h2 className="text-sm font-semibold text-ink">Logged-In Devices</h2>
+                <p className="text-xs text-ink-3">Workstation sessions signed in on this store.</p>
               </div>
               <div className="pt-2 space-y-4">
                 <ConnectionSessionDiagnostics />
@@ -3293,20 +3293,20 @@ export const SettingsPage: React.FC = () => {
           {activeTab === "tools" && (
             <div className="max-w-2xl space-y-6">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">Diagnostic & Testing Tools</h2>
-                <p className="text-xs text-slate-500">Hardware verification, thermal printer test, and demo database generation.</p>
+                <h2 className="text-sm font-semibold text-ink">Diagnostic & Testing Tools</h2>
+                <p className="text-xs text-ink-3">Hardware verification, thermal printer test, and demo database generation.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border border-slate-200 p-4 space-y-3">
-                  <div className="text-xs font-bold text-slate-800">Thermal Printer Spool Test</div>
-                  <p className="text-[11px] text-slate-500">
+                <div className="rounded-lg border border-line p-4 space-y-3">
+                  <div className="text-xs font-semibold text-ink">Thermal Printer Spool Test</div>
+                  <p className="text-xs text-ink-3">
                     Prints a sample test receipt with dynamic height and buzzer kick to verify ESC/POS hardware.
                   </p>
                   <button
                     onClick={handleTestPrint}
                     disabled={isTestingPrinter}
-                    className="flex items-center gap-1.5 rounded bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     <span>Print Test Receipt</span>
@@ -3328,17 +3328,17 @@ export const SettingsPage: React.FC = () => {
 
       {/* Test QR Preview Modal */}
       {testQrModal.isOpen && testQrModal.account && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-line-soft pb-2">
               <div className="flex items-center gap-2">
-                <QrCode className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-800">Test Dynamic UPI QR</h3>
+                <QrCode className="h-4 w-4 text-accent" />
+                <h3 className="text-sm font-semibold text-ink">Test Dynamic UPI QR</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setTestQrModal({ isOpen: false, account: null, amount: 100 })}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-ink-3 hover:text-ink-2"
               >
                 ✕
               </button>
@@ -3346,7 +3346,7 @@ export const SettingsPage: React.FC = () => {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-[11px] font-semibold uppercase text-slate-500 mb-1">
+                <label className="block text-xs font-semibold uppercase text-ink-3 mb-1">
                   Test Bill Amount (₹)
                 </label>
                 <input
@@ -3355,7 +3355,7 @@ export const SettingsPage: React.FC = () => {
                   step="0.01"
                   value={testQrModal.amount}
                   onChange={(e) => setTestQrModal({ ...testQrModal, amount: Math.max(0.01, Number(e.target.value) || 0) })}
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-line p-2 text-xs font-semibold text-ink focus:outline-none focus:border-accent"
                 />
               </div>
 
@@ -3368,25 +3368,25 @@ export const SettingsPage: React.FC = () => {
                 );
                 const svg = generateQrCodeSvg(uri, 150);
                 return (
-                  <div className="flex flex-col items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50/30 p-4">
-                    <div className="bg-white p-2 rounded-lg border border-indigo-200 shadow-xs">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-accent bg-accent-soft p-4">
+                    <div className="bg-surface p-2 rounded-lg border border-accent shadow-xs">
                       <div dangerouslySetInnerHTML={{ __html: svg }} />
                     </div>
                     <div className="mt-3 text-center space-y-1">
-                      <div className="text-xs font-bold text-indigo-900">{testQrModal.account.payeeName}</div>
-                      <div className="text-[11px] font-mono text-slate-600">{testQrModal.account.upiId}</div>
-                      <div className="text-[10px] text-slate-500">{testQrModal.account.qrSubtext || "Scan with any UPI app to pay"}</div>
+                      <div className="text-xs font-semibold text-accent">{testQrModal.account.payeeName}</div>
+                      <div className="text-xs font-mono text-ink-2">{testQrModal.account.upiId}</div>
+                      <div className="text-xs text-ink-3">{testQrModal.account.qrSubtext || "Scan with any UPI app to pay"}</div>
                     </div>
                   </div>
                 );
               })()}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
+            <div className="flex justify-end pt-2 border-t border-line-soft">
               <button
                 type="button"
                 onClick={() => setTestQrModal({ isOpen: false, account: null, amount: 100 })}
-                className="px-4 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold hover:bg-slate-700"
+                className="px-4 py-1.5 rounded-lg bg-surface text-ink text-xs font-semibold hover:bg-surface-hover border border-line"
               >
                 Close Preview
               </button>

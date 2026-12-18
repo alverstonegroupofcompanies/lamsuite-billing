@@ -205,28 +205,28 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+      <div className="w-full max-w-lg rounded-xl bg-surface shadow-2xl border border-line overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface-subtle">
           <div className="flex items-center gap-2">
-            <Package className="h-5 w-5 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-800">Quick Add Product / Medicine</h3>
+            <Package className="h-5 w-5 text-accent" />
+            <h3 className="text-sm font-semibold text-ink">Quick Add Product / Medicine</h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button onClick={onClose} className="text-ink-3 hover:text-ink-2">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
           {error && (
-            <div className="flex items-center gap-2 rounded-lg bg-red-50 p-2.5 text-red-700 border border-red-200">
+            <div className="flex items-center gap-2 rounded-lg bg-danger-bg p-2.5 text-danger border border-danger-line">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div>
-            <label htmlFor="product-quick-add-name" className="font-semibold text-slate-700 block mb-1">Product / Brand Name *</label>
+            <label htmlFor="product-quick-add-name" className="font-semibold text-ink block mb-1">Product / Brand Name *</label>
             <input
               id="product-quick-add-name"
               ref={nameRef}
@@ -235,59 +235,59 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Augmentin 625 Duo Tablet"
-              className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Generic / Composition</label>
+              <label className="font-semibold text-ink block mb-1">Generic / Composition</label>
               <input
                 type="text"
                 value={genericName}
                 onChange={(e) => setGenericName(e.target.value)}
                 placeholder="e.g. Amoxicillin + Clavulanic Acid"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="product-quick-add-barcode" className="font-semibold text-slate-700 block mb-1">Barcode / SKU (Optional)</label>
+              <label htmlFor="product-quick-add-barcode" className="font-semibold text-ink block mb-1">Barcode / SKU (Optional)</label>
               <input
                 id="product-quick-add-barcode"
                 type="text"
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
                 placeholder="Auto-generated if empty"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none font-mono"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none font-mono"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Pack Unit</label>
+              <label className="font-semibold text-ink block mb-1">Pack Unit</label>
               <input
                 type="text"
                 list="quick-add-unit-options"
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 placeholder="STRIP"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none uppercase"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none uppercase"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Loose Unit</label>
+              <label className="font-semibold text-ink block mb-1">Loose Unit</label>
               <input
                 type="text"
                 list="quick-add-unit-options"
                 value={subUnit}
                 onChange={(e) => setSubUnit(e.target.value)}
                 placeholder="TABLET"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none uppercase"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none uppercase"
               />
             </div>
             <div>
-              <label htmlFor="product-quick-add-pack-size" className="font-semibold text-slate-700 block mb-1">Pack Size (Loose Qty)</label>
+              <label htmlFor="product-quick-add-pack-size" className="font-semibold text-ink block mb-1">Pack Size (Loose Qty)</label>
               <input
                 id="product-quick-add-pack-size"
                 type="number"
@@ -295,7 +295,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 value={packSize}
                 onChange={(e) => setPackSize(e.target.value)}
                 placeholder="10"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
@@ -308,14 +308,14 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Manufacturer</label>
+              <label className="font-semibold text-ink block mb-1">Manufacturer</label>
               <input
                 type="text"
                 list="quick-add-mfr-options"
                 value={manufacturerName}
                 onChange={(e) => setManufacturerName(e.target.value)}
                 placeholder="e.g. Cipla, Sun Pharma"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
               <datalist id="quick-add-mfr-options">
                 {manufacturerLookups.map((m) => (
@@ -324,14 +324,14 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               </datalist>
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Brand</label>
+              <label className="font-semibold text-ink block mb-1">Brand</label>
               <input
                 type="text"
                 list="quick-add-brand-options"
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
                 placeholder="e.g. Augmentin, Dolo"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
               <datalist id="quick-add-brand-options">
                 {brandLookups.map((b) => (
@@ -343,23 +343,23 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="product-quick-add-hsn" className="font-semibold text-slate-700 block mb-1">HSN Code</label>
+              <label htmlFor="product-quick-add-hsn" className="font-semibold text-ink block mb-1">HSN Code</label>
               <input
                 id="product-quick-add-hsn"
                 type="text"
                 value={hsnSacCode}
                 onChange={(e) => setHsnSacCode(e.target.value)}
                 placeholder="30049099"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none font-mono"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none font-mono"
               />
             </div>
             <div>
-              <label htmlFor="product-quick-add-gst" className="font-semibold text-slate-700 block mb-1">GST Slab (%)</label>
+              <label htmlFor="product-quick-add-gst" className="font-semibold text-ink block mb-1">GST Slab (%)</label>
               <select
                 id="product-quick-add-gst"
                 value={gstRate}
                 onChange={(e) => setGstRate(e.target.value)}
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               >
                 <option value="0">0% (Nil)</option>
                 <option value="5">5% (Essential)</option>
@@ -375,7 +375,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label htmlFor="product-quick-add-purchase-rate" className="font-semibold text-slate-700 block mb-1">Purchase Rate (₹)</label>
+              <label htmlFor="product-quick-add-purchase-rate" className="font-semibold text-ink block mb-1">Purchase Rate (₹)</label>
               <input
                 id="product-quick-add-purchase-rate"
                 ref={purchaseRateRef}
@@ -385,11 +385,11 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 value={purchaseRate}
                 onChange={(e) => setPurchaseRate(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Selling Rate (₹)</label>
+              <label className="font-semibold text-ink block mb-1">Selling Rate (₹)</label>
               <input
                 type="number"
                 step="0.01"
@@ -397,11 +397,11 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 value={selRate}
                 onChange={(e) => setSelRate(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="product-quick-add-mrp" className="font-semibold text-slate-700 block mb-1">MRP (₹)</label>
+              <label htmlFor="product-quick-add-mrp" className="font-semibold text-ink block mb-1">MRP (₹)</label>
               <input
                 id="product-quick-add-mrp"
                 type="number"
@@ -410,7 +410,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
                 value={mrp}
                 onChange={(e) => setMrp(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           </div>
@@ -421,25 +421,25 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
               id="quickAddScheduleH"
               checked={isScheduleH}
               onChange={(e) => setIsScheduleH(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              className="h-4 w-4 rounded border-line text-accent focus:ring-accent"
             />
-            <label htmlFor="quickAddScheduleH" className="font-medium text-slate-700 cursor-pointer">
+            <label htmlFor="quickAddScheduleH" className="font-medium text-ink cursor-pointer">
               Schedule H / H1 Drug (Requires Doctor Prescription & Register Entry)
             </label>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <div className="flex justify-end gap-2 pt-3 border-t border-line">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-line bg-surface px-4 py-2 font-semibold text-ink hover:bg-surface-subtle"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
             >
               <Check className="h-4 w-4" />
               <span>{isSubmitting ? "Creating..." : "Save Product"}</span>

@@ -25,6 +25,13 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    // Oldest supported WebViews: WebView2 109 (Windows 7/8/8.1) and Safari 15
+    // (macOS 10.15+). Keep in step with "browserslist" in package.json and with
+    // src/lib/platform/polyfills.ts.
+    build: {
+      target: ["chrome109", "safari15"],
+      cssTarget: ["chrome109", "safari15"],
+    },
     clearScreen: false,
     test: {
       environment: "node",

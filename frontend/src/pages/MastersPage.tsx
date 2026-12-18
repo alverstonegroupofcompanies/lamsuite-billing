@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { formatINR } from "../components/ui/format";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   Database,
@@ -128,20 +129,20 @@ const StateRow: React.FC<{
   <tr>
     <td colSpan={colSpan} className="py-14 text-center">
       {loading ? (
-        <div role="status" className="flex flex-col items-center gap-2 text-text-muted">
+        <div role="status" className="flex flex-col items-center gap-2 text-ink-2">
           <Loader2 className="h-6 w-6 animate-spin text-accent" aria-hidden="true" />
           <span className="text-sm font-medium">Loading {noun}…</span>
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3">
-          <p className="text-sm font-medium text-text-main">
+          <p className="text-sm font-medium text-ink">
             {filtered ? `No ${noun} match your search or filter.` : message}
           </p>
           {!filtered && addLabel && onAdd && (
             <button
               type="button"
               onClick={onAdd}
-              className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-sm font-semibold text-accent-ink shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>{addLabel}</span>
@@ -1199,33 +1200,33 @@ export const MastersPage: React.FC = () => {
   }, []);
 
   const secondaryBtn =
-    "flex items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3 py-2 text-[13px] font-semibold text-text-main shadow-xs hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer transition-colors";
+    "flex items-center gap-1.5 rounded border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink shadow-xs hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer transition-colors";
 
   return (
     <div className="flex h-full flex-col gap-4">
       {/* Toast Alert */}
       {notification && (
         <div
-          className={`fixed right-6 top-16 z-[100] flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-all ${
+          className={`fixed right-6 top-16 z-[100] flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
             notification.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-800"
+              ? "border-ok-line bg-ok-bg text-ok"
+              : "border-danger-line bg-danger-bg text-danger"
           }`}
         >
-          {notification.type === "success" ? <CheckCircle className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-red-600" />}
+          {notification.type === "success" ? <CheckCircle className="h-4 w-4 text-ok" /> : <AlertCircle className="h-4 w-4 text-danger" />}
           <span className="font-medium">{notification.message}</span>
         </div>
       )}
 
       {/* Header: what this screen is, and the import/export menu */}
-      <div className="flex items-center justify-between gap-4 rounded-card border border-border-main bg-surface px-5 py-4 shadow-xs">
+      <div className="flex items-center justify-between gap-4 rounded border border-line bg-surface px-5 py-4 shadow-xs">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-btn bg-accent-soft text-accent">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-accent-soft text-accent">
             <Database className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-[26px] font-bold tracking-tight text-text-main">Master Data Management</h1>
-            <p className="mt-0.5 text-xs text-text-muted">Products, barcodes, batches, parties, and discount schemas</p>
+            <h1 className="truncate text-lg font-semibold text-ink">Master Data Management</h1>
+            <p className="mt-0.5 text-xs text-ink-2">Products, barcodes, batches, parties, and discount schemas</p>
           </div>
         </div>
         <MenuButton
@@ -1239,7 +1240,7 @@ export const MastersPage: React.FC = () => {
       </div>
 
       {/* Tabs, toolbar and table share one card so the tabs read as the table's sections */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border-main bg-surface shadow-xs">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line bg-surface shadow-xs">
         <TabBar
           idPrefix="masters"
           ariaLabel="Master data"
@@ -1251,17 +1252,17 @@ export const MastersPage: React.FC = () => {
         />
 
         {/* Toolbar: search and filters on the left, this tab's actions on the right */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-main px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="relative w-full max-w-md flex-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-2" aria-hidden="true" />
               <input
                 type="search"
                 aria-label={`Search ${meta.searchNoun}`}
                 placeholder={`Search ${meta.searchNoun}...`}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-input border border-border-main bg-surface py-2 pl-9 pr-3 text-[13px] text-text-main placeholder-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                className="w-full rounded-input border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder-ink-3 shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               />
             </div>
 
@@ -1270,7 +1271,7 @@ export const MastersPage: React.FC = () => {
                 aria-label="Filter batches by product"
                 value={selectedProductIdForBatches}
                 onChange={(e) => setSelectedProductIdForBatches(e.target.value)}
-                className="rounded-input border border-border-main bg-surface px-3 py-2 text-[13px] text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                className="rounded-input border border-line bg-surface px-3 py-2 text-sm text-ink shadow-2xs focus:border-accent focus:outline-none"
               >
                 <option value="">All Products</option>
                 {products.map((p) => (
@@ -1280,15 +1281,15 @@ export const MastersPage: React.FC = () => {
             )}
 
             {activeTab === "parties" && (
-              <div role="group" aria-label="Filter parties by type" className="flex rounded-btn border border-border-main bg-canvas p-0.5 text-xs">
+              <div role="group" aria-label="Filter parties by type" className="flex rounded border border-line bg-canvas p-0.5 text-xs">
                 {partyFilterOptions.map((t) => (
                   <button
                     key={t}
                     type="button"
                     aria-pressed={partyTypeFilter === t}
                     onClick={() => setPartyTypeFilter(t)}
-                    className={`rounded-btn px-2.5 py-1 capitalize transition-colors font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      partyTypeFilter === t ? "bg-surface text-accent shadow-xs border border-border-main" : "text-text-muted hover:text-text-main"
+                    className={`rounded px-2.5 py-1 capitalize transition-colors font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      partyTypeFilter === t ? "bg-surface text-accent shadow-xs border border-line" : "text-ink-2 hover:text-ink"
                     }`}
                   >
                     {t}
@@ -1363,7 +1364,7 @@ export const MastersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={addActions[activeTab]}
-                className="flex items-center gap-1.5 rounded-btn bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
+                className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-sm font-semibold text-accent-ink shadow-xs transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 cursor-pointer"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>{meta.addLabel}</span>
@@ -1375,8 +1376,8 @@ export const MastersPage: React.FC = () => {
       {/* Main Content Tables */}
       <div {...tabPanelProps("masters", activeTab)} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
         {activeTab === "products" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
                 <th className="px-4 py-3">Barcode</th>
@@ -1389,7 +1390,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || filteredProducts.length === 0 ? (
                 <StateRow
                   colSpan={9}
@@ -1402,13 +1403,13 @@ export const MastersPage: React.FC = () => {
                 />
               ) : (
                 filteredProducts.map((p) => (
-                  <tr key={p.id} className="hover:bg-canvas/50 transition-colors">
-                    <td className="px-4 py-2.5 font-medium text-text-main">
+                  <tr key={p.id} className="hover:bg-canvas transition-colors">
+                    <td className="px-4 py-2.5 font-medium text-ink">
                       <div className="flex items-center gap-1.5">
                         {p.name}
                         {p.sync_state === "pending" && (
                           <span
-                            className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700"
+                            className="inline-flex shrink-0 items-center rounded-full bg-warn-bg px-1.5 py-0.5 text-xs font-semibold text-warn"
                             title="Created offline — waiting to sync to the server"
                           >
                             Waiting to sync
@@ -1416,21 +1417,21 @@ export const MastersPage: React.FC = () => {
                         )}
                       </div>
                       {p.generic_name && (
-                        <div className="text-[10px] text-text-muted italic">{p.generic_name}</div>
+                        <div className="text-xs text-ink-2 italic">{p.generic_name}</div>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-text-muted">{p.barcode || "—"}</td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-text-muted">{p.hsn_sac_code || "—"}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-text-main">₹{(p.mrp ?? 0).toFixed(2)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-accent">₹{(p.sel_rate ?? 0).toFixed(2)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-muted">{p.gst_percent ?? 0}%</td>
-                    <td className="px-4 py-2.5 text-text-muted">
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{p.barcode || "—"}</td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{p.hsn_sac_code || "—"}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-ink">{formatINR((p.mrp ?? 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-accent">{formatINR((p.sel_rate ?? 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">{p.gst_percent ?? 0}%</td>
+                    <td className="px-4 py-2.5 text-ink-2">
                       {p.rack_location ? `${p.rack_location} / ${p.shelf_location || ""}` : "—"}
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          p.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-text-muted"
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          p.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"
                         }`}
                       >
                         {p.is_active ? "Active" : "Inactive"}
@@ -1444,7 +1445,7 @@ export const MastersPage: React.FC = () => {
                             setProdForm({ ...p });
                             setIsProductModalOpen(true);
                           }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           title="Edit Product"
                         >
                           <Edit2 className="h-4 w-4" />
@@ -1453,7 +1454,7 @@ export const MastersPage: React.FC = () => {
                       {canDeleteProducts && (
                         <button
                           onClick={() => handleDeactivateProduct(p)}
-                          className="rounded-btn p-1 text-text-muted hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-danger-bg hover:text-danger transition-colors"
                           title="Deactivate Product"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1468,8 +1469,8 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "batches" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3">Batch No</th>
@@ -1481,7 +1482,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || filteredBatches.length === 0 ? (
                 <StateRow
                   colSpan={8}
@@ -1499,20 +1500,20 @@ export const MastersPage: React.FC = () => {
                   const expiringSoon = !expired && isBatchExpiringSoon(b.expiry_date);
                   const negativeStock = Number(b.stock_qty) < 0;
                   return (
-                    <tr key={b.id} className="hover:bg-canvas/50 transition-colors">
-                      <td className="px-4 py-2.5 font-medium text-text-main">
+                    <tr key={b.id} className="hover:bg-canvas transition-colors">
+                      <td className="px-4 py-2.5 font-medium text-ink">
                         {product ? product.name : b.product_id}
                       </td>
-                      <td className="px-4 py-2.5 font-mono font-bold text-text-main">{b.batch_no}</td>
+                      <td className="px-4 py-2.5 font-mono font-semibold text-ink">{b.batch_no}</td>
                       <td className="px-4 py-2.5 font-mono tabular-nums">
                         <span
                           title={b.expiry_date}
-                          className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
                             expired
-                              ? "bg-rose-100 text-rose-800"
+                              ? "bg-danger-bg text-danger"
                               : expiringSoon
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-canvas text-text-muted"
+                              ? "bg-warn-bg text-warn"
+                              : "bg-canvas text-ink-2"
                           }`}
                         >
                           {formatExpiryDisplay(b.expiry_date)}
@@ -1520,20 +1521,20 @@ export const MastersPage: React.FC = () => {
                         </span>
                       </td>
                       <td
-                        className={`px-4 py-2.5 text-right font-mono tabular-nums font-bold ${
-                          negativeStock ? "text-rose-600" : "text-text-main"
+                        className={`px-4 py-2.5 text-right font-mono tabular-nums font-semibold ${
+                          negativeStock ? "text-danger" : "text-ink"
                         }`}
                       >
                         {b.stock_qty}
                         {negativeStock ? " ↓" : ""}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-muted">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">
                         {b.purchase_rate ? `₹${b.purchase_rate.toFixed(2)}` : "—"}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-accent">
                         {b.selling_rate ? `₹${b.selling_rate.toFixed(2)}` : "—"}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-main">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink">
                         {b.mrp ? `₹${b.mrp.toFixed(2)}` : "—"}
                       </td>
                       <td className="px-4 py-2.5 text-center">
@@ -1541,7 +1542,7 @@ export const MastersPage: React.FC = () => {
                           onClick={() =>
                             setLabelBatch({ batch: b, productName: product ? product.name : b.product_id })
                           }
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           title="Print Barcode Labels"
                         >
                           <Printer className="h-4 w-4" />
@@ -1553,7 +1554,7 @@ export const MastersPage: React.FC = () => {
                               setBatchForm({ ...b });
                               setIsBatchModalOpen(true);
                             }}
-                            className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                            className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
@@ -1568,8 +1569,8 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "parties" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Party Name</th>
                 <th className="px-4 py-3">Type</th>
@@ -1581,7 +1582,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || filteredParties.length === 0 ? (
                 <StateRow
                   colSpan={8}
@@ -1600,31 +1601,31 @@ export const MastersPage: React.FC = () => {
                     key={pty.id}
                     onClick={() => hasLedger && setLedgerParty(pty)}
                     title={hasLedger ? "Open ledger statement" : undefined}
-                    className={`transition-colors hover:bg-canvas/50 ${hasLedger ? "cursor-pointer" : ""}`}
+                    className={`transition-colors hover:bg-canvas ${hasLedger ? "cursor-pointer" : ""}`}
                   >
-                    <td className="px-4 py-2.5 font-medium text-text-main">
+                    <td className="px-4 py-2.5 font-medium text-ink">
                       <div>{pty.name}</div>
-                      {pty.address && <div className="text-[10px] text-text-muted truncate max-w-xs">{pty.address}</div>}
+                      {pty.address && <div className="text-xs text-ink-2 truncate max-w-xs">{pty.address}</div>}
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase text-accent">
+                      <span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold uppercase text-accent">
                         {pty.type}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-text-muted">{pty.phone || "—"}</td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-text-muted">
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{pty.phone || "—"}</td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">
                       {pty.gstin || pty.medical_reg_no || "—"}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-danger">
                       {pty.outstanding_balance ? `₹${pty.outstanding_balance.toFixed(2)}` : "₹0.00"}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-muted">
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">
                       {pty.credit_limit ? `₹${pty.credit_limit.toFixed(2)}` : "—"}
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          pty.is_active !== false ? "bg-accent-soft text-accent" : "bg-canvas text-text-muted"
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          pty.is_active !== false ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"
                         }`}
                       >
                         {pty.is_active !== false ? "Active" : "Inactive"}
@@ -1638,7 +1639,7 @@ export const MastersPage: React.FC = () => {
                               e.stopPropagation();
                               setLedgerParty(pty);
                             }}
-                            className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                            className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                             title="View Ledger Statement"
                           >
                             <BookOpen className="h-4 w-4" />
@@ -1651,7 +1652,7 @@ export const MastersPage: React.FC = () => {
                             setPartyForm({ ...pty });
                             setIsPartyModalOpen(true);
                           }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           title="Edit Party"
                         >
                           <Edit2 className="h-4 w-4" />
@@ -1667,8 +1668,8 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "discounts" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Rule Name</th>
                 <th className="px-4 py-3">Rule Type</th>
@@ -1679,7 +1680,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || discountRules.length === 0 ? (
                 <StateRow
                   colSpan={7}
@@ -1692,16 +1693,16 @@ export const MastersPage: React.FC = () => {
                 />
               ) : (
                 discountRules.map((rule) => (
-                  <tr key={rule.rule_id} className="hover:bg-canvas/50 transition-colors">
-                    <td className="px-4 py-2.5 font-medium text-text-main">{rule.name}</td>
-                    <td className="px-4 py-2.5 capitalize text-text-muted">{rule.rule_type.replace(/_/g, " ")}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-accent">{rule.discount_percent}%</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-muted">{rule.min_quantity || "1"}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-text-muted">{rule.free_quantity || "—"}</td>
+                  <tr key={rule.rule_id} className="hover:bg-canvas transition-colors">
+                    <td className="px-4 py-2.5 font-medium text-ink">{rule.name}</td>
+                    <td className="px-4 py-2.5 capitalize text-ink-2">{rule.rule_type.replace(/_/g, " ")}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-accent">{rule.discount_percent}%</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">{rule.min_quantity || "1"}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">{rule.free_quantity || "—"}</td>
                     <td className="px-4 py-2.5 text-center">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          rule.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-text-muted"
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          rule.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"
                         }`}
                       >
                         {rule.is_active ? "Active" : "Disabled"}
@@ -1714,15 +1715,15 @@ export const MastersPage: React.FC = () => {
                             setDiscForm({ ...rule });
                             setIsDiscountModalOpen(true);
                           }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
                           title="Edit Rule"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => handleToggleDiscountRule(rule)}
-                          className={`rounded-btn p-1 text-text-muted hover:bg-canvas cursor-pointer transition-colors ${
-                            rule.is_active ? "hover:text-amber-600" : "hover:text-accent"
+                          className={`rounded p-1 text-ink-2 hover:bg-canvas cursor-pointer transition-colors ${
+                            rule.is_active ? "hover:text-warn" : "hover:text-accent"
                           }`}
                           title={rule.is_active ? "Disable Rule" : "Enable Rule"}
                         >
@@ -1730,7 +1731,7 @@ export const MastersPage: React.FC = () => {
                         </button>
                         <button
                           onClick={() => handleDeleteDiscountRule(rule)}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-red-500 cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-danger cursor-pointer transition-colors"
                           title="Delete Rule"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1745,8 +1746,8 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "units" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Unit Name</th>
                 <th className="px-4 py-3">GST UQC / Symbol</th>
@@ -1755,7 +1756,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || filteredUnits.length === 0 ? (
                 <StateRow
                   colSpan={5}
@@ -1768,31 +1769,31 @@ export const MastersPage: React.FC = () => {
                 />
               ) : (
                 filteredUnits.map((u) => (
-                  <tr key={u.id} className="hover:bg-canvas/50 transition-colors">
-                    <td className="px-4 py-2.5 font-semibold text-text-main">
+                  <tr key={u.id} className="hover:bg-canvas transition-colors">
+                    <td className="px-4 py-2.5 font-semibold text-ink">
                       <div className="flex items-center gap-2">
-                        <div className="rounded-btn bg-accent-soft/70 p-1 text-accent">
+                        <div className="rounded bg-accent-soft/70 p-1 text-accent">
                           <Scale className="h-3.5 w-3.5" />
                         </div>
                         <span>{u.name}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 font-mono font-bold text-accent">
-                      <span className="rounded bg-accent-soft px-2 py-0.5 text-[11px]">
+                    <td className="px-4 py-2.5 font-mono font-semibold text-accent">
+                      <span className="rounded bg-accent-soft px-2 py-0.5 text-xs">
                         {u.symbol}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-text-main font-mono">
+                    <td className="px-4 py-2.5 text-ink font-mono">
                       {!u.precision || u.precision === 0 ? (
-                        <span className="text-text-muted">0 (Discrete / Count)</span>
+                        <span className="text-ink-2">0 (Discrete / Count)</span>
                       ) : (
                         <span>{u.precision} decimal{(u.precision || 0) > 1 ? "s" : ""}</span>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          u.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-text-muted"
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          u.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"
                         }`}
                       >
                         {u.is_active ? "Active" : "Inactive"}
@@ -1811,14 +1812,14 @@ export const MastersPage: React.FC = () => {
                             });
                             setIsUnitModalOpen(true);
                           }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
                           title="Edit Unit"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => handleDeleteUnit(u)}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-red-500 cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-danger cursor-pointer transition-colors"
                           title="Delete Unit"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1832,8 +1833,8 @@ export const MastersPage: React.FC = () => {
           </table>
         )}
         {activeTab === "charge_heads" && (
-          <table className="w-full text-left text-xs text-text-muted">
-            <thead className="sticky top-0 bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted border-b border-border-main">
+          <table className="w-full text-left text-xs text-ink-2">
+            <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Charge Head</th>
                 <th className="px-4 py-3">Ledger</th>
@@ -1847,7 +1848,7 @@ export const MastersPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main/50 font-sans">
+            <tbody className="divide-y divide-line/50 font-sans">
               {!isLoaded || filteredChargeHeads.length === 0 ? (
                 <StateRow
                   colSpan={10}
@@ -1860,54 +1861,54 @@ export const MastersPage: React.FC = () => {
                 />
               ) : (
                 filteredChargeHeads.map((h) => (
-                  <tr key={h.id} className="hover:bg-canvas/50 transition-colors">
-                    <td className="px-4 py-2.5 font-semibold text-text-main">
+                  <tr key={h.id} className="hover:bg-canvas transition-colors">
+                    <td className="px-4 py-2.5 font-semibold text-ink">
                       <div className="flex items-center gap-2">
-                        <div className="rounded-btn bg-accent-soft/70 p-1 text-accent">
+                        <div className="rounded bg-accent-soft/70 p-1 text-accent">
                           <Receipt className="h-3.5 w-3.5" />
                         </div>
                         <span>{h.name}</span>
-                        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
+                        <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-ink-2">
                           {h.code}
                         </span>
                       </div>
                     </td>
                     <td className="px-4 py-2.5">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
                           h.ledger_type === "income"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
+                            ? "bg-ok-bg text-ok"
+                            : "bg-warn-bg text-warn"
                         }`}
                       >
                         {CHARGE_LEDGER_LABELS[h.ledger_type] || h.ledger_type}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-text-main">
-                      {h.sac_code || <span className="text-text-muted">996799 (default)</span>}
+                    <td className="px-4 py-2.5 font-mono text-ink">
+                      {h.sac_code || <span className="text-ink-2">996799 (default)</span>}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-text-main">
+                    <td className="px-4 py-2.5 text-right text-ink">
                       {h.gst_percent ? `${h.gst_percent}%` : "—"}
                       {h.include_in_assessable && (
-                        <div className="text-[10px] font-medium text-accent">In assessable value</div>
+                        <div className="text-xs font-medium text-accent">In assessable value</div>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-text-main">
+                    <td className="px-4 py-2.5 text-ink">
                       {CHARGE_TREATMENT_LABELS[h.default_treatment] || h.default_treatment}
                     </td>
-                    <td className="px-4 py-2.5 text-text-main">
+                    <td className="px-4 py-2.5 text-ink">
                       {CHARGE_SPREAD_LABELS[h.default_spread_method] || h.default_spread_method}
                     </td>
-                    <td className="px-4 py-2.5 text-text-main">
+                    <td className="px-4 py-2.5 text-ink">
                       {CHARGE_ITC_LABELS[h.default_itc_eligibility] || h.default_itc_eligibility}
                     </td>
-                    <td className="px-4 py-2.5 text-text-main">
+                    <td className="px-4 py-2.5 text-ink">
                       {CHARGE_SIGN_LABELS[h.allowed_sign] || h.allowed_sign}
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          h.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-text-muted"
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          h.is_active ? "bg-accent-soft text-accent" : "bg-canvas text-ink-2"
                         }`}
                       >
                         {h.is_active ? "Active" : "Inactive"}
@@ -1933,14 +1934,14 @@ export const MastersPage: React.FC = () => {
                             });
                             setIsChargeHeadModalOpen(true);
                           }}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent cursor-pointer transition-colors"
                           title="Edit Charge Head"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => handleDeleteChargeHead(h)}
-                          className="rounded-btn p-1 text-text-muted hover:bg-canvas hover:text-red-500 cursor-pointer transition-colors"
+                          className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-danger cursor-pointer transition-colors"
                           title="Delete Charge Head"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1958,15 +1959,15 @@ export const MastersPage: React.FC = () => {
 
       {/* Product Modal */}
       {isProductModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-2xl rounded-card bg-surface p-6 shadow-2xl border border-border-main max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-2xl rounded bg-surface p-6 shadow-2xl border border-line max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-ink">
                 {editingProduct ? "Edit Product" : "Add New Product"}
               </h2>
               <button
                 onClick={() => setIsProductModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors"
+                className="text-ink-2 hover:text-ink transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1975,24 +1976,24 @@ export const MastersPage: React.FC = () => {
             <form onSubmit={handleSaveProduct} className="mt-4 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Product Name *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Product Name *</label>
                   <input
                     type="text"
                     required
                     value={prodForm.name || ""}
                     onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="e.g. Paracetamol 650mg"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Barcode *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Barcode *</label>
                   <input
                     type="text"
                     required
                     value={prodForm.barcode || ""}
                     onChange={(e) => setProdForm({ ...prodForm, barcode: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="8901234567890"
                   />
                 </div>
@@ -2000,21 +2001,21 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">HSN / SAC Code</label>
+                  <label className="block text-xs font-semibold text-ink-2">HSN / SAC Code</label>
                   <input
                     type="text"
                     value={prodForm.hsn_sac_code || ""}
                     onChange={(e) => setProdForm({ ...prodForm, hsn_sac_code: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="30049099"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">GST Rate (%)</label>
+                  <label className="block text-xs font-semibold text-ink-2">GST Rate (%)</label>
                   <select
                     value={prodForm.gst_percent ?? 12}
                     onChange={(e) => setProdForm({ ...prodForm, gst_percent: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value={0}>0% (Exempt)</option>
                     <option value={5}>5%</option>
@@ -2026,46 +2027,46 @@ export const MastersPage: React.FC = () => {
               </div>
 
               {/* Packaging Ratio & Units */}
-              <div className="rounded-card border border-border-main bg-canvas/40 p-3.5">
-                <div className="text-[11px] font-bold text-text-main uppercase tracking-wider mb-2 flex items-center justify-between">
+              <div className="rounded border border-line bg-canvas p-3.5">
+                <div className="text-xs font-semibold text-ink mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Scale className="h-3.5 w-3.5 text-accent" />
                     <span>Packaging Ratio & Unit of Measure</span>
                   </div>
-                  <span className="text-[10px] text-text-muted font-normal lowercase">
+                  <span className="text-xs text-ink-2 font-normal lowercase">
                     (Auto-creates units in Master if new)
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="flex-1">
-                    <span className="text-[10px] text-text-muted font-semibold block mb-0.5">1 Parent Unit (Pack / Box)</span>
+                    <span className="text-xs text-ink-2 font-semibold block mb-0.5">1 Parent Unit (Pack / Box)</span>
                     <UnitAutocompleteInput
                       value={prodForm.unit_name || ""}
                       onChange={(val) => setProdForm({ ...prodForm, unit_name: val })}
                       units={units}
                       placeholder="e.g. Strip, Box, Bottle"
-                      className="w-full rounded-input border border-border-main bg-surface p-2 text-xs font-semibold text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="w-full rounded-input border border-line bg-surface p-2 text-xs font-semibold text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
-                  <span className="text-sm font-black text-text-muted mt-4">=</span>
+                  <span className="text-sm font-semibold text-ink-2 mt-4">=</span>
                   <div className="w-24">
-                    <span className="text-[10px] text-accent font-bold block mb-0.5">Contains Qty</span>
+                    <span className="text-xs text-accent font-semibold block mb-0.5">Contains Qty</span>
                     <input
                       type="number"
                       min="1"
                       value={prodForm.units_per_pack || 1}
                       onChange={(e) => setProdForm({ ...prodForm, units_per_pack: Math.max(1, Number(e.target.value) || 1) })}
-                      className="w-full rounded-input border border-accent bg-surface p-2 text-xs font-mono font-bold text-accent text-center shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="w-full rounded-input border border-accent bg-surface p-2 text-xs font-mono font-semibold text-accent text-center shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                   <div className="flex-1">
-                    <span className="text-[10px] text-text-muted font-semibold block mb-0.5">Base Unit (Loose / Sub-unit)</span>
+                    <span className="text-xs text-ink-2 font-semibold block mb-0.5">Base Unit (Loose / Sub-unit)</span>
                     <UnitAutocompleteInput
                       value={prodForm.sub_unit_name || ""}
                       onChange={(val) => setProdForm({ ...prodForm, sub_unit_name: val })}
                       units={units}
                       placeholder="e.g. Tabs, Piece, ml, g"
-                      className="w-full rounded-input border border-border-main bg-surface p-2 text-xs font-semibold text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="w-full rounded-input border border-line bg-surface p-2 text-xs font-semibold text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 </div>
@@ -2073,75 +2074,75 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-5 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">MRP (₹)</label>
+                  <label className="block text-xs font-semibold text-ink-2">MRP (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={prodForm.mrp || ""}
                     onChange={(e) => setProdForm({ ...prodForm, mrp: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-medium text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-medium text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Selling Rate (₹)</label>
+                  <label className="block text-xs font-semibold text-ink-2">Selling Rate (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={prodForm.sel_rate || ""}
                     onChange={(e) => setProdForm({ ...prodForm, sel_rate: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">PTR (₹)</label>
+                  <label className="block text-xs font-semibold text-ink-2">PTR (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={prodForm.ptr || ""}
                     onChange={(e) => setProdForm({ ...prodForm, ptr: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink-2 shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">PTS (₹)</label>
+                  <label className="block text-xs font-semibold text-ink-2">PTS (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={prodForm.pts || ""}
                     onChange={(e) => setProdForm({ ...prodForm, pts: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink-2 shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">PTSS (₹)</label>
+                  <label className="block text-xs font-semibold text-ink-2">PTSS (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={prodForm.ptss || ""}
                     onChange={(e) => setProdForm({ ...prodForm, ptss: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-muted shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink-2 shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Generic Composition</label>
+                  <label className="block text-xs font-semibold text-ink-2">Generic Composition</label>
                   <input
                     type="text"
                     value={prodForm.generic_name || ""}
                     onChange={(e) => setProdForm({ ...prodForm, generic_name: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="e.g. Paracetamol IP"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted" htmlFor="product-schedule">Drug Schedule</label>
+                  <label className="block text-xs font-semibold text-ink-2" htmlFor="product-schedule">Drug Schedule</label>
                   <select
                     id="product-schedule"
                     value={prodForm.schedule_type || "NONE"}
                     onChange={(e) => setProdForm({ ...prodForm, schedule_type: e.target.value as ProductItem["schedule_type"] })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   >
                     <option value="NONE">Not scheduled</option>
                     <option value="H">Schedule H</option>
@@ -2151,46 +2152,46 @@ export const MastersPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Rack / Shelf</label>
+                  <label className="block text-xs font-semibold text-ink-2">Rack / Shelf</label>
                   <div className="flex gap-2 mt-1">
                     <input
                       type="text"
                       placeholder="Rack"
                       value={prodForm.rack_location || ""}
                       onChange={(e) => setProdForm({ ...prodForm, rack_location: e.target.value })}
-                      className="w-1/2 rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="w-1/2 rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                     <input
                       type="text"
                       placeholder="Shelf"
                       value={prodForm.shelf_location || ""}
                       onChange={(e) => setProdForm({ ...prodForm, shelf_location: e.target.value })}
-                      className="w-1/2 rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="w-1/2 rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Reorder Level</label>
+                  <label className="block text-xs font-semibold text-ink-2">Reorder Level</label>
                   <input
                     type="number"
                     value={prodForm.reorder_level || 10}
                     onChange={(e) => setProdForm({ ...prodForm, reorder_level: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-border-main">
+              <div className="flex justify-end gap-3 pt-3 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setIsProductModalOpen(false)}
-                  className="rounded-btn px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas transition-colors"
+                  className="rounded px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/90 shadow-xs cursor-pointer transition-colors"
+                  className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover shadow-xs cursor-pointer transition-colors"
                 >
                   Save Product
                 </button>
@@ -2221,15 +2222,15 @@ export const MastersPage: React.FC = () => {
 
       {/* Party Modal */}
       {isPartyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-lg rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-ink">
                 {editingParty ? "Edit Party" : "Add Master Party"}
               </h2>
               <button
                 onClick={() => setIsPartyModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors"
+                className="text-ink-2 hover:text-ink transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2238,11 +2239,11 @@ export const MastersPage: React.FC = () => {
             <form onSubmit={handleSaveParty} className="mt-4 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Party Type *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Party Type *</label>
                   <select
                     value={partyForm.type || "customer"}
                     onChange={(e) => setPartyForm({ ...partyForm, type: e.target.value as any })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value="customer">Customer</option>
                     <option value="supplier">Supplier</option>
@@ -2251,13 +2252,13 @@ export const MastersPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Name *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Name *</label>
                   <input
                     type="text"
                     required
                     value={partyForm.name || ""}
                     onChange={(e) => setPartyForm({ ...partyForm, name: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-medium text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-medium text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="Party Name"
                   />
                 </div>
@@ -2265,22 +2266,22 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Mobile Phone (10 digits)</label>
+                  <label className="block text-xs font-semibold text-ink-2">Mobile Phone (10 digits)</label>
                   <input
                     type="text"
                     value={partyForm.phone || ""}
                     onChange={(e) => setPartyForm({ ...partyForm, phone: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="9876543210"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">GSTIN (15 characters)</label>
+                  <label className="block text-xs font-semibold text-ink-2">GSTIN (15 characters)</label>
                   <input
                     type="text"
                     value={partyForm.gstin || ""}
                     onChange={(e) => setPartyForm({ ...partyForm, gstin: e.target.value.toUpperCase() })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums uppercase text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums uppercase text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="32AAAAA0000A1Z5"
                   />
                 </div>
@@ -2288,24 +2289,24 @@ export const MastersPage: React.FC = () => {
 
               {partyForm.type === "doctor" && (
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Medical Reg No</label>
+                  <label className="block text-xs font-semibold text-ink-2">Medical Reg No</label>
                   <input
                     type="text"
                     value={partyForm.medical_reg_no || ""}
                     onChange={(e) => setPartyForm({ ...partyForm, medical_reg_no: e.target.value })}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     placeholder="KMC-98765"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Address / City</label>
+                <label className="block text-xs font-semibold text-ink-2">Address / City</label>
                 <textarea
                   rows={2}
                   value={partyForm.address || ""}
                   onChange={(e) => setPartyForm({ ...partyForm, address: e.target.value })}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   placeholder="Street address, City, PIN"
                 />
               </div>
@@ -2313,37 +2314,37 @@ export const MastersPage: React.FC = () => {
               {partyForm.type === "customer" && (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Credit Limit (₹)</label>
+                    <label className="block text-xs font-semibold text-ink-2">Credit Limit (₹)</label>
                     <input
                       type="number"
                       value={partyForm.credit_limit || 0}
                       onChange={(e) => setPartyForm({ ...partyForm, credit_limit: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Opening Balance (₹)</label>
+                    <label className="block text-xs font-semibold text-ink-2">Opening Balance (₹)</label>
                     <input
                       type="number"
                       value={partyForm.outstanding_balance || 0}
                       onChange={(e) => setPartyForm({ ...partyForm, outstanding_balance: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-border-main">
+              <div className="flex justify-end gap-3 pt-3 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setIsPartyModalOpen(false)}
-                  className="rounded-btn px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas transition-colors"
+                  className="rounded px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/90 shadow-xs cursor-pointer transition-colors"
+                  className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover shadow-xs cursor-pointer transition-colors"
                 >
                   Save Party
                 </button>
@@ -2355,15 +2356,15 @@ export const MastersPage: React.FC = () => {
 
       {/* Discount Modal */}
       {isDiscountModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-ink">
                 {discForm.rule_id ? "Edit Discount Schema" : "Add Discount Schema"}
               </h2>
               <button
                 onClick={() => setIsDiscountModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors"
+                className="text-ink-2 hover:text-ink transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2371,23 +2372,23 @@ export const MastersPage: React.FC = () => {
 
             <form onSubmit={handleSaveDiscountRule} className="mt-4 space-y-4">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Rule Name *</label>
+                <label className="block text-xs font-semibold text-ink-2">Rule Name *</label>
                 <input
                   type="text"
                   required
                   value={discForm.name || ""}
                   onChange={(e) => setDiscForm({ ...discForm, name: e.target.value })}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   placeholder="e.g. Festival 5% Off"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Rule Type</label>
+                <label className="block text-xs font-semibold text-ink-2">Rule Type</label>
                 <select
                   value={discForm.rule_type || "percentage"}
                   onChange={(e) => setDiscForm({ ...discForm, rule_type: e.target.value as any })}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                 >
                   <option value="percentage">Percentage Discount</option>
                   <option value="buy_x_get_y">Buy X Get Y Free</option>
@@ -2398,24 +2399,24 @@ export const MastersPage: React.FC = () => {
               {discForm.rule_type === "percentage" && (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Discount %</label>
+                    <label className="block text-xs font-semibold text-ink-2">Discount %</label>
                     <input
                       type="number"
                       min="0"
                       max="100"
                       value={discForm.discount_percent ?? 0}
                       onChange={(e) => setDiscForm({ ...discForm, discount_percent: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Min Quantity</label>
+                    <label className="block text-xs font-semibold text-ink-2">Min Quantity</label>
                     <input
                       type="number"
                       min="1"
                       value={discForm.min_quantity ?? 1}
                       onChange={(e) => setDiscForm({ ...discForm, min_quantity: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
                 </div>
@@ -2424,26 +2425,26 @@ export const MastersPage: React.FC = () => {
               {discForm.rule_type === "buy_x_get_y" && (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Buy Qty (X) *</label>
+                    <label className="block text-xs font-semibold text-ink-2">Buy Qty (X) *</label>
                     <input
                       type="number"
                       min="1"
                       required
                       value={discForm.min_quantity ?? 1}
                       onChange={(e) => setDiscForm({ ...discForm, min_quantity: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                       placeholder="e.g. 3"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Get Free Qty (Y) *</label>
+                    <label className="block text-xs font-semibold text-ink-2">Get Free Qty (Y) *</label>
                     <input
                       type="number"
                       min="1"
                       required
                       value={discForm.free_quantity ?? 1}
                       onChange={(e) => setDiscForm({ ...discForm, free_quantity: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                       placeholder="e.g. 1"
                     />
                   </div>
@@ -2453,31 +2454,31 @@ export const MastersPage: React.FC = () => {
               {discForm.rule_type === "customer_type" && (
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">Tier Discount %</label>
+                    <label className="block text-xs font-semibold text-ink-2">Tier Discount %</label>
                     <input
                       type="number"
                       min="0"
                       max="100"
                       value={discForm.discount_percent ?? 0}
                       onChange={(e) => setDiscForm({ ...discForm, discount_percent: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono tabular-nums font-bold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums font-semibold text-accent shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                       placeholder="e.g. 10"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-border-main">
+              <div className="flex justify-end gap-3 pt-3 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setIsDiscountModalOpen(false)}
-                  className="rounded-btn px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas transition-colors"
+                  className="rounded px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent/90 shadow-xs cursor-pointer transition-colors"
+                  className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover shadow-xs cursor-pointer transition-colors"
                 >
                   Save Rule
                 </button>
@@ -2489,20 +2490,20 @@ export const MastersPage: React.FC = () => {
 
       {/* Unit Modal */}
       {isUnitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
-                <div className="rounded-btn bg-accent-soft p-1.5 text-accent">
+                <div className="rounded bg-accent-soft p-1.5 text-accent">
                   <Scale className="h-4 w-4" />
                 </div>
-                <h2 className="text-base font-bold text-text-main">
+                <h2 className="text-base font-semibold text-ink">
                   {editingUnit ? "Edit Unit of Measure" : "Add New Unit of Measure"}
                 </h2>
               </div>
               <button
                 onClick={() => setIsUnitModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                className="text-ink-2 hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2510,7 +2511,7 @@ export const MastersPage: React.FC = () => {
 
             <form onSubmit={handleSaveUnit} className="mt-4 space-y-4">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   Unit Name *
                 </label>
                 <input
@@ -2528,12 +2529,12 @@ export const MastersPage: React.FC = () => {
                         : unitForm.symbol;
                     setUnitForm({ ...unitForm, name, symbol: autoSymbol });
                   }}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   UQC / Symbol Code (Statutory GST) *
                 </label>
                 <input
@@ -2544,12 +2545,12 @@ export const MastersPage: React.FC = () => {
                   onChange={(e) =>
                     setUnitForm({ ...unitForm, symbol: e.target.value.toUpperCase() })
                   }
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono font-bold text-accent uppercase shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono font-semibold text-accent uppercase shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   Decimal Precision
                 </label>
                 <select
@@ -2557,7 +2558,7 @@ export const MastersPage: React.FC = () => {
                   onChange={(e) =>
                     setUnitForm({ ...unitForm, precision: Number(e.target.value) })
                   }
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                 >
                   <option value={0}>0 - Discrete / Whole units (e.g. Strip, Box, Tab)</option>
                   <option value={1}>1 decimal place (0.1)</option>
@@ -2575,27 +2576,27 @@ export const MastersPage: React.FC = () => {
                   onChange={(e) =>
                     setUnitForm({ ...unitForm, is_active: e.target.checked })
                   }
-                  className="rounded border-border-main text-accent focus:ring-accent h-4 w-4"
+                  className="rounded border-line text-accent focus:ring-accent h-4 w-4"
                 />
                 <label
                   htmlFor="unit_active"
-                  className="text-xs font-medium text-text-main cursor-pointer"
+                  className="text-xs font-medium text-ink cursor-pointer"
                 >
                   Is Active for Inventory and Billing
                 </label>
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-border-main pt-4">
+              <div className="flex justify-end gap-2 border-t border-line pt-4">
                 <button
                   type="button"
                   onClick={() => setIsUnitModalOpen(false)}
-                  className="rounded-btn border border-border-main px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas cursor-pointer"
+                  className="rounded border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer"
+                  className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover cursor-pointer"
                 >
                   {editingUnit ? "Update Unit" : "Save Unit"}
                 </button>
@@ -2607,37 +2608,37 @@ export const MastersPage: React.FC = () => {
 
       {/* Reassign-before-delete dialog for an assigned unit */}
       {unitReassign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">Reassign products before deleting</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-ink">Reassign products before deleting</h2>
               <button
                 onClick={() => setUnitReassign(null)}
-                className="text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                className="text-ink-2 hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3 text-xs text-text-main">
+            <div className="mt-4 space-y-3 text-xs text-ink">
               <p>
                 Unit <strong>"{unitReassign.unit.name}" ({unitReassign.unit.symbol})</strong> is
                 assigned to {unitReassign.references.length} product{unitReassign.references.length === 1 ? "" : "s"}.
                 Choose a replacement unit to move them onto, then the unit can be deleted.
               </p>
-              <ul className="max-h-32 overflow-y-auto rounded-btn border border-border-main bg-canvas p-2 space-y-1">
+              <ul className="max-h-32 overflow-y-auto rounded border border-line bg-canvas p-2 space-y-1">
                 {unitReassign.references.map((name) => (
                   <li key={name} className="truncate">• {name}</li>
                 ))}
               </ul>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   Replacement unit *
                 </label>
                 <select
                   value={unitReassignTarget}
                   onChange={(e) => setUnitReassignTarget(e.target.value)}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                 >
                   <option value="">Select replacement unit...</option>
                   {units
@@ -2651,17 +2652,17 @@ export const MastersPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-border-main pt-4 mt-4">
+            <div className="flex justify-end gap-2 border-t border-line pt-4 mt-4">
               <button
                 onClick={() => setUnitReassign(null)}
-                className="rounded-btn border border-border-main px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas cursor-pointer"
+                className="rounded border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmUnitReassign}
                 disabled={!unitReassignTarget}
-                className="rounded-btn bg-red-500 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-red-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="rounded bg-danger px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-danger cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Reassign &amp; Delete Unit
               </button>
@@ -2672,20 +2673,20 @@ export const MastersPage: React.FC = () => {
 
       {/* Add / edit a per-store charge head */}
       {isChargeHeadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
-                <div className="rounded-btn bg-accent-soft p-1.5 text-accent">
+                <div className="rounded bg-accent-soft p-1.5 text-accent">
                   <Receipt className="h-4 w-4" />
                 </div>
-                <h2 className="text-base font-bold text-text-main">
+                <h2 className="text-base font-semibold text-ink">
                   {editingChargeHead ? "Edit Charge Head" : "Add Charge Head"}
                 </h2>
               </div>
               <button
                 onClick={() => setIsChargeHeadModalOpen(false)}
-                className="text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                className="text-ink-2 hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2693,7 +2694,7 @@ export const MastersPage: React.FC = () => {
 
             <form onSubmit={handleSaveChargeHead} className="mt-4 space-y-4">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   Head Name *
                 </label>
                 <input
@@ -2711,13 +2712,13 @@ export const MastersPage: React.FC = () => {
                         : chargeHeadForm.code;
                     setChargeHeadForm({ ...chargeHeadForm, name, code: autoCode });
                   }}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Head Code *
                   </label>
                   <input
@@ -2728,11 +2729,11 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, code: e.target.value.toUpperCase() })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono font-bold text-accent uppercase shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono font-semibold text-accent uppercase shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     SAC / HSN
                   </label>
                   <input
@@ -2743,9 +2744,9 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, sac_code: e.target.value })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                   />
-                  <p className="mt-1 text-[10px] text-text-muted">
+                  <p className="mt-1 text-xs text-ink-2">
                     Blank posts the charge under the default service code 996799.
                   </p>
                 </div>
@@ -2753,7 +2754,7 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Ledger Type
                   </label>
                   <select
@@ -2761,14 +2762,14 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, ledger_type: e.target.value as ChargeHeadMaster["ledger_type"] })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value="expense">Expense — purchase side</option>
                     <option value="income">Income — sales side</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Applicable GST %
                   </label>
                   <input
@@ -2781,15 +2782,15 @@ export const MastersPage: React.FC = () => {
                       setChargeHeadForm({ ...chargeHeadForm, gst_percent: e.target.value === "" ? 0 : Number(e.target.value) })
                     }
                     disabled={chargeHeadForm.include_in_assessable === true}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs font-mono text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-canvas disabled:text-text-muted"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-canvas disabled:text-ink-2"
                   />
-                  <p className="mt-1 text-[10px] text-text-muted">
+                  <p className="mt-1 text-xs text-ink-2">
                     The charge line's own tax rate (0, 5, 12, 18, 28…).
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-2 rounded-input border border-border-main bg-canvas/40 p-2.5">
+              <div className="flex items-start gap-2 rounded-input border border-line bg-canvas p-2.5">
                 <input
                   type="checkbox"
                   id="charge_head_assessable"
@@ -2801,13 +2802,13 @@ export const MastersPage: React.FC = () => {
                       default_treatment: e.target.checked ? "add_to_cost" : chargeHeadForm.default_treatment,
                     })
                   }
-                  className="mt-0.5 rounded border-border-main text-accent focus:ring-accent h-4 w-4"
+                  className="mt-0.5 rounded border-line text-accent focus:ring-accent h-4 w-4"
                 />
                 <label htmlFor="charge_head_assessable" className="cursor-pointer">
-                  <span className="block text-xs font-medium text-text-main">
+                  <span className="block text-xs font-medium text-ink">
                     Include in assessable value
                   </span>
-                  <span className="block text-[10px] text-text-muted">
+                  <span className="block text-xs text-ink-2">
                     Yes: the charge is spread across the items and taxed at each item's rate.
                     No: the charge is taxed at its own GST % above.
                   </span>
@@ -2816,7 +2817,7 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Default Treatment
                   </label>
                   <select
@@ -2825,14 +2826,14 @@ export const MastersPage: React.FC = () => {
                       setChargeHeadForm({ ...chargeHeadForm, default_treatment: e.target.value as ChargeHeadMaster["default_treatment"] })
                     }
                     disabled={chargeHeadForm.include_in_assessable === true}
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none disabled:bg-canvas disabled:text-text-muted"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none disabled:bg-canvas disabled:text-ink-2"
                   >
                     <option value="add_to_cost">Add to item cost</option>
                     <option value="expense">Book as expense</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Spread By
                   </label>
                   <select
@@ -2840,7 +2841,7 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, default_spread_method: e.target.value as ChargeHeadMaster["default_spread_method"] })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value="value">Item value</option>
                     <option value="quantity">Item quantity</option>
@@ -2851,7 +2852,7 @@ export const MastersPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Default ITC Eligibility
                   </label>
                   <select
@@ -2859,7 +2860,7 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, default_itc_eligibility: e.target.value as ChargeHeadMaster["default_itc_eligibility"] })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value="eligible">Creditable</option>
                     <option value="blocked">Blocked (Sec 17(5))</option>
@@ -2868,7 +2869,7 @@ export const MastersPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <label className="block text-xs font-semibold text-ink-2">
                     Allowed Sign
                   </label>
                   <select
@@ -2876,7 +2877,7 @@ export const MastersPage: React.FC = () => {
                     onChange={(e) =>
                       setChargeHeadForm({ ...chargeHeadForm, allowed_sign: e.target.value as ChargeHeadMaster["allowed_sign"] })
                     }
-                    className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none"
+                    className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
                   >
                     <option value="positive">Charge only</option>
                     <option value="negative">Credit / rebate only</option>
@@ -2893,27 +2894,27 @@ export const MastersPage: React.FC = () => {
                   onChange={(e) =>
                     setChargeHeadForm({ ...chargeHeadForm, is_active: e.target.checked })
                   }
-                  className="rounded border-border-main text-accent focus:ring-accent h-4 w-4"
+                  className="rounded border-line text-accent focus:ring-accent h-4 w-4"
                 />
                 <label
                   htmlFor="charge_head_active"
-                  className="text-xs font-medium text-text-main cursor-pointer"
+                  className="text-xs font-medium text-ink cursor-pointer"
                 >
                   Available in {chargeHeadForm.ledger_type === "income" ? "sales invoice" : "purchase bill"} charges
                 </label>
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-border-main pt-4">
+              <div className="flex justify-end gap-2 border-t border-line pt-4">
                 <button
                   type="button"
                   onClick={() => setIsChargeHeadModalOpen(false)}
-                  className="rounded-btn border border-border-main px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas cursor-pointer"
+                  className="rounded border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 cursor-pointer"
+                  className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover cursor-pointer"
                 >
                   {editingChargeHead ? "Update Charge Head" : "Save Charge Head"}
                 </button>
@@ -2925,19 +2926,19 @@ export const MastersPage: React.FC = () => {
 
       {/* Reassign-before-delete dialog for a referenced charge head (R12) */}
       {chargeHeadReassign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface p-6 shadow-2xl border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main pb-3">
-              <h2 className="text-base font-bold text-text-main">Reassign charge lines before deleting</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface p-6 shadow-2xl border border-line">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 className="text-base font-semibold text-ink">Reassign charge lines before deleting</h2>
               <button
                 onClick={() => setChargeHeadReassign(null)}
-                className="text-text-muted hover:text-text-main transition-colors cursor-pointer"
+                className="text-ink-2 hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3 text-xs text-text-main">
+            <div className="mt-4 space-y-3 text-xs text-ink">
               <p>
                 Charge head{" "}
                 <strong>
@@ -2948,22 +2949,22 @@ export const MastersPage: React.FC = () => {
                 move those charge lines onto, then the head can be deleted. Posted amounts do not
                 change.
               </p>
-              <ul className="max-h-32 overflow-y-auto rounded-btn border border-border-main bg-canvas p-2 space-y-1">
+              <ul className="max-h-32 overflow-y-auto rounded border border-line bg-canvas p-2 space-y-1">
                 {chargeHeadReassign.references.map((ref) => (
                   <li key={ref.purchase_id} className="flex items-center justify-between gap-2">
                     <span className="truncate">• {ref.invoice_number}</span>
-                    <span className="font-mono tabular-nums">₹{ref.amount.toFixed(2)}</span>
+                    <span className="font-mono tabular-nums">{formatINR(ref.amount)}</span>
                   </li>
                 ))}
               </ul>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <label className="block text-xs font-semibold text-ink-2">
                   Replacement charge head *
                 </label>
                 <select
                   value={chargeHeadReassignTarget}
                   onChange={(e) => setChargeHeadReassignTarget(e.target.value)}
-                  className="mt-1 w-full rounded-input border border-border-main bg-surface p-2 text-xs text-text-main shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
                 >
                   <option value="">Select replacement head...</option>
                   {chargeHeads
@@ -2977,17 +2978,17 @@ export const MastersPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-border-main pt-4 mt-4">
+            <div className="flex justify-end gap-2 border-t border-line pt-4 mt-4">
               <button
                 onClick={() => setChargeHeadReassign(null)}
-                className="rounded-btn border border-border-main px-4 py-2 text-xs font-semibold text-text-muted hover:bg-canvas cursor-pointer"
+                className="rounded border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:bg-canvas cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmChargeHeadReassign}
                 disabled={!chargeHeadReassignTarget}
-                className="rounded-btn bg-red-500 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-red-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="rounded bg-danger px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-danger cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Reassign &amp; Delete Head
               </button>

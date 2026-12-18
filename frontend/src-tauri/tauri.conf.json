@@ -8,7 +8,7 @@
   },
   "package": {
     "productName": "LamSuite-Billing",
-    "version": "3.2.19"
+    "version": "3.3.0"
   },
   "tauri": {
     "allowlist": {
@@ -45,6 +45,8 @@
         "title": "LamSuite Billing",
         "width": 1280,
         "height": 800,
+        "minWidth": 800,
+        "minHeight": 450,
         "resizable": true,
         "fullscreen": false,
         "focus": false

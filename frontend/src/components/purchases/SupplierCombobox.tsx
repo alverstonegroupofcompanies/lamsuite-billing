@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useId, useCallback } from "react";
+import { formatINR } from "../ui/format";
 import ReactDOM from "react-dom";
 import {
   Building2,
@@ -45,7 +46,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
         regex.test(part) ? (
           <mark
             key={i}
-            className="rounded-xs bg-amber-200 px-0.5 font-bold text-amber-950 dark:bg-amber-800/80 dark:text-amber-100"
+            className="rounded-xs bg-warn-bg px-0.5 font-semibold text-warn"
           >
             {part}
           </mark>
@@ -278,7 +279,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
   return (
     <div className={`relative ${className}`}>
       <div className="relative flex items-center">
-        <Building2 className="absolute left-2.5 h-3.5 w-3.5 text-[var(--color-text-muted)] pointer-events-none" />
+        <Building2 className="absolute left-2.5 h-3.5 w-3.5 text-ink-2 pointer-events-none" />
         <input
           ref={inputRef}
           type="text"
@@ -302,7 +303,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
             updatePosition();
           }}
           onKeyDown={handleKeyDown}
-          className="w-full rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] pl-8 pr-7 py-1 text-xs font-semibold text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none shadow-2xs transition-colors"
+          className="w-full rounded border border-line bg-surface pl-8 pr-7 py-1 text-xs font-semibold text-ink placeholder-ink-2 focus:border-accent focus:outline-none shadow-2xs transition-colors"
         />
         {searchTerm ? (
           <button
@@ -313,7 +314,7 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
               onChange(null);
               inputRef.current?.focus();
             }}
-            className="absolute right-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
+            className="absolute right-2 text-ink-2 hover:text-ink cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -322,11 +323,11 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
 
       {/* Supplier Quick Details Chips (under input or inline) */}
       {selectedSupplier && (
-        <div className="flex items-center gap-2 mt-1 text-[10px] text-[var(--color-text-muted)] font-mono">
-          <span className="inline-flex items-center gap-1 font-bold text-[var(--color-text)]">
+        <div className="flex items-center gap-2 mt-1 text-xs text-ink-2 font-mono">
+          <span className="inline-flex items-center gap-1 font-semibold text-ink">
             <span>Bal:</span>
-            <span className={Number(selectedSupplier.outstanding_balance || 0) > 0 ? "text-[var(--color-warning-text)]" : "text-[var(--color-text-muted)]"}>
-              ₹ {Number(selectedSupplier.outstanding_balance || 0).toFixed(2)}
+            <span className={Number(selectedSupplier.outstanding_balance || 0) > 0 ? "text-warn" : "text-ink-2"}>
+              {formatINR(Number(selectedSupplier.outstanding_balance || 0))}
             </span>
           </span>
           <span>•</span>
@@ -357,29 +358,29 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
               width: `${dropdownCoords.width}px`,
               zIndex: 9999,
             }}
-            className="max-h-72 overflow-y-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-dropdown divide-y divide-[var(--color-border-subtle)] text-xs animate-in fade-in duration-75"
+            className="max-h-72 overflow-y-auto rounded border border-line bg-surface shadow-dropdown divide-y divide-line-soft text-xs duration-75"
           >
             {searchResults.length === 0 && !showQuickAddOption ? (
               loadError ? (
-                <div className="flex items-start gap-2 p-3.5 text-xs text-[var(--color-danger-text)]">
+                <div className="flex items-start gap-2 p-3.5 text-xs text-danger">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold">The supplier book could not be read from the store.</p>
-                    <p className="mt-0.5 font-mono text-[10px]">{loadError}</p>
-                    <p className="mt-0.5 text-[var(--color-text-muted)]">
+                    <p className="font-semibold">The supplier book could not be read from the store.</p>
+                    <p className="mt-0.5 font-mono text-xs">{loadError}</p>
+                    <p className="mt-0.5 text-ink-2">
                       No supplier list is shown, and a new party cannot be raised until the store answers.
                     </p>
                     <button
                       type="button"
                       onClick={loadSuppliers}
-                      className="mt-1.5 rounded-[8px] border border-[var(--color-danger-border)] px-2 py-0.5 font-bold text-[var(--color-danger-text)] hover:bg-[var(--color-danger-bg)] cursor-pointer"
+                      className="mt-1.5 rounded border border-danger-line px-2 py-0.5 font-semibold text-danger hover:bg-danger-bg cursor-pointer"
                     >
                       Retry
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="p-4 text-center text-xs text-[var(--color-text-muted)]">
+                <div className="p-4 text-center text-xs text-ink-2">
                   <Search className="mx-auto h-5 w-5 opacity-40 mb-1" />
                   No suppliers found. Press Enter to add.
                 </div>
@@ -399,22 +400,22 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
                     onClick={() => selectSupplier(sup)}
                     className={`flex items-center justify-between px-3.5 py-2 cursor-pointer transition-colors ${
                       isSelected
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-text)] border-l-4 border-l-[var(--color-accent)] pl-2.5"
-                        : "hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]"
+                        ? "bg-accent-soft text-ink border-l-4 border-l-accent pl-2.5"
+                        : "hover:bg-surface-hover text-ink"
                     }`}
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-[var(--color-text)]">
+                        <span className="font-semibold text-xs text-ink">
                           <HighlightMatch text={sup.name} query={searchTerm} />
                         </span>
                         {isCurrent && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--color-accent)] px-1.5 py-0.2 text-[9px] font-bold text-white">
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.2 text-xs font-semibold text-accent-ink">
                             <Check className="h-2.5 w-2.5" /> Selected
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-[var(--color-text-muted)] font-mono mt-0.5">
+                      <div className="flex items-center gap-2 text-xs text-ink-2 font-mono mt-0.5">
                         {sup.gstin && <span>GSTIN: <HighlightMatch text={sup.gstin} query={searchTerm} /></span>}
                         {sup.phone && <span>Ph: <HighlightMatch text={sup.phone} query={searchTerm} /></span>}
                         {sup.place_of_supply && <span>({sup.place_of_supply})</span>}
@@ -422,10 +423,10 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
                     </div>
 
                     <div className="text-right shrink-0 ml-3 font-mono">
-                      <p className="text-[11px] font-bold text-[var(--color-text)]">
-                        Bal: ₹{Number(sup.outstanding_balance || 0).toFixed(2)}
+                      <p className="text-xs font-semibold text-ink">
+                        Bal: {formatINR(Number(sup.outstanding_balance || 0))}
                       </p>
-                      <p className="text-[10px] text-[var(--color-text-muted)]">
+                      <p className="text-xs text-ink-2">
                         Credit: {sup.credit_period_days ? `${sup.credit_period_days} days` : "not set on the account"}
                       </p>
                     </div>
@@ -441,10 +442,10 @@ export const SupplierCombobox: React.FC<SupplierComboboxProps> = ({
                 aria-selected={highlightedIndex === searchResults.length}
                 onMouseEnter={() => setHighlightedIndex(searchResults.length)}
                 onClick={openQuickAdd}
-                className={`flex items-center gap-2 px-3.5 py-2.5 cursor-pointer text-xs font-bold text-[var(--color-accent)] border-t border-[var(--color-border)] ${
+                className={`flex items-center gap-2 px-3.5 py-2.5 cursor-pointer text-xs font-semibold text-accent border-t border-line ${
                   highlightedIndex === searchResults.length
-                    ? "bg-[var(--color-accent-soft)]"
-                    : "hover:bg-[var(--color-surface-hover)]"
+                    ? "bg-accent-soft"
+                    : "hover:bg-surface-hover"
                 }`}
               >
                 <Plus className="h-4 w-4" />

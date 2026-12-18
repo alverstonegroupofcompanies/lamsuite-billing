@@ -1,27 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AccessGate } from "./components/AccessGate";
 import { DashboardPage } from "./pages/DashboardPage";
 import { PosBillingPage } from "./pages/PosBillingPage";
-import { PurchasesPage } from "./pages/PurchasesPage";
-import { StockLedgerPage } from "./pages/StockLedgerPage";
-import { ReportsPage } from "./pages/ReportsPage";
-import { MastersPage } from "./pages/MastersPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { BillsPage } from "./pages/BillsPage";
-import { SalesReturnPage } from "./pages/SalesReturnPage";
-import { PurchaseReturnPage } from "./pages/PurchaseReturnPage";
-import { CustomerDebitNotePage } from "./pages/CustomerDebitNotePage";
-import { ExpensesPage } from "./pages/ExpensesPage";
-import { InterStoreTransferPage } from "./pages/InterStoreTransferPage";
-import { InterStoreInboxPage } from "./pages/InterStoreInboxPage";
-import { InterStoreReviewPage } from "./pages/InterStoreReviewPage";
-import { CounterStatusPage } from "./pages/CounterStatusPage";
 import { UncertainSavesPanel } from "./components/UncertainSavesPanel";
 import { StoreSetupPage } from "./pages/StoreSetupPage";
-import { ImportExportHubPage } from "./pages/ImportExportHubPage";
-import { DataMigrationPage } from "./pages/DataMigrationPage";
 import { companySettingsService } from "./lib/settings/companySettingsService";
 import { initWorkspaceSettings, applyWorkspaceSettings } from "./lib/settings/workspaceThemeService";
 import { storeDeviceService } from "./lib/auth/storeDeviceService";
@@ -42,6 +26,25 @@ import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
 import { DesktopMenuBridge } from "./components/DesktopMenuBridge";
 import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
+import { LoadingState } from "./components/ui/States";
+// Heavy screens load on first visit, so the till starts faster. POS and Home stay in the main bundle.
+const PurchasesPage = lazy(() => import("./pages/PurchasesPage").then((m) => ({ default: m.PurchasesPage })));
+const StockLedgerPage = lazy(() => import("./pages/StockLedgerPage").then((m) => ({ default: m.StockLedgerPage })));
+const ReportsPage = lazy(() => import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage })));
+const MastersPage = lazy(() => import("./pages/MastersPage").then((m) => ({ default: m.MastersPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const BillsPage = lazy(() => import("./pages/BillsPage").then((m) => ({ default: m.BillsPage })));
+const SalesReturnPage = lazy(() => import("./pages/SalesReturnPage").then((m) => ({ default: m.SalesReturnPage })));
+const PurchaseReturnPage = lazy(() => import("./pages/PurchaseReturnPage").then((m) => ({ default: m.PurchaseReturnPage })));
+const CustomerDebitNotePage = lazy(() => import("./pages/CustomerDebitNotePage").then((m) => ({ default: m.CustomerDebitNotePage })));
+const ExpensesPage = lazy(() => import("./pages/ExpensesPage").then((m) => ({ default: m.ExpensesPage })));
+const InterStoreTransferPage = lazy(() => import("./pages/InterStoreTransferPage").then((m) => ({ default: m.InterStoreTransferPage })));
+const InterStoreInboxPage = lazy(() => import("./pages/InterStoreInboxPage").then((m) => ({ default: m.InterStoreInboxPage })));
+const InterStoreReviewPage = lazy(() => import("./pages/InterStoreReviewPage").then((m) => ({ default: m.InterStoreReviewPage })));
+const CounterStatusPage = lazy(() => import("./pages/CounterStatusPage").then((m) => ({ default: m.CounterStatusPage })));
+const ImportExportHubPage = lazy(() => import("./pages/ImportExportHubPage").then((m) => ({ default: m.ImportExportHubPage })));
+const DataMigrationPage = lazy(() => import("./pages/DataMigrationPage").then((m) => ({ default: m.DataMigrationPage })));
+
 
 const LandingRedirect: React.FC = () => {
   const [target, setTarget] = useState<string>("/dashboard");
@@ -248,8 +251,8 @@ export const App: React.FC = () => {
 
   if (isInitializing) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center font-sans text-white text-xs">
-        Initializing LamSuite Multi-Store Billing Workstation...
+      <div className="flex min-h-screen items-center justify-center bg-canvas font-sans">
+        <LoadingState label="Starting LamSuite Billing…" />
       </div>
     );
   }
@@ -314,6 +317,7 @@ export const App: React.FC = () => {
         onAddNewStore={() => setIsAddingStore(true)}
       >
         <ScreenErrorBoundary>
+        <Suspense fallback={<LoadingState label="Opening screen…" />}>
         <Routes>
           <Route path="/" element={<LandingRedirect />} />
           <Route path="/dashboard" element={<AccessGate menu="dashboard"><DashboardPage /></AccessGate>} />
@@ -336,6 +340,7 @@ export const App: React.FC = () => {
           <Route path="/import-export" element={<AccessGate menu="import_export"><ImportExportHubPage /></AccessGate>} />
           <Route path="/migration" element={<AccessGate menu="migration"><DataMigrationPage /></AccessGate>} />
         </Routes>
+        </Suspense>
         </ScreenErrorBoundary>
       </Layout>
       {updateModal}

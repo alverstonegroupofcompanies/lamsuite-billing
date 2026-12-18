@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { formatINR } from "../components/ui/format";
 import { useNavigate } from "react-router-dom";
 import {
   Package,
@@ -156,10 +157,10 @@ export const StockLedgerPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2 rounded-btn px-4 py-3 text-xs font-semibold shadow-modal transition-all ${
+          className={`fixed top-4 right-4 z-50 flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             notification.type === "success"
-              ? "bg-accent-soft text-accent border border-accent/20"
-              : "bg-status-danger/10 text-status-danger border border-status-danger/20"
+              ? "bg-accent-soft text-accent border border-accent"
+              : "bg-danger-bg text-danger border border-danger-line"
           }`}
         >
           {notification.type === "success" ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
@@ -170,8 +171,8 @@ export const StockLedgerPage: React.FC = () => {
       {/* Header Actions */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-[26px] font-bold text-text-main tracking-tight">Stock & Inventory Ledger</h2>
-          <p className="text-xs text-text-muted mt-0.5">
+          <h2 className="text-lg font-semibold text-ink ">Stock & Inventory Ledger</h2>
+          <p className="text-xs text-ink-2 mt-0.5">
             Double-entry stock movements, write-off adjustments, inter-store transfers, and FEFO expiry tracking.
           </p>
         </div>
@@ -179,17 +180,17 @@ export const StockLedgerPage: React.FC = () => {
           <button
             onClick={() => setIsAdjustmentModalOpen(true)}
             title={shortcutLabel("newStockAdjustment", "stock")}
-            className="flex items-center gap-2 rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main shadow-xs hover:bg-canvas transition-colors"
+            className="flex items-center gap-2 rounded border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink shadow-xs hover:bg-canvas transition-colors"
           >
-            <RotateCcw className="h-4 w-4 text-status-warning" />
+            <RotateCcw className="h-4 w-4 text-warn" />
             <span>Stock Adjustment</span>
-            <kbd className="rounded border border-border-main bg-canvas px-1 text-[10px] font-bold text-text-muted">
+            <kbd className="rounded border border-line bg-canvas px-1 text-xs font-semibold text-ink-2">
               {shortcutLabel("newStockAdjustment", "stock")}
             </kbd>
           </button>
           <button
             onClick={() => navigate("/stock/transfers")}
-            className="flex items-center gap-2 rounded-btn bg-accent px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-accent/90 transition-colors"
+            className="flex items-center gap-2 rounded bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink shadow-xs hover:bg-accent-hover transition-colors"
           >
             <ArrowRightLeft className="h-4 w-4" />
             <span>Inter-Store Transfers</span>
@@ -199,16 +200,16 @@ export const StockLedgerPage: React.FC = () => {
 
       {/* A book the store refused to answer says so, instead of claiming nothing moved. */}
       {ledgerError && (
-        <div className="flex items-center justify-between rounded-[10px] border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+        <div className="flex items-center justify-between rounded border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-danger shrink-0" />
             <span>
               <strong>Could not read the stock ledger from the store.</strong> {ledgerError}. No movements are listed until the store answers.
             </span>
           </div>
           <button
             onClick={() => loadData()}
-            className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+            className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
           >
             Retry
           </button>
@@ -216,13 +217,13 @@ export const StockLedgerPage: React.FC = () => {
       )}
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-border-main gap-2">
+      <div className="flex border-b border-line gap-2">
         <button
           onClick={() => setActiveTab("ledger")}
           className={`border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === "ledger"
               ? "border-accent text-accent"
-              : "border-transparent text-text-muted hover:text-text-main"
+              : "border-transparent text-ink-2 hover:text-ink"
           }`}
         >
           Audit Ledger ({transactions.length})
@@ -231,8 +232,8 @@ export const StockLedgerPage: React.FC = () => {
           onClick={() => setActiveTab("expiry")}
           className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === "expiry"
-              ? "border-status-warning text-status-warning"
-              : "border-transparent text-text-muted hover:text-text-main"
+              ? "border-warn-line text-warn"
+              : "border-transparent text-ink-2 hover:text-ink"
           }`}
         >
           <Calendar className="h-3.5 w-3.5" />
@@ -242,8 +243,8 @@ export const StockLedgerPage: React.FC = () => {
           onClick={() => setActiveTab("low_stock")}
           className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === "low_stock"
-              ? "border-status-danger text-status-danger"
-              : "border-transparent text-text-muted hover:text-text-main"
+              ? "border-danger text-danger"
+              : "border-transparent text-ink-2 hover:text-ink"
           }`}
         >
           <AlertTriangle className="h-3.5 w-3.5" />
@@ -253,21 +254,21 @@ export const StockLedgerPage: React.FC = () => {
           onClick={() => setActiveTab("negative_stock")}
           className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
             activeTab === "negative_stock"
-              ? "border-status-warning text-status-warning"
-              : "border-transparent text-text-muted hover:text-text-main"
+              ? "border-warn-line text-warn"
+              : "border-transparent text-ink-2 hover:text-ink"
           }`}
         >
-          <span className="inline-block w-2 h-2 rounded-full bg-status-warning" />
+          <span className="inline-block w-2 h-2 rounded-full bg-warn-bg" />
           <span>Negative Stock ({negativeStockBatches.length})</span>
         </button>
       </div>
 
       {/* Tab 1: Double-Entry Transactions Audit Ledger */}
       {activeTab === "ledger" && (
-        <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+        <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border-main text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
                 <tr>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Event Type</th>
@@ -277,11 +278,11 @@ export const StockLedgerPage: React.FC = () => {
                   <th className="px-4 py-3 text-right">Balance After</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border-main">
+              <tbody className="divide-y divide-line">
                 {transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-text-muted">
-                      <Package className="mx-auto h-8 w-8 text-text-muted/40 mb-1" />
+                    <td colSpan={6} className="py-12 text-center text-ink-2">
+                      <Package className="mx-auto h-8 w-8 text-ink-3 mb-1" />
                       <p className="font-medium">
                         {ledgerError ? "The ledger is not listed until the store answers." : "No stock transactions recorded yet"}
                       </p>
@@ -289,31 +290,31 @@ export const StockLedgerPage: React.FC = () => {
                   </tr>
                 ) : (
                   transactions.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-canvas/50 transition-colors">
-                      <td className="px-4 py-3 text-text-muted font-mono text-[11px] tabular-nums">
+                    <tr key={tx.id} className="hover:bg-canvas transition-colors">
+                      <td className="px-4 py-3 text-ink-2 font-mono text-xs tabular-nums">
                         {new Date(tx.created_at || Date.now()).toLocaleTimeString()}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             tx.qty_delta >= 0
                               ? "bg-accent-soft text-accent"
-                              : "bg-status-danger/10 text-status-danger"
+                              : "bg-danger-bg text-danger"
                           }`}
                         >
                           {tx.event_type}
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-text-main">{tx.product_name || "-"}</div>
+                        <div className="font-semibold text-ink">{tx.product_name || "-"}</div>
                       </td>
-                      <td className="px-4 py-3 text-text-main font-medium">{tx.reference_number || tx.reference_type || "-"}</td>
-                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
-                        <span className={tx.qty_delta >= 0 ? "text-accent" : "text-status-danger"}>
+                      <td className="px-4 py-3 text-ink font-medium">{tx.reference_number || tx.reference_type || "-"}</td>
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
+                        <span className={tx.qty_delta >= 0 ? "text-accent" : "text-danger"}>
                           {tx.qty_delta >= 0 ? `+${tx.qty_delta}` : tx.qty_delta}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">
+                      <td className="px-4 py-3 text-right font-mono text-ink-2 tabular-nums">
                         {Number(tx.balance_after ?? 0)}
                       </td>
                     </tr>
@@ -327,9 +328,9 @@ export const StockLedgerPage: React.FC = () => {
 
       {/* Tab 2: Near Expiry Batches */}
       {activeTab === "expiry" && (
-        <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+        <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
           <table className="w-full text-left text-xs">
-            <thead className="bg-canvas border-b border-border-main text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
                 <th className="px-4 py-3">Batch No</th>
@@ -339,28 +340,28 @@ export const StockLedgerPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Urgency</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-line">
               {nearExpiryBatches.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-text-muted">
+                  <td colSpan={6} className="py-12 text-center text-ink-2">
                     <CheckCircle className="mx-auto h-8 w-8 text-accent mb-1" />
                     <p className="font-medium">No batches expiring within 60 days</p>
                   </td>
                 </tr>
               ) : (
                 nearExpiryBatches.map((b) => (
-                  <tr key={b.id} className="hover:bg-status-warning/5 transition-colors bg-status-warning/5">
-                    <td className="px-4 py-3 font-semibold text-text-main">
+                  <tr key={b.id} className="hover:bg-warn-bg transition-colors bg-warn-bg">
+                    <td className="px-4 py-3 font-semibold text-ink">
                       {productsMap[b.product_id]?.name || "Unknown Product"}
                     </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-text-main tabular-nums">{b.batch_no}</td>
-                    <td className="px-4 py-3 font-mono font-semibold text-status-warning tabular-nums">
+                    <td className="px-4 py-3 font-mono font-semibold text-ink tabular-nums">{b.batch_no}</td>
+                    <td className="px-4 py-3 font-mono font-semibold text-warn tabular-nums">
                       {formatExpiryDisplay(b.expiry_date)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-text-main tabular-nums">{b.stock_qty}</td>
-                    <td className="px-4 py-3 text-right font-mono text-text-main tabular-nums">₹ {Number(b.mrp || 0).toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums">{b.stock_qty}</td>
+                    <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">{formatINR(Number(b.mrp || 0))}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className="rounded-full bg-status-warning/15 px-2.5 py-0.5 text-[10px] font-semibold text-status-warning">
+                      <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
                         EXPIRING SOON
                       </span>
                     </td>
@@ -374,9 +375,9 @@ export const StockLedgerPage: React.FC = () => {
 
       {/* Tab 3: Low Stock Reorder Alerts */}
       {activeTab === "low_stock" && (
-        <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+        <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
           <table className="w-full text-left text-xs">
-            <thead className="bg-canvas border-b border-border-main text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
                 <th className="px-4 py-3">Barcode</th>
@@ -385,23 +386,23 @@ export const StockLedgerPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-line">
               {lowStockProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-text-muted">
+                  <td colSpan={5} className="py-12 text-center text-ink-2">
                     <CheckCircle className="mx-auto h-8 w-8 text-accent mb-1" />
                     <p className="font-medium">All items are sufficiently stocked</p>
                   </td>
                 </tr>
               ) : (
                 lowStockProducts.map((p) => (
-                  <tr key={p.id} className="hover:bg-status-warning/5 transition-colors bg-status-warning/5">
-                    <td className="px-4 py-3 font-semibold text-text-main">{p.name}</td>
-                    <td className="px-4 py-3 font-mono text-text-muted tabular-nums">{p.barcode}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-status-warning tabular-nums">{p.current_stock || 0}</td>
-                    <td className="px-4 py-3 text-right font-mono text-text-main tabular-nums">{p.reorder_level}</td>
+                  <tr key={p.id} className="hover:bg-warn-bg transition-colors bg-warn-bg">
+                    <td className="px-4 py-3 font-semibold text-ink">{p.name}</td>
+                    <td className="px-4 py-3 font-mono text-ink-2 tabular-nums">{p.barcode}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-warn tabular-nums">{p.current_stock || 0}</td>
+                    <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">{p.reorder_level}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className="rounded-full bg-status-warning/15 px-2.5 py-0.5 text-[10px] font-semibold text-status-warning">
+                      <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
                         REORDER
                       </span>
                     </td>
@@ -415,9 +416,9 @@ export const StockLedgerPage: React.FC = () => {
 
       {/* Tab 4: Negative Stock (Shortages / Oversold Batches) */}
       {activeTab === "negative_stock" && (
-        <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+        <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
           <table className="w-full text-left text-xs">
-            <thead className="bg-canvas border-b border-border-main text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
                 <th className="px-4 py-3">Batch No</th>
@@ -428,34 +429,34 @@ export const StockLedgerPage: React.FC = () => {
                 <th className="px-4 py-3 text-center">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-line">
               {negativeStockBatches.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-text-muted">
+                  <td colSpan={7} className="py-12 text-center text-ink-2">
                     <CheckCircle className="mx-auto h-8 w-8 text-accent mb-1" />
                     <p className="font-medium">No negative stock batches found</p>
-                    <p className="text-[11px] text-text-muted mt-0.5">All batches have non-negative balances on hand</p>
+                    <p className="text-xs text-ink-2 mt-0.5">All batches have non-negative balances on hand</p>
                   </td>
                 </tr>
               ) : (
                 negativeStockBatches.map((b) => (
-                  <tr key={b.id} className="hover:bg-status-danger/5 transition-colors bg-status-danger/5">
-                    <td className="px-4 py-3 font-semibold text-text-main">
+                  <tr key={b.id} className="hover:bg-danger-bg transition-colors bg-danger-bg">
+                    <td className="px-4 py-3 font-semibold text-ink">
                       {productsMap[b.product_id]?.name || "Unknown Product"}
                     </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-text-main tabular-nums">{b.batch_no}</td>
-                    <td className="px-4 py-3 font-mono text-text-muted tabular-nums">
+                    <td className="px-4 py-3 font-mono font-semibold text-ink tabular-nums">{b.batch_no}</td>
+                    <td className="px-4 py-3 font-mono text-ink-2 tabular-nums">
                       {formatExpiryDisplay(b.expiry_date)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-status-danger tabular-nums">{b.stock_qty}</td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-status-danger tabular-nums">
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-danger tabular-nums">{b.stock_qty}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-danger tabular-nums">
                       {Math.abs(b.stock_qty || 0)} units short
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-text-main tabular-nums">
-                      ₹ {Number(b.selling_rate || b.mrp || 0).toFixed(2)}
+                    <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">
+                      {formatINR(Number(b.selling_rate || b.mrp || 0))}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className="rounded-full bg-status-danger/10 border border-status-danger/20 px-2.5 py-0.5 text-[10px] font-bold text-status-danger">
+                      <span className="rounded-full bg-danger-bg border border-danger-line px-2.5 py-0.5 text-xs font-semibold text-danger">
                         OVERSOLD
                       </span>
                     </td>
@@ -477,28 +478,28 @@ export const StockLedgerPage: React.FC = () => {
 
       {/* Inter-Store Transfer Modal */}
       {isTransferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card bg-surface shadow-modal overflow-hidden border border-border-main">
-            <div className="flex items-center justify-between border-b border-border-main px-5 py-3.5 bg-canvas">
-              <h3 className="text-sm font-bold text-text-main">Dispatch Inter-Store Transfer</h3>
-              <button onClick={() => setIsTransferModalOpen(false)} className="text-text-muted hover:text-text-main">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+          <div className="w-full max-w-md rounded bg-surface shadow-dialog overflow-hidden border border-line">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-canvas">
+              <h3 className="text-sm font-semibold text-ink">Dispatch Inter-Store Transfer</h3>
+              <button onClick={() => setIsTransferModalOpen(false)} className="text-ink-2 hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="p-5 space-y-3">
               <div>
-                <label className="text-xs font-medium text-text-main block mb-1">Destination Branch Store *</label>
+                <label className="text-xs font-medium text-ink block mb-1">Destination Branch Store *</label>
                 <input
                   type="text"
                   value={trDestStore}
                   onChange={(e) => setTrDestStore(e.target.value)}
-                  className="w-full rounded-btn border border-border-main bg-surface px-2.5 py-2 text-xs text-text-main focus:border-accent focus:outline-none"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-2 text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-medium text-text-main block mb-1">Batch to Transfer *</label>
+                <label className="text-xs font-medium text-ink block mb-1">Batch to Transfer *</label>
                 <BatchCombobox
                   value={trBatchId}
                   onChange={(bId) => setTrBatchId(bId)}
@@ -510,22 +511,22 @@ export const StockLedgerPage: React.FC = () => {
               </div>
 
               {selectedTrBatch && (
-                <div className="rounded-btn border border-border-main bg-canvas p-3 text-xs space-y-1.5 animate-in fade-in duration-150">
+                <div className="rounded border border-line bg-canvas p-3 text-xs space-y-1.5 duration-150">
                   <div className="flex items-center justify-between">
-                    <span className="text-text-muted">Product:</span>
-                    <span className="font-bold text-text-main truncate max-w-[220px]">
+                    <span className="text-ink-2">Product:</span>
+                    <span className="font-semibold text-ink truncate max-w-[220px]">
                       {selectedTrProduct?.name || "Unknown Product"}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-text-muted">Batch / Expiry:</span>
-                    <span className="font-mono text-text-main">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-ink-2">Batch / Expiry:</span>
+                    <span className="font-mono text-ink">
                       {selectedTrBatch.batch_no} • Exp: {formatExpiryDisplay(selectedTrBatch.expiry_date)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-text-muted">Available to Transfer:</span>
-                    <span className="font-mono font-bold text-accent">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-ink-2">Available to Transfer:</span>
+                    <span className="font-mono font-semibold text-accent">
                       {selectedTrBatch.stock_qty} units
                     </span>
                   </div>
@@ -533,26 +534,26 @@ export const StockLedgerPage: React.FC = () => {
               )}
 
               <div>
-                <label className="text-xs font-medium text-text-main block mb-1">Transfer Quantity *</label>
+                <label className="text-xs font-medium text-ink block mb-1">Transfer Quantity *</label>
                 <input
                   type="number"
                   value={trQty}
                   onChange={(e) => setTrQty(Number(e.target.value) || 1)}
-                  className="w-full rounded-btn border border-border-main bg-surface px-2.5 py-2 text-xs text-text-main focus:border-accent focus:outline-none font-mono font-bold tabular-nums"
+                  className="w-full rounded border border-line bg-surface px-2.5 py-2 text-xs text-ink focus:border-accent focus:outline-none font-mono font-semibold tabular-nums"
                 />
               </div>
             </div>
 
-            <div className="border-t border-border-main bg-canvas px-5 py-3.5 flex justify-end gap-2">
+            <div className="border-t border-line bg-canvas px-5 py-3.5 flex justify-end gap-2">
               <button
                 onClick={() => setIsTransferModalOpen(false)}
-                className="rounded-btn border border-border-main bg-surface px-3.5 py-2 text-xs font-medium text-text-main hover:bg-canvas transition-colors"
+                className="rounded border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-canvas transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDispatchTransfer}
-                className="rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 transition-opacity"
+                className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-opacity"
               >
                 Dispatch Transfer
               </button>

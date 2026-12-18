@@ -140,21 +140,21 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
   const hasVariances = totalShort > 0 || totalDamaged > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100">
-      <div className="w-full max-w-5xl rounded-card bg-surface shadow-modal border border-border-main overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100">
+      <div className="w-full max-w-5xl rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border-main px-6 py-4 bg-canvas">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4 bg-canvas">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-btn bg-accent-soft text-accent">
+            <div className="p-2.5 rounded bg-accent-soft text-accent">
               <PackageCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-text-main">
+              <h3 className="text-base font-semibold text-ink">
                 Receive & Verify Store Transfer: <span className="font-mono text-accent">{transfer.transfer_no}</span>
               </h3>
-              <p className="text-xs text-text-muted">
-                From <strong className="text-text-main">{transfer.source_store_name}</strong> to{" "}
-                <strong className="text-text-main">{transfer.destination_store_name}</strong>
+              <p className="text-xs text-ink-2">
+                From <strong className="text-ink">{transfer.source_store_name}</strong> to{" "}
+                <strong className="text-ink">{transfer.destination_store_name}</strong>
               </p>
             </div>
           </div>
@@ -163,14 +163,14 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
             <button
               type="button"
               onClick={handleAcceptAllInFull}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface hover:bg-canvas text-accent font-bold text-xs rounded-btn border border-border-main shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface hover:bg-canvas text-accent font-semibold text-xs rounded border border-line shadow-xs transition-colors cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 text-accent" />
               <span>1-Click Accept All in Full</span>
             </button>
             <button
               onClick={onClose}
-              className="p-1.5 text-text-muted hover:text-text-main rounded-btn hover:bg-canvas transition-colors cursor-pointer"
+              className="p-1.5 text-ink-2 hover:text-ink rounded hover:bg-canvas transition-colors cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -178,10 +178,10 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
         </div>
 
         {/* Transport & Details Ribbon */}
-        <div className="bg-slate-50 border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-4 text-slate-600">
+        <div className="bg-surface-subtle border-b border-line px-6 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex items-center gap-4 text-ink-2">
             <div className="flex items-center gap-1.5 font-medium">
-              <Truck className="h-3.5 w-3.5 text-slate-500" />
+              <Truck className="h-3.5 w-3.5 text-ink-3" />
               <span>Vehicle: {transfer.transport_details.vehicle_number || "Direct Delivery"}</span>
             </div>
             {transfer.transport_details.transporter_name && (
@@ -193,38 +193,38 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
           </div>
 
           {/* Variance Summary Badges */}
-          <div className="flex items-center gap-3 font-bold">
-            <span className="text-slate-600">Dispatched: {totalDispatched} units</span>
-            <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">Accepted: {totalAccepted} units</span>
+          <div className="flex items-center gap-3 font-semibold">
+            <span className="text-ink-2">Dispatched: {totalDispatched} units</span>
+            <span className="text-ok bg-ok-bg px-2 py-0.5 rounded">Accepted: {totalAccepted} units</span>
             {totalShort > 0 && (
-              <span className="text-amber-800 bg-amber-100 px-2 py-0.5 rounded">Short: {totalShort} units</span>
+              <span className="text-warn bg-warn-bg px-2 py-0.5 rounded">Short: {totalShort} units</span>
             )}
             {totalDamaged > 0 && (
-              <span className="text-red-800 bg-red-100 px-2 py-0.5 rounded">Damaged: {totalDamaged} units</span>
+              <span className="text-danger bg-danger-bg px-2 py-0.5 rounded">Damaged: {totalDamaged} units</span>
             )}
           </div>
         </div>
 
         {/* Lines Verification Table */}
         <div className="p-6 overflow-y-auto flex-1">
-          <div className="rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+          <div className="rounded-xl border border-line overflow-hidden shadow-2xs">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <thead className="bg-canvas text-ink font-semibold border-b border-line">
                 <tr>
                   <th className="p-3 w-10">#</th>
                   <th className="p-3">Product Name & Batch</th>
                   <th className="p-3 text-center">Dispatched</th>
-                  <th className="p-3 text-center bg-emerald-50 text-emerald-900 border-x border-emerald-100">
+                  <th className="p-3 text-center bg-ok-bg text-ok border-x border-ok-line">
                     Received (Packs / Loose)
                   </th>
-                  <th className="p-3 text-center bg-red-50 text-red-900 border-r border-red-100">
+                  <th className="p-3 text-center bg-danger-bg text-danger border-r border-danger-line">
                     Damaged (Packs / Loose)
                   </th>
                   <th className="p-3 text-center">Status / Variance</th>
                   <th className="p-3">Variance Reason & Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line-soft">
                 {receiptRows.map((row, idx) => {
                   const upp = Math.max(1, row.units_per_pack || 1);
                   const dispUnits = row.dispatched_packs * upp + row.dispatched_loose;
@@ -235,32 +235,32 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                   const isLineVariance = shortUnits > 0 || dmgUnits > 0;
 
                   return (
-                    <tr key={row.line_id} className={`hover:bg-slate-50 ${isLineVariance ? "bg-amber-50/20" : ""}`}>
-                      <td className="p-3 text-slate-400 font-mono">{idx + 1}</td>
+                    <tr key={row.line_id} className={`hover:bg-surface-subtle ${isLineVariance ? "bg-warn-bg" : ""}`}>
+                      <td className="p-3 text-ink-3 font-mono">{idx + 1}</td>
                       <td className="p-3">
-                        <div className="font-bold text-slate-800">{row.product_name}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          Batch: <span className="font-bold text-slate-700">{row.batch_no}</span> (Exp: {row.expiry_date})
+                        <div className="font-semibold text-ink">{row.product_name}</div>
+                        <div className="text-xs text-ink-3 font-mono">
+                          Batch: <span className="font-semibold text-ink">{row.batch_no}</span> (Exp: {row.expiry_date})
                         </div>
                       </td>
-                      <td className="p-3 text-center font-bold text-slate-700">
+                      <td className="p-3 text-center font-semibold text-ink">
                         {row.dispatched_packs > 0 && <span>{row.dispatched_packs} pk </span>}
                         {row.dispatched_loose > 0 && <span>{row.dispatched_loose} pc</span>}
                         {row.dispatched_packs === 0 && row.dispatched_loose === 0 && <span>0</span>}
                       </td>
 
                       {/* Received inputs */}
-                      <td className="p-2.5 text-center bg-emerald-50/40 border-x border-emerald-100">
+                      <td className="p-2.5 text-center bg-ok-bg border-x border-ok-line">
                         <div className="inline-flex items-center gap-1.5">
                           <input
                             type="number"
                             min="0"
                             value={row.received_packs}
                             onChange={(e) => handleUpdateRow(idx, "received_packs", Math.max(0, parseFloat(e.target.value) || 0))}
-                            className="w-14 rounded-lg border border-emerald-300 bg-white p-1 text-center font-bold text-xs text-emerald-950 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                            className="w-14 rounded-lg border border-ok-line bg-surface p-1 text-center font-semibold text-xs text-ok focus:outline-none focus:ring-1 focus:ring-ok"
                             placeholder="Packs"
                           />
-                          <span className="text-[11px] text-slate-400">pk</span>
+                          <span className="text-xs text-ink-3">pk</span>
                           {upp > 1 && (
                             <>
                               <input
@@ -269,27 +269,27 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                                 max={upp - 1}
                                 value={row.received_loose}
                                 onChange={(e) => handleUpdateRow(idx, "received_loose", Math.max(0, parseFloat(e.target.value) || 0))}
-                                className="w-12 rounded-lg border border-emerald-300 bg-white p-1 text-center font-bold text-xs text-emerald-950 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                className="w-12 rounded-lg border border-ok-line bg-surface p-1 text-center font-semibold text-xs text-ok focus:outline-none focus:ring-1 focus:ring-ok"
                                 placeholder="Loose"
                               />
-                              <span className="text-[11px] text-slate-400">pc</span>
+                              <span className="text-xs text-ink-3">pc</span>
                             </>
                           )}
                         </div>
                       </td>
 
                       {/* Damaged inputs */}
-                      <td className="p-2.5 text-center bg-red-50/40 border-r border-red-100">
+                      <td className="p-2.5 text-center bg-danger-bg border-r border-danger-line">
                         <div className="inline-flex items-center gap-1.5">
                           <input
                             type="number"
                             min="0"
                             value={row.damaged_packs}
                             onChange={(e) => handleUpdateRow(idx, "damaged_packs", Math.max(0, parseFloat(e.target.value) || 0))}
-                            className="w-12 rounded-lg border border-red-300 bg-white p-1 text-center font-bold text-xs text-red-950 focus:outline-none focus:ring-1 focus:ring-red-500"
+                            className="w-12 rounded-lg border border-danger-line bg-surface p-1 text-center font-semibold text-xs text-danger focus:outline-none focus:ring-1 focus:ring-danger"
                             placeholder="0"
                           />
-                          <span className="text-[11px] text-slate-400">pk</span>
+                          <span className="text-xs text-ink-3">pk</span>
                           {upp > 1 && (
                             <>
                               <input
@@ -298,10 +298,10 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                                 max={upp - 1}
                                 value={row.damaged_loose}
                                 onChange={(e) => handleUpdateRow(idx, "damaged_loose", Math.max(0, parseFloat(e.target.value) || 0))}
-                                className="w-12 rounded-lg border border-red-300 bg-white p-1 text-center font-bold text-xs text-red-950 focus:outline-none focus:ring-1 focus:ring-red-500"
+                                className="w-12 rounded-lg border border-danger-line bg-surface p-1 text-center font-semibold text-xs text-danger focus:outline-none focus:ring-1 focus:ring-danger"
                                 placeholder="0"
                               />
-                              <span className="text-[11px] text-slate-400">pc</span>
+                              <span className="text-xs text-ink-3">pc</span>
                             </>
                           )}
                         </div>
@@ -310,14 +310,14 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                       {/* Status / Live calculation */}
                       <td className="p-3 text-center">
                         {!isLineVariance ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-ok bg-ok-bg px-2 py-0.5 rounded-full">
                             <CheckCircle2 className="h-3 w-3" />
                             100% OK
                           </span>
                         ) : (
-                          <div className="space-y-0.5 text-[11px] font-bold">
-                            {shortUnits > 0 && <span className="block text-amber-700">Short: {shortUnits} units</span>}
-                            {dmgUnits > 0 && <span className="block text-red-700">Damaged: {dmgUnits} units</span>}
+                          <div className="space-y-0.5 text-xs font-semibold">
+                            {shortUnits > 0 && <span className="block text-warn">Short: {shortUnits} units</span>}
+                            {dmgUnits > 0 && <span className="block text-danger">Damaged: {dmgUnits} units</span>}
                           </div>
                         )}
                       </td>
@@ -329,7 +329,7 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                             <select
                               value={row.variance_reason}
                               onChange={(e) => handleUpdateRow(idx, "variance_reason", e.target.value)}
-                              className="w-full rounded border border-amber-300 bg-amber-50/50 p-1 text-[11px] font-medium text-slate-800 focus:outline-none"
+                              className="w-full rounded border border-warn-line bg-warn-bg p-1 text-xs font-medium text-ink focus:outline-none"
                             >
                               <option value="Short packed by dispatch">Short packed by dispatch</option>
                               <option value="Broken / Leaked in transit">Broken / Leaked in transit</option>
@@ -341,7 +341,7 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                             <select
                               value={row.variance_action}
                               onChange={(e) => handleUpdateRow(idx, "variance_action", e.target.value as any)}
-                              className="w-full rounded border border-slate-300 p-1 text-[11px] font-medium text-slate-700 focus:outline-none"
+                              className="w-full rounded border border-line p-1 text-xs font-medium text-ink focus:outline-none"
                             >
                               <option value="return_source">Return shortage to Source Store</option>
                               <option value="write_off_damage">Write-Off as Damage Loss</option>
@@ -349,7 +349,7 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                             </select>
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">No variance</span>
+                          <span className="text-xs text-ink-3 italic">No variance</span>
                         )}
                       </td>
                     </tr>
@@ -361,25 +361,25 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="border-t border-border-main bg-canvas px-6 py-4 flex items-center justify-between">
+        <div className="border-t border-line bg-canvas px-6 py-4 flex items-center justify-between">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-btn border border-border-main bg-surface px-4 py-2 text-xs font-semibold text-text-muted hover:text-text-main transition-colors cursor-pointer"
+            className="rounded border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink-2 hover:text-ink transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <div className="flex items-center gap-3">
             {hasVariances && (
-              <span className="text-xs text-status-warning font-semibold flex items-center gap-1.5 bg-status-warning/10 px-3 py-1.5 rounded-btn border border-status-warning/30">
-                <AlertTriangle className="h-4 w-4 text-status-warning shrink-0" />
+              <span className="text-xs text-warn font-semibold flex items-center gap-1.5 bg-warn-bg px-3 py-1.5 rounded border border-warn-line">
+                <AlertTriangle className="h-4 w-4 text-warn shrink-0" />
                 Variances detected will be auto-reconciled and posted to ledger
               </span>
             )}
             <button
               type="button"
               onClick={handleApplyReceipt}
-              className="rounded-btn bg-accent hover:opacity-90 px-6 py-2 text-xs font-bold text-white shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer"
+              className="rounded bg-accent hover:opacity-90 px-6 py-2 text-xs font-semibold text-accent-ink shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer"
             >
               <Check className="h-4 w-4" />
               <span>Confirm & Post Stock Receipt</span>

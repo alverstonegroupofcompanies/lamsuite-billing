@@ -303,14 +303,14 @@ export const InterStoreReviewPage: React.FC = () => {
   };
 
   if (loading) {
-    return <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">Loading document…</div>;
+    return <div className="rounded-xl border border-line bg-surface p-8 text-center text-xs text-ink-3">Loading document…</div>;
   }
 
   if (error || !document_) {
     return (
-      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-xs space-y-3">
-        <p className="font-semibold text-red-700">{error ?? "Document not found."}</p>
-        <button onClick={load} className="rounded-lg border border-red-300 bg-white px-4 py-1.5 font-semibold text-red-700 hover:bg-red-100">
+      <div role="alert" className="rounded-xl border border-danger-line bg-danger-bg p-6 text-center text-xs space-y-3">
+        <p className="font-semibold text-danger">{error ?? "Document not found."}</p>
+        <button onClick={load} className="rounded-lg border border-danger-line bg-surface px-4 py-1.5 font-semibold text-danger hover:bg-danger-bg">
           Retry
         </button>
       </div>
@@ -327,18 +327,18 @@ export const InterStoreReviewPage: React.FC = () => {
           <button
             onClick={() => navigate("/inter-store")}
             aria-label="Back to inbox"
-            className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+            className="rounded-lg border border-line bg-surface p-1.5 text-ink-2 hover:bg-surface-subtle"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
-            <h1 className="text-base font-bold text-slate-800">
+            <h1 className="text-base font-semibold text-ink">
               {document_.seller_invoice_number}
-              <span className={`ml-2 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold align-middle ${interStoreStatusChipClass(status)}`}>
+              <span className={`ml-2 inline-block rounded-full border px-2 py-0.5 text-xs font-semibold align-middle ${interStoreStatusChipClass(status)}`}>
                 {status.replace(/_/g, " ")}
               </span>
             </h1>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-ink-3">
               From {document_.seller_store?.name ?? "seller"} · {document_.seller_invoice_date ?? "—"} · Seller total {money(document_.seller_grand_total)}
             </p>
           </div>
@@ -346,7 +346,7 @@ export const InterStoreReviewPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={refresh}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+            className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-ink hover:bg-surface-subtle"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
@@ -355,7 +355,7 @@ export const InterStoreReviewPage: React.FC = () => {
             <button
               onClick={createPurchase}
               title="Create purchase (Alt+P)"
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 font-bold text-white shadow-xs hover:bg-emerald-700"
+              className="rounded-lg bg-surface px-4 py-1.5 font-semibold text-ink shadow-xs hover:bg-surface-hover border border-line"
             >
               Create purchase
             </button>
@@ -364,36 +364,36 @@ export const InterStoreReviewPage: React.FC = () => {
       </div>
 
       {document_.kind === "return_request" && (
-        <div className="rounded-xl border border-orange-300 bg-orange-50 p-3 font-semibold text-orange-800">
+        <div className="rounded-xl border border-warn-line bg-warn-bg p-3 font-semibold text-warn">
           Return requested by seller — reason: {document_.cancel_reason ?? "—"}
         </div>
       )}
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 font-semibold text-emerald-800">
+        <div className="flex items-center gap-2 rounded-xl border border-ok-line bg-ok-bg p-3 font-semibold text-ok">
           <CheckCircle2 className="h-4 w-4" />
           {notice}
         </div>
       )}
 
       {decisionError && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-red-700">
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-danger-line bg-danger-bg p-3 text-danger">
           <XCircle className="h-4 w-4 shrink-0" />
           <span>{decisionError}</span>
         </div>
       )}
 
       {document_.reject_reason && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700">
+        <div className="rounded-xl border border-danger-line bg-danger-bg p-3 text-danger">
           Rejected — reason: {document_.reject_reason}
         </div>
       )}
 
       {/* Lines */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full text-left">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
+            <tr className="border-b border-line bg-surface-subtle text-xs text-ink-3">
               <th className="px-2 py-2.5">#</th>
               <th className="px-2 py-2.5">Seller product</th>
               <th className="px-2 py-2.5">Batch / Expiry</th>
@@ -409,7 +409,7 @@ export const InterStoreReviewPage: React.FC = () => {
               <th className="px-2 py-2.5 text-right">Accepted (base)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-line-soft">
             {lines.map((line, idx) => {
               const base = interStoreLineBaseUnits(line);
               const edit = edits[line.id] ?? { accepted: String(base), reason: "" };
@@ -419,34 +419,34 @@ export const InterStoreReviewPage: React.FC = () => {
                 <tr
                   key={line.id}
                   onClick={() => setSelectedLine(idx)}
-                  className={`align-top cursor-pointer ${idx === selectedLine ? "bg-indigo-50/70" : "hover:bg-slate-50"}`}
+                  className={`align-top cursor-pointer ${idx === selectedLine ? "bg-accent-soft" : "hover:bg-surface-subtle"}`}
                 >
-                  <td className="px-2 py-2.5 text-slate-500">{idx + 1}</td>
+                  <td className="px-2 py-2.5 text-ink-3">{idx + 1}</td>
                   <td className="px-2 py-2.5">
-                    <div className="font-semibold text-slate-800">{line.seller_product_name}</div>
-                    <div className="text-[10px] text-slate-500 font-mono">
+                    <div className="font-semibold text-ink">{line.seller_product_name}</div>
+                    <div className="text-xs text-ink-3 font-mono">
                       {line.seller_barcode ?? "—"}
                       {line.seller_hsn ? ` · HSN ${line.seller_hsn}` : ""}
                     </div>
                   </td>
-                  <td className="px-2 py-2.5 text-slate-600">
+                  <td className="px-2 py-2.5 text-ink-2">
                     {line.batch_no ?? "—"}
-                    <div className="text-[10px] text-slate-400">{line.expiry_date ?? ""}</div>
+                    <div className="text-xs text-ink-3">{line.expiry_date ?? ""}</div>
                   </td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-700">
+                  <td className="px-2 py-2.5 text-right font-mono text-ink">
                     {line.qty} + {line.free_qty}
                   </td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-700">
+                  <td className="px-2 py-2.5 text-right font-mono text-ink">
                     {line.loose_qty} + {line.free_loose_qty}
                   </td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-700">{money(line.unit_price)}</td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-600">
+                  <td className="px-2 py-2.5 text-right font-mono text-ink">{money(line.unit_price)}</td>
+                  <td className="px-2 py-2.5 text-right font-mono text-ink-2">
                     {line.discount_percent ? `${line.discount_percent}%` : money(line.discount_amount)}
                   </td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-600">{line.gst_percent}%</td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-700">{money(line.taxable_amount)}</td>
-                  <td className="px-2 py-2.5 text-right font-mono text-slate-600">{money(line.tax_amount)}</td>
-                  <td className="px-2 py-2.5 text-right font-mono font-semibold text-slate-800">{money(line.total_amount)}</td>
+                  <td className="px-2 py-2.5 text-right font-mono text-ink-2">{line.gst_percent}%</td>
+                  <td className="px-2 py-2.5 text-right font-mono text-ink">{money(line.taxable_amount)}</td>
+                  <td className="px-2 py-2.5 text-right font-mono text-ink-2">{money(line.tax_amount)}</td>
+                  <td className="px-2 py-2.5 text-right font-mono font-semibold text-ink">{money(line.total_amount)}</td>
                   <td className="px-2 py-2.5">
                     {line.buyer_product ? (
                       <div>
@@ -456,20 +456,20 @@ export const InterStoreReviewPage: React.FC = () => {
                             setSelectedLine(idx);
                             setMappingLine(line);
                           }}
-                          className="text-left font-semibold text-indigo-700 hover:underline"
+                          className="text-left font-semibold text-accent hover:underline"
                         >
                           {line.buyer_product.name}
                         </button>
-                        <div className="text-[10px] text-slate-500 font-mono">
+                        <div className="text-xs text-ink-3 font-mono">
                           {line.buyer_product.barcode ?? "—"} · pack of {line.buyer_product.units_per_pack}
                         </div>
                         {line.mapping_source && (
-                          <span className="mt-0.5 inline-block rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                          <span className="mt-0.5 inline-block rounded bg-canvas border border-line px-1.5 py-0.5 text-xs font-semibold uppercase text-ink-3">
                             {SOURCE_LABELS[line.mapping_source] ?? line.mapping_source}
                           </span>
                         )}
                         {line.conversion_note && (
-                          <div className="text-[10px] text-slate-400 italic">{line.conversion_note}</div>
+                          <div className="text-xs text-ink-3 italic">{line.conversion_note}</div>
                         )}
                       </div>
                     ) : (
@@ -479,7 +479,7 @@ export const InterStoreReviewPage: React.FC = () => {
                           setSelectedLine(idx);
                           setMappingLine(line);
                         }}
-                        className="flex items-center gap-1 rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1 font-bold text-amber-800 hover:bg-amber-100"
+                        className="flex items-center gap-1 rounded-lg border border-warn-line bg-warn-bg px-2.5 py-1 font-semibold text-warn hover:bg-warn-bg"
                       >
                         <Link2 className="h-3 w-3" />
                         Unmapped — map product
@@ -501,9 +501,9 @@ export const InterStoreReviewPage: React.FC = () => {
                         }))
                       }
                       disabled={!canDecide}
-                      className="w-20 rounded border border-slate-300 px-2 py-1 text-right font-mono text-xs focus:border-indigo-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+                      className="w-20 rounded border border-line px-2 py-1 text-right font-mono text-xs focus:border-accent focus:outline-none disabled:bg-surface-subtle disabled:text-ink-3"
                     />
-                    <div className="text-[10px] text-slate-400">of {base}</div>
+                    <div className="text-xs text-ink-3">of {base}</div>
                     {reduced && (
                       <input
                         type="text"
@@ -518,7 +518,7 @@ export const InterStoreReviewPage: React.FC = () => {
                           }))
                         }
                         disabled={!canDecide}
-                        className="mt-1 w-32 rounded border border-amber-300 px-2 py-1 text-[11px] focus:border-indigo-600 focus:outline-none disabled:bg-slate-50"
+                        className="mt-1 w-32 rounded border border-warn-line px-2 py-1 text-xs focus:border-accent focus:outline-none disabled:bg-surface-subtle"
                       />
                     )}
                   </td>
@@ -531,13 +531,13 @@ export const InterStoreReviewPage: React.FC = () => {
 
       {/* Decision controls */}
       {canDecide && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleAcceptAll}
               disabled={busy}
               title="Accept all lines (Alt+A)"
-              className="rounded-lg bg-emerald-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              className="rounded-lg bg-surface px-4 py-2 font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 border border-line"
             >
               Accept all
             </button>
@@ -545,7 +545,7 @@ export const InterStoreReviewPage: React.FC = () => {
               onClick={() => setIsRejectOpen(true)}
               disabled={busy}
               title="Reject document (Alt+X)"
-              className="rounded-lg border border-red-300 bg-red-50 px-4 py-2 font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+              className="rounded-lg border border-danger-line bg-danger-bg px-4 py-2 font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
             >
               Reject
             </button>
@@ -553,18 +553,18 @@ export const InterStoreReviewPage: React.FC = () => {
               onClick={handleSaveDecision}
               disabled={busy}
               title="Save partial decision (Ctrl+Enter)"
-              className="rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+              className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
             >
               Save decision
             </button>
             {unmappedLines.length > 0 && (
-              <span className="text-[11px] font-semibold text-amber-700">
+              <span className="text-xs font-semibold text-warn">
                 {unmappedLines.length} line{unmappedLines.length > 1 ? "s" : ""} unmapped — accept all will be refused until every line is mapped.
               </span>
             )}
           </div>
           <div>
-            <label htmlFor="inter-store-overall-reason" className="font-semibold text-slate-700 block mb-1">
+            <label htmlFor="inter-store-overall-reason" className="font-semibold text-ink block mb-1">
               Overall reason (covers refused quantities without a per-line reason)
             </label>
             <input
@@ -573,7 +573,7 @@ export const InterStoreReviewPage: React.FC = () => {
               value={overallReason}
               onChange={(e) => setOverallReason(e.target.value)}
               placeholder="e.g. short supply, damaged stock"
-              className="w-full max-w-lg rounded border border-slate-300 px-3 py-2 text-xs focus:border-indigo-600 focus:outline-none"
+              className="w-full max-w-lg rounded border border-line px-3 py-2 text-xs focus:border-accent focus:outline-none"
             />
           </div>
         </div>
@@ -581,23 +581,23 @@ export const InterStoreReviewPage: React.FC = () => {
 
       {/* Totals comparison, from the server's purchase payload */}
       {payload && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Totals comparison</h2>
+        <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+          <h2 className="text-xs font-semibold text-ink-3">Totals comparison</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="text-[10px] uppercase text-slate-500">Seller invoice</div>
-              <div className="text-lg font-bold font-mono text-slate-800">{money(payload.seller_totals.grand_total)}</div>
-              <div className="text-[10px] text-slate-500">
+            <div className="rounded-lg border border-line bg-surface-subtle p-3">
+              <div className="text-xs uppercase text-ink-3">Seller invoice</div>
+              <div className="text-lg font-semibold font-mono text-ink">{money(payload.seller_totals.grand_total)}</div>
+              <div className="text-xs text-ink-3">
                 Subtotal {money(payload.seller_totals.subtotal)} · Tax {money(payload.seller_totals.tax_total)}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="text-[10px] uppercase text-slate-500">Buyer purchase preview</div>
-              <div className="text-lg font-bold font-mono text-slate-800">
+            <div className="rounded-lg border border-line bg-surface-subtle p-3">
+              <div className="text-xs uppercase text-ink-3">Buyer purchase preview</div>
+              <div className="text-lg font-semibold font-mono text-ink">
                 {preview ? money(preview.grand_total) : "—"}
               </div>
               {preview && (
-                <div className="text-[10px] text-slate-500">
+                <div className="text-xs text-ink-3">
                   {preview.is_interstate
                     ? `IGST ${money(preview.igst_total)}`
                     : `CGST ${money(preview.cgst_total)} · SGST ${money(preview.sgst_total)}`}
@@ -608,26 +608,26 @@ export const InterStoreReviewPage: React.FC = () => {
             <div
               className={`rounded-lg border p-3 ${
                 payload.mismatch_paise === 0
-                  ? "border-emerald-300 bg-emerald-50"
-                  : "border-amber-300 bg-amber-50"
+                  ? "border-ok-line bg-ok-bg"
+                  : "border-warn-line bg-warn-bg"
               }`}
             >
-              <div className="text-[10px] uppercase text-slate-500">Match</div>
-              <div className={`text-sm font-bold ${payload.mismatch_paise === 0 ? "text-emerald-800" : "text-amber-800"}`}>
+              <div className="text-xs uppercase text-ink-3">Match</div>
+              <div className={`text-sm font-semibold ${payload.mismatch_paise === 0 ? "text-ok" : "text-warn"}`}>
                 {payload.mismatch_paise === 0 ? "Matches the sales invoice" : differenceLabel(payload.mismatch_paise)}
               </div>
             </div>
           </div>
 
           {payload.mismatch_reason_required && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-800">
+            <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-bg p-2.5 text-warn">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>A mismatch reason will be required when posting this purchase.</span>
             </div>
           )}
 
           {payload.missing_charge_heads.length > 0 && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-red-700">
+            <div className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-bg p-2.5 text-danger">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
                 Create these charge heads in Masters before posting: {payload.missing_charge_heads.join(", ")}
@@ -655,19 +655,19 @@ export const InterStoreReviewPage: React.FC = () => {
 
       {/* Reject dialog */}
       {isRejectOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" aria-label="Reject document">
-          <div className="w-full max-w-md rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden text-xs">
-            <div className="border-b border-slate-200 px-5 py-3.5 bg-red-50">
-              <h3 className="text-sm font-bold text-red-800">Reject {document_.seller_invoice_number}</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" aria-label="Reject document">
+          <div className="w-full max-w-md rounded-xl bg-surface shadow-2xl border border-line overflow-hidden text-xs">
+            <div className="border-b border-line px-5 py-3.5 bg-danger-bg">
+              <h3 className="text-sm font-semibold text-danger">Reject {document_.seller_invoice_number}</h3>
             </div>
             <div className="p-5 space-y-3">
               {rejectError && (
-                <div role="alert" className="rounded-lg bg-red-50 p-2.5 text-red-700 border border-red-200">
+                <div role="alert" className="rounded-lg bg-danger-bg p-2.5 text-danger border border-danger-line">
                   {rejectError}
                 </div>
               )}
               <div>
-                <label htmlFor="inter-store-reject-reason" className="font-semibold text-slate-700 block mb-1">
+                <label htmlFor="inter-store-reject-reason" className="font-semibold text-ink block mb-1">
                   Reason (required)
                 </label>
                 <textarea
@@ -676,20 +676,20 @@ export const InterStoreReviewPage: React.FC = () => {
                   onChange={(e) => setRejectReason(e.target.value)}
                   rows={3}
                   autoFocus
-                  className="w-full rounded border border-slate-300 px-3 py-2 text-xs focus:border-red-500 focus:outline-none"
+                  className="w-full rounded border border-line px-3 py-2 text-xs focus:border-danger focus:outline-none"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-2 border-t border-line">
                 <button
                   onClick={() => setIsRejectOpen(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-line bg-surface px-4 py-2 font-semibold text-ink hover:bg-surface-subtle"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleRejectConfirm}
                   disabled={busy}
-                  className="rounded-lg bg-red-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-red-700 disabled:opacity-50"
+                  className="rounded-lg bg-danger px-4 py-2 font-semibold text-accent-ink shadow-xs hover:bg-danger disabled:opacity-50"
                 >
                   Reject document
                 </button>

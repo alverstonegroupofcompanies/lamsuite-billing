@@ -34,17 +34,17 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-2xs p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-gray-200 overflow-hidden flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+      <div className="bg-surface rounded-xl shadow-2xl max-w-md w-full border border-line overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-gray-50">
+        <div className="px-5 py-4 border-b border-line flex items-center justify-between bg-surface-subtle">
           <div className="flex items-center gap-2">
-            <Columns className="w-5 h-5 text-blue-600" />
-            <h3 className="font-semibold text-gray-900 text-sm">Customize Report Columns</h3>
+            <Columns className="w-5 h-5 text-accent" />
+            <h3 className="font-semibold text-ink text-sm">Customize Report Columns</h3>
           </div>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 p-1 rounded-md hover:bg-gray-200 transition-colors"
+            className="text-ink-3 hover:text-ink-2 p-1 rounded-md hover:bg-surface-hover transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -52,7 +52,7 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
 
         {/* Column List */}
         <div className="p-4 overflow-y-auto space-y-2 flex-1">
-          <p className="text-xs text-gray-500 mb-3">
+          <p className="text-xs text-ink-3 mb-3">
             Select the columns you want to display on screen, print, and export:
           </p>
           <div className="space-y-1.5">
@@ -65,8 +65,8 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
                   key={col.id}
                   className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
                     isChecked
-                      ? "bg-blue-50/50 border-blue-200 text-gray-900"
-                      : "bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100"
+                      ? "bg-accent-soft border-accent text-ink"
+                      : "bg-surface-subtle border-line text-ink-3 hover:bg-canvas"
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -75,12 +75,12 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
                       checked={isChecked}
                       disabled={isMandatory}
                       onChange={() => toggleColumn(col.id, !isMandatory)}
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-gray-300 cursor-pointer disabled:opacity-50"
+                      className="w-4 h-4 rounded text-accent focus:ring-accent border-line cursor-pointer disabled:opacity-50"
                     />
                     <span className="font-medium">{col.header}</span>
                   </div>
                   {isMandatory && (
-                    <span className="text-[10px] bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded font-medium">
+                    <span className="text-xs bg-surface-hover text-ink-2 px-1.5 py-0.5 rounded font-medium">
                       Required
                     </span>
                   )}
@@ -91,11 +91,11 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
+        <div className="px-5 py-3 border-t border-line bg-surface-subtle flex items-center justify-between">
           <button
             type="button"
             onClick={onResetDefaults}
-            className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900 font-medium px-2 py-1 rounded hover:bg-gray-200 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-ink-2 hover:text-ink font-medium px-2 py-1 rounded hover:bg-surface-hover transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset Defaults
@@ -103,7 +103,7 @@ export const ReportColumnManagerModal: React.FC<ReportColumnManagerModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-md shadow-xs transition-colors flex items-center gap-1.5"
+            className="px-4 py-1.5 bg-accent hover:bg-accent-hover text-accent-ink text-xs font-semibold rounded-md shadow-xs transition-colors flex items-center gap-1.5"
           >
             <Check className="w-3.5 h-3.5" />
             Apply Changes

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { formatINR } from "../components/ui/format";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpFromLine,
@@ -424,10 +425,10 @@ export const PurchaseReturnPage: React.FC = () => {
 
   const statusBadge = (status: string) => {
     if (status === "completed")
-      return <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[10px] font-semibold text-accent">Completed</span>;
+      return <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">Completed</span>;
     if (status === "cancelled")
-      return <span className="rounded-full bg-status-danger/10 text-status-danger px-2.5 py-0.5 text-[10px] font-semibold">Cancelled</span>;
-    return <span className="rounded-full bg-status-warning/15 px-2.5 py-0.5 text-[10px] font-semibold text-status-warning">Draft</span>;
+      return <span className="rounded-full bg-danger-bg text-danger px-2.5 py-0.5 text-xs font-semibold">Cancelled</span>;
+    return <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">Draft</span>;
   };
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -436,10 +437,10 @@ export const PurchaseReturnPage: React.FC = () => {
       {/* Toast */}
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[60] flex items-center gap-2 rounded-btn px-4 py-3 text-xs font-semibold shadow-modal transition-all ${
+          className={`fixed top-4 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             toast.type === "success"
-              ? "bg-accent-soft text-accent border border-accent/20"
-              : "bg-status-danger/10 text-status-danger border border-status-danger/20"
+              ? "bg-accent-soft text-accent border border-accent"
+              : "bg-danger-bg text-danger border border-danger-line"
           }`}
         >
           {toast.type === "success" ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
@@ -450,15 +451,15 @@ export const PurchaseReturnPage: React.FC = () => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-[26px] font-bold text-text-main tracking-tight">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-ink ">
             <ArrowUpFromLine className="h-5 w-5 text-accent" />
             Purchase Returns (Debit Notes)
           </h2>
-          <p className="text-xs text-text-muted mt-0.5">Return stock to supplier, issue debit notes, reverse input GST.</p>
+          <p className="text-xs text-ink-2 mt-0.5">Return stock to supplier, issue debit notes, reverse input GST.</p>
         </div>
         <button
           onClick={openForm}
-          className="flex items-center gap-2 rounded-btn bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-accent/90 transition-colors"
+          className="flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-colors"
         >
           <Plus className="h-4 w-4" />
           New Purchase Return
@@ -468,19 +469,19 @@ export const PurchaseReturnPage: React.FC = () => {
       {/* Filters */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-2" />
           <input
             type="text"
             value={listSearch}
             onChange={(e) => setListSearch(e.target.value)}
             placeholder="Search return no, purchase no, supplier..."
-            className="w-full rounded-btn border border-border-main bg-surface pl-8 pr-3 py-2 text-xs text-text-main placeholder-text-muted/60 focus:border-accent focus:outline-none"
+            className="w-full rounded border border-line bg-surface pl-8 pr-3 py-2 text-xs text-ink placeholder-ink-3/60 focus:border-accent focus:outline-none"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-btn border border-border-main bg-surface px-3 py-2 text-xs font-medium text-text-main focus:border-accent focus:outline-none"
+          className="rounded border border-line bg-surface px-3 py-2 text-xs font-medium text-ink focus:border-accent focus:outline-none"
         >
           <option value="all">All Statuses</option>
           <option value="completed">Completed</option>
@@ -490,12 +491,12 @@ export const PurchaseReturnPage: React.FC = () => {
       </div>
 
       {/* List */}
-      <div className="rounded-card border border-border-main bg-surface shadow-xs overflow-hidden">
+      <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
         {/* A register the store refused to answer says so, instead of showing an empty book. */}
         {listError && (
-          <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-200">
+          <div className="flex items-center justify-between border-b border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
             <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+              <AlertCircle className="h-4 w-4 text-danger shrink-0" />
               <span>
                 <strong>Could not read the debit note register from the store.</strong> {listError}. No notes are
                 listed until the store answers.
@@ -503,19 +504,19 @@ export const PurchaseReturnPage: React.FC = () => {
             </div>
             <button
               onClick={() => loadList()}
-              className="text-[11px] font-bold underline hover:no-underline ml-2 cursor-pointer"
+              className="text-xs font-semibold underline hover:no-underline ml-2 cursor-pointer"
             >
               Retry
             </button>
           </div>
         )}
-        <div className="flex items-center justify-between border-b border-border-main px-4 py-3 bg-canvas">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">Debit Note Register</h3>
-          <span className="text-[11px] text-text-muted font-mono tabular-nums">{filteredReturns.length} Records</span>
+        <div className="flex items-center justify-between border-b border-line px-4 py-3 bg-canvas">
+          <h3 className="text-xs font-semibold text-ink-2">Debit Note Register</h3>
+          <span className="text-xs text-ink-2 font-mono tabular-nums">{filteredReturns.length} Records</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border-main bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            <thead className="border-b border-line bg-canvas text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Return No</th>
                 <th className="px-4 py-3">Date</th>
@@ -527,43 +528,43 @@ export const PurchaseReturnPage: React.FC = () => {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-main">
+            <tbody className="divide-y divide-line">
               {listLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-text-muted">
+                  <td colSpan={8} className="py-10 text-center text-ink-2">
                     <RefreshCw className="mx-auto h-6 w-6 animate-spin text-accent mb-1" />
                     Loading...
                   </td>
                 </tr>
               ) : filteredReturns.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-text-muted">
-                    <ArrowUpFromLine className="mx-auto h-8 w-8 text-text-muted/40 mb-1" />
-                    <p className="font-semibold text-text-main">
+                  <td colSpan={8} className="py-12 text-center text-ink-2">
+                    <ArrowUpFromLine className="mx-auto h-8 w-8 text-ink-3 mb-1" />
+                    <p className="font-semibold text-ink">
                       {listError ? "The note register could not be read" : "No purchase returns yet"}
                     </p>
                     {listError ? (
-                      <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                      <p className="text-xs text-danger">
                         The store could not be reached, so this register is empty. It is not showing notes from this
                         machine.
                       </p>
                     ) : (
-                      <p className="text-[11px] text-text-muted">Click "New Purchase Return" to return stock to supplier</p>
+                      <p className="text-xs text-ink-2">Click "New Purchase Return" to return stock to supplier</p>
                     )}
                   </td>
                 </tr>
               ) : (
                 filteredReturns.map((r) => (
-                  <tr key={r.id} className="hover:bg-canvas/50 transition-colors">
-                    <td className="px-4 py-3 font-mono font-bold text-accent tabular-nums">{r.return_number}</td>
-                    <td className="px-4 py-3 text-text-muted font-mono tabular-nums">{r.return_date}</td>
+                  <tr key={r.id} className="hover:bg-canvas transition-colors">
+                    <td className="px-4 py-3 font-mono font-semibold text-accent tabular-nums">{r.return_number}</td>
+                    <td className="px-4 py-3 text-ink-2 font-mono tabular-nums">{r.return_date}</td>
                     <td className="px-4 py-3 font-mono font-semibold text-accent tabular-nums">{r.original_purchase_number || "—"}</td>
-                    <td className="px-4 py-3 font-semibold text-text-main">{r.supplier_name}</td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-text-main tabular-nums">
-                      ₹ {Number(r.grand_total || 0).toFixed(2)}
+                    <td className="px-4 py-3 font-semibold text-ink">{r.supplier_name}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums">
+                      {formatINR(Number(r.grand_total || 0))}
                     </td>
-                    <td className="px-4 py-3 text-text-muted">
-                      <span className="rounded-full bg-canvas border border-border-main px-2.5 py-0.5 text-[10px] font-medium text-text-muted">
+                    <td className="px-4 py-3 text-ink-2">
+                      <span className="rounded-full bg-canvas border border-line px-2.5 py-0.5 text-xs font-medium text-ink-2">
                         {r.settlement_type === "credit_adjust" ? "Credit Adjust" : `Refund (${r.refund_mode || ""})`}
                       </span>
                     </td>
@@ -571,7 +572,7 @@ export const PurchaseReturnPage: React.FC = () => {
                     <td className="px-4 py-2.5 text-right">
                       <button
                         onClick={() => handlePrintDebitNote(r)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-orange-700 hover:text-white bg-orange-50 hover:bg-orange-600 border border-orange-200 rounded-lg transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-warn hover:text-accent-ink bg-warn-bg hover:bg-warn border border-warn-line rounded-lg transition"
                         title="Print Debit Note"
                       >
                         <Printer className="w-3.5 h-3.5" />
@@ -588,15 +589,15 @@ export const PurchaseReturnPage: React.FC = () => {
 
       {/* ── New Purchase Return Modal ─────────────────────────────────────────── */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 font-sans">
-          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-modal overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 font-sans">
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded border border-line bg-surface shadow-dialog overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-3">
+            <div className="flex items-center justify-between border-b border-line bg-surface px-5 py-3">
               <div className="flex items-center gap-3">
-                <ArrowUpFromLine className="h-5 w-5 text-[var(--color-accent)]" />
+                <ArrowUpFromLine className="h-5 w-5 text-accent" />
                 <div>
-                  <h3 className="text-sm font-bold text-[var(--color-text)]">New Purchase Return / Debit Note</h3>
-                  <p className="text-[11px] text-[var(--color-text-muted)]">
+                  <h3 className="text-sm font-semibold text-ink">New Purchase Return / Debit Note</h3>
+                  <p className="text-xs text-ink-2">
                     {formStep === "purchase_search"
                       ? "Step 1: Select the original purchase bill"
                       : formStep === "line_selection"
@@ -605,13 +606,13 @@ export const PurchaseReturnPage: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <button onClick={() => setIsFormOpen(false)} className="rounded-[6px] p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer">
+              <button onClick={() => setIsFormOpen(false)} className="rounded p-1.5 text-ink-2 hover:bg-surface-hover hover:text-ink cursor-pointer">
                 <XCircle className="h-5 w-5" />
               </button>
             </div>
 
             {/* Steps */}
-            <div className="flex items-center gap-0 border-b border-[var(--color-border)] bg-[var(--color-canvas)] px-5 py-2">
+            <div className="flex items-center gap-0 border-b border-line bg-canvas px-5 py-2">
               {["Purchase", "Items", "Settlement"].map((step, idx) => {
                 const stepKeys = ["purchase_search", "line_selection", "settlement"];
                 const isActive = stepKeys[idx] === formStep;
@@ -619,24 +620,24 @@ export const PurchaseReturnPage: React.FC = () => {
                 return (
                   <React.Fragment key={step}>
                     <div
-                      className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                         isActive
-                          ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--color-accent-soft)]"
+                          ? "bg-accent-soft text-accent border border-accent-soft"
                           : isPast
-                          ? "bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)]"
-                          : "text-[var(--color-text-muted)]"
+                          ? "bg-surface text-ink border border-line"
+                          : "text-ink-2"
                       }`}
                     >
                       <span
-                        className={`h-4 w-4 rounded-full text-center text-[10px] leading-4 font-bold ${
-                          isActive ? "bg-[var(--color-accent)] text-white" : isPast ? "bg-[var(--color-text)] text-white" : "bg-[var(--color-border)] text-[var(--color-text-muted)]"
+                        className={`h-4 w-4 rounded-full text-center text-xs leading-4 font-semibold ${
+                          isActive ? "bg-accent text-accent-ink" : isPast ? "bg-ink text-accent-ink" : "bg-line text-ink-2"
                         }`}
                       >
                         {idx + 1}
                       </span>
                       {step}
                     </div>
-                    {idx < 2 && <ChevronDown className="h-3 w-3 -rotate-90 text-[var(--color-border)] mx-1" />}
+                    {idx < 2 && <ChevronDown className="h-3 w-3 -rotate-90 text-line mx-1" />}
                   </React.Fragment>
                 );
               })}
@@ -648,41 +649,41 @@ export const PurchaseReturnPage: React.FC = () => {
               {formStep === "purchase_search" && (
                 <div className="space-y-4">
                   <div className="relative">
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    <label className="mb-1 block text-xs font-semibold text-ink">
                       Search Purchase Bill by Bill No, Supplier Name, or Supplier Invoice No
                     </label>
                     <div className="relative">
-                      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
                       <input
                         ref={searchRef}
                         type="text"
                         value={purchaseSearchQuery}
                         onChange={(e) => handlePurchaseSearch(e.target.value)}
                         placeholder="e.g. PB-123456, Apex Pharma, SUP-INV-001..."
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-xs text-slate-800 focus:border-orange-400 focus:bg-white focus:outline-none"
+                        className="w-full rounded-lg border border-line bg-surface-subtle pl-9 pr-3 py-2.5 text-xs text-ink focus:border-warn-line focus:bg-surface focus:outline-none"
                       />
                     </div>
                     {purchaseSearchResults.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 z-10 mt-1 rounded-lg border border-slate-200 bg-white shadow-lg overflow-hidden">
+                      <div className="absolute top-full left-0 right-0 z-10 mt-1 rounded-lg border border-line bg-surface shadow-lg overflow-hidden">
                         {purchaseSearchResults.map((p) => (
                           <button
                             key={p.id}
                             onClick={() => selectPurchase(p)}
-                            className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs hover:bg-orange-50"
+                            className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs hover:bg-warn-bg"
                           >
                             <div>
-                              <span className="font-mono font-bold text-blue-700">{p.purchase_number}</span>
-                              <span className="mx-2 text-slate-300">•</span>
-                              <span className="font-medium text-slate-800">{p.supplier_name}</span>
+                              <span className="font-mono font-semibold text-accent">{p.purchase_number}</span>
+                              <span className="mx-2 text-ink-3">•</span>
+                              <span className="font-medium text-ink">{p.supplier_name}</span>
                               {p.supplier_invoice_no && (
-                                <span className="ml-2 text-slate-500">({p.supplier_invoice_no})</span>
+                                <span className="ml-2 text-ink-3">({p.supplier_invoice_no})</span>
                               )}
                             </div>
                             <div className="text-right">
                               {p.grand_total != null && (
-                                <div className="font-mono font-bold text-slate-900">₹ {Number(p.grand_total || 0).toFixed(2)}</div>
+                                <div className="font-mono font-semibold text-ink">{formatINR(Number(p.grand_total || 0))}</div>
                               )}
-                              <div className="text-[10px] text-slate-400">{p.purchase_date}</div>
+                              <div className="text-xs text-ink-3">{p.purchase_date}</div>
                             </div>
                           </button>
                         ))}
@@ -690,10 +691,10 @@ export const PurchaseReturnPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                    <Truck className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+                  <div className="rounded-lg border border-dashed border-line bg-surface-subtle p-6 text-center text-xs text-ink-3">
+                    <Truck className="mx-auto h-8 w-8 text-ink-3 mb-2" />
                     <p className="font-medium">Search for a purchase bill to load its items</p>
-                    <p className="text-[11px] mt-0.5">Type at least 2 characters to search</p>
+                    <p className="text-xs mt-0.5">Type at least 2 characters to search</p>
                   </div>
                 </div>
               )}
@@ -701,27 +702,27 @@ export const PurchaseReturnPage: React.FC = () => {
               {/* Step 2 */}
               {formStep === "line_selection" && selectedPurchase && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-4 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div className="grid grid-cols-4 gap-3 rounded-lg border border-line bg-surface-subtle p-3 text-xs">
                     <div>
-                      <p className="text-[10px] font-semibold uppercase text-slate-400">Purchase Bill</p>
-                      <p className="font-mono font-bold text-blue-700">{selectedPurchase.purchase_number}</p>
+                      <p className="text-xs font-semibold uppercase text-ink-3">Purchase Bill</p>
+                      <p className="font-mono font-semibold text-accent">{selectedPurchase.purchase_number}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-semibold uppercase text-slate-400">Date</p>
-                      <p className="font-medium text-slate-800">{selectedPurchase.purchase_date}</p>
+                      <p className="text-xs font-semibold uppercase text-ink-3">Date</p>
+                      <p className="font-medium text-ink">{selectedPurchase.purchase_date}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-semibold uppercase text-slate-400">Supplier</p>
-                      <p className="font-medium text-slate-800">{selectedPurchase.supplier_name}</p>
+                      <p className="text-xs font-semibold uppercase text-ink-3">Supplier</p>
+                      <p className="font-medium text-ink">{selectedPurchase.supplier_name}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-semibold uppercase text-slate-400">Supplier Inv #</p>
-                      <p className="font-mono text-slate-700">{selectedPurchase.supplier_invoice_no || "—"}</p>
+                      <p className="text-xs font-semibold uppercase text-ink-3">Supplier Inv #</p>
+                      <p className="font-mono text-ink">{selectedPurchase.supplier_invoice_no || "—"}</p>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">Select items to return to supplier:</span>
+                    <span className="text-xs font-semibold text-ink">Select items to return to supplier:</span>
                     <div className="flex gap-2">
                       <button
                         onClick={() =>
@@ -729,14 +730,14 @@ export const PurchaseReturnPage: React.FC = () => {
                             prev.map((l) => ({ ...l, selected: true, return_qty: l.purchased_qty }))
                           )
                         }
-                        className="text-[11px] font-semibold text-orange-600 hover:underline"
+                        className="text-xs font-semibold text-warn hover:underline"
                       >
                         Select All
                       </button>
-                      <span className="text-slate-300">|</span>
+                      <span className="text-ink-3">|</span>
                       <button
                         onClick={() => setReturnLines((prev) => prev.map((l) => ({ ...l, selected: false, return_qty: 0 })))}
-                        className="text-[11px] font-semibold text-slate-500 hover:underline"
+                        className="text-xs font-semibold text-ink-3 hover:underline"
                       >
                         Clear
                       </button>
@@ -744,13 +745,13 @@ export const PurchaseReturnPage: React.FC = () => {
                   </div>
 
                   {returnLines.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-slate-400">
+                    <div className="py-8 text-center text-xs text-ink-3">
                       This purchase bill has no line items recorded.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <div className="overflow-x-auto rounded-lg border border-line">
                       <table className="w-full text-xs">
-                        <thead className="border-b border-slate-200 bg-slate-100 text-slate-600">
+                        <thead className="border-b border-line bg-canvas text-ink-2">
                           <tr>
                             <th className="px-3 py-2 w-6"></th>
                             <th className="px-3 py-2 text-left">Product</th>
@@ -761,12 +762,12 @@ export const PurchaseReturnPage: React.FC = () => {
                             <th className="px-3 py-2 text-left">Reason</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-line-soft">
                           {returnLines.map((line, idx) => (
                             <tr
                               key={idx}
                               className={`transition-colors ${
-                                line.selected ? "bg-orange-50" : "hover:bg-slate-50"
+                                line.selected ? "bg-warn-bg" : "hover:bg-surface-subtle"
                               }`}
                             >
                               <td className="px-3 py-2 text-center">
@@ -778,12 +779,12 @@ export const PurchaseReturnPage: React.FC = () => {
                                 />
                               </td>
                               <td className="px-3 py-2">
-                                <div className="font-medium text-slate-800">{line.product_name}</div>
+                                <div className="font-medium text-ink">{line.product_name}</div>
                               </td>
-                              <td className="px-3 py-2 text-center font-mono text-slate-700">
+                              <td className="px-3 py-2 text-center font-mono text-ink">
                                 <div>{line.batch_no || "—"}</div>
                                 {line.expiry_date && (
-                                  <div className="text-[10px] text-slate-400">Exp: {formatExpiryDisplay(line.expiry_date)}</div>
+                                  <div className="text-xs text-ink-3">Exp: {formatExpiryDisplay(line.expiry_date)}</div>
                                 )}
                               </td>
                               <td className="px-3 py-2 text-center font-mono">{line.purchased_qty}</td>
@@ -794,18 +795,18 @@ export const PurchaseReturnPage: React.FC = () => {
                                   max={line.purchased_qty}
                                   value={line.return_qty}
                                   onChange={(e) => updateLineField(idx, "return_qty", Number(e.target.value) as any)}
-                                  className="w-16 rounded border border-slate-200 px-2 py-1 text-center text-xs font-mono focus:border-orange-400 focus:outline-none"
+                                  className="w-16 rounded border border-line px-2 py-1 text-center text-xs font-mono focus:border-warn-line focus:outline-none"
                                 />
                               </td>
-                              <td className="px-3 py-2 text-right font-mono text-slate-700">
-                                ₹ {line.purchase_rate.toFixed(2)}
+                              <td className="px-3 py-2 text-right font-mono text-ink">
+                                {formatINR(line.purchase_rate)}
                               </td>
                               <td className="px-3 py-2">
                                 <select
                                   value={line.reason}
                                   disabled={!line.selected}
                                   onChange={(e) => updateLineField(idx, "reason", e.target.value as PurchaseReturnReason)}
-                                  className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-700 focus:outline-none disabled:bg-slate-100"
+                                  className="rounded border border-line px-2 py-1 text-xs text-ink focus:outline-none disabled:bg-canvas"
                                 >
                                   {RETURN_REASONS.map((r) => (
                                     <option key={r.value} value={r.value}>
@@ -823,18 +824,18 @@ export const PurchaseReturnPage: React.FC = () => {
 
                   {selectedLines.length > 0 && (
                     <div className="flex justify-end">
-                      <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs min-w-[220px]">
-                        <div className="flex justify-between text-slate-600">
+                      <div className="rounded-lg border border-warn-line bg-warn-bg p-3 text-xs min-w-[220px]">
+                        <div className="flex justify-between text-ink-2">
                           <span>Taxable Amount:</span>
-                          <span className="font-mono">₹ {totals.subtotal.toFixed(2)}</span>
+                          <span className="font-mono">{formatINR(totals.subtotal)}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-ink-2">
                           <span>GST Reversal:</span>
-                          <span className="font-mono">₹ {totals.taxTotal.toFixed(2)}</span>
+                          <span className="font-mono">{formatINR(totals.taxTotal)}</span>
                         </div>
-                        <div className="mt-1 flex justify-between border-t border-orange-200 pt-1 font-bold text-orange-700">
+                        <div className="mt-1 flex justify-between border-t border-warn-line pt-1 font-semibold text-warn">
                           <span>Debit Note Amount:</span>
-                          <span className="font-mono">₹ {totals.grandTotal.toFixed(2)}</span>
+                          <span className="font-mono">{formatINR(totals.grandTotal)}</span>
                         </div>
                       </div>
                     </div>
@@ -846,27 +847,27 @@ export const PurchaseReturnPage: React.FC = () => {
               {formStep === "settlement" && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
-                      <h4 className="mb-2 font-bold text-slate-700">Return Summary</h4>
+                    <div className="rounded-lg border border-line bg-surface-subtle p-4 text-xs">
+                      <h4 className="mb-2 font-semibold text-ink">Return Summary</h4>
                       <div className="space-y-1.5">
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-ink-2">
                           <span>Items Returning:</span>
-                          <span className="font-bold">{selectedLines.length}</span>
+                          <span className="font-semibold">{selectedLines.length}</span>
                         </div>
-                        <div className="flex justify-between text-slate-600">
+                        <div className="flex justify-between text-ink-2">
                           <span>Supplier:</span>
-                          <span className="font-bold text-slate-800">{selectedPurchase?.supplier_name}</span>
+                          <span className="font-semibold text-ink">{selectedPurchase?.supplier_name}</span>
                         </div>
-                        <div className="flex justify-between border-t border-slate-200 pt-1.5 text-orange-700 font-bold">
+                        <div className="flex justify-between border-t border-line pt-1.5 text-warn font-semibold">
                           <span>Debit Note Amount:</span>
-                          <span className="font-mono">₹ {totals.grandTotal.toFixed(2)}</span>
+                          <span className="font-mono">{formatINR(totals.grandTotal)}</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="space-y-3">
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Settlement Method</label>
+                        <label className="mb-1 block text-xs font-semibold text-ink">Settlement Method</label>
                         <div className="space-y-1.5">
                           {[
                             { value: "credit_adjust" as const, label: "Adjust Against Payable", desc: "Reduce supplier outstanding" },
@@ -877,18 +878,18 @@ export const PurchaseReturnPage: React.FC = () => {
                               onClick={() => setSettlementType(opt.value)}
                               className={`flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors ${
                                 settlementType === opt.value
-                                  ? "border-orange-500 bg-orange-50 text-orange-700"
-                                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                                  ? "border-warn bg-warn-bg text-warn"
+                                  : "border-line bg-surface text-ink hover:border-line"
                               }`}
                             >
                               <div
                                 className={`mt-0.5 h-3 w-3 flex-shrink-0 rounded-full border-2 ${
-                                  settlementType === opt.value ? "border-orange-600 bg-orange-600" : "border-slate-300"
+                                  settlementType === opt.value ? "border-warn bg-warn" : "border-line"
                                 }`}
                               />
                               <div>
                                 <div>{opt.label}</div>
-                                <div className="text-[10px] font-normal text-slate-500">{opt.desc}</div>
+                                <div className="text-xs font-normal text-ink-3">{opt.desc}</div>
                               </div>
                             </button>
                           ))}
@@ -897,11 +898,11 @@ export const PurchaseReturnPage: React.FC = () => {
 
                       {settlementType === "refund" && (
                         <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">Refund Method</label>
+                          <label className="mb-1 block text-xs font-semibold text-ink">Refund Method</label>
                           <select
                             value={refundMode}
                             onChange={(e) => setRefundMode(e.target.value as any)}
-                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-orange-400 focus:outline-none"
+                            className="w-full rounded-lg border border-line px-3 py-2 text-xs focus:border-warn-line focus:outline-none"
                           >
                             <option value="Cash">Cash</option>
                             <option value="Bank Transfer">Bank Transfer</option>
@@ -911,13 +912,13 @@ export const PurchaseReturnPage: React.FC = () => {
                       )}
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">Notes (optional)</label>
+                        <label className="mb-1 block text-xs font-semibold text-ink">Notes (optional)</label>
                         <textarea
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
                           rows={2}
                           placeholder="Return reason summary, batch details, manager approval..."
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs placeholder-slate-400 focus:border-orange-400 focus:outline-none"
+                          className="w-full rounded-lg border border-line px-3 py-2 text-xs placeholder-ink-3 focus:border-warn-line focus:outline-none"
                         />
                       </div>
                     </div>
@@ -927,14 +928,14 @@ export const PurchaseReturnPage: React.FC = () => {
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex items-center justify-between border-t border-line bg-surface-subtle px-5 py-3">
               <button
                 onClick={() => {
                   if (formStep === "purchase_search") setIsFormOpen(false);
                   else if (formStep === "line_selection") setFormStep("purchase_search");
                   else if (formStep === "settlement") setFormStep("line_selection");
                 }}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas"
               >
                 {formStep === "purchase_search" ? "Cancel" : "Back"}
               </button>
@@ -949,7 +950,7 @@ export const PurchaseReturnPage: React.FC = () => {
                       }
                       setFormStep("settlement");
                     }}
-                    className="flex items-center gap-2 rounded-lg bg-orange-600 px-5 py-2 text-xs font-bold text-white hover:bg-orange-700"
+                    className="flex items-center gap-2 rounded-lg bg-surface px-5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover border border-line"
                   >
                     Next: Settlement →
                   </button>
@@ -957,7 +958,7 @@ export const PurchaseReturnPage: React.FC = () => {
                   <button
                     onClick={handleSave}
                     disabled={saving}
-                    className="flex items-center gap-2 rounded-lg bg-orange-600 px-5 py-2 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-60"
+                    className="flex items-center gap-2 rounded-lg bg-surface px-5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-60 border border-line"
                   >
                     {saving ? (
                       <>

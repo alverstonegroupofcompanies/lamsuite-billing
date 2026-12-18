@@ -209,20 +209,20 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
   };
 
   return (
-    <div className="flex flex-col h-full bg-gray-50 overflow-hidden">
+    <div className="flex flex-col h-full bg-surface-subtle overflow-hidden">
       {connectionStore.serverActionsBlocked() && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center gap-2 text-xs text-amber-800">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+        <div className="bg-warn-bg border-b border-warn-line px-4 py-2 flex items-center gap-2 text-xs text-warn">
+          <AlertCircle className="w-4 h-4 text-warn shrink-0" />
           <span>
             No connection. Reports require a live connection to the store server.
           </span>
         </div>
       )}
       {/* Top Action Bar */}
-      <div className="bg-white border-b border-gray-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      <div className="bg-surface border-b border-line px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
         <div className="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
           <div className="relative w-full">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
             <input
               type="text"
               placeholder={`Search in ${report.title}...`}
@@ -231,7 +231,7 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              className="w-full text-xs pl-8 pr-3 py-1.5 border border-gray-300 rounded-md bg-gray-50 focus:bg-white focus:ring-1 focus:ring-blue-500 text-gray-900 transition-colors"
+              className="w-full text-xs pl-8 pr-3 py-1.5 border border-line rounded-md bg-surface-subtle focus:bg-surface focus:ring-1 focus:ring-accent text-ink transition-colors"
             />
           </div>
         </div>
@@ -241,9 +241,9 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
           <button
             type="button"
             onClick={() => setIsColumnModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 border border-gray-300 rounded-md text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 shadow-2xs transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 border border-line rounded-md text-xs font-medium text-ink bg-surface hover:bg-surface-subtle shadow-2xs transition-colors"
           >
-            <Columns className="w-3.5 h-3.5 text-gray-500" />
+            <Columns className="w-3.5 h-3.5 text-ink-3" />
             Columns ({visibleColumnIds.length}/{report.columns.length})
           </button>
 
@@ -252,7 +252,7 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
             type="button"
             onClick={handleExportCsv}
             disabled={queryResult.rows.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-emerald-300 rounded-md text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 shadow-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-ok-line rounded-md text-xs font-semibold text-ok bg-ok-bg hover:bg-ok-bg shadow-2xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             Export CSV
@@ -263,9 +263,9 @@ export const ReportViewContainer: React.FC<ReportViewContainerProps> = ({ report
             type="button"
             onClick={() => handleOpenPrintPreview()}
             title="Open Report Print Preview"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-ink bg-surface border border-line rounded-lg hover:bg-surface-subtle transition shadow-2xs cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-blue-600" />
+            <Printer className="w-3.5 h-3.5 text-accent" />
             <span>Print</span>
           </button>
         </div>

@@ -174,7 +174,7 @@ it("re-bases the line on PTR when the PTR cell is clicked", () => {
   const onRateChange = vi.fn();
   tradeSetup({ onRateChange });
 
-  fireEvent.click(screen.getByRole("button", { name: "₹ 38.00" }));
+  fireEvent.click(screen.getByRole("button", { name: "₹38.00" }));
 
   expect(onRateChange).toHaveBeenCalledWith(38, "ptr");
 });
@@ -188,7 +188,7 @@ it("puts the selling rate back when the same trade cell is clicked again", () =>
 
   expect(screen.getByText(/billed on PTR/)).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "₹ 38.00" }));
+  fireEvent.click(screen.getByRole("button", { name: "₹38.00" }));
 
   expect(onRateChange).toHaveBeenCalledWith(45, "sel_rate");
 });
@@ -196,6 +196,6 @@ it("puts the selling rate back when the same trade cell is clicked again", () =>
 it("leaves a trade rate the master never held unbillable", () => {
   tradeSetup({ line: { ...LINE, product: { ...LEVOS, ptr: 38 } } });
 
-  expect(screen.getByRole("button", { name: "₹ 38.00" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "₹38.00" })).toBeInTheDocument();
   expect(screen.getAllByText("-")).toHaveLength(2);
 });

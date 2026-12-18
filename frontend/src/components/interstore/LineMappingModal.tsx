@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { formatINR } from "../ui/format";
 import { Link2, Package, Plus, Search, X } from "lucide-react";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
 import {
@@ -119,7 +120,7 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
       aria-label="Map product"
       onKeyDown={(e) => {
         // Keyboard-only: Ctrl+Enter saves the pick from anywhere in the popup.
@@ -129,20 +130,20 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
         }
       }}
     >
-      <div className="w-full max-w-xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden text-xs">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
+      <div className="w-full max-w-xl rounded-xl bg-surface shadow-2xl border border-line overflow-hidden text-xs">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5 bg-surface-subtle">
           <div className="flex items-center gap-2">
-            <Link2 className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-800">Map Product — {line.seller_product_name}</h3>
+            <Link2 className="h-4 w-4 text-accent" />
+            <h3 className="text-sm font-semibold text-ink">Map Product — {line.seller_product_name}</h3>
           </div>
-          <button onClick={onClose} aria-label="Close mapping" className="text-slate-400 hover:text-slate-600">
+          <button onClick={onClose} aria-label="Close mapping" className="text-ink-3 hover:text-ink-2">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-3.5">
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-600">
-            Seller line: <span className="font-semibold text-slate-800">{line.seller_product_name}</span>
+          <div className="rounded-lg bg-surface-subtle border border-line p-2.5 text-xs text-ink-2">
+            Seller line: <span className="font-semibold text-ink">{line.seller_product_name}</span>
             {line.seller_barcode ? ` · ${line.seller_barcode}` : ""}
             {line.seller_hsn ? ` · HSN ${line.seller_hsn}` : ""}
             {` · ${line.qty} + ${line.free_qty} free ${line.unit_name || "pack"}s`}
@@ -153,36 +154,36 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
           </div>
 
           {error && (
-            <div role="alert" className="rounded-lg bg-red-50 p-2.5 text-red-700 border border-red-200">
+            <div role="alert" className="rounded-lg bg-danger-bg p-2.5 text-danger border border-danger-line">
               {error}
             </div>
           )}
 
           {picked ? (
-            <div className="flex items-center justify-between rounded-lg border border-emerald-300 bg-emerald-50 p-2.5">
+            <div className="flex items-center justify-between rounded-lg border border-ok-line bg-ok-bg p-2.5">
               <div className="flex items-center gap-2">
-                <Package className="h-4 w-4 text-emerald-600" />
+                <Package className="h-4 w-4 text-ok" />
                 <div>
-                  <div className="font-bold text-emerald-900">{picked.name}</div>
-                  <div className="text-[10px] text-emerald-700">
-                    {picked.barcode ? `${picked.barcode} · ` : ""}pack of {picked.units_per_pack} · MRP ₹{Number(picked.mrp).toFixed(2)}
+                  <div className="font-semibold text-ok">{picked.name}</div>
+                  <div className="text-xs text-ok">
+                    {picked.barcode ? `${picked.barcode} · ` : ""}pack of {picked.units_per_pack} · MRP {formatINR(Number(picked.mrp))}
                   </div>
                 </div>
               </div>
               <button
                 onClick={() => setPicked(null)}
-                className="text-[11px] font-semibold text-emerald-700 underline hover:text-emerald-900"
+                className="text-xs font-semibold text-ok underline hover:text-ok"
               >
                 Change
               </button>
             </div>
           ) : (
             <div>
-              <label htmlFor="inter-store-map-search" className="font-semibold text-slate-700 block mb-1">
+              <label htmlFor="inter-store-map-search" className="font-semibold text-ink block mb-1">
                 Search this store's products
               </label>
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-3" />
                 <input
                   id="inter-store-map-search"
                   ref={searchRef}
@@ -191,20 +192,20 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleSearchKey}
                   placeholder="Name or barcode…"
-                  className="w-full rounded border border-slate-300 pl-8 pr-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded border border-line pl-8 pr-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
                 />
               </div>
               {results.length > 0 && (
-                <ul className="mt-1 max-h-48 overflow-y-auto rounded border border-slate-200 divide-y divide-slate-100">
+                <ul className="mt-1 max-h-48 overflow-y-auto rounded border border-line divide-y divide-line-soft">
                   {results.map((row, idx) => (
                     <li key={row.id}>
                       <button
                         onClick={() => pick(row)}
                         onMouseEnter={() => setHighlight(idx)}
-                        className={`w-full text-left px-3 py-2 ${idx === highlight ? "bg-indigo-50" : "bg-white hover:bg-slate-50"}`}
+                        className={`w-full text-left px-3 py-2 ${idx === highlight ? "bg-accent-soft" : "bg-surface hover:bg-surface-subtle"}`}
                       >
-                        <span className="font-semibold text-slate-800">{row.name}</span>
-                        <span className="ml-2 text-[10px] text-slate-500">
+                        <span className="font-semibold text-ink">{row.name}</span>
+                        <span className="ml-2 text-xs text-ink-3">
                           {row.barcode ? `${row.barcode} · ` : ""}pack of {row.units_per_pack} · GST {row.gst_percent}%
                         </span>
                       </button>
@@ -213,13 +214,13 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
                 </ul>
               )}
               {query.trim() && results.length === 0 && (
-                <div className="mt-1 text-[11px] text-slate-500">No matching product in this store.</div>
+                <div className="mt-1 text-xs text-ink-3">No matching product in this store.</div>
               )}
             </div>
           )}
 
           <div>
-            <label htmlFor="inter-store-map-note" className="font-semibold text-slate-700 block mb-1">
+            <label htmlFor="inter-store-map-note" className="font-semibold text-ink block mb-1">
               Conversion note (optional)
             </label>
             <input
@@ -228,14 +229,14 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. seller strip of 15 = our strip of 10 + 5 loose"
-              className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+          <div className="flex items-center justify-between pt-3 border-t border-line">
             <button
               onClick={() => setIsQuickAddOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 font-semibold text-indigo-700 hover:bg-indigo-100"
+              className="flex items-center gap-1.5 rounded-lg border border-accent bg-accent-soft px-3 py-2 font-semibold text-accent hover:bg-accent-soft"
             >
               <Plus className="h-3.5 w-3.5" />
               Create product
@@ -243,14 +244,14 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
             <div className="flex gap-2">
               <button
                 onClick={onClose}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-line bg-surface px-4 py-2 font-semibold text-ink hover:bg-surface-subtle"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSave}
                 disabled={saving || !picked}
-                className="rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
               >
                 {saving ? "Saving…" : "Save mapping"}
               </button>

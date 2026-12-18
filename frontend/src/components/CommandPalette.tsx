@@ -27,7 +27,8 @@ import {
   Layers,
 } from "lucide-react";
 import { reportRegistry } from "../reports/registry";
-import { useModalEscape } from "../lib/ui/modalEscapeManager";
+import { ModalLayer } from "../lib/modal/CentralModalManager";
+import { Kbd } from "./ui/Kbd";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { storeRegistryService } from "../lib/auth/storeRegistryService";
@@ -57,7 +58,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   }, [query]);
 
   // Handle ESC key to close modal safely without exiting fullscreen
-  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -429,95 +429,87 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-20 p-4">
-      <div className="w-full max-w-xl rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] shadow-modal overflow-hidden animate-in fade-in-50 zoom-in-95 duration-100">
-        {/* Search Input Bar */}
-        <div className="flex items-center border-b border-[var(--color-border)] px-4 py-3 bg-[var(--color-surface)]">
-          <Search className="h-5 w-5 text-[var(--color-text-faint)] mr-3" />
+    <ModalLayer
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Quick jump"
+      className="fixed inset-0 flex items-start justify-center bg-[rgba(21,26,34,0.45)] p-4 pt-[12vh]"
+    >
+      <div className="flex max-h-full w-full max-w-[600px] flex-col overflow-hidden rounded border border-line bg-surface text-ink shadow-dialog">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line-soft px-3">
+          <Search aria-hidden="true" className="h-4 w-4 text-ink-3" />
           <input
             type="text"
             autoFocus
-            placeholder="Type a command or jump to module (e.g. 'sale', 'gst', 'stock')..."
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="quick-jump-list"
+            aria-activedescendant={filtered[selectedIndex] ? `qj-${filtered[selectedIndex].id}` : undefined}
+            aria-label="Search screens, reports and actions"
+            placeholder="Type to jump: sale, gst, stock…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
             onKeyDown={handleKeyDownInInput}
-            className="w-full bg-transparent text-sm text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:outline-none"
+            className="h-11 w-full bg-transparent text-base text-ink placeholder:text-ink-3 focus:outline-none"
           />
           <button
+            type="button"
+            data-modal-close
+            aria-label="Close"
             onClick={onClose}
-            className="rounded-[8px] p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
+            className="ui-focus flex h-7 w-7 items-center justify-center rounded text-ink-3 hover:bg-surface-hover hover:text-ink"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Command Results */}
-        <div className="max-h-80 overflow-y-auto p-2 divide-y divide-[var(--color-border-subtle)]">
+        <div id="quick-jump-list" role="listbox" aria-label="Results" className="min-h-0 max-h-[400px] flex-1 overflow-y-auto py-1">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--color-text-muted)]">
-              No matching commands found for "{query}"
-            </div>
+            <div className="px-4 py-8 text-center text-sm text-ink-2">No screens or actions match “{query}”.</div>
           ) : (
             filtered.map((cmd, idx) => {
               const isSelected = idx === selectedIndex;
               const Icon = cmd.icon;
+              const prev = filtered[idx - 1];
               return (
-                <div
-                  key={cmd.id}
-                  onClick={cmd.action}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`flex cursor-pointer items-center justify-between rounded-[10px] p-2.5 transition-colors ${
-                    isSelected ? "bg-[var(--color-accent)] text-white" : "text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex h-8 w-8 items-center justify-center rounded-[8px] ${
-                        isSelected ? "bg-white/20 text-white" : "bg-[var(--color-surface-subtle)] text-[var(--color-accent)]"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
+                <React.Fragment key={cmd.id}>
+                  {(!prev || prev.category !== cmd.category) && (
+                    <div className="px-3 pb-1 pt-2 text-xs font-medium text-ink-3">{cmd.category}</div>
+                  )}
+                  <div
+                    id={`qj-${cmd.id}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={cmd.action}
+                    onMouseMove={() => !isSelected && setSelectedIndex(idx)}
+                    ref={(el) => {
+                      if (isSelected && el) el.scrollIntoView({ block: "nearest" });
+                    }}
+                    className={`relative flex cursor-pointer items-center gap-3 px-3 py-1.5 ${isSelected ? "bg-accent-soft" : "hover:bg-surface-hover"}`}
+                  >
+                    {isSelected && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-accent" />}
+                    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-2" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm text-ink">{cmd.title}</div>
+                      <div className="truncate text-xs text-ink-3">{cmd.subtitle}</div>
                     </div>
-                    <div>
-                      <div className="text-xs font-semibold">{cmd.title}</div>
-                      <div
-                        className={`text-[11px] ${
-                          isSelected ? "text-white/80" : "text-[var(--color-text-muted)]"
-                        }`}
-                      >
-                        {cmd.subtitle}
-                      </div>
-                    </div>
+                    {cmd.shortcut && <Kbd keys={cmd.shortcut} />}
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    {cmd.shortcut && (
-                      <kbd
-                        className={`rounded-[6px] px-1.5 py-0.5 text-[10px] font-mono font-medium ${
-                          isSelected ? "bg-white/25 text-white" : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                        }`}
-                      >
-                        {cmd.shortcut}
-                      </kbd>
-                    )}
-                    <ArrowRight className={`h-3.5 w-3.5 opacity-60 ${isSelected ? "text-white" : "text-[var(--color-text-muted)]"}`} />
-                  </div>
-                </div>
+                </React.Fragment>
               );
             })
           )}
         </div>
 
-        {/* Bottom Shortcut Helper */}
-        <div className="flex items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-2 text-[11px] text-[var(--color-text-muted)]">
-          <div className="flex gap-3">
-            <span><kbd className="font-mono text-[var(--color-text)]">↑↓</kbd> Navigate</span>
-            <span><kbd className="font-mono text-[var(--color-text)]">Enter</kbd> Select</span>
-            <span><kbd className="font-mono text-[var(--color-text)]">Esc</kbd> Close</span>
-          </div>
-          <span className="font-semibold text-[var(--color-text-muted)]">LamSuite Quick Jump</span>
+        <div className="flex shrink-0 items-center gap-3 border-t border-line-soft bg-surface-subtle px-3 py-2 text-xs text-ink-3">
+          <span className="flex items-center gap-1"><Kbd keys="↑" /><Kbd keys="↓" /> move</span>
+          <span className="flex items-center gap-1"><Kbd keys="Enter" /> open</span>
+          <span className="flex items-center gap-1"><Kbd keys="Esc" /> close</span>
         </div>
       </div>
-    </div>
+    </ModalLayer>
   );
 };

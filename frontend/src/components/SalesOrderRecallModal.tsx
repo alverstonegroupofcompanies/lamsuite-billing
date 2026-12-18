@@ -15,7 +15,7 @@ interface SalesOrderRecallModalProps {
 }
 
 const STATUS_STYLES: Record<string, string> = {
-  draft: "bg-surface-subtle text-text-muted border-border-main",
+  draft: "bg-surface-subtle text-ink-2 border-line",
   confirmed: "bg-accent-soft text-accent border-transparent",
   partially_fulfilled: "bg-warning-bg text-warning-text border-warning-border",
 };
@@ -97,14 +97,14 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabel="Recall Sales Orders"
-      className="fixed inset-0 flex items-center justify-center bg-black/40 p-4 select-none z-[60]"
+      className="fixed inset-0 flex items-center justify-center bg-scrim p-4 select-none z-[60]"
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-card border border-border-main bg-surface shadow-modal">
-        <div className="flex items-center justify-between gap-3 border-b border-border-main bg-canvas px-4 py-3">
+      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded border border-line bg-surface shadow-dialog">
+        <div className="flex items-center justify-between gap-3 border-b border-line bg-canvas px-4 py-3">
           <div className="flex items-center gap-2">
             <ClipboardList className="h-4 w-4 text-accent" />
-            <h3 className="text-xs font-bold text-text-main">Recall Sales Orders</h3>
-            <span className="text-[10px] text-text-muted">Open orders from this store</span>
+            <h3 className="text-xs font-semibold text-ink">Recall Sales Orders</h3>
+            <span className="text-xs text-ink-2">Open orders from this store</span>
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -112,7 +112,7 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
               onClick={() => void loadOrders()}
               disabled={isLoading}
               title="Refresh open orders"
-              className="rounded-btn p-1 text-text-muted hover:bg-surface hover:text-text-main disabled:opacity-50 cursor-pointer"
+              className="rounded p-1 text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
             </button>
@@ -120,37 +120,37 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close sales order dialog"
-              className="rounded-btn p-1 text-text-muted hover:bg-surface hover:text-text-main cursor-pointer"
+              className="rounded p-1 text-ink-2 hover:bg-surface hover:text-ink cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="border-b border-border-main px-4 py-2">
+        <div className="border-b border-line px-4 py-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-2" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by order number or customer"
-              className="w-full rounded-btn border border-border-main bg-surface py-1.5 pl-8 pr-3 text-xs text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="w-full rounded border border-line bg-surface py-1.5 pl-8 pr-3 text-xs text-ink placeholder:text-ink-2 focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </div>
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-[11px] text-warning-text">
+          <div className="flex items-start gap-2 border-b border-warning-border bg-warning-bg px-4 py-2 text-xs text-warning-text">
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-border-main">
+        <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line">
           {isLoading ? (
-            <div className="py-10 text-center text-xs text-text-muted">Loading open orders…</div>
+            <div className="py-10 text-center text-xs text-ink-2">Loading open orders…</div>
           ) : filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-text-muted">
+            <div className="py-10 text-center text-xs text-ink-2">
               {orders.length === 0
                 ? "No open sales orders. Save a cart as an order to see it here."
                 : "No orders match your search."}
@@ -163,16 +163,16 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <p className="font-semibold text-text-main">{order.order_number}</p>
+                    <p className="font-semibold text-ink">{order.order_number}</p>
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${
                         STATUS_STYLES[order.status] || STATUS_STYLES.draft
                       }`}
                     >
                       {STATUS_LABELS[order.status] || order.status}
                     </span>
                   </div>
-                  <p className="truncate text-[11px] text-text-muted">
+                  <p className="truncate text-xs text-ink-2">
                     {order.customer_name || "Walk-in Customer"} · {order.order_date} · {order.items_count} item
                     {order.items_count === 1 ? "" : "s"} · {formatAmount(order.grand_total)}
                   </p>
@@ -181,7 +181,7 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
                   type="button"
                   onClick={() => void handleLoad(order)}
                   disabled={loadingId !== null}
-                  className="flex items-center gap-1 rounded-btn bg-accent px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {loadingId === order.id ? "Loading…" : "Open in Cart"}
                   <ArrowRight className="h-3 w-3" />
@@ -191,7 +191,7 @@ export const SalesOrderRecallModal: React.FC<SalesOrderRecallModalProps> = ({
           )}
         </div>
 
-        <div className="border-t border-border-main bg-canvas px-4 py-2 text-[10px] text-text-muted">
+        <div className="border-t border-line bg-canvas px-4 py-2 text-xs text-ink-2">
           Loading an order only fills the cart. Fulfil or cancel the order in the Admin panel after billing.
         </div>
       </div>

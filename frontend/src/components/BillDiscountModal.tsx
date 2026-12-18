@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { formatINR } from "./ui/format";
 import { X, Percent, Tag, Check, Sparkles, Trash2 } from "lucide-react";
 import { round2 } from "../lib/billing/billingCalculations";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
@@ -86,19 +87,19 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100">
-      <div className="w-full max-w-md rounded-card bg-surface shadow-modal border border-border-main overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100">
+      <div className="w-full max-w-md rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-border-main flex items-center justify-between bg-canvas">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between bg-canvas">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-btn bg-[var(--color-warning-bg,#FDF1DC)] text-[var(--color-warning-text,#8A5200)] shadow-2xs">
+            <div className="p-2 rounded bg-warn-bg text-warn shadow-2xs">
               <Percent className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-text-main">
-                Overall Bill Discount <span className="text-xs text-[var(--color-warning-text,#8A5200)] font-mono font-medium">(Alt+F2 / Ctrl+F2)</span>
+              <h3 className="text-sm font-semibold text-ink">
+                Overall Bill Discount <span className="text-xs text-warn font-mono font-medium">(Alt+F2 / Ctrl+F2)</span>
               </h3>
-              <p className="text-[11px] text-text-muted font-medium">
+              <p className="text-xs text-ink-2 font-medium">
                 Apply special discount across entire invoice
               </p>
             </div>
@@ -106,7 +107,7 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-text-muted hover:text-text-main rounded-btn hover:bg-surface transition-colors cursor-pointer"
+            className="p-1 text-ink-2 hover:text-ink rounded hover:bg-surface transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -115,17 +116,17 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
         {/* Body */}
         <div className="p-5 space-y-4 bg-surface">
           {/* Toggle Type */}
-          <div className="flex rounded-btn bg-canvas p-1 text-xs font-bold border border-border-main">
+          <div className="flex rounded bg-canvas p-1 text-xs font-semibold border border-line">
             <button
               type="button"
               onClick={() => {
                 setDiscType("percent");
                 inputRef.current?.focus();
               }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[8px] transition-all cursor-pointer ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded transition-colors cursor-pointer ${
                 discType === "percent"
-                  ? "bg-surface text-[var(--color-warning-text,#8A5200)] shadow-2xs font-bold"
-                  : "text-text-muted hover:text-text-main"
+                  ? "bg-surface text-warn shadow-2xs font-semibold"
+                  : "text-ink-2 hover:text-ink"
               }`}
             >
               <Percent className="h-3.5 w-3.5" />
@@ -137,10 +138,10 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
                 setDiscType("amount");
                 inputRef.current?.focus();
               }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[8px] transition-all cursor-pointer ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded transition-colors cursor-pointer ${
                 discType === "amount"
-                  ? "bg-surface text-[var(--color-warning-text,#8A5200)] shadow-2xs font-bold"
-                  : "text-text-muted hover:text-text-main"
+                  ? "bg-surface text-warn shadow-2xs font-semibold"
+                  : "text-ink-2 hover:text-ink"
               }`}
             >
               <Tag className="h-3.5 w-3.5" />
@@ -150,7 +151,7 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
 
           {/* Value Input */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-text-muted mb-1.5">
+            <label className="block text-xs font-semibold text-ink-2 mb-1.5">
               {discType === "percent" ? "Discount Percentage" : "Discount Amount"}
             </label>
             <div className="relative">
@@ -164,9 +165,9 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
                 onChange={(e) => setValue(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={discType === "percent" ? "e.g. 5 or 10" : "e.g. 50 or 100"}
-                className="w-full rounded-btn border border-border-main bg-surface px-3.5 py-2.5 text-base font-bold font-mono text-text-main focus:border-accent focus:ring-1 focus:ring-accent outline-none"
+                className="w-full rounded border border-line bg-surface px-3.5 py-2.5 text-base font-semibold font-mono text-ink focus:border-accent focus:ring-1 focus:ring-accent outline-none"
               />
-              <span className="absolute right-3.5 top-3 text-sm font-bold font-mono text-text-muted">
+              <span className="absolute right-3.5 top-3 text-sm font-semibold font-mono text-ink-2">
                 {discType === "percent" ? "%" : "₹"}
               </span>
             </div>
@@ -174,7 +175,7 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
 
           {/* Quick Presets */}
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted block mb-1.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-1.5">
               Quick Presets
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -186,7 +187,7 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
                     setValue(preset.toString());
                     inputRef.current?.focus();
                   }}
-                  className="px-2.5 py-1 rounded-[6px] bg-canvas hover:bg-surface text-xs font-mono font-semibold text-text-main border border-border-main transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded bg-canvas hover:bg-surface text-xs font-mono font-semibold text-ink border border-line transition-colors cursor-pointer"
                 >
                   {discType === "percent" ? `${preset}%` : `₹${preset}`}
                 </button>
@@ -195,37 +196,37 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
           </div>
 
           {/* Live Preview Summary Card */}
-          <div className="rounded-card border border-border-main bg-canvas p-3.5 space-y-1.5 text-xs">
-            <div className="flex justify-between text-text-muted">
+          <div className="rounded border border-line bg-canvas p-3.5 space-y-1.5 text-xs">
+            <div className="flex justify-between text-ink-2">
               <span>Taxable Subtotal</span>
-              <span className="font-mono font-semibold text-text-main">₹ {taxableSubtotal.toFixed(2)}</span>
+              <span className="font-mono font-semibold text-ink">{formatINR(taxableSubtotal)}</span>
             </div>
-            <div className="flex justify-between text-[var(--color-warning-text,#8A5200)] font-semibold">
+            <div className="flex justify-between text-warn font-semibold">
               <span className="flex items-center gap-1">
                 <Sparkles className="h-3 w-3" />
                 Bill Discount {discType === "percent" && numVal > 0 ? `(${numVal}%)` : ""}
               </span>
-              <span className="font-mono">- ₹ {discountAmount.toFixed(2)}</span>
+              <span className="font-mono">- {formatINR(discountAmount)}</span>
             </div>
-            <div className="flex justify-between text-text-muted text-[11px]">
+            <div className="flex justify-between text-ink-2 text-xs">
               <span>GST Tax (Pro-rated)</span>
-              <span className="font-mono">₹ {scaledTax.toFixed(2)}</span>
+              <span className="font-mono">{formatINR(scaledTax)}</span>
             </div>
-            <div className="pt-2 border-t border-border-main flex justify-between items-center text-sm font-bold text-text-main">
+            <div className="pt-2 border-t border-line flex justify-between items-center text-sm font-semibold text-ink">
               <span>New Payable (approx)</span>
-              <span className="text-base text-accent font-bold font-mono">₹ {Math.round(estimatedPayable).toFixed(2)}</span>
+              <span className="text-base text-accent font-semibold font-mono">{formatINR(Math.round(estimatedPayable))}</span>
             </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border-main bg-canvas flex items-center justify-between">
+        <div className="px-5 py-3 border-t border-line bg-canvas flex items-center justify-between">
           <div>
             {currentDiscount.value > 0 && (
               <button
                 type="button"
                 onClick={handleClear}
-                className="flex items-center gap-1 text-xs font-semibold text-[var(--color-danger-text,#B42318)] hover:underline cursor-pointer"
+                className="flex items-center gap-1 text-xs font-semibold text-danger hover:underline cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Remove Discount
@@ -236,14 +237,14 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded-btn border border-border-main text-xs font-semibold text-text-muted hover:text-text-main hover:bg-surface cursor-pointer transition-colors"
+              className="px-3.5 py-1.5 rounded border border-line text-xs font-semibold text-ink-2 hover:text-ink hover:bg-surface cursor-pointer transition-colors"
             >
               Cancel (Esc)
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-btn bg-accent text-xs font-bold text-white shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-accent text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
             >
               <Check className="h-4 w-4" />
               Apply Discount (Enter)

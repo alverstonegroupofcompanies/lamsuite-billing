@@ -128,14 +128,14 @@ describe("Purchase entry row Enter loop", () => {
   it("counts the picked product in the totals before Enter adds it", async () => {
     const { container } = setup();
     // 10 × ₹100 at 12% = ₹1,120.00 on the bill.
-    await waitFor(() => expect(screen.getAllByText("₹ 1120.00").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("₹1,120.00").length).toBeGreaterThan(0));
 
     await pickSyrup(container);
 
     // ₹60 + 12% in the entry row joins the payable at once: taxable ₹1,060, tax ₹127.20, rounded ₹1,187.
-    await waitFor(() => expect(screen.getAllByText("₹ 1060.00").length).toBeGreaterThan(0));
-    expect(screen.getAllByText("₹ 127.20").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("₹ 1187.00").length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText("₹1,060.00").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("₹127.20").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("₹1,187.00").length).toBeGreaterThan(0);
     expect(container.querySelectorAll("tbody tr[role='row']").length).toBe(1);
   });
 });

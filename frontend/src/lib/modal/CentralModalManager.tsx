@@ -65,7 +65,7 @@ export const ModalLayer: React.FC<ModalLayerProps> = ({
   isOpen,
   onClose,
   children,
-  className = "fixed inset-0 flex items-center justify-center bg-black/40 p-4",
+  className = "fixed inset-0 flex items-center justify-center bg-scrim p-4",
   ariaLabel,
   returnFocusTo,
 }) => {

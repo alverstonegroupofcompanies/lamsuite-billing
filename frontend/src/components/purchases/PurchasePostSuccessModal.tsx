@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { formatINR } from "../ui/format";
 import {
   CheckCircle,
   Barcode,
@@ -78,25 +79,25 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 font-sans select-none animate-in fade-in duration-100"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 font-sans select-none duration-100"
     >
-      <div className="w-full max-w-md rounded-[14px] bg-[var(--color-surface)] shadow-modal border border-[var(--color-border)] overflow-hidden flex flex-col">
+      <div className="w-full max-w-md rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-5 py-4 bg-[var(--color-canvas)]">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4 bg-canvas">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-full bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]">
+            <div className="p-2 rounded-full bg-ok-bg text-ok border border-ok-line">
               <CheckCircle className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[var(--color-text)]">
+              <h3 className="text-sm font-semibold text-ink">
                 {syncState === "synced" ? "Purchase Bill Posted!" : "Purchase Bill Saved on This Till"}
               </h3>
-              <p className="text-xs font-mono font-semibold text-[var(--color-accent)]">{purchaseNumber}</p>
+              <p className="text-xs font-mono font-semibold text-accent">{purchaseNumber}</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] rounded-btn p-1 transition-colors hover:bg-[var(--color-surface)] cursor-pointer"
+            className="text-ink-2 hover:text-ink rounded p-1 transition-colors hover:bg-surface cursor-pointer"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -105,31 +106,31 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
 
         {/* Info */}
         <div className="p-5 space-y-4 text-xs">
-          <div className="rounded-[10px] bg-[var(--color-surface-subtle)] p-3.5 border border-[var(--color-border)] flex items-center justify-between font-mono">
+          <div className="rounded bg-surface-subtle p-3.5 border border-line flex items-center justify-between font-mono">
             <div>
-              <p className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wider font-sans font-bold">Supplier</p>
-              <p className="font-bold text-xs text-[var(--color-text)] truncate max-w-[200px]">{supplierName}</p>
+              <p className="text-xs text-ink-2 font-sans font-semibold">Supplier</p>
+              <p className="font-semibold text-xs text-ink truncate max-w-[200px]">{supplierName}</p>
             </div>
             <div className="text-right">
-              <p className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wider font-sans font-bold">Total Inward</p>
-              <p className="font-bold text-base text-[var(--color-accent)]">₹ {grandTotal.toFixed(2)}</p>
+              <p className="text-xs text-ink-2 font-sans font-semibold">Total Inward</p>
+              <p className="font-semibold text-base text-accent">{formatINR(grandTotal)}</p>
             </div>
           </div>
 
           {syncState === "synced" ? (
-            <p className="text-[11px] text-[var(--color-text-muted)] text-center" data-testid="purchase-sync-state">
+            <p className="text-xs text-ink-2 text-center" data-testid="purchase-sync-state">
               Posted to the server: batch stock credited &amp; supplier ledger updated. Select next action with hotkey:
             </p>
           ) : syncMessage ? (
             <p
               role="alert"
               data-testid="purchase-sync-state"
-              className="text-[11px] text-center rounded-[8px] border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] p-2"
+              className="text-xs text-center rounded border border-danger-line bg-danger-bg text-danger p-2"
             >
               Saved on this till only. The server refused this bill: {syncMessage}. It stays in the sync queue until it is corrected.
             </p>
           ) : (
-            <p className="text-[11px] text-[var(--color-text-muted)] text-center" data-testid="purchase-sync-state">
+            <p className="text-xs text-ink-2 text-center" data-testid="purchase-sync-state">
               Saved on this till. It will be posted to the server when the connection is back. Select next action with hotkey:
             </p>
           )}
@@ -139,13 +140,13 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
             <button
               type="button"
               onClick={onPrintLabels}
-              className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] p-3 text-xs font-semibold text-[var(--color-text)] transition-colors cursor-pointer"
+              className="flex items-center justify-between rounded border border-line bg-surface hover:bg-surface-hover p-3 text-xs font-semibold text-ink transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
-                <Barcode className="h-4 w-4 text-[var(--color-accent)]" />
+                <Barcode className="h-4 w-4 text-accent" />
                 <span>Print Barcode &amp; Shelf Labels</span>
               </div>
-              <kbd className="rounded bg-[var(--color-canvas)] border border-[var(--color-border)] px-2 py-0.5 text-[10px] font-mono text-[var(--color-text-muted)]">
+              <kbd className="rounded bg-canvas border border-line px-2 py-0.5 text-xs font-mono text-ink-2">
                 L
               </kbd>
             </button>
@@ -153,13 +154,13 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
             <button
               type="button"
               onClick={onPrintVoucher}
-              className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] p-3 text-xs font-semibold text-[var(--color-text)] transition-colors cursor-pointer"
+              className="flex items-center justify-between rounded border border-line bg-surface hover:bg-surface-hover p-3 text-xs font-semibold text-ink transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
-                <Printer className="h-4 w-4 text-[var(--color-accent)]" />
+                <Printer className="h-4 w-4 text-accent" />
                 <span>Print Inward Voucher (A4 / Thermal)</span>
               </div>
-              <kbd className="rounded bg-[var(--color-canvas)] border border-[var(--color-border)] px-2 py-0.5 text-[10px] font-mono text-[var(--color-text-muted)]">
+              <kbd className="rounded bg-canvas border border-line px-2 py-0.5 text-xs font-mono text-ink-2">
                 P
               </kbd>
             </button>
@@ -167,13 +168,13 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
             <button
               type="button"
               onClick={onPaySupplier}
-              className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] p-3 text-xs font-semibold text-[var(--color-text)] transition-colors cursor-pointer"
+              className="flex items-center justify-between rounded border border-line bg-surface hover:bg-surface-hover p-3 text-xs font-semibold text-ink transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
-                <CreditCard className="h-4 w-4 text-[var(--color-accent)]" />
+                <CreditCard className="h-4 w-4 text-accent" />
                 <span>Pay Supplier Now (Split Tender)</span>
               </div>
-              <kbd className="rounded bg-[var(--color-canvas)] border border-[var(--color-border)] px-2 py-0.5 text-[10px] font-mono text-[var(--color-text-muted)]">
+              <kbd className="rounded bg-canvas border border-line px-2 py-0.5 text-xs font-mono text-ink-2">
                 S
               </kbd>
             </button>
@@ -181,13 +182,13 @@ export const PurchasePostSuccessModal: React.FC<PurchasePostSuccessModalProps> =
             <button
               type="button"
               onClick={onNewBill}
-              className="flex items-center justify-between rounded-[10px] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white p-3 text-xs font-bold transition-colors cursor-pointer shadow-xs mt-1"
+              className="flex items-center justify-between rounded bg-accent hover:bg-accent-hover text-accent-ink p-3 text-xs font-semibold transition-colors cursor-pointer shadow-xs mt-1"
             >
               <div className="flex items-center gap-2.5">
                 <PlusCircle className="h-4 w-4" />
                 <span>Start New Purchase Bill</span>
               </div>
-              <kbd className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-mono text-white/90">
+              <kbd className="rounded bg-scrim px-2 py-0.5 text-xs font-mono text-white/90">
                 N
               </kbd>
             </button>

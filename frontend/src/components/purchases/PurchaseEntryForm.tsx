@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { Button } from "../ui/Button";
+import { Kbd } from "../ui/Kbd";
+import { MenuButton } from "../ui/MenuButton";
+import { formatINR } from "../ui/format";
 import { createPortal } from "react-dom";
 import {
   Truck,
@@ -1783,16 +1787,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[var(--color-canvas)] text-[var(--color-text)] font-sans select-none overflow-hidden animate-in fade-in duration-100">
+    <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink font-sans select-none overflow-hidden duration-100">
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-[9999] flex items-center gap-2 rounded-[10px] p-3 text-xs font-semibold shadow-modal border ${
+          className={`fixed top-4 right-4 z-[9999] flex items-center gap-2 rounded p-3 text-xs font-semibold shadow-dialog border ${
             notification.type === "success"
-              ? "bg-[var(--color-surface)] text-[var(--color-success-text)] border-[var(--color-success-border)]"
+              ? "bg-surface text-ok border-ok-line"
               : notification.type === "error"
-              ? "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border-[var(--color-danger-border)]"
-              : "bg-[var(--color-surface)] text-[var(--color-accent)] border-[var(--color-border)]"
+              ? "bg-danger-bg text-danger border-danger-line"
+              : "bg-surface text-accent border-line"
           }`}
         >
           {notification.type === "success" ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
@@ -1802,16 +1806,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
       {/* Editing Mode Banner */}
       {editingDoc && (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-warn-bg border-b border-warn-line px-4 py-2 text-xs text-warn">
           <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-            <span className="font-bold">Editing Inward Bill: {editingDoc.purchase_number}</span>
+            <span className="flex h-2.5 w-2.5 rounded-full bg-warn" />
+            <span className="font-semibold">Editing Inward Bill: {editingDoc.purchase_number}</span>
             <span className="opacity-80">
-              (Original Total: ₹{editingDoc.grand_total.toFixed(2)} • Billed on {editingDoc.purchase_date})
+              (Original Total: {formatINR(editingDoc.grand_total)} • Billed on {editingDoc.purchase_date})
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium hidden sm:inline">
+            <span className="text-xs text-warn font-medium hidden sm:inline">
               Changes will atomically reverse previous stock &amp; ledger effects upon Save (F12)
             </span>
             <button
@@ -1819,7 +1823,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 setEditingDoc(null);
                 resetToNewBill();
               }}
-              className="rounded bg-amber-200 dark:bg-amber-900 px-2.5 py-0.5 text-xs font-bold text-amber-950 dark:text-amber-100 hover:opacity-90 cursor-pointer"
+              className="rounded bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn hover:opacity-90 cursor-pointer"
             >
               Cancel Editing
             </button>
@@ -1828,11 +1832,11 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       )}
 
       {/* Top Header Strip: Supplier & Bill Meta (POS layout language) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5">
+        <div className="contents">
           {/* Entry Number */}
           <div className="shrink-0 w-36">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Inward Entry No
             </span>
             <input
@@ -1841,15 +1845,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               title="The server assigns this number when the bill saves"
               value={entryNumber === "PB-NEW" ? "Assigned on save" : entryNumber}
               readOnly
-              className="w-full font-mono font-bold text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[var(--color-accent)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface px-2.5 py-1 text-accent focus:border-accent focus:outline-none"
             />
           </div>
 
-          <div className="h-6 w-px bg-[var(--color-border)] hidden sm:block" />
+          <div className="h-6 w-px bg-line hidden sm:block" />
 
           {/* Supplier Combobox with type-ahead & quick add */}
           <div className="w-64 sm:w-72">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Supplier * (Alt+S)
             </span>
             <SupplierCombobox
@@ -1866,7 +1870,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Supplier Physical Invoice Number */}
           <div className="w-32">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Vendor Bill No * (Alt+B)
             </span>
             <input
@@ -1881,13 +1885,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 }
               }}
               placeholder="INV-001"
-              className="w-full font-mono font-semibold text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1 text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface px-2.5 py-1 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           </div>
 
           {/* Bill Date */}
           <div className="w-28">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Bill Date (Alt+D)
             </span>
             <input
@@ -1901,7 +1905,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   purchaseTypeSelectRef.current?.focus();
                 }
               }}
-              className="w-full font-mono text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-full font-mono text-xs rounded border border-line bg-surface px-2 py-1 text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
@@ -1910,13 +1914,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`min-w-[15rem] flex-1 rounded-[10px] border px-2 py-1 text-[11px] ${
+              className={`min-w-[15rem] flex-1 rounded border px-2 py-1 text-xs ${
                 interStoreCheck.matches
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-amber-300 bg-amber-50 text-amber-900"
+                  ? "border-ok-line bg-ok-bg text-ok"
+                  : "border-warn-line bg-warn-bg text-warn"
               }`}
             >
-              <div className="font-bold">
+              <div className="font-semibold">
                 From invoice {interStoreSeed.invoiceNumber} · {interStoreCheck.matches ? "✓ " : ""}
                 {interStoreCheck.message}
               </div>
@@ -1927,7 +1931,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   onChange={(e) => setMismatchReason(e.target.value)}
                   placeholder={interStoreCheck.reasonRequired ? "Reason for the difference (Alt+M) — required to post" : "Reason for the difference (optional)"}
                   aria-label="Reason for the difference from the sales invoice"
-                  className="mt-1 w-full rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] text-slate-800 focus:outline-none"
+                  className="mt-1 w-full rounded border border-warn-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:outline-none"
                 />
               )}
             </div>
@@ -1935,7 +1939,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Purchase Type (Cash/Credit) */}
           <div className="w-28">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Type (Alt+T)
             </span>
             <select
@@ -1949,7 +1953,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   setFocusContext("entry_row");
                 }
               }}
-              className="w-full text-xs font-semibold rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-full text-xs font-semibold rounded border border-line bg-surface px-2 py-1 text-ink focus:border-accent focus:outline-none"
             >
               <option value="credit">Credit</option>
               <option value="cash">Cash</option>
@@ -1958,14 +1962,14 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Place of Supply / GST Badge */}
           <div className="hidden lg:block">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               GST Tax Mode
             </span>
             <span
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-[8px] text-[11px] font-bold border ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold border ${
                 isInterstate
-                  ? "bg-[var(--color-warning-bg)]/40 text-[var(--color-warning-text)] border-[var(--color-warning-border)]"
-                  : "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border-[var(--color-accent-soft)]"
+                  ? "bg-warn-bg text-warn border-warn-line"
+                  : "bg-accent-soft text-accent border-accent-soft"
               }`}
             >
               {isInterstate ? "IGST (Inter-state)" : "CGST + SGST (Intra-state)"}
@@ -1974,7 +1978,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Remarks */}
           <div className="w-32 hidden xl:block">
-            <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider block mb-0.5">
+            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
               Remarks
             </span>
             <input
@@ -1982,69 +1986,54 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="Inward Notes"
-              className="w-full text-xs rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+              className="w-full text-xs rounded border border-line bg-surface px-2 py-1 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Header Action Buttons in POS Style */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsColumnsModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] shadow-2xs transition-colors cursor-pointer"
-            title="Configure Inward Columns & Layout Presets (Ctrl+Shift+C)"
-          >
-            <Sliders className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span className="hidden sm:inline">Columns (Ctrl+Shift+C)</span>
-          </button>
-
-          <button
-            type="button"
+        {/* Bill actions — same order, keys and look as POS. */}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button size="sm" icon={PauseCircle} onClick={handleSaveDraft} shortcut="F8" title="Save as Inward Draft (F8)" aria-label="Hold (F8)">
+            Hold
+          </Button>
+          <Button size="sm" icon={PlayCircle} onClick={() => setIsDraftsModalOpen(true)} shortcut="F9" title="Recall Saved Drafts (F9)" aria-label="Recall (F9)">
+            Recall
+          </Button>
+          <Button
+            size="sm"
+            icon={FileText}
             onClick={onClose}
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
+            shortcut="F6"
             title="Find Past Inward Bills / Purchase Register (F6)"
+            className="hidden lg:inline-flex"
           >
-            <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-            <span className="hidden md:inline">Find Bill (F6)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="flex items-center gap-1.5 rounded-[10px] bg-[var(--color-warning-bg)] border border-[var(--color-warning-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-warning-text)] hover:opacity-90 cursor-pointer"
-            title="Save as Inward Draft (F8)"
-          >
-            <PauseCircle className="h-3.5 w-3.5" />
-            <span>Hold (F8)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsDraftsModalOpen(true)}
-            className="relative flex items-center gap-1.5 rounded-[10px] bg-[var(--color-accent-soft)] border border-[var(--color-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-accent)] hover:opacity-90 cursor-pointer"
-            title="Recall Saved Drafts (F9)"
-          >
-            <PlayCircle className="h-3.5 w-3.5" />
-            <span>Recall (F9)</span>
-          </button>
-
+            Find bill
+          </Button>
+          <MenuButton
+            label="More"
+            align="right"
+            items={[
+              { id: "find-bill", label: "Find past inward bill", icon: FileText, shortcut: "F6", onSelect: onClose },
+              { id: "columns", label: "Columns and layout", icon: Sliders, shortcut: "Ctrl+Shift+C", onSelect: () => setIsColumnsModalOpen(true) },
+            ]}
+          />
           <button
             type="button"
             onClick={onClose}
-            className="rounded-[10px] border border-[var(--color-border)] p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
+            aria-label="Close (Esc)"
+            className="ui-focus flex h-7 w-7 items-center justify-center rounded text-ink-2 hover:bg-surface-hover hover:text-ink"
             title="Close (Esc)"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
       </div>
 
       {/* Main Grid Workspace */}
-      <div className="flex flex-1 flex-col overflow-hidden bg-[var(--color-surface)]">
-        <div className="flex-1 overflow-auto">
-          <table role="grid" aria-label="Purchase Inward Items" className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border)] text-[var(--color-text-muted)] z-10">
+      <div className="m-2 mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line bg-surface">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table role="grid" aria-label="Purchase Inward Items" className="w-full border-separate border-spacing-0 text-left text-sm tabular">
+            <thead className="sticky top-0 z-10 bg-surface-subtle text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
               <tr>
                 {visibleColumns.map((col) => {
                   let alignClass = "text-left";
@@ -2057,7 +2046,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                     <th
                       key={col.id}
                       style={col.width ? { width: `${col.width}px` } : undefined}
-                      className={`px-2.5 py-2 ${col.id === "actions" ? "sticky right-0 bg-[var(--color-surface-subtle)]" : ""} ${alignClass} text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]`}
+                      scope="col"
+                      className={`h-8 px-2 whitespace-nowrap ${col.id === "actions" ? "sticky right-0 bg-surface-subtle" : ""} ${alignClass} text-xs font-medium text-ink-2`}
                     >
                       {col.id === "gst" && isInterstate ? "IGST %" : col.label}
                     </th>
@@ -2065,13 +2055,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--color-border-subtle)]">
+            <tbody className="divide-y divide-line-soft">
               {lines.length === 0 && !draftLine ? (
                 <tr>
-                  <td colSpan={visibleColumns.length} className="py-12 text-center text-[var(--color-text-muted)]">
-                    <Barcode className="mx-auto h-7 w-7 text-[var(--color-text-faint)] mb-1.5" />
-                    <p className="font-semibold text-xs text-[var(--color-text)]">Inward bill items list is empty</p>
-                    <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
+                  <td colSpan={visibleColumns.length} className="py-12 text-center text-ink-2">
+                    <Barcode className="mx-auto h-7 w-7 text-ink-3 mb-1.5" />
+                    <p className="font-semibold text-xs text-ink">Inward bill items list is empty</p>
+                    <p className="text-xs text-ink-2 mt-0.5">
                       Scan product barcode or type product name in the row below [F1]
                     </p>
                   </td>
@@ -2116,7 +2106,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             </tbody>
 
             {/* Permanent '+' Inline Entry Row at Bottom (Identical to POS design) */}
-            <tfoot className="sticky bottom-0 bg-[var(--color-surface)] z-10 border-t-2 border-[var(--color-accent)]/40 shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
+            <tfoot className="sticky bottom-0 z-10 bg-surface shadow-[inset_0_2px_0_var(--accent)]">
               <PurchaseGridRow
                 idx={lines.length}
                 line={draftLine}
@@ -2183,20 +2173,20 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         {/* Additional Charges / Ledgers — expense ledgers only, never stock lines. The same rows
             Alt+F edits, priced by the same engine, so the bill totals below always include them. */}
         <div
-          className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
+          className="border-t border-line bg-surface-subtle"
           data-inline-charges="true"
           onMouseDown={() => setFocusContext("entry_row")}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+              <span className="text-xs font-semibold text-ink-2">
                 Additional Charges / Ledgers
               </span>
-              <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
+              <span className="text-xs font-mono text-ink-2">
                 Alt+F opens the keyboard grid
               </span>
               {computedTotals.chargeCount > 0 && (
-                <span className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text)]">
+                <span className="rounded border border-line bg-surface px-1.5 py-0.5 text-xs font-mono text-ink">
                   {computedTotals.chargeCount} ledger{computedTotals.chargeCount === 1 ? "" : "s"} · ₹{" "}
                   {computedTotals.chargeTotal.toFixed(2)}
                 </span>
@@ -2206,7 +2196,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               type="button"
               tabIndex={-1}
               onClick={addInlineChargeRow}
-              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"
+              className="inline-flex items-center gap-1 rounded border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink hover:bg-surface-hover"
             >
               <Plus className="h-3 w-3" /> Add ledger
             </button>
@@ -2215,17 +2205,17 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           {chargeRows.length > 0 && (
             <div className="max-h-44 overflow-y-auto">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-[var(--color-surface-subtle)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
+                <thead className="sticky top-0 bg-surface-subtle text-xs text-ink-2">
                   <tr>
-                    <th className="px-4 py-1 font-bold">Ledger</th>
-                    <th className="px-2 py-1 font-bold text-right w-28">Amount ₹</th>
-                    <th className="px-2 py-1 font-bold text-right w-20">% of goods</th>
-                    <th className="px-2 py-1 font-bold text-right w-20">GST</th>
-                    <th className="px-2 py-1 font-bold text-right">Tax split</th>
+                    <th className="px-4 py-1 font-semibold">Ledger</th>
+                    <th className="px-2 py-1 font-semibold text-right w-28">Amount ₹</th>
+                    <th className="px-2 py-1 font-semibold text-right w-20">% of goods</th>
+                    <th className="px-2 py-1 font-semibold text-right w-20">GST</th>
+                    <th className="px-2 py-1 font-semibold text-right">Tax split</th>
                     <th className="px-2 py-1 w-8" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                <tbody className="divide-y divide-line-soft">
                   {chargeRows.map((row, index) => {
                     const figure = chargeFiguresByLedger.get(row.external_id);
                     const known = expenseLedgers.some((h) => h.code === row.head_code);
@@ -2235,14 +2225,14 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                         : "";
 
                     return (
-                      <tr key={row.external_id} className="text-[var(--color-text)]">
+                      <tr key={row.external_id} className="text-ink">
                         <td className="px-4 py-1">
                           <select
                             aria-label={`Charge ledger row ${index + 1}`}
                             tabIndex={-1}
                             value={row.head_code}
                             onChange={(e) => chooseInlineLedger(index, e.target.value)}
-                            className="w-full max-w-[220px] rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                            className="w-full max-w-[220px] rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none"
                           >
                             {!known && <option value={row.head_code}>{row.head_code || "— pick a ledger —"}</option>}
                             {expenseLedgers.map((head) => (
@@ -2266,7 +2256,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                                 touched: Array.from(new Set([...row.touched, "amount" as const])),
                               });
                             }}
-                            className="w-24 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
+                            className="w-24 text-right font-mono rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none"
                           />
                         </td>
                         <td className="px-2 py-1 text-right">
@@ -2289,27 +2279,27 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                               });
                             }}
                             placeholder="—"
-                            className="w-16 text-right font-mono rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
+                            className="w-16 text-right font-mono rounded border border-line bg-surface px-1.5 py-0.5 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-50"
                           />
                         </td>
-                        <td className="px-2 py-1 text-right font-mono text-[11px]">
+                        <td className="px-2 py-1 text-right font-mono text-xs">
                           {row.include_in_assessable ? (
-                            <span className="text-[var(--color-text-muted)]" title="Spread into each item's taxable value; GST is charged at the item's own rate">
+                            <span className="text-ink-2" title="Spread into each item's taxable value; GST is charged at the item's own rate">
                               at item rate
                             </span>
                           ) : (
                             <span>{row.gst_percent}%</span>
                           )}
                         </td>
-                        <td className="px-2 py-1 text-right font-mono text-[11px] text-[var(--color-text-muted)]">
+                        <td className="px-2 py-1 text-right font-mono text-xs text-ink-2">
                           {row.include_in_assessable ? (
                             <span>in goods GST</span>
                           ) : figure ? (
                             isInterstate ? (
-                              <span>IGST ₹ {figure.igst_amount.toFixed(2)}</span>
+                              <span>IGST {formatINR(figure.igst_amount)}</span>
                             ) : (
                               <span>
-                                C ₹ {figure.cgst_amount.toFixed(2)} + S ₹ {figure.sgst_amount.toFixed(2)}
+                                C {formatINR(figure.cgst_amount)} + S {formatINR(figure.sgst_amount)}
                               </span>
                             )
                           ) : (
@@ -2322,7 +2312,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                             tabIndex={-1}
                             aria-label={`Remove charge row ${index + 1}`}
                             onClick={() => setChargeRows((rows) => rows.filter((_, i) => i !== index))}
-                            className="inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] hover:bg-[var(--color-danger-bg)] hover:text-[var(--color-danger-text)]"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-2 hover:bg-danger-bg hover:text-danger"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -2350,7 +2340,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 width: `${dropdownPosition.width}px`,
                 zIndex: 9999,
               }}
-              className="max-h-72 overflow-y-auto rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-dropdown divide-y divide-[var(--color-border-subtle)] text-xs animate-in fade-in duration-75"
+              className="max-h-72 overflow-y-auto rounded border border-line bg-surface shadow-dropdown divide-y divide-line-soft text-xs duration-75"
             >
               {searchResults.map((prod, index) => {
                 const isSelected = index === selectedSearchIndex;
@@ -2362,39 +2352,39 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                     onClick={() => selectProductForEntry(prod)}
                     className={`flex cursor-pointer items-center justify-between px-4 py-2.5 transition-colors ${
                       isSelected
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-text)] border-l-4 border-l-[var(--color-accent)] pl-3"
-                        : "hover:bg-[var(--color-surface-hover)] text-[var(--color-text)]"
+                        ? "bg-accent-soft text-ink border-l-4 border-l-accent pl-3"
+                        : "hover:bg-surface-hover text-ink"
                     }`}
                   >
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <p className={`font-semibold ${isSelected ? "text-[var(--color-accent)] font-bold" : "text-[var(--color-text)]"}`}>
+                        <p className={`font-semibold ${isSelected ? "text-accent font-semibold" : "text-ink"}`}>
                           {prod.name}
                         </p>
                         {prod.generic_name && (
-                          <span className="rounded-[4px] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-muted)] font-normal border border-[var(--color-border)]">
+                          <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-xs text-ink-2 font-normal border border-line">
                             {prod.generic_name}
                           </span>
                         )}
                         {(prod.units_per_pack || 1) > 1 && (
-                          <span className="rounded-[4px] bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--color-accent)] font-medium">
+                          <span className="rounded bg-accent-soft px-1.5 py-0.5 text-xs text-accent font-medium">
                             Pack of {prod.units_per_pack} {prod.sub_unit_name || "pcs"}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5 font-mono">
+                      <p className="text-xs text-ink-2 mt-0.5 font-mono">
                         Barcode: <span>{prod.barcode || "—"}</span> | HSN: {prod.hsn_sac_code || "—"} | GST: {prod.gst_percent}%
                       </p>
                     </div>
 
                     <div className="text-right shrink-0 ml-4 font-mono">
-                      <p className="font-bold text-[var(--color-text)] text-sm tabular-nums">
-                        PTR: ₹ {(prod.ptr || prod.sel_rate * 0.7).toFixed(2)}
+                      <p className="font-semibold text-ink text-sm tabular-nums">
+                        PTR: {formatINR((prod.ptr || prod.sel_rate * 0.7))}
                       </p>
-                      <p className="text-[10px] text-[var(--color-text-muted)]">
-                        MRP: ₹{(prod.mrp || 0).toFixed(2)}
+                      <p className="text-xs text-ink-2">
+                        MRP: {formatINR((prod.mrp || 0))}
                       </p>
-                      <p className="text-[10px] text-[var(--color-text-muted)]">
+                      <p className="text-xs text-ink-2">
                         Current Stock: {prod.current_stock || 0}
                       </p>
                     </div>
@@ -2409,15 +2399,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   aria-selected={selectedSearchIndex === searchResults.length}
                   onMouseEnter={() => setSelectedSearchIndex(searchResults.length)}
                   onClick={() => setIsProductQuickAddOpen(true)}
-                  className={`flex cursor-pointer items-center gap-2 px-4 py-2.5 text-xs font-bold text-[var(--color-accent)] border-t border-[var(--color-border)] ${
+                  className={`flex cursor-pointer items-center gap-2 px-4 py-2.5 text-xs font-semibold text-accent border-t border-line ${
                     selectedSearchIndex === searchResults.length
-                      ? "bg-[var(--color-accent-soft)]"
-                      : "hover:bg-[var(--color-surface-hover)]"
+                      ? "bg-accent-soft"
+                      : "hover:bg-surface-hover"
                   }`}
                 >
                   <Plus className="h-4 w-4" />
                   <span className="truncate">Add new product &quot;{searchQuery.trim()}&quot;</span>
-                  <span className="ml-auto font-mono text-[10px] font-normal text-[var(--color-text-muted)]">
+                  <span className="ml-auto font-mono text-xs font-normal text-ink-2">
                     Enter
                   </span>
                 </div>
@@ -2426,164 +2416,135 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             document.body
           )}
 
-        {/* Bottom Totals Bar (Matching POS footer + Supplier Total Verification) */}
-        <div className="flex flex-wrap items-center justify-between border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 gap-3">
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-[var(--color-text-muted)]">
-            {/* Items & Units */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Items: </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">{computedTotals.itemCount}</span>
-              <span className="text-[10px] text-[var(--color-text-muted)] font-mono">({computedTotals.totalUnits} units)</span>
+        {/* Totals and posting — the same bar as POS. Net payable is the largest figure. */}
+        <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-2 border-t border-line bg-surface-subtle px-4 py-2">
+          <dl className="flex flex-wrap items-end gap-x-5 gap-y-1 text-sm">
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Items</dt>
+              <dd className="font-medium tabular text-ink">
+                {computedTotals.itemCount} <span className="text-xs text-ink-3">({computedTotals.totalUnits} units)</span>
+              </dd>
             </div>
-
-            {/* Subtotal */}
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Subtotal: </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">₹ {computedTotals.subtotal.toFixed(2)}</span>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Subtotal</dt>
+              <dd className="font-medium tabular text-ink">{formatINR(computedTotals.subtotal)}</dd>
             </div>
-
-            {/* Line Discount */}
             {computedTotals.discountTotal > 0 && (
-              <div className="text-[var(--color-warning-text)]">
-                <span className="text-[11px] font-bold uppercase tracking-wider">Disc: </span>
-                <span className="font-bold font-mono">-₹ {computedTotals.discountTotal.toFixed(2)}</span>
+              <div className="flex flex-col">
+                <dt className="text-xs text-ink-3">Line discount</dt>
+                <dd className="font-medium tabular text-ink">-{formatINR(computedTotals.discountTotal)}</dd>
               </div>
             )}
-
-            {/* Overall Bill Discount (Alt+F2 / Ctrl+F2) */}
-            <div>
-              {computedTotals.billDiscountAmount > 0 ? (
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">Bill discount</dt>
+              <dd>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => setIsBillDiscountModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-warning-bg)] hover:opacity-90 text-[var(--color-warning-text)] font-bold border border-[var(--color-warning-border)] shadow-2xs transition-colors cursor-pointer"
-                  title="Edit Overall Bill Discount (Alt+F2 / Ctrl+F2)"
+                  className="-mx-1 inline-flex items-center gap-1.5 rounded px-1 font-medium tabular text-ink hover:bg-surface-hover"
+                  title={`${computedTotals.billDiscountAmount > 0 ? "Edit" : "Add"} Overall Bill Discount (Alt+F2 / Ctrl+F2)`}
                 >
-                  <span className="font-mono">Bill Disc: -₹{computedTotals.billDiscountAmount.toFixed(2)}</span>
-                  <span className="text-[10px] text-[var(--color-warning-text)] font-mono opacity-80">Alt+F2</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setIsBillDiscountModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text-muted)] font-semibold text-[11px] border border-[var(--color-border)] transition-colors cursor-pointer"
-                  title="Add Overall Bill Discount (Alt+F2 / Ctrl+F2)"
-                >
-                  <span>+ Bill Disc</span>
-                  <span className="text-[10px] font-mono text-[var(--color-text-muted)]">Alt+F2</span>
-                </button>
-              )}
-            </div>
-
-            {/* Tax */}
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                {isInterstate ? "IGST Tax: " : "GST Tax: "}
-              </span>
-              <span className="font-bold font-mono text-[var(--color-text)]">₹ {computedTotals.taxTotal.toFixed(2)}</span>
-            </div>
-
-            {/* Charges (Alt+F) */}
-            <div
-              className="flex items-center gap-1.5"
-              data-charge-total="true"
-              title="Alt+F — key the bill's extra cost lines"
-            >
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Charges (Alt+F): </span>
-              <span className="font-mono text-xs rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-right text-[var(--color-text)]">
-                ₹ {computedTotals.chargeTotal.toFixed(2)}
-              </span>
-              {computedTotals.separateChargeTotal > 0.004 && (
-                <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
-                  +₹{computedTotals.separateChargeTotal.toFixed(2)} out
-                </span>
-              )}
-            </div>
-
-            {/* Round-off */}
-            <div>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setIsRoundOffModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] font-semibold text-[11px] border transition-colors cursor-pointer ${
-                  manualRoundOff !== null
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border-[var(--color-accent-soft)] font-bold shadow-2xs"
-                    : "bg-[var(--color-surface-subtle)] text-[var(--color-text)] border-[var(--color-border)] hover:bg-[var(--color-surface-hover)]"
-                }`}
-                title="Adjust Round-Off / Net Payable (Alt+R)"
-              >
-                <span className="font-mono">
-                  Round: {computedTotals.roundOff >= 0 ? `+₹${computedTotals.roundOff.toFixed(2)}` : `-₹${Math.abs(computedTotals.roundOff).toFixed(2)}`}
-                </span>
-                <span className="text-[9px] font-mono text-[var(--color-text-muted)]">Alt+R</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Right Section: Physical Supplier Invoice Total with Match/Over/Short Indicator & Net Payable */}
-          <div className="flex items-center gap-4 sm:gap-6">
-            {/* Supplier Invoice Total Verification */}
-            <div className="flex items-center gap-2">
-              <div className="text-right">
-                <div className="flex items-center justify-end gap-1">
-                  <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">
-                    Vendor Inv Total (Alt+I)
-                  </span>
-                  {invoiceDiff && (
-                    <span
-                      className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold font-mono ${
-                        invoiceDiff.isMatch
-                          ? "bg-[var(--color-success-bg)] text-[var(--color-success-text)] border border-[var(--color-success-border)]"
-                          : invoiceDiff.isOver
-                          ? "bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]"
-                          : "bg-[var(--color-danger-bg)] text-[var(--color-danger-text)] border border-[var(--color-danger-border)]"
-                      }`}
-                    >
-                      {invoiceDiff.isMatch ? "✓ Match" : invoiceDiff.isOver ? `+₹${invoiceDiff.diff.toFixed(2)} Over` : `-₹${Math.abs(invoiceDiff.diff).toFixed(2)} Short`}
-                    </span>
+                  {computedTotals.billDiscountAmount > 0 ? (
+                    <span>Bill Disc: -{formatINR(computedTotals.billDiscountAmount)}</span>
+                  ) : (
+                    <span className="text-ink-2">+ Bill Disc</span>
                   )}
-                </div>
-                <div className="relative mt-0.5">
-                  <input
-                    id="supplier-invoice-total-input"
-                    type="number"
-                    step="0.01"
-                    value={supplierInvoiceTotal}
-                    onChange={(e) => setSupplierInvoiceTotal(e.target.value === "" ? "" : parseFloat(e.target.value) || 0)}
-                    placeholder="Physical Bill Total"
-                    className="w-28 text-right font-mono font-bold text-xs rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none"
-                  />
-                </div>
+                  <Kbd keys="Alt+F2" />
+                </button>
+              </dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">{isInterstate ? "IGST" : "GST"}</dt>
+              <dd className="font-medium tabular text-ink">{formatINR(computedTotals.taxTotal)}</dd>
+            </div>
+            <div className="flex flex-col" data-charge-total="true" title="Alt+F — key the bill's extra cost lines">
+              <dt className="flex items-center gap-1 text-xs text-ink-3">
+                Charges <Kbd keys="Alt+F" />
+              </dt>
+              <dd className="font-medium tabular text-ink">
+                {formatINR(computedTotals.chargeTotal)}
+                {computedTotals.separateChargeTotal > 0.004 && (
+                  <span className="ml-1 text-xs text-ink-3">+{formatINR(computedTotals.separateChargeTotal)} out</span>
+                )}
+              </dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-xs text-ink-3">
+                Round-off{manualRoundOff !== null && <span className="ml-1 text-accent">(edited)</span>}
+              </dt>
+              <dd>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setIsRoundOffModalOpen(true)}
+                  className="-mx-1 inline-flex items-center gap-1.5 rounded px-1 font-medium tabular text-ink hover:bg-surface-hover"
+                  title="Adjust Round-Off / Net Payable (Alt+R)"
+                >
+                  <span>
+                    {computedTotals.roundOff >= 0 ? "+" : "-"}
+                    {formatINR(Math.abs(computedTotals.roundOff))}
+                  </span>
+                  <Kbd keys="Alt+R" />
+                </button>
+              </dd>
+            </div>
+          </dl>
+
+          <div className="flex items-end gap-5">
+            {/* Supplier's printed bill total, checked against ours: match / over / short. */}
+            <div className="text-right">
+              <label htmlFor="supplier-invoice-total-input" className="flex items-center justify-end gap-1 text-xs text-ink-3">
+                Supplier bill total <Kbd keys="Alt+I" />
+              </label>
+              <div className="mt-0.5 flex items-center justify-end gap-2">
+                {invoiceDiff && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 text-xs font-medium tabular ${
+                      invoiceDiff.isMatch
+                        ? "border-ok-line bg-ok-bg text-ok"
+                        : invoiceDiff.isOver
+                        ? "border-warn-line bg-warn-bg text-warn"
+                        : "border-danger-line bg-danger-bg text-danger"
+                    }`}
+                  >
+                    {invoiceDiff.isMatch ? "✓ Match" : invoiceDiff.isOver ? `+${formatINR(invoiceDiff.diff)} Over` : `-${formatINR(Math.abs(invoiceDiff.diff))} Short`}
+                  </span>
+                )}
+                <input
+                  id="supplier-invoice-total-input"
+                  type="number"
+                  step="0.01"
+                  value={supplierInvoiceTotal}
+                  onChange={(e) => setSupplierInvoiceTotal(e.target.value === "" ? "" : parseFloat(e.target.value) || 0)}
+                  placeholder="Physical Bill Total"
+                  className="ui-field h-8 w-32 rounded border border-line bg-surface px-2 text-right text-sm tabular text-ink focus:outline-none"
+                />
               </div>
             </div>
 
-            {/* Net Payable */}
-            <div
-              className="text-right cursor-pointer group"
+            <button
+              type="button"
+              tabIndex={-1}
+              className="group text-right"
               onClick={() => setIsRoundOffModalOpen(true)}
               title="Click to adjust round-off / net payable (Alt+R)"
             >
-              <span className="text-[10px] font-bold text-[var(--color-text-muted)] uppercase tracking-wider group-hover:text-[var(--color-accent)] transition-colors">
-                Net Payable
-              </span>
-              <p className="text-[32px] sm:text-[36px] font-bold font-mono leading-none tracking-tight text-[var(--color-accent)] tabular-nums">
-                ₹ {computedTotals.grandTotal.toFixed(2)}
-              </p>
-            </div>
+              <span className="block text-sm text-ink-2 group-hover:text-ink">Net payable</span>
+              <span className="block text-display font-semibold leading-none tabular text-ink">{formatINR(computedTotals.grandTotal)}</span>
+            </button>
 
-            {/* Post Action Button (F12) */}
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
+              icon={Truck}
+              shortcut="F12"
               onClick={() => openPostSummary()}
               disabled={lines.length === 0 && !draftLine}
-              className="flex items-center gap-2 rounded-[10px] bg-[var(--color-accent)] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[var(--color-accent-hover)] disabled:opacity-40 transition-all cursor-pointer h-[44px]"
+              aria-label="Post Purchase (F12)"
             >
-              <Truck className="h-4 w-4" />
-              <span>Post Purchase (F12)</span>
-            </button>
+              Post purchase
+            </Button>
           </div>
         </div>
 

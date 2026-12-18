@@ -1,5 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, type LucideIcon } from "lucide-react";
+import { useModalEscape } from "../../lib/ui/modalEscapeManager";
+import { cx } from "./cx";
+import { Kbd } from "./Kbd";
+import { Popover } from "./Popover";
 
 /**
  * A button that opens a short menu of actions. Keyboard: Enter, Space or ↓ opens it on
@@ -13,6 +17,8 @@ export interface MenuItem {
   icon?: LucideIcon;
   onSelect: () => void;
   disabled?: boolean;
+  /** Shortcut shown at the right of the item, e.g. "Ctrl+S". */
+  shortcut?: string;
 }
 
 interface MenuButtonProps {
@@ -43,6 +49,9 @@ export const MenuButton: React.FC<MenuButtonProps> = ({ label, icon: Icon, items
     setOpen(false);
     if (refocus) buttonRef.current?.focus();
   };
+
+  // Esc through the shared stack, so inside a dialog it closes only the menu.
+  useModalEscape(open, () => close(true));
 
   useEffect(() => {
     if (open) itemRefs.current[focusIndex]?.focus();
@@ -92,11 +101,6 @@ export const MenuButton: React.FC<MenuButtonProps> = ({ label, icon: Icon, items
         event.preventDefault();
         if (enabled.length) setFocusIndex(enabled[enabled.length - 1].index);
         break;
-      case "Escape":
-        event.preventDefault();
-        event.stopPropagation();
-        close(true);
-        break;
       case "Tab":
         close(false);
         break;
@@ -119,22 +123,23 @@ export const MenuButton: React.FC<MenuButtonProps> = ({ label, icon: Icon, items
         aria-controls={open ? menuId : undefined}
         onClick={() => (open ? close(false) : openAt("first"))}
         onKeyDown={onButtonKeyDown}
-        className="flex cursor-pointer items-center gap-1.5 rounded-btn border border-border-main bg-surface px-3.5 py-2 text-[13px] font-semibold text-text-main shadow-2xs transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="ui-focus flex h-8 cursor-pointer items-center gap-1.5 rounded border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors duration-100 hover:bg-surface-hover"
       >
-        {Icon && <Icon aria-hidden="true" className="h-4 w-4 text-accent" />}
+        {Icon && <Icon aria-hidden="true" className="h-4 w-4 text-ink-2" />}
         <span>{label}</span>
-        <ChevronDown aria-hidden="true" className={`h-4 w-4 text-text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown aria-hidden="true" className={cx("h-4 w-4 text-ink-3 transition-transform duration-100", open && "rotate-180")} />
       </button>
       {open && (
-        <div
-          ref={menuRef}
+        <Popover
+          anchorRef={buttonRef}
+          popRef={menuRef}
+          matchWidth={false}
+          align={align === "right" ? "end" : "start"}
           id={menuId}
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
-          className={`absolute top-full z-50 mt-1.5 min-w-[13rem] rounded-btn border border-border-main bg-surface p-1 shadow-dropdown ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
+          className="min-w-[208px] overflow-auto py-1"
         >
           {items.map((item, index) => {
             const ItemIcon = item.icon;
@@ -150,14 +155,16 @@ export const MenuButton: React.FC<MenuButtonProps> = ({ label, icon: Icon, items
                 aria-disabled={item.disabled || undefined}
                 onClick={() => run(item)}
                 onMouseEnter={() => !item.disabled && setFocusIndex(index)}
-                className="flex w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] px-3 py-2 text-left text-[13px] font-medium text-text-main hover:bg-canvas focus:bg-accent-soft focus:text-accent focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                aria-keyshortcuts={item.shortcut}
+                className="flex h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap px-3 text-left text-sm text-ink hover:bg-surface-hover focus:bg-accent-soft focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-ink-disabled"
               >
-                {ItemIcon && <ItemIcon aria-hidden="true" className="h-4 w-4 shrink-0" />}
-                <span>{item.label}</span>
+                {ItemIcon && <ItemIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-2" />}
+                <span className="flex-1">{item.label}</span>
+                {item.shortcut && <Kbd keys={item.shortcut} />}
               </button>
             );
           })}
-        </div>
+        </Popover>
       )}
     </div>
   );

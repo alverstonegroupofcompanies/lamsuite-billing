@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
+  Info,
+  Keyboard,
   Languages,
-  Clock,
-  Search,
+  Lock,
   Maximize,
   Minimize,
-  AlertTriangle,
+  MoreHorizontal,
+  Search,
 } from "lucide-react";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { uncertainSavesStore } from "../lib/data/uncertainSavesStore";
 import { CommandPalette } from "./CommandPalette";
 import { TopNav } from "./TopNav";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
-import { storeDeviceService } from "../lib/auth/storeDeviceService";
 import { counterLockingService } from "../lib/auth/counterLockingService";
 import { LockOverlay } from "./LockOverlay";
 import { counterSessionService, type CounterSessionState } from "../lib/auth/counterSessionService";
 import { StoreSwitcherModal } from "./StoreSwitcherModal";
-import { storeRegistryService, type RegisteredStoreRecord, STORE_PRESET_COLORS } from "../lib/auth/storeRegistryService";
-import { Lock, Users, Building2 } from "lucide-react";
+import { storeRegistryService, type RegisteredStoreRecord } from "../lib/auth/storeRegistryService";
 import { CounterIdentityChip } from "./CounterIdentityChip";
 import { APP_FULL_VERSION } from "../config/version";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
@@ -29,6 +30,9 @@ import { ConnectionBanner } from "./ConnectionBanner";
 import { ConnectionIndicator } from "./ConnectionIndicator";
 import { ConnectionMonitor } from "../lib/data/connectionBackoff";
 import { probeServer } from "../lib/data/serverHealth";
+import { Button, IconButton } from "./ui/Button";
+import { Kbd } from "./ui/Kbd";
+import { MenuButton } from "./ui/MenuButton";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -46,7 +50,8 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const { t, locale, toggleLocale } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  const [time, setTime] = useState<string>(new Date().toLocaleTimeString());
+  const clockText = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const [time, setTime] = useState<string>(clockText);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [isCmdPaletteOpen, setIsCmdPaletteOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
@@ -74,6 +79,9 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     "settings",
     "counters",
   ]);
+
+  const enabledMenusRef = useRef(enabledMenus);
+  enabledMenusRef.current = enabledMenus;
 
   useEffect(() => {
     const unsubCounter = counterSessionService.subscribe(setCounter);
@@ -112,7 +120,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => setTime(new Date().toLocaleTimeString()), 1000);
+    const timer = setInterval(() => setTime(clockText()), 1000);
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
@@ -124,7 +132,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
       event.target instanceof HTMLTextAreaElement ||
       event.target instanceof HTMLSelectElement;
 
-    const nav = (path: string) => () => {
+    const nav = (path: string) => (_event?: unknown) => {
       if (requestKeyboardNavigation(path)) navigate(path);
       return true;
     };
@@ -160,6 +168,20 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
         navCounters: nav("/counters"),
         navImportExport: nav("/import-export"),
         navSettings: nav("/settings"),
+        // Shift+F9 was shown in the nav but never wired (audit A-K2).
+        navMigration: (event) => {
+          if (!enabledMenusRef.current.includes("migration")) return false;
+          return nav("/migration")(event);
+        },
+        // "?" opens the shortcuts list on every screen. POS and Purchase inward
+        // keep their own richer panel, so the shell steps aside there.
+        openHelp: (event) => {
+          if (isTyping(event as KeyboardEvent)) return false;
+          const path = location.pathname;
+          if (path.startsWith("/pos") || path === "/purchases") return false;
+          setIsShortcutsModalOpen(true);
+          return true;
+        },
         toggleFullscreen: () => {
           toggleFullscreen();
           return true;
@@ -287,25 +309,22 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
 
   if (isStoreDisabled || (activeStore && activeStore.is_active === false)) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center bg-slate-900 text-white p-6 font-sans">
-        <div className="max-w-md w-full text-center space-y-4 bg-slate-800 p-8 rounded-2xl border border-red-500/30 shadow-2xl">
-          <div className="w-16 h-16 rounded-full bg-red-500/20 text-red-400 mx-auto flex items-center justify-center">
-            <AlertTriangle className="w-8 h-8" />
+      <div className="flex h-screen items-center justify-center bg-canvas p-6 font-sans">
+        <div role="alert" className="w-full max-w-[440px] rounded border border-line bg-surface p-6 shadow-dialog">
+          <div className="flex items-center gap-2 text-danger">
+            <AlertTriangle aria-hidden="true" className="h-5 w-5" />
+            <h2 className="text-lg font-semibold">Store disabled</h2>
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-red-400">Store disabled</h2>
-          <p className="text-sm text-slate-300">
+          <p className="mt-2 text-sm text-ink">
             {activeStore ? `Store "${activeStore.name}" (${activeStore.code})` : "This store"} has been disabled in the central Admin Panel. Connected workstations and billing terminals cannot process transactions while the store is disabled.
           </p>
-          <div className="rounded-lg bg-slate-950/60 p-3 text-xs text-slate-400 font-mono">
+          <p className="mt-3 rounded border border-line-soft bg-surface-subtle px-3 py-2 text-xs text-ink-2">
             Status: Store disabled | Contact your system administrator.
-          </div>
+          </p>
           {onOpenGateway && (
-            <button
-              onClick={onOpenGateway}
-              className="mt-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-            >
-              Switch Store (Ctrl+Alt+S)
-            </button>
+            <Button className="mt-4" onClick={onOpenGateway} shortcut="Ctrl+Alt+S">
+              Switch Store
+            </Button>
           )}
         </div>
       </div>
@@ -313,131 +332,98 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   }
 
   const storeColorHex = activeStore?.color || "#059669";
+  const storeName = activeStore?.alias || activeStore?.name || "Main Store";
+  const storeCode = activeStore?.code || `STORE-${String(activeStore?.id || "01").padStart(2, "0")}`;
 
   return (
-    <div className="flex h-screen flex-col bg-[var(--color-canvas)] font-sans select-none overflow-hidden">
-      {/* Visual Identity Color Strip across the top window border */}
-      <div className="h-1 w-full shrink-0" style={{ backgroundColor: storeColorHex }} />
+    <div className="flex h-screen flex-col overflow-hidden bg-canvas font-sans select-none">
+      {/* The store's colour tag, so a multi-store till always shows which store is open. */}
+      <div aria-hidden="true" className="h-[2px] w-full shrink-0" style={{ backgroundColor: storeColorHex }} />
 
-      {/* Top Header Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 shadow-xs">
-        <div className="flex items-center gap-3 shrink-0">
-          <Link
-            to="/dashboard"
-            className="flex items-center gap-2 hover:opacity-90 transition-opacity cursor-pointer text-inherit no-underline shrink-0"
-            title="Go to Dashboard (Home / Ctrl+D)"
-          >
-            <img
-              src="/app-icon.png"
-              alt="LamSuite Logo"
-              className="h-8 w-8 rounded-[8px] object-cover border border-[var(--color-border)] bg-[var(--color-surface)] shrink-0"
-            />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-sm font-bold text-[var(--color-text)] leading-tight whitespace-nowrap">LamSuite Billing</h1>
-                <span className="rounded bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-1.5 py-0.2 text-[10px] font-mono font-bold text-[var(--color-accent)] shadow-2xs">
-                  {APP_FULL_VERSION}
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--color-text-muted)] font-medium whitespace-nowrap">{t("layout.brand_subtitle")}</p>
-            </div>
-          </Link>
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
+        {/* Store chip: opens the store switcher (Ctrl+Alt+S). */}
+        <button
+          type="button"
+          onClick={() => setIsStoreSwitcherOpen(true)}
+          aria-keyshortcuts="Control+Alt+S"
+          title={`Active store: ${activeStore?.name || "Main Store"} (Store ID: ${activeStore?.id || "1"}, Code: ${storeCode}). Press Ctrl+Alt+S to switch.`}
+          className="ui-focus flex h-8 min-w-0 max-w-[220px] shrink-0 items-center gap-2 rounded border border-line bg-surface-subtle px-2 text-sm hover:bg-surface-hover"
+        >
+          <img src="/app-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: storeColorHex }} />
+          <span className="truncate font-medium text-ink">{storeName}</span>
+          <span className="hidden shrink-0 text-xs text-ink-3 xl:inline">{storeCode}</span>
+          <span className="sr-only">Switch store</span>
+        </button>
 
-          {/* Active Store Switcher Pill (Tally-Style Company Pill) */}
+        <TopNav enabledMenus={enabledMenus} className="min-w-0 flex-1 overflow-hidden" />
+
+        {/* Status cluster */}
+        <div className="flex shrink-0 items-center gap-1 text-sm text-ink-2">
           <button
             type="button"
-            onClick={() => setIsStoreSwitcherOpen(true)}
-            title={`Active Store: ${activeStore?.name || "Main Store"} (Store ID: ${activeStore?.id || "1"}, Code: ${activeStore?.code || "STORE-01"}). Press Ctrl + Alt + S to switch.`}
-            className="flex items-center gap-2 px-2.5 py-1 rounded-btn bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-hover)] border border-[var(--color-border)] text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: storeColorHex }}
-            />
-            <span className="font-bold text-[var(--color-text)] max-w-[130px] truncate">
-              {activeStore?.alias || activeStore?.name || "Main Store"}
-            </span>
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)]">
-              {activeStore?.code || `STORE-${String(activeStore?.id || "01").padStart(2, "0")}`}
-            </span>
-            <span className="text-[9px] text-[var(--color-text-muted)] font-mono font-medium">
-              ID:{activeStore?.id || "1"}
-            </span>
-            <span className="text-[10px] text-[var(--color-text-muted)] font-mono px-1 rounded bg-[var(--color-canvas)] border border-[var(--color-border)]">
-              Ctrl+Alt+S
-            </span>
-          </button>
-        </div>
-
-        {/* Center: Command Palette Trigger Button */}
-        <div className="flex-1 max-w-md mx-4">
-          <button
             onClick={() => setIsCmdPaletteOpen(true)}
-            className="flex w-full items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-1.5 text-xs text-[var(--color-text-muted)] hover:border-[var(--color-accent)] hover:bg-[var(--color-surface)] transition-all cursor-pointer"
+            aria-keyshortcuts="Control+K"
+            aria-label={`${t("layout.jump")} (Ctrl+K)`}
+            title={`${t("layout.search_placeholder")} (Ctrl+K)`}
+            className="ui-focus flex h-8 items-center gap-2 rounded border border-line bg-surface px-2 text-ink-2 hover:bg-surface-hover hover:text-ink"
           >
-            <div className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5 text-[var(--color-text-faint)]" />
-              <span className="truncate">{t("layout.search_placeholder")}</span>
-            </div>
-            <kbd className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text-muted)] shadow-2xs shrink-0">
-              Ctrl+K
-            </kbd>
+            <Search aria-hidden="true" className="h-4 w-4" />
+            <span className="hidden 2xl:inline">{t("layout.jump")}</span>
+            <span className="hidden xl:inline-flex"><Kbd keys="Ctrl+K" /></span>
           </button>
-        </div>
-
-        {/* Status Indicators */}
-        <div className="flex items-center gap-3 text-xs font-medium text-[var(--color-text-muted)] shrink-0">
-          <button
-            onClick={toggleLocale}
-            title={t("layout.language")}
-            className="flex items-center gap-1 rounded-[8px] px-1.5 py-1 text-[10px] font-bold text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
-          >
-            <Languages className="h-4 w-4" />
-            <span>{locale === "en" ? "ML" : "EN"}</span>
-          </button>
-
-          <button
-            onClick={toggleFullscreen}
-            title="Toggle Fullscreen (F11)"
-            className="rounded-[8px] p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
-          >
-            {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
-          </button>
-
-          {/* The counter is the identity here — no person signs in at the till. */}
-          <CounterIdentityChip
-            counterName={counter.counterName}
-            counterCode={counter.counterCode}
-            fallbackName={t("layout.counter")}
-          />
-
-          <button
-            onClick={lockByHand}
-            title="Lock Terminal (Ctrl+L)"
-            className="rounded-[8px] p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] cursor-pointer"
-          >
-            <Lock className="h-4 w-4 text-[var(--color-text-muted)]" />
-          </button>
-
           <ConnectionIndicator />
-
-          <div className="flex items-center gap-1.5 text-[var(--color-text-muted)] font-mono text-[11px] tabular-nums">
-            <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-faint)]" />
-            <span className="whitespace-nowrap">{time}</span>
-          </div>
+          {/* The counter is the identity here — no person signs in at the till. */}
+          <span className="hidden lg:flex">
+            <CounterIdentityChip
+              counterName={counter.counterName}
+              counterCode={counter.counterCode}
+              fallbackName={t("layout.counter")}
+            />
+          </span>
+          <span className="hidden w-[52px] text-right text-sm tabular text-ink-2 2xl:inline" aria-label="Time">
+            {time}
+          </span>
+          <IconButton icon={Lock} label={t("layout.lock")} shortcut="Ctrl+L" onClick={lockByHand} />
+          <IconButton
+            icon={Keyboard}
+            label={t("layout.shortcuts_title")}
+            shortcut="?"
+            onClick={() => setIsShortcutsModalOpen(true)}
+          />
+          <MenuButton
+            label={t("layout.options")}
+            icon={MoreHorizontal}
+            align="right"
+            items={[
+              {
+                id: "fullscreen",
+                label: isFullscreen ? t("layout.exit_fullscreen") : t("layout.fullscreen"),
+                icon: isFullscreen ? Minimize : Maximize,
+                shortcut: "F11",
+                onSelect: toggleFullscreen,
+              },
+              {
+                id: "language",
+                label: `${t("layout.language")}: ${locale === "en" ? "English → മലയാളം" : "മലയാളം → English"}`,
+                icon: Languages,
+                onSelect: toggleLocale,
+              },
+              {
+                id: "about",
+                label: t("layout.about", { version: APP_FULL_VERSION }),
+                icon: Info,
+                onSelect: () => navigate("/settings"),
+              },
+            ]}
+          />
         </div>
       </header>
 
       <ConnectionBanner />
 
-      {/* Redesigned Navigation Sub-Header */}
-      <TopNav
-        enabledMenus={enabledMenus}
-        onOpenShortcutsHelp={() => setIsShortcutsModalOpen(true)}
-      />
-
-      {/* Main Content Viewport */}
-      <main className="flex-1 overflow-auto p-4">{children}</main>
+      {/* Main content: screens own their padding so the POS grid can use the full width. */}
+      <main className="min-h-0 flex-1 overflow-auto p-3">{children}</main>
 
       {/* MARG-Style Command Palette Modal */}
       <CommandPalette isOpen={isCmdPaletteOpen} onClose={() => setIsCmdPaletteOpen(false)} />

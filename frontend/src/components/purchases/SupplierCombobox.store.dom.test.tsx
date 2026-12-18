@@ -54,7 +54,7 @@ describe("SupplierCombobox — the store's directory", () => {
 
     await waitFor(() => expect(screen.getByText("MedLife Distributors")).toBeInTheDocument());
     expect(screen.getByText("Zenith Agencies")).toBeInTheDocument();
-    expect(screen.getByText(/Bal: ₹5000\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Bal: ₹5,000\.00/)).toBeInTheDocument();
     // The answers came through the store's door, and this machine's own tables were never opened.
     expect(store.sent("GET", "/api/till/masters/parties")).toHaveLength(1);
   });

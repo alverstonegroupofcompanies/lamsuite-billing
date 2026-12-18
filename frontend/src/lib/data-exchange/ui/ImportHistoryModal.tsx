@@ -56,24 +56,24 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none">
+      <div className="w-full max-w-4xl rounded-2xl bg-surface shadow-2xl border border-line overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4 bg-surface-subtle">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+            <div className="p-2 rounded-xl bg-accent text-accent-ink shadow-xs">
               <History className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-800">Import History & Audit Trail</h3>
-              <p className="text-xs text-slate-500 font-medium">
+              <h3 className="text-base font-semibold text-ink">Import History & Audit Trail</h3>
+              <p className="text-xs text-ink-3 font-medium">
                 Review past batch imports, record counts, and perform one-click rollbacks
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 transition-colors"
+            className="p-1.5 text-ink-3 hover:text-ink-2 rounded-lg hover:bg-surface-hover transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -83,7 +83,7 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
         {message && (
           <div
             className={`px-6 py-2.5 text-xs font-semibold flex items-center gap-2 ${
-              message.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"
+              message.type === "success" ? "bg-ok-bg text-ok" : "bg-danger-bg text-danger"
             }`}
           >
             {message.type === "success" ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
@@ -94,13 +94,13 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
         {/* Content Table */}
         <div className="flex-1 overflow-auto p-6">
           {isLoading ? (
-            <div className="py-12 text-center text-xs text-slate-500">Loading audit history...</div>
+            <div className="py-12 text-center text-xs text-ink-3">Loading audit history...</div>
           ) : history.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400 italic">No import history found.</div>
+            <div className="py-12 text-center text-xs text-ink-3 italic">No import history found.</div>
           ) : (
-            <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+            <div className="border border-line rounded-xl overflow-hidden shadow-xs">
               <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-700">
+                <thead className="bg-surface-subtle border-b border-line font-semibold text-ink">
                   <tr>
                     <th className="px-4 py-2.5">Date & Time</th>
                     <th className="px-4 py-2.5">Entity / Type</th>
@@ -112,35 +112,35 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
                     <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-line-soft">
                   {history.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-4 py-2.5 text-slate-600 font-mono text-[11px]">
+                    <tr key={item.id} className="hover:bg-surface-subtle transition-colors">
+                      <td className="px-4 py-2.5 text-ink-2 font-mono text-xs">
                         {new Date(item.created_at).toLocaleString("en-IN")}
                       </td>
-                      <td className="px-4 py-2.5 font-bold text-slate-800 capitalize">
+                      <td className="px-4 py-2.5 font-semibold text-ink capitalize">
                         {item.entity_type}
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600 truncate max-w-[180px]" title={item.file_name}>
+                      <td className="px-4 py-2.5 text-ink-2 truncate max-w-[180px]" title={item.file_name}>
                         {item.file_name}
                       </td>
-                      <td className="px-4 py-2.5 text-center font-bold text-emerald-600">
+                      <td className="px-4 py-2.5 text-center font-semibold text-ok">
                         {item.created_count}
                       </td>
-                      <td className="px-4 py-2.5 text-center font-bold text-blue-600">
+                      <td className="px-4 py-2.5 text-center font-semibold text-accent">
                         {item.updated_count}
                       </td>
-                      <td className="px-4 py-2.5 text-center text-slate-500">
+                      <td className="px-4 py-2.5 text-center text-ink-3">
                         {item.skipped_count}
                       </td>
                       <td className="px-4 py-2.5">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
                             item.status === "completed"
-                              ? "bg-emerald-100 text-emerald-800"
+                              ? "bg-ok-bg text-ok"
                               : item.status === "rolled_back"
-                              ? "bg-slate-200 text-slate-700"
-                              : "bg-rose-100 text-rose-800"
+                              ? "bg-surface-hover text-ink"
+                              : "bg-danger-bg text-danger"
                           }`}
                         >
                           {item.status.toUpperCase()}
@@ -151,13 +151,13 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
                           <button
                             onClick={() => handleRollback(item.id)}
                             disabled={revertingId === item.id}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-300 font-semibold text-[11px] transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-canvas hover:bg-danger-bg text-ink hover:text-danger border border-line font-semibold text-xs transition-colors"
                           >
                             <RotateCcw className="h-3 w-3" />
                             <span>{revertingId === item.id ? "Reverting..." : "Undo"}</span>
                           </button>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">Reverted</span>
+                          <span className="text-xs text-ink-3 italic">Reverted</span>
                         )}
                       </td>
                     </tr>
@@ -169,10 +169,10 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
         </div>
 
         {/* Footer */}
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 flex justify-end">
+        <div className="border-t border-line bg-surface-subtle px-6 py-3 flex justify-end">
           <button
             onClick={onClose}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="rounded-lg border border-line bg-surface px-4 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
           >
             Close
           </button>

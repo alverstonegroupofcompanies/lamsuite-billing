@@ -200,7 +200,7 @@ describe("the bill drawer sends a posted bill to a linked store", () => {
     expect(dialog).toHaveTextContent("Buyer Mart");
     expect(dialog).toHaveTextContent("GSTIN: 29ABCDE1234F1Z5");
     expect(dialog).toHaveTextContent("INV/2627/08801");
-    expect(dialog).toHaveTextContent("₹ 500.00");
+    expect(dialog).toHaveTextContent("₹500.00");
 
     fireEvent.click(screen.getByRole("button", { name: /Send Bill/ }));
 

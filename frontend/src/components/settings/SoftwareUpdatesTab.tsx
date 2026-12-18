@@ -110,29 +110,29 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
     <div className="max-w-3xl space-y-6">
       {/* Header */}
       <div>
-        <h2 className="text-base font-bold text-slate-800">Software Updates & Channel Management</h2>
-        <p className="text-xs text-slate-500">
+        <h2 className="text-base font-semibold text-ink">Software Updates & Channel Management</h2>
+        <p className="text-xs text-ink-3">
           Manage workstation updates, switch release channels, and inspect update diagnostics.
         </p>
       </div>
 
       {/* Main Release Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+      <div className="rounded-xl border border-line bg-surface p-6 shadow-xs space-y-5">
+        <div className="flex items-center justify-between border-b border-line-soft pb-4">
           <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current Workstation Release</span>
+            <span className="text-xs font-semibold text-ink-3">Current Workstation Release</span>
             <div className="flex items-center gap-2.5 mt-1">
-              <span className="text-lg font-mono font-bold text-slate-900">v{currentVersion}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+              <span className="text-lg font-mono font-semibold text-ink">v{currentVersion}</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-ok-bg border border-ok-line px-2.5 py-0.5 text-xs font-semibold text-ok">
+                <CheckCircle2 className="w-3 h-3 text-ok" />
                 Active Build
               </span>
             </div>
           </div>
 
           <div className="text-right">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Selected Channel</span>
-            <div className="mt-1 font-semibold text-xs text-indigo-700 uppercase">
+            <span className="text-xs font-semibold text-ink-3">Selected Channel</span>
+            <div className="mt-1 font-semibold text-xs text-accent uppercase">
               {config.channel === "legacy_win7" ? "Windows 7/8.1 Legacy" : config.channel}
             </div>
           </div>
@@ -141,12 +141,12 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
         {/* Action Buttons & Status */}
         <div className="flex items-center justify-between pt-1">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <Server className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-mono text-[11px]">{primaryEndpoint}</span>
+            <div className="flex items-center gap-2 text-xs text-ink-2">
+              <Server className="w-3.5 h-3.5 text-ink-3" />
+              <span className="font-mono text-xs">{primaryEndpoint}</span>
             </div>
             {config.lastCheckTimestamp && (
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <div className="flex items-center gap-1.5 text-xs text-ink-3">
                 <Clock className="w-3 h-3" />
                 <span>Last checked: {new Date(config.lastCheckTimestamp).toLocaleString()}</span>
               </div>
@@ -157,7 +157,7 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
             <button
               onClick={handleCheckNow}
               disabled={isChecking}
-              className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition shadow-xs cursor-pointer"
+              className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50 transition shadow-xs cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? "animate-spin" : ""}`} />
               <span>{isChecking ? "Checking Feed..." : "Check for Software Updates Now"}</span>
@@ -167,53 +167,53 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
 
         {/* Diagnostic Accordion */}
         {lastDiagnostic && (
-          <div className="rounded-lg border border-slate-100 bg-slate-50 overflow-hidden text-xs">
+          <div className="rounded-lg border border-line-soft bg-surface-subtle overflow-hidden text-xs">
             <button
               type="button"
               onClick={() => setShowDetails(!showDetails)}
-              className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-slate-100 text-slate-700 font-medium transition cursor-pointer"
+              className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-canvas text-ink font-medium transition cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <span
                   className={`inline-block w-2 h-2 rounded-full ${
-                    lastDiagnostic.errorCategory === "success" ? "bg-emerald-500" : "bg-rose-500"
+                    lastDiagnostic.errorCategory === "success" ? "bg-ok" : "bg-danger"
                   }`}
                 />
                 <span>Diagnostic Status: {lastDiagnostic.readableMessage}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+              <div className="flex items-center gap-1.5 text-xs text-ink-3">
                 <span>{showDetails ? "Hide details" : "Show details"}</span>
                 {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </div>
             </button>
 
             {showDetails && (
-              <div className="p-4 border-t border-slate-200/80 bg-white space-y-3 font-mono text-[11px]">
-                <div className="grid grid-cols-2 gap-3 text-slate-600">
+              <div className="p-4 border-t border-line bg-surface space-y-3 font-mono text-xs">
+                <div className="grid grid-cols-2 gap-3 text-ink-2">
                   <div>
-                    <span className="font-bold text-slate-400 block text-[10px] uppercase">Query URL</span>
-                    <span className="text-slate-800 break-all">{lastDiagnostic.url}</span>
+                    <span className="font-semibold text-ink-3 block text-xs uppercase">Query URL</span>
+                    <span className="text-ink break-all">{lastDiagnostic.url}</span>
                   </div>
                   <div>
-                    <span className="font-bold text-slate-400 block text-[10px] uppercase">HTTP Response Status</span>
-                    <span className="text-slate-800">
+                    <span className="font-semibold text-ink-3 block text-xs uppercase">HTTP Response Status</span>
+                    <span className="text-ink">
                       {lastDiagnostic.status !== null ? `${lastDiagnostic.status} ${lastDiagnostic.statusText || ""}` : "No response / Network error"}
                     </span>
                   </div>
                   <div>
-                    <span className="font-bold text-slate-400 block text-[10px] uppercase">Response Time</span>
-                    <span className="text-slate-800">{lastDiagnostic.responseTimeMs ? `${lastDiagnostic.responseTimeMs} ms` : "—"}</span>
+                    <span className="font-semibold text-ink-3 block text-xs uppercase">Response Time</span>
+                    <span className="text-ink">{lastDiagnostic.responseTimeMs ? `${lastDiagnostic.responseTimeMs} ms` : "—"}</span>
                   </div>
                   <div>
-                    <span className="font-bold text-slate-400 block text-[10px] uppercase">Error Classification</span>
-                    <span className="text-slate-800">{lastDiagnostic.errorCategory}</span>
+                    <span className="font-semibold text-ink-3 block text-xs uppercase">Error Classification</span>
+                    <span className="text-ink">{lastDiagnostic.errorCategory}</span>
                   </div>
                 </div>
 
                 {lastDiagnostic.rawError && (
                   <div>
-                    <span className="font-bold text-slate-400 block text-[10px] uppercase">Raw Error Payload</span>
-                    <pre className="p-2.5 rounded bg-slate-900 text-rose-300 overflow-x-auto text-[10px] whitespace-pre-wrap">
+                    <span className="font-semibold text-ink-3 block text-xs uppercase">Raw Error Payload</span>
+                    <pre className="p-2.5 rounded bg-danger-bg text-danger overflow-x-auto text-xs whitespace-pre-wrap">
                       {lastDiagnostic.rawError}
                     </pre>
                   </div>
@@ -223,9 +223,9 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                   <button
                     type="button"
                     onClick={copyDiagnosticText}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-sans font-semibold transition cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-canvas hover:bg-surface-hover text-ink text-xs font-sans font-semibold transition cursor-pointer"
                   >
-                    {copiedDiag ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedDiag ? <Check className="w-3.5 h-3.5 text-ok" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedDiag ? "Copied" : "Copy Diagnostic Info"}</span>
                   </button>
                 </div>
@@ -238,19 +238,19 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
       {/* Release Channel & Preferences */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Release Channel Selector */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-xs space-y-3">
           <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-indigo-600" />
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Release Channel</h3>
+            <Radio className="w-4 h-4 text-accent" />
+            <h3 className="text-xs font-semibold text-ink ">Release Channel</h3>
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-ink-3">
             Select the build channel appropriate for this workstation OS and stability preference.
           </p>
 
           <div className="space-y-2 pt-1">
             <label
               className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition ${
-                config.channel === "stable" ? "bg-indigo-50/50 border-indigo-300" : "bg-white border-slate-200 hover:bg-slate-50"
+                config.channel === "stable" ? "bg-accent-soft border-accent" : "bg-surface border-line hover:bg-surface-subtle"
               }`}
             >
               <input
@@ -258,17 +258,17 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                 name="update_channel"
                 checked={config.channel === "stable"}
                 onChange={() => handleChannelChange("stable")}
-                className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
+                className="mt-0.5 text-accent focus:ring-accent"
               />
               <div>
-                <div className="font-semibold text-xs text-slate-800">Production (Stable)</div>
-                <div className="text-[10px] text-slate-500">Standard release stream tested for production retail environments.</div>
+                <div className="font-semibold text-xs text-ink">Production (Stable)</div>
+                <div className="text-xs text-ink-3">Standard release stream tested for production retail environments.</div>
               </div>
             </label>
 
             <label
               className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition ${
-                config.channel === "legacy_win7" ? "bg-amber-50/50 border-amber-300" : "bg-white border-slate-200 hover:bg-slate-50"
+                config.channel === "legacy_win7" ? "bg-warn-bg border-warn-line" : "bg-surface border-line hover:bg-surface-subtle"
               }`}
             >
               <input
@@ -276,17 +276,17 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                 name="update_channel"
                 checked={config.channel === "legacy_win7"}
                 onChange={() => handleChannelChange("legacy_win7")}
-                className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                className="mt-0.5 text-warn focus:ring-warn"
               />
               <div>
-                <div className="font-semibold text-xs text-slate-800">Legacy Windows (Win 7/8.1)</div>
-                <div className="text-[10px] text-slate-500">Dedicated channel bundled with Fixed WebView2 109 and Win7 compatibility.</div>
+                <div className="font-semibold text-xs text-ink">Legacy Windows (Win 7/8.1)</div>
+                <div className="text-xs text-ink-3">Dedicated channel bundled with Fixed WebView2 109 and Win7 compatibility.</div>
               </div>
             </label>
 
             <label
               className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition ${
-                config.channel === "beta" ? "bg-purple-50/50 border-purple-300" : "bg-white border-slate-200 hover:bg-slate-50"
+                config.channel === "beta" ? "bg-accent-soft border-accent" : "bg-surface border-line hover:bg-surface-subtle"
               }`}
             >
               <input
@@ -294,47 +294,47 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                 name="update_channel"
                 checked={config.channel === "beta"}
                 onChange={() => handleChannelChange("beta")}
-                className="mt-0.5 text-purple-600 focus:ring-purple-500"
+                className="mt-0.5 text-accent focus:ring-accent"
               />
               <div>
-                <div className="font-semibold text-xs text-slate-800">Preview (Beta)</div>
-                <div className="text-[10px] text-slate-500">Early access builds to test preview features before general rollout.</div>
+                <div className="font-semibold text-xs text-ink">Preview (Beta)</div>
+                <div className="text-xs text-ink-3">Early access builds to test preview features before general rollout.</div>
               </div>
             </label>
           </div>
         </div>
 
         {/* Automated Background Checking */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-indigo-600" />
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Automated Verification</h3>
+            <ShieldCheck className="w-4 h-4 text-accent" />
+            <h3 className="text-xs font-semibold text-ink ">Automated Verification</h3>
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-ink-3">
             Control automated background update queries and cashier notification policies.
           </p>
 
           <div className="space-y-4 pt-1">
-            <label className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+            <label className="flex items-center justify-between p-3 rounded-lg border border-line bg-surface-subtle cursor-pointer">
               <div>
-                <div className="font-semibold text-xs text-slate-800">Check on App Startup</div>
-                <div className="text-[10px] text-slate-500">Silently check update server when LamSuite launches.</div>
+                <div className="font-semibold text-xs text-ink">Check on App Startup</div>
+                <div className="text-xs text-ink-3">Silently check update server when LamSuite launches.</div>
               </div>
               <input
                 type="checkbox"
                 checked={config.autoCheckOnStartup}
                 onChange={(e) => handleStartupToggle(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-4 w-4"
+                className="rounded border-line text-accent focus:ring-accent h-4 w-4"
               />
             </label>
 
-            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
-              <div className="font-semibold text-xs text-slate-800">Background Check Frequency</div>
-              <div className="text-[10px] text-slate-500">Periodic query interval while workstation is active.</div>
+            <div className="p-3 rounded-lg border border-line bg-surface-subtle space-y-2">
+              <div className="font-semibold text-xs text-ink">Background Check Frequency</div>
+              <div className="text-xs text-ink-3">Periodic query interval while workstation is active.</div>
               <select
                 value={config.backgroundCheckIntervalHours}
                 onChange={(e) => handleIntervalChange(parseInt(e.target.value, 10))}
-                className="w-full mt-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                className="w-full mt-1 rounded-md border border-line bg-surface px-3 py-1.5 text-xs text-ink focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <option value={0}>Disabled (Manual only)</option>
                 <option value={4}>Every 4 Hours</option>

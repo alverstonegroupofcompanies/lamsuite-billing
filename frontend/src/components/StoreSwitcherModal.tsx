@@ -72,23 +72,23 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-surface border border-border-main rounded-card p-5 max-w-lg w-full shadow-lg">
+    <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
+      <div className="bg-surface border border-line rounded p-5 max-w-lg w-full shadow-lg">
         {/* Header */}
         <div className="flex justify-between items-center mb-3">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded bg-accent/10 flex items-center justify-center text-accent">
+            <div className="w-7 h-7 rounded bg-accent-soft flex items-center justify-center text-accent">
               <Building2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-text-main">Switch Company / Store</h3>
-              <p className="text-[11px] text-text-muted">Instant Tally-Style Company Switch (Ctrl + Alt + S)</p>
+              <h3 className="text-sm font-semibold text-ink">Switch Company / Store</h3>
+              <p className="text-xs text-ink-2">Instant Tally-Style Company Switch (Ctrl + Alt + S)</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded text-text-muted hover:text-text-main hover:bg-canvas"
+            className="p-1 rounded text-ink-2 hover:text-ink hover:bg-canvas"
           >
             <X className="w-4 h-4" />
           </button>
@@ -96,12 +96,12 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
 
         {/* Warning if cart has items */}
         {warningMsg && pendingTarget && (
-          <div className="mb-4 bg-status-warning/10 border border-status-warning/30 rounded-btn p-3 text-xs text-text-main">
-            <div className="flex items-start gap-2 text-status-warning font-semibold mb-1">
+          <div className="mb-4 bg-warn-bg border border-warn-line rounded p-3 text-xs text-ink">
+            <div className="flex items-start gap-2 text-warn font-semibold mb-1">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>Unsaved Bill Warning</span>
             </div>
-            <p className="text-[11px] text-text-muted mb-3">{warningMsg}</p>
+            <p className="text-xs text-ink-2 mb-3">{warningMsg}</p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -109,14 +109,14 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
                   setWarningMsg(null);
                   setPendingTarget(null);
                 }}
-                className="px-2.5 py-1 rounded-btn border border-border-main bg-surface text-xs"
+                className="px-2.5 py-1 rounded border border-line bg-surface text-xs"
               >
                 Back to POS (Hold Bill)
               </button>
               <button
                 type="button"
                 onClick={() => performSwitch(pendingTarget, true)}
-                className="px-3 py-1 rounded-btn bg-status-warning text-slate-900 font-semibold text-xs"
+                className="px-3 py-1 rounded bg-warn-bg text-ink font-semibold text-xs"
               >
                 Discard Cart & Switch
               </button>
@@ -138,10 +138,10 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
                 type="button"
                 disabled={isSwitching}
                 onClick={() => handleSelectStore(s)}
-                className={`w-full text-left p-3 rounded-card border transition-all flex items-center justify-between ${
+                className={`w-full text-left p-3 rounded border transition-colors flex items-center justify-between ${
                   isActive
-                    ? "bg-accent-soft border-accent/40 shadow-xs ring-1 ring-accent/30"
-                    : "bg-surface border-border-main hover:bg-canvas text-text-main"
+                    ? "bg-accent-soft border-accent shadow-xs ring-1 ring-accent"
+                    : "bg-surface border-line hover:bg-canvas text-ink"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -151,18 +151,18 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
                   />
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-text-main">
+                      <span className="text-xs font-semibold text-ink">
                         {s.alias || s.name}
                       </span>
-                      <span className="text-[10px] font-mono uppercase font-bold text-text-muted bg-canvas px-1.5 py-0.5 rounded border border-border-main">
+                      <span className="text-xs font-mono uppercase font-semibold text-ink-2 bg-canvas px-1.5 py-0.5 rounded border border-line">
                         {s.code}
                       </span>
-                      <span className="text-[10px] font-mono text-text-muted">
+                      <span className="text-xs font-mono text-ink-2">
                         (Store ID: {s.id})
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-text-muted mt-0.5">
-                      <Monitor className="w-3 h-3 text-text-muted" />
+                    <div className="flex items-center gap-2 text-xs text-ink-2 mt-0.5">
+                      <Monitor className="w-3 h-3 text-ink-2" />
                       <span>{s.counter_name}</span>
                       {s.is_hub && <span className="text-accent font-semibold">• Hub</span>}
                     </div>
@@ -171,12 +171,12 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
 
                 <div className="flex items-center gap-2">
                   {isActive ? (
-                    <span className="flex items-center gap-1 text-[11px] font-semibold text-accent">
+                    <span className="flex items-center gap-1 text-xs font-semibold text-accent">
                       <Check className="w-3.5 h-3.5" />
                       Active Store
                     </span>
                   ) : (
-                    <span className="text-[10px] text-text-muted font-mono">
+                    <span className="text-xs text-ink-2 font-mono">
                       {s.last_opened_at
                         ? new Date(s.last_opened_at).toLocaleDateString([], {
                             month: "short",
@@ -192,7 +192,7 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
         </div>
 
         {/* Action Buttons to Add Store or open Gateway */}
-        <div className="mt-3 pt-3 border-t border-border-main flex items-center justify-between gap-2">
+        <div className="mt-3 pt-3 border-t border-line flex items-center justify-between gap-2">
           {onOpenGateway && (
             <button
               type="button"
@@ -200,9 +200,9 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
                 onClose();
                 onOpenGateway();
               }}
-              className="px-2.5 py-1.5 rounded-btn border border-border-main hover:bg-canvas text-xs font-semibold text-text-main flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded border border-line hover:bg-canvas text-xs font-semibold text-ink flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Building2 className="w-3.5 h-3.5 text-text-muted" />
+              <Building2 className="w-3.5 h-3.5 text-ink-2" />
               Manage Stores / Gateway
             </button>
           )}
@@ -214,7 +214,7 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
                 onClose();
                 onAddNewStore();
               }}
-              className="px-3 py-1.5 rounded-btn bg-accent text-white hover:bg-accent-hover text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs"
+              className="px-3 py-1.5 rounded bg-accent text-accent-ink hover:bg-accent-hover text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               + Add Company / Store
@@ -222,8 +222,8 @@ export const StoreSwitcherModal: React.FC<StoreSwitcherModalProps> = ({
           )}
         </div>
 
-        <div className="mt-2.5 pt-2 border-t border-border-main/60 flex justify-between items-center text-[11px] text-text-muted">
-          <span>Keyboard shortcut: <kbd className="px-1.5 py-0.5 bg-canvas border rounded text-text-main font-semibold">Ctrl + Alt + S</kbd></span>
+        <div className="mt-2.5 pt-2 border-t border-line-soft flex justify-between items-center text-xs text-ink-2">
+          <span>Keyboard shortcut: <kbd className="px-1.5 py-0.5 bg-canvas border rounded text-ink font-semibold">Ctrl + Alt + S</kbd></span>
           <span>Switch executes in &lt;1 second</span>
         </div>
       </div>

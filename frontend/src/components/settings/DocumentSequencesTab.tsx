@@ -24,8 +24,8 @@ interface DocumentSequencesTabProps {
 }
 
 const inputClass =
-  "mt-0.5 w-full rounded border border-slate-300 bg-white p-1.5 text-xs font-mono focus:border-blue-500 focus:outline-none";
-const labelClass = "text-[10px] uppercase tracking-wide text-slate-500";
+  "mt-0.5 w-full rounded border border-line bg-surface p-1.5 text-xs font-mono focus:border-accent focus:outline-none";
+const labelClass = "text-xs text-ink-3";
 
 /**
  * The store's numbering rules, in the shape Tally operators expect: a prefix, a serial of a fixed
@@ -74,8 +74,8 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h2 className="text-sm font-bold text-slate-800">Document Prefix & Sequential Numbering</h2>
-        <p className="text-xs text-slate-500">
+        <h2 className="text-sm font-semibold text-ink">Document Prefix & Sequential Numbering</h2>
+        <p className="text-xs text-ink-3">
           Numbers print as PREFIX-SERIAL then the suffix: the serial is the start number, zero-filled to the digit
           width when padding is on. Leading zeros belong in Digits, not in the start number. Saving stores these on the
           server, and every counter numbers its next documents from them. Bills already issued keep their numbers, and a
@@ -83,13 +83,13 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 bg-slate-50 px-3 py-2">
-          <span className="text-xs font-bold text-slate-800">Store numbering defaults</span>
-          <span className="ml-2 text-[10px] text-slate-500">the live series every counter numbers from</span>
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+        <div className="border-b border-line bg-surface-subtle px-3 py-2">
+          <span className="text-xs font-semibold text-ink">Store numbering defaults</span>
+          <span className="ml-2 text-xs text-ink-3">the live series every counter numbers from</span>
         </div>
-        <table className="w-full text-[11px]">
-          <thead className="bg-slate-100/70 text-left text-slate-600">
+        <table className="w-full text-xs">
+          <thead className="bg-canvas text-left text-ink-2">
             <tr>
               <th className="px-3 py-1.5 font-semibold">Series</th>
               <th className="px-3 py-1.5 font-semibold">Prefix</th>
@@ -100,18 +100,18 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
               <th className="px-3 py-1.5 font-semibold">Next number</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-line-soft">
             {DOCUMENT_SERIES.map((series) => {
               const view = viewOf(series);
               return (
-                <tr key={series} className={view.tooNarrow ? "bg-amber-50" : undefined}>
-                  <td className="px-3 py-1.5 font-semibold text-slate-700">{NUMBERING_SERIES[series].label}</td>
-                  <td className="px-3 py-1.5 font-mono text-slate-600">{view.prefix}</td>
-                  <td className="px-3 py-1.5 font-mono text-slate-600">{view.rule.suffix || "—"}</td>
-                  <td className="px-3 py-1.5 text-right font-mono text-slate-600">{view.next}</td>
-                  <td className="px-3 py-1.5 text-right font-mono text-slate-600">{view.width ?? "—"}</td>
-                  <td className="px-3 py-1.5 text-slate-600">{view.rule.padZeros ? "Yes" : "No"}</td>
-                  <td className="px-3 py-1.5 font-mono font-bold text-blue-700">{view.preview}</td>
+                <tr key={series} className={view.tooNarrow ? "bg-warn-bg" : undefined}>
+                  <td className="px-3 py-1.5 font-semibold text-ink">{NUMBERING_SERIES[series].label}</td>
+                  <td className="px-3 py-1.5 font-mono text-ink-2">{view.prefix}</td>
+                  <td className="px-3 py-1.5 font-mono text-ink-2">{view.rule.suffix || "—"}</td>
+                  <td className="px-3 py-1.5 text-right font-mono text-ink-2">{view.next}</td>
+                  <td className="px-3 py-1.5 text-right font-mono text-ink-2">{view.width ?? "—"}</td>
+                  <td className="px-3 py-1.5 text-ink-2">{view.rule.padZeros ? "Yes" : "No"}</td>
+                  <td className="px-3 py-1.5 font-mono font-semibold text-accent">{view.preview}</td>
                 </tr>
               );
             })}
@@ -124,12 +124,12 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
           const view = viewOf(series);
 
           return (
-            <div key={series} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+            <div key={series} className="rounded-lg border border-line bg-surface-subtle p-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-bold text-slate-800">{NUMBERING_SERIES[series].label}</span>
+                  <span className="text-xs font-semibold text-ink">{NUMBERING_SERIES[series].label}</span>
                 </div>
-                <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-700">
+                <span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-mono text-xs font-semibold text-accent">
                   {view.preview}
                 </span>
               </div>
@@ -177,7 +177,7 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
                 </div>
               </div>
 
-              <label className="mt-2 flex items-center gap-2 text-[11px] text-slate-600">
+              <label className="mt-2 flex items-center gap-2 text-xs text-ink-2">
                 <input
                   type="checkbox"
                   checked={!!view.rule.padZeros}
@@ -187,12 +187,12 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
               </label>
 
               {view.tooNarrow && (
-                <p className="mt-1 text-[10px] font-semibold text-red-600">
+                <p className="mt-1 text-xs font-semibold text-danger">
                   Width cannot be shorter than the serial already issued. Minimum is {view.minWidth}.
                 </p>
               )}
               {!view.width && view.rule.padZeros && (
-                <p className="mt-1 text-[10px] text-slate-500">
+                <p className="mt-1 text-xs text-ink-3">
                   No width set, so the serial prints at its own length.
                 </p>
               )}

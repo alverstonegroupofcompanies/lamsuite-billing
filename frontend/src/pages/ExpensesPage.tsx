@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { formatINR } from "../components/ui/format";
 import { AlertCircle, PlusCircle, ReceiptText, Search } from "lucide-react";
 import { expenseService, type ExpenseRecord } from "../lib/data-layer/financials/expenseService";
 import {
@@ -161,25 +162,25 @@ export const ExpensesPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-[var(--color-text)] flex items-center gap-2">
-            <ReceiptText className="w-5 h-5 text-emerald-600" />
+          <h2 className="text-lg font-semibold text-ink flex items-center gap-2">
+            <ReceiptText className="w-5 h-5 text-ok" />
             <span>Expenses</span>
           </h2>
-          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+          <p className="text-xs text-ink-2 mt-0.5">
             Money paid out of this counter. Cash expenses reduce the drawer at shift close.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs text-[var(--color-text-muted)]">Total</span>
-          <span className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-bold font-mono text-[var(--color-text)]">
-            ₹{summary.total.toFixed(2)}
+          <span className="text-xs text-ink-2">Total</span>
+          <span className="px-3 py-1.5 rounded-lg border border-line bg-surface text-sm font-semibold font-mono text-ink">
+            {formatINR(summary.total)}
           </span>
-          <span className="px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-700">
-            Cash ₹{summary.cash.toFixed(2)}
+          <span className="px-3 py-1.5 rounded-lg border border-ok-line bg-ok-bg text-xs font-semibold text-ok">
+            Cash {formatINR(summary.cash)}
           </span>
-          <span className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text-muted)]">
-            Other ₹{summary.other.toFixed(2)}
+          <span className="px-3 py-1.5 rounded-lg border border-line bg-surface text-xs font-semibold text-ink-2">
+            Other {formatINR(summary.other)}
           </span>
         </div>
       </div>
@@ -188,8 +189,8 @@ export const ExpensesPage: React.FC = () => {
         <div
           className={`rounded-xl border px-4 py-3 text-sm ${
             notice.type === "success"
-              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-              : "border-rose-300 bg-rose-50 text-rose-800"
+              ? "border-ok-line bg-ok-bg text-ok"
+              : "border-danger-line bg-danger-bg text-danger"
           }`}
         >
           {notice.text}
@@ -197,16 +198,16 @@ export const ExpensesPage: React.FC = () => {
       )}
 
       {readError && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
+        <div className="flex items-center justify-between rounded-xl border border-danger-line bg-danger-bg px-4 py-2.5 text-xs text-danger">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-danger" />
             <span>
               <strong>Could not read the expense book from the store.</strong> {readError} No expenses are listed until the store answers.
             </span>
           </div>
           <button
             onClick={() => load().catch((error) => setReadError(error instanceof Error ? error.message : "The store did not answer."))}
-            className="ml-2 cursor-pointer text-[11px] font-bold underline hover:no-underline"
+            className="ml-2 cursor-pointer text-xs font-semibold underline hover:no-underline"
           >
             Retry
           </button>
@@ -214,41 +215,41 @@ export const ExpensesPage: React.FC = () => {
       )}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-          <div className="flex flex-wrap items-center gap-3 border-b border-[var(--color-border)] p-4">
-            <label className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
+        <div className="rounded-2xl border border-line bg-surface">
+          <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
+            <label className="flex items-center gap-2 text-xs text-ink-2">
               From
               <input
                 type="date"
                 value={fromDate}
                 onChange={(event) => setFromDate(event.target.value)}
-                className="rounded-lg border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs text-[var(--color-text)]"
+                className="rounded-lg border border-line bg-transparent px-2 py-1 text-xs text-ink"
               />
             </label>
-            <label className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
+            <label className="flex items-center gap-2 text-xs text-ink-2">
               To
               <input
                 type="date"
                 value={toDate}
                 onChange={(event) => setToDate(event.target.value)}
-                className="rounded-lg border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs text-[var(--color-text)]"
+                className="rounded-lg border border-line bg-transparent px-2 py-1 text-xs text-ink"
               />
             </label>
             <div className="relative ml-auto">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-text-muted)]" />
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-2" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Head, note or reference"
-                className="w-56 rounded-lg border border-[var(--color-border)] bg-transparent py-1.5 pl-7 pr-2 text-xs text-[var(--color-text)]"
+                className="w-56 rounded-lg border border-line bg-transparent py-1.5 pl-7 pr-2 text-xs text-ink"
               />
             </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-[var(--color-text-muted)]">
-                <tr className="border-b border-[var(--color-border)]">
+              <thead className="text-ink-2">
+                <tr className="border-b border-line">
                   <th className="px-4 py-2 font-semibold">Date</th>
                   <th className="px-4 py-2 font-semibold">Head</th>
                   <th className="px-4 py-2 font-semibold">Mode</th>
@@ -260,7 +261,7 @@ export const ExpensesPage: React.FC = () => {
               <tbody>
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-[var(--color-text-muted)]">
+                    <td colSpan={6} className="px-4 py-10 text-center text-ink-2">
                       {readError
                         ? "The store did not answer, so no expenses are shown."
                         : "No expenses in this range."}
@@ -268,14 +269,14 @@ export const ExpensesPage: React.FC = () => {
                   </tr>
                 )}
                 {visible.map((expense) => (
-                  <tr key={expense.id} className="border-b border-[var(--color-border)] last:border-0">
+                  <tr key={expense.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-2 font-mono">{expense.expense_date}</td>
-                    <td className="px-4 py-2 font-semibold text-[var(--color-text)]">{expense.expense_head}</td>
+                    <td className="px-4 py-2 font-semibold text-ink">{expense.expense_head}</td>
                     <td className="px-4 py-2">{expense.payment_mode}</td>
-                    <td className="px-4 py-2 font-mono text-[var(--color-text-muted)]">{expense.reference_no || "—"}</td>
-                    <td className="max-w-[220px] truncate px-4 py-2 text-[var(--color-text-muted)]">{expense.notes || "—"}</td>
-                    <td className="px-4 py-2 text-right font-mono font-semibold text-[var(--color-text)]">
-                      ₹{expense.amount.toFixed(2)}
+                    <td className="px-4 py-2 font-mono text-ink-2">{expense.reference_no || "—"}</td>
+                    <td className="max-w-[220px] truncate px-4 py-2 text-ink-2">{expense.notes || "—"}</td>
+                    <td className="px-4 py-2 text-right font-mono font-semibold text-ink">
+                      {formatINR(expense.amount)}
                     </td>
                   </tr>
                 ))}
@@ -286,21 +287,21 @@ export const ExpensesPage: React.FC = () => {
 
         <form
           onSubmit={submit}
-          className="h-fit space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
+          className="h-fit space-y-3 rounded-2xl border border-line bg-surface p-4"
         >
-          <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--color-text)]">
-            <PlusCircle className="h-4 w-4 text-emerald-600" />
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <PlusCircle className="h-4 w-4 text-ok" />
             Record an expense
           </h3>
 
-          <label className="block text-xs text-[var(--color-text-muted)]">
+          <label className="block text-xs text-ink-2">
             Expense head
             <input
               list="expense-heads"
               value={form.expense_head}
               onChange={(event) => setForm({ ...form, expense_head: event.target.value })}
               placeholder="e.g. Tea & supplies"
-              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm text-[var(--color-text)]"
+              className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-ink"
             />
             <datalist id="expense-heads">
               {heads.map((head) => (
@@ -310,7 +311,7 @@ export const ExpensesPage: React.FC = () => {
           </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs text-[var(--color-text-muted)]">
+            <label className="block text-xs text-ink-2">
               Amount
               <input
                 type="number"
@@ -318,27 +319,27 @@ export const ExpensesPage: React.FC = () => {
                 step="0.01"
                 value={form.amount}
                 onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm font-mono text-[var(--color-text)]"
+                className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm font-mono text-ink"
               />
             </label>
-            <label className="block text-xs text-[var(--color-text-muted)]">
+            <label className="block text-xs text-ink-2">
               Date
               <input
                 type="date"
                 max={storeToday(companySettingsService.getSettings())}
                 value={form.expense_date}
                 onChange={(event) => setForm({ ...form, expense_date: event.target.value })}
-                className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm text-[var(--color-text)]"
+                className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-ink"
               />
             </label>
           </div>
 
-          <label className="block text-xs text-[var(--color-text-muted)]">
+          <label className="block text-xs text-ink-2">
             Paid by
             <select
               value={form.payment_mode}
               onChange={(event) => setForm({ ...form, payment_mode: event.target.value })}
-              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
+              className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
             >
               {(modes.length ? modes : [{ id: "cash", name: "Cash" } as PaymentModeConfig]).map((mode) => (
                 <option key={mode.id} value={mode.name}>
@@ -349,34 +350,34 @@ export const ExpensesPage: React.FC = () => {
           </label>
 
           {modeConfig?.referenceRequirement !== "off" && (
-            <label className="block text-xs text-[var(--color-text-muted)]">
+            <label className="block text-xs text-ink-2">
               {modeConfig?.referenceLabel || "Reference"}
               {modeConfig?.referenceRequirement === "required" && (
-                <span className="ml-1 text-rose-600">*</span>
+                <span className="ml-1 text-danger">*</span>
               )}
               <input
                 value={form.reference_no}
                 onChange={(event) => setForm({ ...form, reference_no: event.target.value })}
                 placeholder={modeConfig?.referencePlaceholder || ""}
-                className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm text-[var(--color-text)]"
+                className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-ink"
               />
             </label>
           )}
 
-          <label className="block text-xs text-[var(--color-text-muted)]">
+          <label className="block text-xs text-ink-2">
             Notes
             <textarea
               value={form.notes}
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
               rows={2}
-              className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm text-[var(--color-text)]"
+              className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm text-ink"
             />
           </label>
 
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="w-full rounded-lg bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-surface-hover disabled:opacity-60 border border-line"
           >
             {busy ? "Saving…" : "Record expense"}
           </button>

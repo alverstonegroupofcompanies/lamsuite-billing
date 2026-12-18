@@ -134,18 +134,18 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex flex-col justify-between p-6 font-sans text-text-main select-none">
+    <div className="min-h-screen bg-canvas flex flex-col justify-between p-6 font-sans text-ink select-none">
       {/* Top Header */}
       <header className="max-w-5xl mx-auto w-full flex justify-between items-center py-2">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-btn bg-accent flex items-center justify-center text-white shadow-xs">
+          <div className="w-10 h-10 rounded bg-accent flex items-center justify-center text-accent-ink shadow-xs">
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-base font-bold text-text-main leading-tight flex items-center gap-2">
+            <h1 className="text-base font-semibold text-ink leading-tight flex items-center gap-2">
               LamSuite Billing • Select Company / Store
             </h1>
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-ink-2">
               Multi-Store Workspace ({stores.length} Registered Stores on this Workstation)
             </p>
           </div>
@@ -155,7 +155,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
           <button
             type="button"
             onClick={onAddNewStore}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-btn bg-accent text-white hover:bg-accent-hover text-xs font-semibold shadow-xs transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded bg-accent text-accent-ink hover:bg-accent-hover text-xs font-semibold shadow-xs transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add Store / Branch</span>
@@ -166,7 +166,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
       {/* Main Content Area */}
       <main className="max-w-5xl mx-auto w-full my-auto py-4">
         {errorMsg && (
-          <div className="mb-4 bg-status-danger/10 border border-status-danger/20 rounded-btn p-3 text-xs text-status-danger flex items-center justify-between">
+          <div className="mb-4 bg-danger-bg border border-danger-line rounded p-3 text-xs text-danger flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
@@ -174,7 +174,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
             <button
               type="button"
               onClick={() => setErrorMsg("")}
-              className="text-text-muted hover:text-text-main"
+              className="text-ink-2 hover:text-ink"
             >
               <X className="w-4 h-4" />
             </button>
@@ -194,7 +194,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
               <div
                 key={s.id}
                 onClick={() => !isSwitching && handleOpenStore(s)}
-                className={`relative bg-surface border rounded-card p-4 transition-all hover:shadow-md cursor-pointer group flex flex-col justify-between ${
+                className={`relative bg-surface border rounded p-4 transition-colors hover:shadow-md cursor-pointer group flex flex-col justify-between ${
                   colorPreset.border
                 } hover:border-accent`}
               >
@@ -206,7 +206,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                         className="w-3.5 h-3.5 rounded-full shrink-0"
                         style={{ backgroundColor: s.color || colorPreset.hex }}
                       />
-                      <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                      <span className="font-mono text-xs font-semibold text-ink-2">
                         {s.code || `STORE-${index + 1}`}
                       </span>
                     </div>
@@ -216,7 +216,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                         type="button"
                         onClick={(e) => handleStartEdit(s, e)}
                         title="Edit Alias or Color"
-                        className="p-1 rounded hover:bg-canvas text-text-muted hover:text-text-main"
+                        className="p-1 rounded hover:bg-canvas text-ink-2 hover:text-ink"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
@@ -224,7 +224,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                         type="button"
                         onClick={(e) => handleStartDisconnect(s, e)}
                         title="Disconnect Store"
-                        className="p-1 rounded hover:bg-canvas text-status-danger hover:opacity-80"
+                        className="p-1 rounded hover:bg-canvas text-danger hover:opacity-80"
                       >
                         <LogOut className="w-3.5 h-3.5" />
                       </button>
@@ -232,48 +232,48 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                   </div>
 
                   {/* Title & Alias */}
-                  <h3 className="text-sm font-bold text-text-main leading-snug line-clamp-1">
+                  <h3 className="text-sm font-semibold text-ink leading-snug line-clamp-1">
                     {s.alias || s.name}
                   </h3>
                   {s.alias && s.alias !== s.name && (
-                    <p className="text-[11px] text-text-muted line-clamp-1 mt-0.5">{s.name}</p>
+                    <p className="text-xs text-ink-2 line-clamp-1 mt-0.5">{s.name}</p>
                   )}
 
                   {/* Counter details */}
-                  <div className="mt-3 flex items-center gap-2 text-xs text-text-muted">
-                    <Monitor className="w-3.5 h-3.5 text-text-muted" />
+                  <div className="mt-3 flex items-center gap-2 text-xs text-ink-2">
+                    <Monitor className="w-3.5 h-3.5 text-ink-2" />
                     <span>{s.counter_name}</span>
-                    <span className="text-[10px] bg-canvas px-1.5 py-0.5 rounded border border-border-main font-mono">
+                    <span className="text-xs bg-canvas px-1.5 py-0.5 rounded border border-line font-mono">
                       {s.counter_code}
                     </span>
                     {s.is_hub && (
-                      <span className="text-[10px] text-accent font-semibold">Store Hub</span>
+                      <span className="text-xs text-accent font-semibold">Store Hub</span>
                     )}
                   </div>
                 </div>
 
                 {/* Footer status bar */}
-                <div className="mt-4 pt-3 border-t border-border-main flex items-center justify-between text-[11px]">
+                <div className="mt-4 pt-3 border-t border-line flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5">
                     {isRevoked ? (
-                      <span className="flex items-center gap-1 text-status-danger font-medium">
+                      <span className="flex items-center gap-1 text-danger font-medium">
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Disabled
                       </span>
                     ) : (
-                      <span className="flex items-center gap-1 text-status-success font-medium">
+                      <span className="flex items-center gap-1 text-ok font-medium">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Ready
                       </span>
                     )}
                     {s.pending_sync_count > 0 && (
-                      <span className="text-status-warning font-mono">
+                      <span className="text-warn font-mono">
                         ({s.pending_sync_count} pending)
                       </span>
                     )}
                   </div>
 
-                  <span className="text-text-muted flex items-center gap-1 font-mono text-[10px]">
+                  <span className="text-ink-2 flex items-center gap-1 font-mono text-xs">
                     <Clock className="w-3 h-3" />
                     {s.last_opened_at
                       ? new Date(s.last_opened_at).toLocaleTimeString([], {
@@ -289,58 +289,58 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
         </div>
 
         {/* Bottom Options */}
-        <div className="mt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-text-muted">
+        <div className="mt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-ink-2">
           <label className="flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={autoOpenLast}
               onChange={handleToggleAutoOpen}
-              className="rounded border-border-main text-accent focus:ring-accent w-4 h-4"
+              className="rounded border-line text-accent focus:ring-accent w-4 h-4"
             />
             <span>Open last accessed store automatically on application launch</span>
           </label>
 
-          <span className="text-[11px] font-mono text-text-muted">
-            Tip: Press <kbd className="px-1.5 py-0.5 bg-canvas border rounded text-text-main font-semibold">Ctrl + Alt + S</kbd> anytime inside billing to switch stores instantly
+          <span className="text-xs font-mono text-ink-2">
+            Tip: Press <kbd className="px-1.5 py-0.5 bg-canvas border rounded text-ink font-semibold">Ctrl + Alt + S</kbd> anytime inside billing to switch stores instantly
           </span>
         </div>
       </main>
 
       {/* Edit Store Modal */}
       {editingStore && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-surface border border-border-main rounded-card p-5 max-w-md w-full shadow-lg">
-            <h3 className="text-sm font-bold text-text-main mb-1">Rename or Customize Store</h3>
-            <p className="text-xs text-text-muted mb-4">{editingStore.name}</p>
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
+          <div className="bg-surface border border-line rounded p-5 max-w-md w-full shadow-lg">
+            <h3 className="text-sm font-semibold text-ink mb-1">Rename or Customize Store</h3>
+            <p className="text-xs text-ink-2 mb-4">{editingStore.name}</p>
 
             <div className="space-y-4 text-xs">
               <div>
-                <label className="block font-medium text-text-main mb-1">Display Alias / Nickname</label>
+                <label className="block font-medium text-ink mb-1">Display Alias / Nickname</label>
                 <input
                   type="text"
                   value={aliasInput}
                   onChange={(e) => setAliasInput(e.target.value)}
                   placeholder="e.g. Main Street Express"
-                  className="w-full px-3 py-2 rounded-btn border border-border-main bg-canvas text-text-main focus:outline-none focus:ring-1 focus:ring-accent"
+                  className="w-full px-3 py-2 rounded border border-line bg-canvas text-ink focus:outline-none focus:ring-1 focus:ring-accent"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-text-main mb-2">Color Identification Tag</label>
+                <label className="block font-medium text-ink mb-2">Color Identification Tag</label>
                 <div className="grid grid-cols-3 gap-2">
                   {STORE_PRESET_COLORS.map((c) => (
                     <button
                       key={c.badge}
                       type="button"
                       onClick={() => setColorInput(c.badge)}
-                      className={`flex items-center gap-2 p-2 rounded-btn border text-left transition-all ${
+                      className={`flex items-center gap-2 p-2 rounded border text-left transition-colors ${
                         colorInput === c.badge
                           ? "border-accent bg-accent-soft ring-1 ring-accent"
-                          : "border-border-main bg-canvas hover:bg-surface"
+                          : "border-line bg-canvas hover:bg-surface"
                       }`}
                     >
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: c.hex }} />
-                      <span className="text-[11px] font-medium truncate">{c.label.split(" ")[0]}</span>
+                      <span className="text-xs font-medium truncate">{c.label.split(" ")[0]}</span>
                     </button>
                   ))}
                 </div>
@@ -351,14 +351,14 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingStore(null)}
-                className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-xs text-text-main"
+                className="px-3 py-1.5 rounded border border-line bg-surface hover:bg-canvas text-xs text-ink"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveEdit}
-                className="px-3.5 py-1.5 rounded-btn bg-accent text-white hover:bg-accent-hover text-xs font-semibold"
+                className="px-3.5 py-1.5 rounded bg-accent text-accent-ink hover:bg-accent-hover text-xs font-semibold"
               >
                 Save Changes
               </button>
@@ -369,34 +369,34 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
 
       {/* Disconnect Store Modal */}
       {disconnectingStore && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-surface border border-status-danger/40 rounded-card p-5 max-w-md w-full shadow-lg">
-            <div className="flex items-center gap-2 text-status-danger mb-2 font-bold text-sm">
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
+          <div className="bg-surface border border-danger-line rounded p-5 max-w-md w-full shadow-lg">
+            <div className="flex items-center gap-2 text-danger mb-2 font-semibold text-sm">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <span>Disconnect Store from Workstation</span>
             </div>
-            <p className="text-xs text-text-main mb-2">
+            <p className="text-xs text-ink mb-2">
               Are you sure you want to disconnect <strong>{disconnectingStore.name}</strong> ({disconnectingStore.counter_name})?
             </p>
-            <p className="text-[11px] text-text-muted mb-4">
+            <p className="text-xs text-ink-2 mb-4">
               Disconnecting will remove the active station credentials for this store from this device.
             </p>
 
             {/* Offer Backup */}
-            <div className="mb-4 bg-canvas border border-border-main rounded-btn p-3 text-xs flex justify-between items-center">
+            <div className="mb-4 bg-canvas border border-line rounded p-3 text-xs flex justify-between items-center">
               <div>
-                <span className="font-semibold block text-text-main">Export Safety Backup</span>
-                <span className="text-[10px] text-text-muted">Recommended before disconnecting</span>
+                <span className="font-semibold block text-ink">Export Safety Backup</span>
+                <span className="text-xs text-ink-2">Recommended before disconnecting</span>
               </div>
               <button
                 type="button"
                 disabled={isBackingUp || backupSuccess}
                 onClick={handleDownloadBackup}
-                className="px-2.5 py-1.5 rounded-btn bg-surface border border-border-main text-xs font-semibold hover:bg-canvas text-text-main flex items-center gap-1.5"
+                className="px-2.5 py-1.5 rounded bg-surface border border-line text-xs font-semibold hover:bg-canvas text-ink flex items-center gap-1.5"
               >
                 {backupSuccess ? (
                   <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-status-success" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-ok" />
                     <span>Downloaded</span>
                   </>
                 ) : isBackingUp ? (
@@ -409,18 +409,18 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
 
             {/* Local Data Deletion checkbox */}
             <div className="mb-4">
-              <label className="flex items-start gap-2 cursor-pointer text-xs text-text-main">
+              <label className="flex items-start gap-2 cursor-pointer text-xs text-ink">
                 <input
                   type="checkbox"
                   checked={deleteLocalData}
                   onChange={(e) => setDeleteLocalData(e.target.checked)}
-                  className="rounded border-border-main text-status-danger focus:ring-status-danger w-4 h-4 mt-0.5"
+                  className="rounded border-line text-danger focus:ring-danger w-4 h-4 mt-0.5"
                 />
                 <div>
-                  <span className="font-semibold block text-status-danger">
+                  <span className="font-semibold block text-danger">
                     Permanently delete local transactions and database for this store
                   </span>
-                  <span className="text-[10px] text-text-muted">
+                  <span className="text-xs text-ink-2">
                     If unchecked, local data stays preserved on disk for future reconnection.
                   </span>
                 </div>
@@ -429,7 +429,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
 
             {/* Confirmation Phrase */}
             <div className="mb-4">
-              <label className="block text-[11px] font-medium text-text-muted mb-1">
+              <label className="block text-xs font-medium text-ink-2 mb-1">
                 Type <strong>DISCONNECT</strong> to confirm:
               </label>
               <input
@@ -437,7 +437,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                 value={confirmPhrase}
                 onChange={(e) => setConfirmPhrase(e.target.value)}
                 placeholder="DISCONNECT"
-                className="w-full px-3 py-2 rounded-btn border border-border-main bg-canvas text-text-main uppercase font-mono text-xs focus:outline-none focus:ring-1 focus:ring-status-danger"
+                className="w-full px-3 py-2 rounded border border-line bg-canvas text-ink uppercase font-mono text-xs focus:outline-none focus:ring-1 focus:ring-danger"
               />
             </div>
 
@@ -445,7 +445,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
               <button
                 type="button"
                 onClick={() => setDisconnectingStore(null)}
-                className="px-3 py-1.5 rounded-btn border border-border-main bg-surface hover:bg-canvas text-text-main"
+                className="px-3 py-1.5 rounded border border-line bg-surface hover:bg-canvas text-ink"
               >
                 Cancel
               </button>
@@ -453,7 +453,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                 type="button"
                 onClick={handleConfirmDisconnect}
                 disabled={confirmPhrase.trim().toUpperCase() !== "DISCONNECT"}
-                className="px-3.5 py-1.5 rounded-btn bg-status-danger text-white hover:opacity-90 font-semibold disabled:opacity-40"
+                className="px-3.5 py-1.5 rounded bg-danger-bg text-accent-ink hover:opacity-90 font-semibold disabled:opacity-40"
               >
                 Disconnect Store
               </button>
@@ -463,7 +463,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
       )}
 
       {/* Footer copyright */}
-      <footer className="text-center text-[11px] text-text-muted py-2 border-t border-border-main">
+      <footer className="text-center text-xs text-ink-2 py-2 border-t border-line">
         LamSuite Billing v2.0 • Multi-Store Retail Engine
       </footer>
     </div>

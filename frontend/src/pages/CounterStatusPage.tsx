@@ -14,19 +14,19 @@ export const CounterStatusPage: React.FC = () => {
       {/* Title & Stats */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-[var(--color-text)] flex items-center gap-2">
-            <Monitor className="w-5 h-5 text-emerald-600" />
+          <h2 className="text-lg font-semibold text-ink flex items-center gap-2">
+            <Monitor className="w-5 h-5 text-ok" />
             <span>Counter Topology & Connected Workstations</span>
           </h2>
-          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+          <p className="text-xs text-ink-2 mt-0.5">
             Real-time backend connection status, signed-in cashiers, app versions, and synchronization health.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-text-muted)]">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line bg-surface text-xs text-ink-2">
             <span>Active Workstations:</span>
-            <span className="font-bold text-emerald-600 font-mono">
+            <span className="font-semibold text-ok font-mono">
               {deviceCounts.active} / {deviceCounts.total}
             </span>
           </div>

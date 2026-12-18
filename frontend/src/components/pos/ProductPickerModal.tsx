@@ -125,15 +125,15 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="product-picker-title"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100"
     >
-      <div className="w-full max-w-2xl max-h-[85vh] rounded-card bg-surface shadow-modal border border-border-main overflow-hidden flex flex-col">
-        <div className="px-4 py-3 border-b border-border-main bg-canvas flex items-center justify-between gap-3">
+      <div className="w-full max-w-2xl max-h-[85vh] rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col">
+        <div className="px-4 py-3 border-b border-line bg-canvas flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 id="product-picker-title" className="text-sm font-bold text-text-main truncate">
+            <h3 id="product-picker-title" className="text-sm font-semibold text-ink truncate">
               {heading}
             </h3>
-            <p className="text-[11px] text-text-muted">
+            <p className="text-xs text-ink-2">
               Type to search the catalog · ↑↓ to walk · Enter to pick
             </p>
           </div>
@@ -141,15 +141,15 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1 text-text-muted hover:text-text-main rounded-btn hover:bg-surface transition-colors cursor-pointer shrink-0"
+            className="p-1 text-ink-2 hover:text-ink rounded hover:bg-surface transition-colors cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-4 py-3 border-b border-border-main">
+        <div className="px-4 py-3 border-b border-line">
           <div className="relative">
-            <Search className="h-4 w-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 text-ink-2 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={inputRef}
               type="text"
@@ -157,7 +157,7 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by name, generic, barcode or HSN"
               aria-label="Search catalog"
-              className="w-full pl-9 pr-3 py-2.5 bg-canvas border border-border-main rounded-btn text-sm text-text-main focus:border-accent focus:outline-none"
+              className="w-full pl-9 pr-3 py-2.5 bg-canvas border border-line rounded text-sm text-ink focus:border-accent focus:outline-none"
             />
           </div>
         </div>
@@ -184,7 +184,7 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
               optionIdPrefix="product-picker-option-"
             />
           ) : (
-            <div className="px-4 py-6 text-center text-xs text-text-muted">
+            <div className="px-4 py-6 text-center text-xs text-ink-2">
               {isSearching
                 ? "Searching the catalog…"
                 : query.trim()
@@ -194,12 +194,12 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
           )}
         </div>
 
-        <div className="px-4 py-2.5 border-t border-border-main bg-canvas flex items-center justify-between text-[11px] text-text-muted">
+        <div className="px-4 py-2.5 border-t border-line bg-canvas flex items-center justify-between text-xs text-ink-2">
           <span>{results.length} product{results.length === 1 ? "" : "s"}</span>
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-btn border border-border-main font-semibold hover:bg-surface hover:text-text-main transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded border border-line font-semibold hover:bg-surface hover:text-ink transition-colors cursor-pointer"
           >
             Cancel (Esc)
           </button>

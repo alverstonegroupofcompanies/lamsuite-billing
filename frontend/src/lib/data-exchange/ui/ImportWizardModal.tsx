@@ -313,36 +313,36 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 select-none">
-      <div className="w-full max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none">
+      <div className="w-full max-w-5xl rounded-2xl bg-surface shadow-2xl border border-line overflow-hidden flex flex-col max-h-[92vh]">
         {/* Wizard Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3.5 bg-gradient-to-r from-slate-50 to-blue-50">
+        <div className="flex items-center justify-between border-b border-line px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+            <div className="p-2 rounded-xl bg-accent text-accent-ink shadow-xs">
               <Upload className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-800">Import Wizard: {entityDef.label}</h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                <h3 className="text-sm font-semibold text-ink">Import Wizard: {entityDef.label}</h3>
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-accent-soft text-accent">
                   Step {currentStep} of 7
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
+              <p className="text-xs text-ink-3 font-medium">
                 Reads a spreadsheet, maps its columns and reports what it found — the store server files the rows
               </p>
             </div>
           </div>
           <button
             onClick={handleModalClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 transition-colors"
+            className="p-1.5 text-ink-3 hover:text-ink-2 rounded-lg hover:bg-surface-hover transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Step Progress Pills */}
-        <div className="px-6 py-2 bg-slate-100/70 border-b border-slate-200 flex items-center justify-between text-[11px] font-semibold text-slate-500 overflow-x-auto">
+        <div className="px-6 py-2 bg-canvas border-b border-line flex items-center justify-between text-xs font-semibold text-ink-3 overflow-x-auto">
           {[
             { s: 1, label: "1. Type" },
             { s: 2, label: "2. Upload" },
@@ -356,10 +356,10 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
               key={item.s}
               className={`flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 rounded ${
                 currentStep === item.s
-                  ? "bg-blue-600 text-white font-bold"
+                  ? "bg-accent text-accent-ink font-semibold"
                   : currentStep > item.s
-                  ? "text-blue-700 font-bold"
-                  : "text-slate-400"
+                  ? "text-accent font-semibold"
+                  : "text-ink-3"
               }`}
             >
               <span>{item.label}</span>
@@ -370,23 +370,23 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
         {/* Template Notification Toast */}
         {templateNotification && (
           <div
-            className={`mx-6 mt-3 flex items-center justify-between rounded-xl px-4 py-2.5 text-xs font-semibold shadow-xs transition-all ${
+            className={`mx-6 mt-3 flex items-center justify-between rounded-xl px-4 py-2.5 text-xs font-semibold shadow-xs transition-colors ${
               templateNotification.type === "success"
-                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                : "bg-red-50 text-red-800 border border-red-200"
+                ? "bg-ok-bg text-ok border border-ok-line"
+                : "bg-danger-bg text-danger border border-danger-line"
             }`}
           >
             <div className="flex items-center gap-2">
               {templateNotification.type === "success" ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-ok shrink-0" />
               ) : (
-                <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+                <AlertCircle className="h-4 w-4 text-danger shrink-0" />
               )}
               <span>{templateNotification.message}</span>
             </div>
             <button
               onClick={() => setTemplateNotification(null)}
-              className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+              className="p-1 text-ink-3 hover:text-ink-2 rounded cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -400,8 +400,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-800">Select Data Type to Import</h4>
-                  <p className="text-xs text-slate-500">
+                  <h4 className="text-sm font-semibold text-ink">Select Data Type to Import</h4>
+                  <p className="text-xs text-ink-3">
                     Choose which catalog master, party directory, or transaction type to import.
                   </p>
                 </div>
@@ -410,24 +410,24 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                   <button
                     onClick={() => handleDownloadTemplate("csv")}
                     disabled={downloadingFormat !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-surface hover:bg-surface-subtle text-ink text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60"
                   >
                     {downloadingFormat === "csv" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
                     ) : (
-                      <Download className="h-3.5 w-3.5 text-blue-600" />
+                      <Download className="h-3.5 w-3.5 text-accent" />
                     )}
                     <span>Download CSV Template</span>
                   </button>
                   <button
                     onClick={() => handleDownloadTemplate("excel")}
                     disabled={downloadingFormat !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-ok-line bg-ok-bg hover:bg-ok-bg text-ok text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-60"
                   >
                     {downloadingFormat === "excel" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-ok" />
                     ) : (
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-ok" />
                     )}
                     <span>Download Excel Template</span>
                   </button>
@@ -442,17 +442,17 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                     <div
                       key={def.id}
                       onClick={() => setSelectedEntityId(def.id)}
-                      className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                         isSelected
-                          ? "border-blue-600 bg-blue-50/70 shadow-sm ring-2 ring-blue-500/20"
-                          : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                          ? "border-accent bg-accent-soft shadow-sm ring-2 ring-accent"
+                          : "border-line bg-surface hover:border-line hover:bg-surface-subtle"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-bold text-slate-800">{def.label}</span>
-                        {isSelected && <Check className="h-4 w-4 text-blue-600" />}
+                        <span className="text-xs font-semibold text-ink">{def.label}</span>
+                        {isSelected && <Check className="h-4 w-4 text-accent" />}
                       </div>
-                      <p className="text-[10px] text-slate-500 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-ink-3 line-clamp-2 leading-relaxed">
                         {def.description}
                       </p>
                     </div>
@@ -466,18 +466,18 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           {currentStep === 2 && (
             <div className="space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-slate-800">Upload Excel or CSV File</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-semibold text-ink">Upload Excel or CSV File</h4>
+                <p className="text-xs text-ink-3">
                   Select a `.xlsx`, `.csv`, or `.tsv` file, or paste tabular spreadsheet rows directly.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Drag and drop upload box */}
-                <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer bg-slate-50/50 hover:bg-blue-50/30 transition-colors text-center">
-                  <FileSpreadsheet className="h-10 w-10 text-blue-600 mb-2" />
-                  <span className="text-xs font-bold text-slate-800">Click to browse or drag file here</span>
-                  <span className="text-[11px] text-slate-500 mt-1">Supports Excel (.xlsx, XML) and CSV (.csv, .tsv)</span>
+                <label className="border-2 border-dashed border-line hover:border-accent rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer bg-surface-subtle hover:bg-accent-soft transition-colors text-center">
+                  <FileSpreadsheet className="h-10 w-10 text-accent mb-2" />
+                  <span className="text-xs font-semibold text-ink">Click to browse or drag file here</span>
+                  <span className="text-xs text-ink-3 mt-1">Supports Excel (.xlsx, XML) and CSV (.csv, .tsv)</span>
                   <input
                     type="file"
                     accept=".csv,.xlsx,.xls,.tsv,.xml,.txt"
@@ -489,14 +489,14 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                 {/* Paste Textarea */}
                 <div className="flex flex-col">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-slate-700">Or Paste Tabular Text:</span>
+                    <span className="text-xs font-semibold text-ink">Or Paste Tabular Text:</span>
                     <button
                       onClick={() => {
                         const sample = templateGenerator.generateCsvTemplate(entityDef, true);
                         setPastedText(sample);
                         processUploadedContent(sample, "sample.csv");
                       }}
-                      className="text-[11px] text-blue-600 font-semibold hover:underline flex items-center gap-1"
+                      className="text-xs text-accent font-semibold hover:underline flex items-center gap-1"
                     >
                       <Sparkles className="h-3 w-3" />
                       <span>Load Sample Rows</span>
@@ -507,7 +507,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                     value={pastedText}
                     onChange={(e) => setPastedText(e.target.value)}
                     placeholder="Paste CSV, TSV, or Excel copy-paste text here..."
-                    className="w-full flex-1 rounded-xl border border-slate-300 p-3 font-mono text-xs focus:border-blue-600 focus:outline-none"
+                    className="w-full flex-1 rounded-xl border border-line p-3 font-mono text-xs focus:border-accent focus:outline-none"
                   />
                 </div>
               </div>
@@ -518,8 +518,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           {currentStep === 3 && parseResult && (
             <div className="space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-slate-800">Select Worksheet</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-semibold text-ink">Select Worksheet</h4>
+                <p className="text-xs text-ink-3">
                   The uploaded file contains multiple sheets. Choose which sheet to import.
                 </p>
               </div>
@@ -533,14 +533,14 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                       const mappings = columnMapper.suggestMapping(sh.headers, entityDef, selectedPreset);
                       setColumnMappings(mappings);
                     }}
-                    className={`p-4 rounded-xl border cursor-pointer text-left transition-all ${
+                    className={`p-4 rounded-xl border cursor-pointer text-left transition-colors ${
                       selectedSheetIndex === idx
-                        ? "border-blue-600 bg-blue-50 ring-2 ring-blue-500/20"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
+                        ? "border-accent bg-accent-soft ring-2 ring-accent"
+                        : "border-line bg-surface hover:bg-surface-subtle"
                     }`}
                   >
-                    <div className="text-xs font-bold text-slate-800 mb-1">{sh.sheetName}</div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-xs font-semibold text-ink mb-1">{sh.sheetName}</div>
+                    <div className="text-xs text-ink-3">
                       {sh.totalRows} rows · {sh.headers.length} columns
                     </div>
                   </div>
@@ -554,19 +554,19 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-800">Map File Columns to Product Fields</h4>
-                  <p className="text-xs text-slate-500">
+                  <h4 className="text-sm font-semibold text-ink">Map File Columns to Product Fields</h4>
+                  <p className="text-xs text-ink-3">
                     Verify and map spreadsheet headers. Use presets for Marg ERP, Busy, or Tally.
                   </p>
                 </div>
 
                 {/* Preset Selector */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600">Source Preset:</span>
+                  <span className="text-xs font-semibold text-ink-2">Source Preset:</span>
                   <select
                     value={selectedPreset}
                     onChange={(e) => handleApplyPreset(e.target.value)}
-                    className="text-xs font-bold rounded-lg border border-slate-300 p-1.5 bg-white text-slate-800 focus:border-blue-600"
+                    className="text-xs font-semibold rounded-lg border border-line p-1.5 bg-surface text-ink focus:border-accent"
                   >
                     {BUILTIN_SOURCE_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -578,26 +578,26 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
               </div>
 
               {/* Mapping Table */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs max-h-[380px] overflow-auto">
+              <div className="border border-line rounded-xl overflow-hidden shadow-xs max-h-[380px] overflow-auto">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-700 sticky top-0">
+                  <thead className="bg-surface-subtle border-b border-line font-semibold text-ink sticky top-0">
                     <tr>
                       <th className="px-4 py-2.5">Spreadsheet Column (Source)</th>
                       <th className="px-4 py-2.5">Mapping Status</th>
                       <th className="px-4 py-2.5">Destination Field ({entityDef.label})</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-line-soft">
                     {columnMappings.map((m) => (
-                      <tr key={m.sourceColumn} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5 font-bold text-slate-800">{m.sourceColumn}</td>
+                      <tr key={m.sourceColumn} className="hover:bg-surface-subtle">
+                        <td className="px-4 py-2.5 font-semibold text-ink">{m.sourceColumn}</td>
                         <td className="px-4 py-2.5">
                           {m.targetField ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-ok-bg text-ok">
                               Matched ({Math.round(m.confidence * 100)}%)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-canvas text-ink-3">
                               Ignore Column
                             </span>
                           )}
@@ -606,7 +606,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                           <select
                             value={m.targetField || ""}
                             onChange={(e) => handleUpdateMapping(m.sourceColumn, e.target.value || null)}
-                            className="w-full rounded-lg border border-slate-300 p-1.5 text-xs text-slate-800 bg-white font-medium focus:border-blue-600"
+                            className="w-full rounded-lg border border-line p-1.5 text-xs text-ink bg-surface font-medium focus:border-accent"
                           >
                             <option value="">-- Ignore (Do Not Import) --</option>
                             {Object.values(entityDef.fields).map((f) => (
@@ -629,17 +629,17 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             <div className="space-y-3 flex flex-col h-full">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-800">Interactive Preview & Grid Editing</h4>
-                  <p className="text-xs text-slate-500">
+                  <h4 className="text-sm font-semibold text-ink">Interactive Preview & Grid Editing</h4>
+                  <p className="text-xs text-ink-3">
                     Review parsed records. Invalid cells are highlighted in red. Click any cell to fix in-place.
                   </p>
                 </div>
                 {previewRows.some((r) => r.errors.length > 0) && (
                   <button
                     onClick={handleDownloadErrorSpreadsheet}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-danger-line bg-danger-bg hover:bg-danger-bg text-danger text-xs font-semibold"
                   >
-                    <Download className="h-3.5 w-3.5 text-rose-600" />
+                    <Download className="h-3.5 w-3.5 text-danger" />
                     <span>Download Error File</span>
                   </button>
                 )}
@@ -658,60 +658,60 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           {currentStep === 6 && dryRunSummary && (
             <div className="space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-slate-800">Dry Run Validation Results</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-semibold text-ink">Dry Run Validation Results</h4>
+                <p className="text-xs text-ink-3">
                   Pre-computation of exactly what will be created, updated, or skipped before writing to database.
                 </p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50">
-                  <div className="text-[11px] font-bold text-emerald-700 uppercase">To Create</div>
-                  <div className="text-2xl font-extrabold text-emerald-900 mt-1">
+                <div className="p-4 rounded-xl border border-ok-line bg-ok-bg">
+                  <div className="text-xs font-semibold text-ok uppercase">To Create</div>
+                  <div className="text-lg font-semibold text-ok mt-1">
                     {dryRunSummary.toCreateCount}
                   </div>
-                  <div className="text-[10px] text-emerald-600">Brand new records</div>
+                  <div className="text-xs text-ok">Brand new records</div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50">
-                  <div className="text-[11px] font-bold text-blue-700 uppercase">To Update</div>
-                  <div className="text-2xl font-extrabold text-blue-900 mt-1">
+                <div className="p-4 rounded-xl border border-accent bg-accent-soft">
+                  <div className="text-xs font-semibold text-accent uppercase">To Update</div>
+                  <div className="text-lg font-semibold text-accent mt-1">
                     {dryRunSummary.toUpdateCount}
                   </div>
-                  <div className="text-[10px] text-blue-600">Matching existing keys</div>
+                  <div className="text-xs text-accent">Matching existing keys</div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
-                  <div className="text-[11px] font-bold text-slate-600 uppercase">To Skip</div>
-                  <div className="text-2xl font-extrabold text-slate-800 mt-1">
+                <div className="p-4 rounded-xl border border-line bg-surface-subtle">
+                  <div className="text-xs font-semibold text-ink-2 uppercase">To Skip</div>
+                  <div className="text-lg font-semibold text-ink mt-1">
                     {dryRunSummary.toSkipCount}
                   </div>
-                  <div className="text-[10px] text-slate-500">Ignored rows</div>
+                  <div className="text-xs text-ink-3">Ignored rows</div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-rose-200 bg-rose-50">
-                  <div className="text-[11px] font-bold text-rose-700 uppercase">Errors</div>
-                  <div className="text-2xl font-extrabold text-rose-900 mt-1">
+                <div className="p-4 rounded-xl border border-danger-line bg-danger-bg">
+                  <div className="text-xs font-semibold text-danger uppercase">Errors</div>
+                  <div className="text-lg font-semibold text-danger mt-1">
                     {dryRunSummary.errorRowsCount}
                   </div>
-                  <div className="text-[10px] text-rose-600">Must be fixed or skipped</div>
+                  <div className="text-xs text-danger">Must be fixed or skipped</div>
                 </div>
               </div>
 
               {/* Missing Masters Notice */}
               {dryRunSummary.missingMasters.length > 0 && (
-                <div className="p-4 rounded-xl border border-amber-200 bg-amber-50">
-                  <div className="flex items-center gap-2 text-amber-900 font-bold text-xs mb-1">
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                <div className="p-4 rounded-xl border border-warn-line bg-warn-bg">
+                  <div className="flex items-center gap-2 text-warn font-semibold text-xs mb-1">
+                    <AlertTriangle className="h-4 w-4 text-warn" />
                     <span>Referenced Masters Not Found</span>
                   </div>
-                  <p className="text-[11px] text-amber-800 mb-2">
+                  <p className="text-xs text-warn mb-2">
                     The following groups, brands or units were not found in local registries:
                   </p>
                   <div className="space-y-1">
                     {dryRunSummary.missingMasters.map((mm) => (
-                      <div key={mm.entityId} className="text-xs text-amber-900">
-                        <span className="font-bold capitalize">{mm.entityId}:</span>{" "}
+                      <div key={mm.entityId} className="text-xs text-warn">
+                        <span className="font-semibold capitalize">{mm.entityId}:</span>{" "}
                         {mm.values.join(", ")}
                       </div>
                     ))}
@@ -725,20 +725,20 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           {currentStep === 7 && (
             <div className="space-y-4">
               <div>
-                <h4 className="text-sm font-bold text-slate-800">Conflict Resolution & Action Policy</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-semibold text-ink">Conflict Resolution & Action Policy</h4>
+                <p className="text-xs text-ink-3">
                   Choose how existing duplicate items and missing master records should be resolved.
                 </p>
               </div>
 
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <div className="rounded-xl border border-warn-line bg-warn-bg p-4">
                 <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <AlertTriangle className="h-4 w-4 text-warn shrink-0 mt-0.5" />
                   <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-amber-900">
+                    <div className="text-xs font-semibold text-warn">
                       This till reviews the file — the store server runs the import.
                     </div>
-                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                    <p className="text-xs text-warn leading-relaxed">
                       {BULK_IMPORT_REFUSAL} Pick the policy above, note what the dry run found, and repeat the import
                       there with this same file.
                     </p>
@@ -747,7 +747,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                         {dryRunSummary.missingMasters.map((mm) => (
                           <span
                             key={mm.entityId}
-                            className="px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-900 font-semibold text-[11px]"
+                            className="px-2 py-0.5 rounded bg-surface border border-warn-line text-warn font-semibold text-xs"
                           >
                             Needs {mm.entityId}: {mm.values.join(", ")}
                           </span>
@@ -762,8 +762,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                 <label
                   className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
                     actionPolicy === "create_missing_masters"
-                      ? "border-blue-600 bg-blue-50/50"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
+                      ? "border-accent bg-accent-soft"
+                      : "border-line bg-surface hover:bg-surface-subtle"
                   }`}
                 >
                   <input
@@ -774,10 +774,10 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                     className="mt-1"
                   />
                   <div>
-                    <div className="text-xs font-bold text-slate-800">
+                    <div className="text-xs font-semibold text-ink">
                       Auto-create Missing Masters & Update Existing Records (Recommended)
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
+                    <div className="text-xs text-ink-3 mt-0.5">
                       Automatically creates new categories, brands, or units if they do not exist, and updates prices/stock for existing barcodes.
                     </div>
                   </div>
@@ -786,8 +786,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                 <label
                   className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
                     actionPolicy === "skip_duplicates"
-                      ? "border-blue-600 bg-blue-50/50"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
+                      ? "border-accent bg-accent-soft"
+                      : "border-line bg-surface hover:bg-surface-subtle"
                   }`}
                 >
                   <input
@@ -798,8 +798,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                     className="mt-1"
                   />
                   <div>
-                    <div className="text-xs font-bold text-slate-800">Skip Existing Records (Insert New Only)</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
+                    <div className="text-xs font-semibold text-ink">Skip Existing Records (Insert New Only)</div>
+                    <div className="text-xs text-ink-3 mt-0.5">
                       Never modifies existing items or parties. Only inserts records with unseen barcodes or phone numbers.
                     </div>
                   </div>
@@ -808,8 +808,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                 <label
                   className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
                     actionPolicy === "update_existing"
-                      ? "border-blue-600 bg-blue-50/50"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
+                      ? "border-accent bg-accent-soft"
+                      : "border-line bg-surface hover:bg-surface-subtle"
                   }`}
                 >
                   <input
@@ -820,8 +820,8 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
                     className="mt-1"
                   />
                   <div>
-                    <div className="text-xs font-bold text-slate-800">Overwrite & Replace Existing Records</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
+                    <div className="text-xs font-semibold text-ink">Overwrite & Replace Existing Records</div>
+                    <div className="text-xs text-ink-3 mt-0.5">
                       Completely replaces existing catalog prices, MRPs, and metadata with the spreadsheet contents.
                     </div>
                   </div>
@@ -833,12 +833,12 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
         </div>
 
         {/* Wizard Footer Controls */}
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 flex justify-between items-center">
+        <div className="border-t border-line bg-surface-subtle px-6 py-3 flex justify-between items-center">
           <div>
             {currentStep > 1 && currentStep < 8 && !isProcessing && (
               <button
                 onClick={handlePrevStep}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Back</span>
@@ -849,7 +849,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
           <div className="flex gap-2">
             <button
               onClick={handleModalClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="rounded-lg border border-line bg-surface px-4 py-1.5 text-xs font-semibold text-ink hover:bg-canvas"
             >
               Cancel
             </button>
@@ -858,7 +858,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
               <button
                 onClick={handleNextStep}
                 disabled={isProcessing}
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-lg bg-accent px-5 py-1.5 text-xs font-semibold text-accent-ink shadow-sm hover:bg-accent-hover disabled:opacity-50"
               >
                 <span>Continue</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -868,7 +868,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
             {currentStep === 7 && (
               <button
                 onClick={handleModalClose}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-5 py-1.5 text-xs font-semibold text-ink shadow-sm hover:bg-surface-hover border border-line"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>Finish Review</span>

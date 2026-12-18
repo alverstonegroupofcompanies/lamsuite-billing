@@ -1,5 +1,6 @@
 import React from "react";
-import { Keyboard, HelpCircle } from "lucide-react";
+import { HelpCircle } from "lucide-react";
+import { Kbd } from "../ui/Kbd";
 import { shortcutLabel } from "../../lib/keyboard/centralKeyMap";
 
 export type PurchaseFocusContext =
@@ -125,14 +126,14 @@ export const PurchaseShortcutHintBar: React.FC<PurchaseShortcutHintBarProps> = (
       break;
   }
 
+  // Same quiet line as the POS hint bar.
   return (
     <div
-      className={`flex items-center justify-between gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] px-3 py-1.5 text-xs select-none shadow-2xs ${className}`}
+      className={`flex h-8 shrink-0 items-center gap-2 border-t border-line-soft bg-surface px-3 text-xs text-ink-2 select-none ${className}`}
       role="region"
       aria-label="Keyboard Shortcuts Bar"
     >
-      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-        <Keyboard className="h-3.5 w-3.5 text-[var(--color-text-muted)] shrink-0 mr-1 hidden sm:inline" />
+      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
         {hints.map((hint, idx) => (
           <button
             key={idx}
@@ -140,35 +141,27 @@ export const PurchaseShortcutHintBar: React.FC<PurchaseShortcutHintBarProps> = (
             tabIndex={-1}
             onClick={hint.onClick}
             disabled={!hint.onClick}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[6px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
-              hint.highlight
-                ? "bg-[var(--color-accent)] font-bold text-white shadow-2xs hover:bg-[var(--color-accent-hover)] cursor-pointer"
-                : hint.onClick
-                ? "bg-[var(--color-surface-subtle)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer"
-                : "bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)] cursor-default"
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 disabled:cursor-default ${
+              hint.onClick ? "cursor-pointer hover:bg-surface-hover hover:text-ink" : ""
+            } ${hint.highlight ? "font-medium text-ink" : ""}`}
           >
-            <kbd className={`font-mono text-[10px] font-bold ${hint.highlight ? "text-white" : "text-[var(--color-accent)]"}`}>
-              {hint.key}
-            </kbd>
+            <Kbd keys={hint.key} />
             <span>{hint.label}</span>
           </button>
         ))}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={onOpenShortcutsModal}
-          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] cursor-pointer transition-colors"
-          title="Open Complete Keyboard Shortcuts Reference (?)"
-        >
-          <HelpCircle className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-          <span className="hidden sm:inline">Shortcuts</span>
-          <kbd className="font-mono text-[10px] font-bold text-[var(--color-accent)]">?</kbd>
-        </button>
-      </div>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={onOpenShortcutsModal}
+        className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-ink-2 hover:bg-surface-hover hover:text-ink"
+        title="Open Complete Keyboard Shortcuts Reference (?)"
+      >
+        <HelpCircle aria-hidden="true" className="h-3.5 w-3.5" />
+        <span>All shortcuts</span>
+        <Kbd keys="?" />
+      </button>
     </div>
   );
 };

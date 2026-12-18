@@ -113,12 +113,12 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
         autoComplete="off"
         className={
           className ||
-          "w-full px-2.5 py-1.5 rounded-btn border border-border-main bg-surface font-semibold text-text-main text-xs focus:border-accent focus:ring-1 focus:ring-accent outline-none"
+          "w-full px-2.5 py-1.5 rounded border border-line bg-surface font-semibold text-ink text-xs focus:border-accent focus:ring-1 focus:ring-accent outline-none"
         }
       />
 
       {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-52 overflow-y-auto rounded-btn border border-border-main bg-surface shadow-modal py-1 font-sans animate-in fade-in duration-75">
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 max-h-52 overflow-y-auto rounded border border-line bg-surface shadow-dialog py-1 font-sans duration-75">
           {filteredUnits.length > 0 ? (
             filteredUnits.map((u, idx) => {
               const isSelected = u.name.toLowerCase() === cleanQuery;
@@ -134,7 +134,7 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
                   className={`flex items-center justify-between px-3 py-1.5 text-xs cursor-pointer transition-colors ${
                     isHighlighted
                       ? "bg-accent-soft text-accent font-semibold"
-                      : "text-text-main hover:bg-canvas"
+                      : "text-ink hover:bg-canvas"
                   }`}
                 >
                   <div className="flex items-center gap-1.5 truncate">
@@ -142,14 +142,14 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
                     <span className="truncate">{u.name}</span>
                     {isSelected && <Check className="h-3 w-3 text-accent ml-1 flex-shrink-0" />}
                   </div>
-                  <span className="font-mono text-[10px] text-text-muted px-1.5 py-0.5 rounded bg-canvas border border-border-main/50 flex-shrink-0 ml-2">
+                  <span className="font-mono text-xs text-ink-2 px-1.5 py-0.5 rounded bg-canvas border border-line-soft flex-shrink-0 ml-2">
                     {u.symbol}
                   </span>
                 </div>
               );
             })
           ) : (
-            <div className="px-3 py-2 text-xs text-text-muted italic">
+            <div className="px-3 py-2 text-xs text-ink-2 italic">
               No matching units in master
             </div>
           )}
@@ -162,10 +162,10 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
                 handleSelect(value.trim());
               }}
               onMouseEnter={() => setHighlightedIndex(filteredUnits.length)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer border-t border-border-main/50 transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer border-t border-line-soft transition-colors ${
                 highlightedIndex === filteredUnits.length
-                  ? "bg-amber-500/20 text-amber-900 dark:text-amber-200 font-bold"
-                  : "bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 font-medium"
+                  ? "bg-warn-bg text-warn font-semibold"
+                  : "bg-warn-bg text-warn hover:bg-warn-bg font-medium"
               }`}
             >
               <Plus className="h-3.5 w-3.5 flex-shrink-0" />

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { formatINR } from "./ui/format";
 import { X, Layers, Check, Sparkles, Store, Pill, ShoppingBag, Database } from "lucide-react";
 import type { PosCartLine } from "../lib/billing/posCartService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
@@ -178,17 +179,17 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
   const activePresetCategory = CATEGORY_PRESETS.find((c) => c.id === activeCategory) || CATEGORY_PRESETS[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 select-none font-sans animate-in fade-in duration-100">
-      <div className="w-full max-w-lg rounded-card bg-surface shadow-modal border border-border-main overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans duration-100">
+      <div className="w-full max-w-lg rounded bg-surface shadow-dialog border border-line overflow-hidden flex flex-col">
         {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-border-main flex items-center justify-between bg-canvas">
+        <div className="px-5 py-4 border-b border-line flex items-center justify-between bg-canvas">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-accent-soft text-accent rounded-btn">
+            <div className="p-2 bg-accent-soft text-accent rounded">
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-text-main">Adjust Product Unit & Packaging</h2>
-              <p className="text-xs text-text-muted truncate max-w-[320px] font-medium">
+              <h2 className="text-sm font-semibold text-ink">Adjust Product Unit & Packaging</h2>
+              <p className="text-xs text-ink-2 truncate max-w-[320px] font-medium">
                 {line.product.name}
               </p>
             </div>
@@ -196,7 +197,7 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-text-muted hover:text-text-main rounded-btn hover:bg-surface transition-colors cursor-pointer"
+            className="p-1.5 text-ink-2 hover:text-ink rounded hover:bg-surface transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -207,11 +208,11 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
           {/* Industry Preset Category Tabs */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-[11px] font-bold text-text-muted uppercase tracking-wider">
+              <label className="text-xs font-semibold text-ink-2 ">
                 Packaging Presets by Store Type
               </label>
             </div>
-            <div className="flex gap-1.5 p-1 bg-canvas border border-border-main rounded-btn mb-3">
+            <div className="flex gap-1.5 p-1 bg-canvas border border-line rounded mb-3">
               {CATEGORY_PRESETS.map((cat) => {
                 const Icon = cat.icon;
                 const isActive = activeCategory === cat.id;
@@ -220,10 +221,10 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setActiveCategory(cat.id)}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[8px] text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-xs font-semibold transition-colors cursor-pointer ${
                       isActive
-                        ? "bg-surface text-accent shadow-2xs border border-border-main font-bold"
-                        : "text-text-muted hover:text-text-main"
+                        ? "bg-surface text-accent shadow-2xs border border-line font-semibold"
+                        : "text-ink-2 hover:text-ink"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -242,10 +243,10 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
                     key={preset.label}
                     type="button"
                     onClick={() => handleApplyPreset(preset)}
-                    className={`py-2 px-2 rounded-btn text-xs font-medium border text-center transition-all cursor-pointer ${
+                    className={`py-2 px-2 rounded text-xs font-medium border text-center transition-colors cursor-pointer ${
                       isSelected
-                        ? "bg-accent-soft border-accent text-accent shadow-2xs font-bold"
-                        : "bg-canvas border-border-main text-text-main hover:bg-surface"
+                        ? "bg-accent-soft border-accent text-accent shadow-2xs font-semibold"
+                        : "bg-canvas border-line text-ink hover:bg-surface"
                     }`}
                   >
                     {preset.label}
@@ -256,20 +257,20 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
           </div>
 
           {/* Conversion Equation Input */}
-          <div className="p-4 bg-canvas border border-border-main rounded-card">
-            <label className="block text-[11px] font-bold text-text-main mb-2 uppercase tracking-wider">
+          <div className="p-4 bg-canvas border border-line rounded">
+            <label className="block text-xs font-semibold text-ink mb-2 ">
               Custom Packaging Ratio & Names:
             </label>
             <div className="flex items-center gap-2">
               <div className="flex-1">
                 <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[10px] text-text-muted font-semibold block">1 Parent Unit (Pack / Box)</span>
+                  <span className="text-xs text-ink-2 font-semibold block">1 Parent Unit (Pack / Box)</span>
                   {packName.trim() && (
                     <span
-                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                      className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
                         isPackInMaster
-                          ? "text-emerald-700 bg-emerald-100/70 dark:text-emerald-300 dark:bg-emerald-950/60"
-                          : "text-amber-700 bg-amber-100/70 dark:text-amber-300 dark:bg-amber-950/60"
+                          ? "text-ok bg-ok-bg"
+                          : "text-warn bg-warn-bg"
                       }`}
                     >
                       {isPackInMaster ? "Master Unit" : "+ Creates in Master"}
@@ -283,27 +284,27 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
                   placeholder="e.g. Strip, Box, Bottle"
                 />
               </div>
-              <span className="text-base font-black text-text-muted mt-4">=</span>
+              <span className="text-base font-semibold text-ink-2 mt-4">=</span>
               <div className="w-24">
-                <span className="text-[10px] text-accent font-bold block mb-0.5">Contains Qty</span>
+                <span className="text-xs text-accent font-semibold block mb-0.5">Contains Qty</span>
                 <input
                   type="number"
                   min="1"
                   max="10000"
                   value={unitsPerPack}
                   onChange={(e) => setUnitsPerPack(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="w-full px-2.5 py-1.5 rounded-btn border border-accent bg-surface font-bold font-mono text-accent text-center text-xs focus:ring-1 focus:ring-accent outline-none"
+                  className="w-full px-2.5 py-1.5 rounded border border-accent bg-surface font-semibold font-mono text-accent text-center text-xs focus:ring-1 focus:ring-accent outline-none"
                 />
               </div>
               <div className="flex-1">
                 <div className="flex items-center justify-between mb-0.5">
-                  <span className="text-[10px] text-text-muted font-semibold block">Base Unit (Loose / Sub-unit)</span>
+                  <span className="text-xs text-ink-2 font-semibold block">Base Unit (Loose / Sub-unit)</span>
                   {looseName.trim() && (
                     <span
-                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                      className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
                         isLooseInMaster
-                          ? "text-emerald-700 bg-emerald-100/70 dark:text-emerald-300 dark:bg-emerald-950/60"
-                          : "text-amber-700 bg-amber-100/70 dark:text-amber-300 dark:bg-amber-950/60"
+                          ? "text-ok bg-ok-bg"
+                          : "text-warn bg-warn-bg"
                       }`}
                     >
                       {isLooseInMaster ? "Master Unit" : "+ Creates in Master"}
@@ -320,9 +321,9 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
             </div>
 
             {/* Calculated Rates Summary */}
-            <div className="mt-3 pt-2.5 border-t border-border-main flex items-center justify-between text-[11px]">
-              <span className="text-text-muted">
-                Pack Rate: <strong className="text-text-main font-mono">₹{effectivePrice.toFixed(2)}</strong> /{packName || "pack"}
+            <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between text-xs">
+              <span className="text-ink-2">
+                Pack Rate: <strong className="text-ink font-mono">{formatINR(effectivePrice)}</strong> /{packName || "pack"}
               </span>
               <span className="text-accent font-semibold">
                 {unitsPerPack > 1 ? (
@@ -335,42 +336,42 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
           </div>
 
           {/* Persist to Master Checkbox */}
-          <label className="flex items-start gap-2.5 p-3 rounded-card border border-border-main bg-canvas hover:bg-surface cursor-pointer transition-colors">
+          <label className="flex items-start gap-2.5 p-3 rounded border border-line bg-canvas hover:bg-surface cursor-pointer transition-colors">
             <input
               type="checkbox"
               checked={persistMaster}
               onChange={(e) => setPersistMaster(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded-btn border-border-main text-accent focus:ring-accent"
+              className="mt-0.5 h-4 w-4 rounded border-line text-accent focus:ring-accent"
             />
             <div>
-              <p className="font-semibold text-text-main text-xs">Update Product Master permanently</p>
-              <p className="text-[11px] text-text-muted mt-0.5">
+              <p className="font-semibold text-ink text-xs">Update Product Master permanently</p>
+              <p className="text-xs text-ink-2 mt-0.5">
                 Save this unit configuration (1 {packName || "pack"} = {unitsPerPack} {looseName || "pcs"}) to the product master for future bills and stock ledger.
               </p>
             </div>
           </label>
 
           {saveError && (
-            <div className="rounded-btn border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div className="rounded border border-danger-line bg-danger-bg px-3 py-2 text-xs text-danger">
               {saveError}
             </div>
           )}
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3 border-t border-border-main bg-canvas flex items-center justify-end gap-2">
+        <div className="px-5 py-3 border-t border-line bg-canvas flex items-center justify-end gap-2">
           <button
             type="button"
             disabled={isSaving}
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-btn border border-border-main text-xs font-semibold text-text-muted hover:text-text-main hover:bg-surface transition-colors cursor-pointer"
+            className="px-3.5 py-1.5 rounded border border-line text-xs font-semibold text-ink-2 hover:text-ink hover:bg-surface transition-colors cursor-pointer"
           >
             Cancel (Esc)
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-btn bg-accent text-xs font-bold text-white shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-accent text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 transition-opacity cursor-pointer"
           >
             <Check className="h-3.5 w-3.5" />
             Apply Unit & Conversion (Enter)

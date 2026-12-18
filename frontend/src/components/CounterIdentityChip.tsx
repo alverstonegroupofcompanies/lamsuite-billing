@@ -26,16 +26,16 @@ export const CounterIdentityChip: React.FC<CounterIdentityChipProps> = ({
           ? "This counter's screens are set by the store owner"
           : "This till has no counter code yet — ask the store owner to assign one"
       }
-      className="flex items-center gap-1.5 rounded-full bg-[var(--color-surface-subtle)] border border-[var(--color-border)] px-3 py-1 shadow-2xs"
+      className="flex h-7 items-center gap-1.5 rounded px-2 text-sm"
     >
-      <Monitor className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-      <span className="whitespace-nowrap font-bold text-[var(--color-text)]">{name}</span>
+      <Monitor aria-hidden="true" className="h-4 w-4 text-ink-3" />
+      <span className="max-w-[140px] truncate whitespace-nowrap font-medium text-ink">{name}</span>
       {code ? (
-        <span className="text-[10px] font-mono bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-bold px-1.5 py-0.2 rounded-full uppercase">
+        <span className="rounded border border-line bg-surface-subtle px-1 text-xs font-medium uppercase text-ink-2">
           {code}
         </span>
       ) : (
-        <span className="text-[10px] font-mono bg-[var(--color-warning-bg)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)] font-bold px-1.5 py-0.2 rounded-full uppercase">
+        <span className="rounded border border-warn-line bg-warn-bg px-1 text-xs font-medium uppercase text-warn">
           No counter code
         </span>
       )}
