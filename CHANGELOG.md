@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 3.3.1 — 2026-12-21
+
+### Import sales from any Excel or CSV sheet
+
+- Data Import / Export has a new **Import sales sheets** card. Pick an .xlsx workbook (one sheet per invoice) or a flat .csv; the layout does not have to match any template.
+- Columns are recognised by their headings, and the invoice number, date and customer are found by their labels above the table. If a heading is read wrongly, change it on the Columns tab and every sheet is re-read.
+- Review before anything is filed: sheet totals against the lines, product and customer matches (close spellings are suggested, new ones can be created), and a date for any bill that has none.
+- Bills are filed through the store like counter sales: the store issues the invoice number, adds GST, and deducts the batch stock. The sheet's own number is kept as the import reference, so running the same file twice does not file a bill twice.
+
 ## 3.3.0 — 2026-12-17
 
 ### A new look on every screen

@@ -23,6 +23,7 @@ import type { EntityCategory } from "../lib/data-exchange/registry/types";
 import { ImportWizardModal } from "../lib/data-exchange/ui/ImportWizardModal";
 import { ExportDialogModal } from "../lib/data-exchange/ui/ExportDialogModal";
 import { ImportHistoryModal } from "../lib/data-exchange/ui/ImportHistoryModal";
+import { SalesSheetImportModal } from "../lib/data-exchange/ui/SalesSheetImportModal";
 import { gstStatutoryExporter } from "../lib/data-exchange/engine/gstExporter";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 
@@ -33,15 +34,18 @@ export const ImportExportHubPage: React.FC = () => {
 
   const [activeCategory, setActiveCategory] = useState<EntityCategory | "all">("all");
   const [importEntityId, setImportEntityId] = useState<string | null>(
-    typeParam || (wizardParam ? "items" : null)
+    typeParam && typeParam !== "sales_sheets" ? typeParam : wizardParam ? "items" : null
   );
   const [exportEntityId, setExportEntityId] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isSalesSheetOpen, setIsSalesSheetOpen] = useState(typeParam === "sales_sheets");
   const [isExportingGst, setIsExportingGst] = useState(false);
   const [hubNotice, setHubNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeParam) {
+    if (typeParam === "sales_sheets") {
+      setIsSalesSheetOpen(true);
+    } else if (typeParam) {
       setImportEntityId(typeParam);
     } else if (wizardParam) {
       setImportEntityId("items");
@@ -202,6 +206,26 @@ export const ImportExportHubPage: React.FC = () => {
         })}
       </div>
 
+      {(activeCategory === "all" || activeCategory === "transactions") && (
+        <div className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-5 shadow-2xs">
+          <div>
+            <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">transactions</span>
+            <h3 className="mt-1.5 text-sm font-semibold text-ink">Sales from Excel / CSV (any layout)</h3>
+            <p className="mt-1 text-xs leading-relaxed text-ink-3">
+              Upload invoice sheets from another system or a hand-made workbook. Each sheet is read as one invoice, columns are matched by their headings, and you
+              confirm products and customers before the store files the bills and deducts stock.
+            </p>
+          </div>
+          <button
+            onClick={() => setIsSalesSheetOpen(true)}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-2xs hover:bg-accent-hover"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Import sales sheets</span>
+          </button>
+        </div>
+      )}
+
       {/* Grid of Pluggable Entity Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
         {entities.map((def) => {
@@ -259,6 +283,16 @@ export const ImportExportHubPage: React.FC = () => {
           initialEntityId={importEntityId}
           onClose={() => {
             setImportEntityId(null);
+            setSearchParams({});
+          }}
+        />
+      )}
+
+      {isSalesSheetOpen && (
+        <SalesSheetImportModal
+          isOpen={isSalesSheetOpen}
+          onClose={() => {
+            setIsSalesSheetOpen(false);
             setSearchParams({});
           }}
         />
