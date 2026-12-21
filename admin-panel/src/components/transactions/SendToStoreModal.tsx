@@ -129,8 +129,8 @@ export const SendToStoreModal: React.FC<Props> = ({ invoiceId, invoiceNumber, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Send invoice to store">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full overflow-hidden">
-        <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
           <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
             <Send className="w-4 h-4 text-brand-600" /> Send {invoiceNumber} to a store
           </h3>
@@ -139,7 +139,7 @@ export const SendToStoreModal: React.FC<Props> = ({ invoiceId, invoiceNumber, on
           </button>
         </div>
 
-        <div className="p-4 space-y-3 text-sm">
+        <div className="p-4 space-y-3 text-sm flex-1 min-h-0 overflow-y-auto">
           {loading ? (
             <p className="text-slate-400">Loading linked stores…</p>
           ) : existing ? (
@@ -291,7 +291,7 @@ export const SendToStoreModal: React.FC<Props> = ({ invoiceId, invoiceNumber, on
           {error && <div role="alert" className="p-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200">{error}</div>}
         </div>
 
-        <div className="flex justify-end gap-2 p-4 border-t border-slate-100 dark:border-slate-800">
+        <div className="shrink-0 flex justify-end gap-2 p-4 border-t border-slate-100 dark:border-slate-800">
           <button onClick={onClose} className="px-3.5 py-2 rounded-xl border border-slate-300 font-semibold text-sm">
             {existing || targets.length === 0 ? "Close" : "Cancel"}
           </button>
