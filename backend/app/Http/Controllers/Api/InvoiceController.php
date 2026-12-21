@@ -31,6 +31,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use App\Support\RequestTenant;
+use App\Models\AdminWebSession;
 
 class InvoiceController
 {
@@ -48,9 +49,16 @@ class InvoiceController
      * G1-SEC / SEC-05: the counter a bill belongs to. A counter's token names
      * itself; a person (owner/manager on a till route) must name a counter that
      * exists in their store. A payload can never invent or move to another one.
+     * An admin web sign-in has no counter, and neither has a bill it filed: null.
      */
-    private function resolveBillingCounter(Request $request, int $storeId, ?string $counterCode): Counter
+    private function resolveBillingCounter(Request $request, int $storeId, ?string $counterCode, bool $isNewBill = true): ?Counter
     {
+        // A new bill from an admin sign-in belongs to no counter. A revision of a
+        // counter's bill keeps naming that counter, read off the bill below.
+        if ($request->attributes->get('admin_web_session') && $isNewBill) {
+            return null;
+        }
+
         $tokenCounterId = RequestTenant::counterId($request);
         if ($tokenCounterId !== null) {
             $counter = Counter::where('store_id', $storeId)->find($tokenCounterId);
@@ -62,6 +70,9 @@ class InvoiceController
         }
 
         $code = strtoupper(trim((string) $counterCode));
+        if (!$isNewBill && $code === AdminWebSession::COUNTER_CODE) {
+            return null;
+        }
         $counter = $code === '' ? null : Counter::where('store_id', $storeId)->where('counter_code', $code)->first();
         if (!$counter) {
             throw ValidationException::withMessages(['counter_code' => 'Name an existing counter of this store for this bill.']);
@@ -473,7 +484,7 @@ class InvoiceController
         // an offline upload answers it.
         $salesperson = SalespersonAttribution::resolve(
             $storeId,
-            $billingCounter->id,
+            $billingCounter?->id,
             $validated['salesperson_id'] ?? null,
             $validated['salesperson_name'] ?? null
         );
@@ -491,7 +502,7 @@ class InvoiceController
         $restrictedItems = RestrictedDrugResolver::forLines((int) $storeId, (array) ($validated['items'] ?? []));
         $pharmacist = PharmacistGate::require(
             (int) $storeId,
-            (int) $billingCounter->id,
+            $billingCounter?->id,
             $restrictedItems,
             $validated['pharmacist_id'] ?? null,
             $validated['pharmacist_pin'] ?? null
@@ -517,8 +528,8 @@ class InvoiceController
             ) {
                 // G1-SEC / SEC-05: resolved from the token before the transaction.
                 $counter = $billingCounter;
-                $counterCode = $counter->counter_code;
-                $counterId = $counter->id;
+                $counterCode = $counter?->counter_code ?? AdminWebSession::COUNTER_CODE;
+                $counterId = $counter?->id;
 
                 // DOC-001: the server issues the number inside this transaction.
                 // Whatever number the client showed on screen is ignored; the
@@ -875,7 +886,7 @@ class InvoiceController
                     'store_id' => $storeId,
                     'counter_id' => $counterId,
                     'counter_code' => $counterCode,
-                    'location_name' => $validated['location_name'] ?? ($counter ? $counter->location_name : 'Shop Floor'),
+                    'location_name' => $validated['location_name'] ?? ($counter?->location_name ?? 'Shop Floor'),
                     // SPR-010: the id is the person; the name is what they were
                     // called the day this bill was printed.
                     'salesperson_id' => $salesperson['salesperson_id'] ?? null,
@@ -1058,7 +1069,7 @@ class InvoiceController
                         'status' => $pLine['status'],
                         'extra_fields' => $pLine['extra_fields'],
                         'notes' => $pLine['notes'],
-                        'received_by' => $request->user()?->name ?? ('Counter ' . $counterCode),
+                        'received_by' => $request->user()?->name ?? ($counter ? 'Counter ' . $counterCode : AdminWebSession::COUNTER_NAME),
                     ]);
                 }
 
@@ -1268,7 +1279,7 @@ class InvoiceController
         ]);
 
         $storeId = $this->resolveStoreId($request);
-        $counter = $this->resolveBillingCounter($request, $storeId, $invoice->counter_code);
+        $counter = $this->resolveBillingCounter($request, $storeId, $invoice->counter_code, false);
 
         // The shape is checked, but the lines that go to the pricing engine are the ones the till
         // sent: batch, tax rate, pack split and line totals are what re-price a bill and move the
@@ -1295,7 +1306,7 @@ class InvoiceController
         ));
         $pharmacist = PharmacistGate::require(
             $storeId,
-            (int) $counter->id,
+            $counter?->id,
             $newlyRestricted,
             $validated['pharmacist_id'] ?? null,
             $validated['pharmacist_pin'] ?? null,
@@ -1310,7 +1321,7 @@ class InvoiceController
             (array) $request->attributes->get('counter_approvals_required', []),
             $validated['approval_token'] ?? null,
             $storeId,
-            (int) $counter->id,
+            $counter?->id,
             \App\Services\Counter\ApprovalService::DOCUMENT_INVOICE,
             $invoice->external_id ?: (string) $invoice->id,
             (int) $invoice->id
@@ -1363,8 +1374,8 @@ class InvoiceController
                     $beforeTotal,
                     (float) $revised->grand_total
                 ),
-                'counter_id' => (int) $counter->id,
-                'counter_code' => $counter->counter_code,
+                'counter_id' => $counter?->id,
+                'counter_code' => $counter?->counter_code ?? AdminWebSession::COUNTER_CODE,
                 'operator' => trim((string) ($validated['operator'] ?? '')) ?: null,
                 'approval_id' => $approval?->id,
                 'approval_mode' => $approval?->mode,
@@ -1377,7 +1388,7 @@ class InvoiceController
         if ($pharmacist !== null) {
             PharmacistGate::record(
                 $storeId,
-                (int) $counter->id,
+                $counter?->id,
                 PharmacistGate::DOCUMENT_SALE,
                 (string) $revised->id,
                 (string) $revised->invoice_number,

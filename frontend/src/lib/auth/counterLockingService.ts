@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "../../config/env";
 import { APP_VERSION } from "../../config/version";
+import { storeRegistryService } from "./storeRegistryService";
 import { storeDeviceService } from "./storeDeviceService";
 
 /**
@@ -271,6 +272,8 @@ export class CounterLockingService {
 
   private closeLock(reason: "launch" | "idle" | "manual"): void {
     if (this.current.isLocked) return;
+    // An admin web sign-in has no counter and so no PIN: a lock could never be opened.
+    if (storeRegistryService.getActiveStore()?.counter_code === "ADMIN") return;
 
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;

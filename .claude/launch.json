@@ -1,0 +1,129 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-mockups",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "docs/ui-redesign/mockups"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "frontend-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "frontend-ui-test",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd frontend && VITE_API_BASE_URL=http://127.0.0.1:8001 npx vite --port 5175 --strictPort"
+      ],
+      "port": 5175
+    },
+    {
+      "name": "admin-ui-test",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd admin-panel && VITE_API_BASE_URL=http://127.0.0.1:8001 npx vite --port 5176 --strictPort"
+      ],
+      "port": 5176
+    },
+    {
+      "name": "mobile-backend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anshad/.gemini/antigravity/scratch/lamsuite-billing/.claude/worktrees/mobile-manager-app/backend/public && DB_CONNECTION=sqlite DB_DATABASE=/private/tmp/claude-501/s/573758279350/scratchpad/mobile-dev.sqlite QUEUE_CONNECTION=sync BROADCAST_CONNECTION=reverb REVERB_HOST=127.0.0.1 REVERB_PORT=8091 REVERB_SCHEME=http REVERB_PUBLIC_HOST=127.0.0.1 REVERB_PUBLIC_PORT=8091 REVERB_PUBLIC_SCHEME=http EXPO_PUSH_ENABLED=false APP_ENV=local php -S 127.0.0.1:8010 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+      ],
+      "port": 8010
+    },
+    {
+      "name": "mobile-web",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anshad/.gemini/antigravity/scratch/lamsuite-billing/.claude/worktrees/mobile-manager-app/mobile && EXPO_PUBLIC_API_URL=http://localhost:8010 npx expo start --web --port 8081"
+      ],
+      "port": 8081
+    },
+    {
+      "name": "mobile-reverb",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anshad/.gemini/antigravity/scratch/lamsuite-billing/.claude/worktrees/mobile-manager-app/backend && DB_CONNECTION=sqlite DB_DATABASE=/private/tmp/claude-501/s/573758279350/scratchpad/mobile-dev.sqlite APP_ENV=local php artisan reverb:start --host=127.0.0.1 --port=8091"
+      ],
+      "port": 8091
+    },
+    {
+      "name": "mobile-admin",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anshad/.gemini/antigravity/scratch/lamsuite-billing/.claude/worktrees/mobile-manager-app/admin-panel && VITE_API_BASE_URL=http://127.0.0.1:8010 npx vite --port 5177 --strictPort"
+      ],
+      "port": 5177
+    },
+    {
+      "name": "backend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && php artisan serve --host=127.0.0.1 --port=8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "reverb",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && php artisan reverb:start --host=127.0.0.1 --port=8080"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "admin-dev",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd admin-panel && npx vite --port 5174 --strictPort"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "desktop",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd frontend && npm run tauri dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "mcp-mock",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd mcp-server && npm run build && LAMSUITE_MCP_HOST=127.0.0.1 node dist/index.js --transport=http --port=3000 --mock"
+      ],
+      "port": 3000
+    }
+  ]
+}

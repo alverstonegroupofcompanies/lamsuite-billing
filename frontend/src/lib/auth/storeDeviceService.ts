@@ -1,4 +1,4 @@
-import { invokeCommand } from "../ipc/ipcBridge";
+import { invokeCommand, isTauri } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
 import { companySettingsService } from "../settings/companySettingsService";
 import { detectDeviceFriendlyName, getOrCreateClientDeviceUuid } from "./clientDeviceIdentifier";
@@ -287,6 +287,10 @@ export class StoreDeviceService {
     onProgress?: (step: string, percent: number) => void
   ): Promise<StoreDeviceProfile> {
     const code = extractClaimCode(input);
+    if (isTauri() && code.toUpperCase().startsWith("LAM-ADMIN-")) {
+      // Refused before it is sent, so the one-time key is still good in a browser.
+      throw new Error("Admin access keys work only in the web app. This computer needs a counter activation code.");
+    }
     const deviceUuid = getOrCreateClientDeviceUuid();
     const deviceName = detectDeviceFriendlyName();
 

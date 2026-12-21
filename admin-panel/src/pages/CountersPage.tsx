@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { formatDateTime } from "../utils/formatters";
 import { ApprovalRulesForm } from "./ApprovalRulesForm";
 import { CounterPermissionsForm } from "./CounterPermissionsForm";
+import { AdminAccessPanel } from "./AdminAccessPanel";
 import {
   Plus,
   QrCode,
@@ -224,6 +225,7 @@ const counterPinProblem = (pin: string): string | null => {
 export const CountersPage: React.FC = () => {
   const { hasPermission, isAllStores, stores, activeStore, setActiveStore } = useAuth();
   const canEdit = hasPermission("devices", "edit");
+  const [showAdminAccess, setShowAdminAccess] = useState(false);
 
   const [counters, setCounters] = useState<AdminCounter[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -526,6 +528,16 @@ export const CountersPage: React.FC = () => {
             The counter master: create it, name it, issue its activation code and watch what it is doing.
           </p>
         </div>
+        {!isAllStores && hasPermission("devices", "view") && (
+          <button
+            type="button"
+            onClick={() => setShowAdminAccess(true)}
+            className="ml-auto mr-2 px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
+          >
+            <KeyRound className="w-4 h-4" />
+            Web admin access
+          </button>
+        )}
         {canEdit && (
           <button
             type="button"
@@ -537,6 +549,14 @@ export const CountersPage: React.FC = () => {
           </button>
         )}
       </div>
+
+      {showAdminAccess && (
+        <AdminAccessPanel
+          canCreate={hasPermission("devices", "create")}
+          canEdit={canEdit}
+          onClose={() => setShowAdminAccess(false)}
+        />
+      )}
 
       {isAllStores && (
         <p className="text-xs font-bold text-amber-700 dark:text-amber-300">

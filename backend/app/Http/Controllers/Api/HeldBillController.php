@@ -56,6 +56,12 @@ class HeldBillController
         // The counter that holds a bill is the one the server authenticated, not
         // the one a body field names.
         $holder = $this->deviceCounter($request);
+        if ($request->attributes->get('admin_web_session')) {
+            $holder = new Counter([
+                'counter_code' => \App\Models\AdminWebSession::COUNTER_CODE,
+                'counter_name' => \App\Models\AdminWebSession::COUNTER_NAME,
+            ]);
+        }
 
         $id = $validated['id'] ?? ('hold_' . (int)(microtime(true) * 1000) . '_' . bin2hex(random_bytes(3)));
         $cartPayload = is_string($validated['cart_payload']) 
@@ -88,7 +94,9 @@ class HeldBillController
     public function claim(Request $request, string $id): JsonResponse
     {
         $storeId = $this->resolveStoreId($request);
-        $claimant = $this->deviceCounter($request)?->counter_code ?? $request->input('counter_id', 'C01');
+        $claimant = $request->attributes->get('admin_web_session')
+            ? \App\Models\AdminWebSession::COUNTER_CODE
+            : ($this->deviceCounter($request)?->counter_code ?? $request->input('counter_id', 'C01'));
 
         $heldBill = HeldBill::where('store_id', $storeId)->findOrFail($id);
 

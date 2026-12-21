@@ -2,6 +2,7 @@
 
 namespace App\Services\Auth;
 
+use App\Models\AdminWebSession;
 use App\Models\Counter;
 use App\Models\CounterToken;
 use App\Models\Device;
@@ -38,6 +39,10 @@ class CounterTokenValidator
         }
 
         $hash = hash('sha256', $tokenStr);
+
+        if (str_starts_with($tokenStr, AdminWebSession::TOKEN_PREFIX)) {
+            return $this->validateWebAdmin($hash);
+        }
 
         $tokenRow = CounterToken::with(['counter', 'device', 'store'])
             ->where('token_hash', $hash)
@@ -83,6 +88,39 @@ class CounterTokenValidator
             'counter' => $counter,
             'device' => $device,
             'store' => $store,
+        ];
+    }
+
+    private function validateWebAdmin(string $hash): array
+    {
+        $session = AdminWebSession::with('store')->where('token_hash', $hash)->first();
+
+        if (!$session) {
+            return $this->fail(self::CODE_UNAUTHENTICATED, 'Device token is unrecognized.', 401);
+        }
+
+        if ($session->revoked_at) {
+            return $this->fail(self::CODE_REVOKED, 'This admin sign-in was revoked. Ask for a new access key.', 401);
+        }
+
+        if ($session->expires_at->isPast()) {
+            return $this->fail(self::CODE_EXPIRED, 'This admin sign-in has expired. Use a new access key.', 401);
+        }
+
+        if ($session->last_used_at === null || $session->last_used_at->lt(now()->subSeconds(60))) {
+            $session->forceFill(['last_used_at' => now()])->saveQuietly();
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'code' => 'ok',
+            'message' => 'Authenticated.',
+            'token' => null,
+            'counter' => null,
+            'device' => null,
+            'store' => $session->store,
+            'admin_session' => $session,
         ];
     }
 

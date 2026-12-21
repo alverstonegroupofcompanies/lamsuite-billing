@@ -419,7 +419,7 @@ class StoreDayCloseService
                 $rows[$key] = [
                     'counter_code' => $code,
                     'counter_id' => $counter?->id,
-                    'counter_name' => $counter?->counter_name ?? $key,
+                    'counter_name' => $counter?->counter_name ?? ($key === \App\Models\AdminWebSession::COUNTER_CODE ? \App\Models\AdminWebSession::COUNTER_NAME : $key),
                     'location_name' => $counter?->location_name,
                     'bills_count' => 0,
                     'gross_total' => 0.0,

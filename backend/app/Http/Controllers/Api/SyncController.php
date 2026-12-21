@@ -70,6 +70,14 @@ class SyncController
         ?string $counterCode = null,
         ?int $knownCounterId = null
     ): ?Counter {
+        // An admin web sign-in has no counter: its documents, and later edits of
+        // them, must not be handed to the store's hub by the fallback below.
+        if (!$knownCounterId && !is_numeric($counterId)
+            && (request()->attributes->get('admin_web_session')
+                || strtoupper(trim((string) $counterCode)) === \App\Models\AdminWebSession::COUNTER_CODE)) {
+            return null;
+        }
+
         if (is_numeric($counterId)) {
             $counter = Counter::where('id', (int) $counterId)->where('store_id', $storeId)->first();
             if ($counter) {

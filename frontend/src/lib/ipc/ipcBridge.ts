@@ -15,6 +15,15 @@ export function isCredentialKey(key: string): boolean {
   return CREDENTIAL_KEY.test(String(key || ""));
 }
 
+/**
+ * Admin web access (no counter): its sign-in is the one credential the browser
+ * build keeps across a reload, so a refresh does not burn a single-use key. It
+ * expires on the server after 7 days and can be revoked from the admin panel.
+ */
+export function survivesReload(value: unknown): boolean {
+  return typeof value === "string" && value.startsWith("lsa_");
+}
+
 function initDefaultMockHandlers() {
   mockHandlers.set("secure_store_set", (args: any) => {
     inMemorySecureVault.set(args.key, args.value);
@@ -22,6 +31,8 @@ function initDefaultMockHandlers() {
       if (typeof localStorage !== "undefined") {
         try { localStorage.setItem(`lamsuite_vault_${args.key}`, args.value); } catch (_) {}
       }
+    } else if (survivesReload(args.value) && typeof localStorage !== "undefined") {
+      try { localStorage.setItem(`lamsuite_vault_${args.key}`, args.value); } catch (_) {}
     }
     return { success: true };
   });
@@ -29,10 +40,10 @@ function initDefaultMockHandlers() {
     if (inMemorySecureVault.has(args.key)) {
       return inMemorySecureVault.get(args.key) || null;
     }
-    if (!isCredentialKey(args.key) && typeof localStorage !== "undefined") {
+    if (typeof localStorage !== "undefined") {
       try {
         const stored = localStorage.getItem(`lamsuite_vault_${args.key}`);
-        if (stored !== null) {
+        if (stored !== null && (!isCredentialKey(args.key) || survivesReload(stored))) {
           inMemorySecureVault.set(args.key, stored);
           return stored;
         }
@@ -42,10 +53,8 @@ function initDefaultMockHandlers() {
   });
   mockHandlers.set("secure_store_delete", (args: any) => {
     inMemorySecureVault.delete(args.key);
-    if (!isCredentialKey(args.key)) {
-      if (typeof localStorage !== "undefined") {
-        try { localStorage.removeItem(`lamsuite_vault_${args.key}`); } catch (_) {}
-      }
+    if (typeof localStorage !== "undefined") {
+      try { localStorage.removeItem(`lamsuite_vault_${args.key}`); } catch (_) {}
     }
     return { success: true };
   });

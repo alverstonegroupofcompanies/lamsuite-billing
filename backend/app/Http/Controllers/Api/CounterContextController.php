@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AdminWebSession;
 use App\Models\Counter;
 use App\Models\Device;
 use App\Services\DocumentNumbering\SeriesView;
@@ -33,6 +34,10 @@ class CounterContextController
 
     public function show(Request $request): JsonResponse
     {
+        if ($request->attributes->get('admin_web_session')) {
+            return $this->webAdminContext($request);
+        }
+
         $counter = $this->resolveCounter($request);
 
         if (!$counter) {
@@ -146,6 +151,17 @@ class CounterContextController
      */
     public function version(Request $request): JsonResponse
     {
+        if ($request->attributes->get('admin_web_session')) {
+            return response()->json([
+                'success' => true,
+                'counter_id' => 0,
+                'counter_code' => AdminWebSession::COUNTER_CODE,
+                'permission_profile_version' => 0,
+                'status' => Counter::STATUS_ACTIVE,
+                'server_time' => now()->toIso8601String(),
+            ]);
+        }
+
         $counter = $this->resolveCounter($request);
 
         if (!$counter) {
@@ -174,6 +190,29 @@ class CounterContextController
             'error' => $code,
             'message' => $message,
         ], 403);
+    }
+
+    /** No counter and so no profile: nothing narrows what the store itself offers. */
+    private function webAdminContext(Request $request): JsonResponse
+    {
+        $store = \App\Models\Store::find($request->attributes->get('device_store_id'));
+
+        if ($store && !$store->is_active) {
+            return $this->blocked('STORE_DISABLED', 'This store is suspended by administration.');
+        }
+
+        return response()->json([
+            'success' => true,
+            'admin_access' => true,
+            'counter' => [
+                'id' => 0,
+                'counter_code' => AdminWebSession::COUNTER_CODE,
+                'counter_name' => AdminWebSession::COUNTER_NAME,
+                'status' => Counter::STATUS_ACTIVE,
+            ],
+            'store' => ['id' => $store?->id, 'name' => $store?->name, 'code' => $store?->code],
+            'server_time' => now()->toIso8601String(),
+        ]);
     }
 
     /**

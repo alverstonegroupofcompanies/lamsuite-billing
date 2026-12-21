@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  Building2,
   Plus,
   RefreshCw,
   LogOut,
@@ -138,9 +137,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
       {/* Top Header */}
       <header className="max-w-5xl mx-auto w-full flex justify-between items-center py-2">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-accent flex items-center justify-center text-accent-ink shadow-xs">
-            <Building2 className="w-5 h-5" />
-          </div>
+          <img src="/app-icon.png" alt="" className="w-10 h-10 shrink-0" />
           <div>
             <h1 className="text-base font-semibold text-ink leading-tight flex items-center gap-2">
               LamSuite Billing • Select Company / Store

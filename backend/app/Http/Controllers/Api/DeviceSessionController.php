@@ -243,6 +243,27 @@ class DeviceSessionController
             'local_ip' => 'nullable|string|max:45',
         ]);
 
+        // An admin web sign-in is not a workstation on the roster: answer the
+        // beat so the app stays online, and record no presence for it.
+        if ($request->attributes->get('admin_web_session')) {
+            $storeId = (int) $request->attributes->get('device_store_id');
+            $store = Store::find($storeId);
+            $resetNotice = app(\App\Services\Store\RemoteResetNotice::class)->forStore($storeId);
+
+            return response()->json([
+                'success' => true,
+                'status' => 'Active',
+                'store_id' => (string) $storeId,
+                'store_active' => (bool) $store?->is_active,
+                'store_version' => (int) ($store?->version ?? 1),
+                'permission_profile_version' => null,
+                'last_reset_at' => $resetNotice['reset_at'],
+                'last_reset_options' => $resetNotice['options'],
+                'app' => app(\App\Services\Sync\SyncVersionGate::class)->assess($validated['app_version'] ?? null, $storeId),
+                'timestamp' => now()->toIso8601String(),
+            ]);
+        }
+
         $deviceUuid = $validated['device_uuid'];
         $reportedIpv4 = $validated['device_ipv4'] ?? $validated['local_ip'] ?? null;
         $ip = $reportedIpv4 ?: $request->ip();

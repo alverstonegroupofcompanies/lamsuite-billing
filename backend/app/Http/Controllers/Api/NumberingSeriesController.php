@@ -27,7 +27,11 @@ class NumberingSeriesController
         $counterId = $request->attributes->get('device_counter_id');
         $counter = $counterId ? Counter::find($counterId) : null;
 
-        if (!$counter) {
+        $adminStoreId = $request->attributes->get('admin_web_session')
+            ? (int) $request->attributes->get('device_store_id')
+            : null;
+
+        if (!$counter && !$adminStoreId) {
             return response()->json([
                 'success' => false,
                 'error' => 'counter_unclaimed',
@@ -35,7 +39,7 @@ class NumberingSeriesController
             ], 409);
         }
 
-        return response()->json(['success' => true] + $this->series->forStore((int) $counter->store_id));
+        return response()->json(['success' => true] + $this->series->forStore($adminStoreId ?? (int) $counter->store_id));
     }
 
     /**
@@ -48,7 +52,11 @@ class NumberingSeriesController
         $counterId = $request->attributes->get('device_counter_id');
         $counter = $counterId ? Counter::find($counterId) : null;
 
-        if (!$counter) {
+        $adminStoreId = $request->attributes->get('admin_web_session')
+            ? (int) $request->attributes->get('device_store_id')
+            : null;
+
+        if (!$counter && !$adminStoreId) {
             return response()->json([
                 'success' => false,
                 'error' => 'counter_unclaimed',
@@ -65,8 +73,8 @@ class NumberingSeriesController
             ], 422);
         }
 
-        $storeId = (int) $counter->store_id;
-        $changed = $editor->apply($storeId, $sequences, null, 'counter ' . ($counter->counter_code ?? $counter->id));
+        $storeId = $adminStoreId ?? (int) $counter->store_id;
+        $changed = $editor->apply($storeId, $sequences, null, $counter ? 'counter ' . ($counter->counter_code ?? $counter->id) : 'admin web access');
 
         if ($changed !== []) {
             AuditLog::log(

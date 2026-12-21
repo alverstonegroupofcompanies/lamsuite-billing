@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Building2, KeyRound, AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
+import { KeyRound, AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
 import { storeDeviceService, type StoreDeviceProfile } from "../lib/auth/storeDeviceService";
 import { consumeSessionExpiredNotice } from "../lib/auth/deviceAuthFailure";
 import { getResolvedApiBaseUrl, setApiBaseUrl } from "../config/env";
@@ -35,7 +35,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
 
     const code = activationCode.trim();
     if (!code) {
-      setErrorMsg("Enter the counter activation code from the store owner.");
+      setErrorMsg("Enter a counter activation code or an admin access key.");
       return;
     }
 
@@ -78,12 +78,10 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
               ← Back to Stores
             </button>
           )}
-          <div className="w-14 h-14 rounded bg-accent flex items-center justify-center text-accent-ink mx-auto shadow-xs mb-3">
-            <Building2 className="w-7 h-7" />
-          </div>
+          <img src="/app-icon.png" alt="" className="w-14 h-14 mx-auto mb-3" />
           <h1 className="text-lg font-semibold text-ink">LamSuite Billing Setup</h1>
           <p className="text-xs text-ink-2 mt-1">
-            Enter your counter activation code
+            Enter your counter activation code or admin access key
           </p>
         </div>
 
@@ -130,7 +128,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                   htmlFor="counter-activation-code"
                   className="block text-xs font-semibold text-ink-2 mb-1"
                 >
-                  Counter activation code
+                  Activation code or admin key
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-ink-2 absolute left-3 top-3" aria-hidden="true" />
@@ -157,7 +155,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
                 type="submit"
                 className="w-full mt-4 py-2.5 px-4 bg-accent hover:bg-accent-hover text-accent-ink text-xs font-semibold rounded shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <span>Activate this counter</span>
+                <span>{activationCode.startsWith("LAM-ADMIN-") ? "Sign in as admin" : "Activate this counter"}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
 

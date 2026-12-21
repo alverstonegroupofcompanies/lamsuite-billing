@@ -54,6 +54,32 @@ class AuthController
             ], 401);
         }
 
+        if ($session = $validation['admin_session'] ?? null) {
+            $store = $validation['store'];
+            if (!$store || !$store->is_active) {
+                return response()->json([
+                    'valid' => false,
+                    'status' => 'store_inactive',
+                    'action' => 'lock_and_reset',
+                    'message' => 'Store license is suspended or deactivated.',
+                ], 403);
+            }
+
+            return response()->json([
+                'valid' => true,
+                'status' => 'active',
+                'token_expires_at' => $session->expires_at->toIso8601String(),
+                'token_remaining_days' => (int) ceil(now()->diffInDays($session->expires_at)),
+                'token_expiring_soon' => false,
+                'store_id' => (string) $store->id,
+                'store_name' => $store->name,
+                'store_code' => $store->code,
+                'device_id' => 'cntr_0',
+                'wipe_on_revocation' => (bool) $store->wipe_on_revocation,
+                'server_time' => now()->toIso8601String(),
+            ]);
+        }
+
         $tokenRow = $validation['token'];
         $device = $validation['device'];
         $counter = $validation['counter'];

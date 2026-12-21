@@ -384,7 +384,10 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           <span className="hidden w-[52px] text-right text-sm tabular text-ink-2 2xl:inline" aria-label="Time">
             {time}
           </span>
-          <IconButton icon={Lock} label={t("layout.lock")} shortcut="Ctrl+L" onClick={lockByHand} />
+          {/* An admin sign-in has no counter PIN, so there is nothing to lock behind. */}
+          {counter.counterCode !== "ADMIN" && (
+            <IconButton icon={Lock} label={t("layout.lock")} shortcut="Ctrl+L" onClick={lockByHand} />
+          )}
           <IconButton
             icon={Keyboard}
             label={t("layout.shortcuts_title")}

@@ -36,7 +36,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { MigrationCenterPage } from "./pages/MigrationCenterPage";
 import { DayClosePage } from "./pages/DayClosePage";
-import { Building2, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 const ProtectedRoutes: React.FC = () => {
   const { user, token, isLoading } = useAuth();
@@ -45,9 +45,7 @@ const ProtectedRoutes: React.FC = () => {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-slate-950 text-slate-100 font-sans">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-lg">
-            <Building2 className="w-6 h-6" />
-          </div>
+          <img src="/app-icon.svg" alt="" className="w-10 h-10 shadow-lg rounded-xl" />
           <div>
             <div className="font-bold text-lg text-white">LamSuite Admin</div>
             <div className="text-xs text-slate-400">Enterprise Cloud Console</div>

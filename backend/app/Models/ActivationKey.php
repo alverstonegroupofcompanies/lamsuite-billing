@@ -14,6 +14,7 @@ class ActivationKey extends Model
     protected $fillable = [
         'store_id',
         'counter_id',
+        'purpose',
         'label',
         'key_hash',
         'key_prefix',
@@ -131,6 +132,35 @@ class ActivationKey extends Model
                 'counter_id' => $counter->id,
             ],
         ];
+    }
+
+    public const PURPOSE_WEB_ADMIN = 'web_admin';
+
+    /** A one-time key that signs a browser into one store as admin; no counter is involved. */
+    public static function generateForWebAdmin(int $storeId, array $options = []): array
+    {
+        $ttlHours = max(1, (int) ($options['ttl_hours'] ?? self::DEFAULT_TTL_HOURS));
+        $rawKey = sprintf(
+            'LAM-ADMIN-%s-%s',
+            strtoupper(bin2hex(random_bytes(8))),
+            strtoupper(bin2hex(random_bytes(8)))
+        );
+
+        $key = self::create([
+            'store_id' => $storeId,
+            'purpose' => self::PURPOSE_WEB_ADMIN,
+            'label' => $options['label'] ?? null,
+            'key_hash' => self::hashKey($rawKey),
+            'key_prefix' => substr($rawKey, 0, 14) . '****',
+            'max_devices' => 1,
+            'devices_activated_count' => 0,
+            'is_single_use' => true,
+            'ttl_hours' => $ttlHours,
+            'expires_at' => now()->addHours($ttlHours),
+            'created_by' => $options['created_by'] ?? null,
+        ]);
+
+        return ['raw_key' => $rawKey, 'model' => $key];
     }
 
     /** CNT-003: the only lookup path — the hash of whatever was typed or scanned. */

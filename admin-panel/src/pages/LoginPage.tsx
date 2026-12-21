@@ -3,7 +3,6 @@ import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../i18n/I18nContext";
 import { api } from "../services/api";
 import {
-  Building2,
   Shield,
   KeyRound,
   ArrowRight,
@@ -135,9 +134,7 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center space-y-2">
-        <div className="w-12 h-12 rounded-2xl bg-linear-to-br from-brand-500 to-indigo-600 flex items-center justify-center text-white mx-auto shadow-lg shadow-brand-500/25">
-          <Building2 className="w-6 h-6" />
-        </div>
+        <img src="/app-icon.svg" alt="" className="w-12 h-12 mx-auto" />
         <h2 className="text-2xl font-black text-white tracking-tight">LamSuite Central Admin</h2>
         <p className="text-xs text-slate-400">Retail & Pharmacy Chain Cloud Control Panel</p>
       </div>

@@ -25,6 +25,18 @@ class AuthenticateDevice
             return $this->deny($validation['message'], $validation['status'], $validation['code']);
         }
 
+        $adminSession = $validation['admin_session'] ?? null;
+
+        // A drawer, a counter PIN and an offline queue all belong to a counter,
+        // and an admin sign-in is not one.
+        if ($adminSession && $this->needsCounter($request)) {
+            return $this->deny(
+                'This needs a counter. Admin access has no cash drawer, counter PIN or offline queue.',
+                403,
+                'counter_required'
+            );
+        }
+
         $device = $validation['device'];
         $counter = $validation['counter'];
         $status = $device?->status ?? $counter?->status;
@@ -83,7 +95,21 @@ class AuthenticateDevice
         $request->attributes->set('device_counter_id', $counter?->id ?? $device?->counter_id);
         $request->merge(['store_id' => $storeId]);
 
+        if ($adminSession) {
+            $request->attributes->set('admin_web_session', $adminSession->id);
+            $request->attributes->set('device_uuid', $adminSession->device_uuid);
+        }
+
         return $next($request);
+    }
+
+    private function needsCounter(Request $request): bool
+    {
+        if ($request->is('api/counter/shift', 'api/counter/shift/*', 'api/counter/unlock', 'api/sync/push', 'api/sync/push/*')) {
+            return true;
+        }
+
+        return $request->isMethod('POST') && $request->is('api/expenses');
     }
 
     private function requestedStoreMatches(mixed $requested, int $storeId): bool

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ActivationKey;
+use App\Models\AdminWebSession;
 use App\Models\AuditLog;
 use App\Models\Counter;
 use App\Models\CounterToken;
@@ -68,6 +69,10 @@ class CounterClaimService
                             . self::LOCKOUT_WINDOW_MINUTES . ' minutes and the store owner has been alerted.',
                 ],
             ];
+        }
+
+        if ($key?->purpose === ActivationKey::PURPOSE_WEB_ADMIN) {
+            return $this->claimWebAdmin($key, $hintedStoreId, $rawCode, $deviceUuid, $deviceName, $ip);
         }
 
         // IS2: the store is read off the code, never off the request. A request that
@@ -252,6 +257,94 @@ class CounterClaimService
                 ],
                 'server_time' => now()->toIso8601String(),
                 'message' => 'Counter activated. Keep this token on this machine only.',
+            ],
+        ];
+    }
+
+    /**
+     * An admin access key opens a web session on its store. No counter or
+     * workstation row is written; the answer borrows the claim's shape so the
+     * web app can boot from it.
+     */
+    private function claimWebAdmin(
+        ActivationKey $key,
+        ?int $hintedStoreId,
+        string $rawCode,
+        string $deviceUuid,
+        ?string $deviceName,
+        ?string $ip,
+    ): array {
+        $reason = $key->whyInvalid()
+            ?? ($hintedStoreId !== null && $hintedStoreId !== (int) $key->store_id ? 'store_mismatch' : null);
+
+        if ($reason !== null) {
+            $this->record($key, $reason, $rawCode, $deviceUuid, $deviceName, $ip);
+
+            return $this->refused();
+        }
+
+        $rawToken = AdminWebSession::TOKEN_PREFIX . Str::random(40);
+
+        $session = DB::transaction(function () use ($key, $rawToken, $deviceUuid, $deviceName, $ip) {
+            // Two browsers racing one key: only the one that still finds it unused wins.
+            $spent = ActivationKey::whereKey($key->id)
+                ->whereNull('consumed_at')
+                ->where('is_revoked', false)
+                ->update(['consumed_at' => now(), 'consumed_device_uuid' => $deviceUuid, 'devices_activated_count' => 1]);
+
+            if ($spent === 0) {
+                return null;
+            }
+
+            $session = AdminWebSession::create([
+                'store_id' => $key->store_id,
+                'activation_key_id' => $key->id,
+                'token_hash' => hash('sha256', $rawToken),
+                'device_uuid' => $deviceUuid,
+                'device_name' => $deviceName,
+                'ip_address' => $ip,
+                'expires_at' => now()->addDays(AdminWebSession::SESSION_DAYS),
+                'last_used_at' => now(),
+                'created_by' => $key->created_by,
+            ]);
+
+            AuditLog::log('web_admin_signed_in', 'AdminWebSession', (string) $session->id, null, [
+                'device_uuid' => $deviceUuid,
+                'device_name' => $deviceName,
+                'activation_key_id' => $key->id,
+            ], (int) $key->store_id);
+
+            return $session;
+        });
+
+        if ($session === null) {
+            $this->record($key, 'consumed', $rawCode, $deviceUuid, $deviceName, $ip);
+
+            return $this->refused();
+        }
+
+        $this->record($key, null, $rawCode, $deviceUuid, $deviceName, $ip);
+        $store = $key->store;
+
+        return [
+            'status' => 200,
+            'body' => [
+                'success' => true,
+                'admin_access' => true,
+                'device_token' => $rawToken,
+                'token_stored_as' => 'hash_only',
+                'token_expires_at' => $session->expires_at->toIso8601String(),
+                'token_remaining_days' => AdminWebSession::SESSION_DAYS,
+                'token_expiring_soon' => false,
+                'numbering' => app(\App\Services\DocumentNumbering\SeriesView::class)->forStore((int) $store->id),
+                'counter' => [
+                    'id' => 0,
+                    'counter_code' => AdminWebSession::COUNTER_CODE,
+                    'counter_name' => AdminWebSession::COUNTER_NAME,
+                ],
+                'store' => ['id' => $store->id, 'name' => $store->name, 'code' => $store->code],
+                'server_time' => now()->toIso8601String(),
+                'message' => 'Signed in with admin access.',
             ],
         ];
     }

@@ -19,7 +19,6 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
-  Building2,
   CreditCard,
   GitCompareArrows,
   BadgeIndianRupee,
@@ -349,9 +348,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         {/* Brand Logo Header */}
         <div className="h-14 border-b border-slate-800 px-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-linear-to-br from-brand-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-md">
-              <Building2 className="w-4 h-4" />
-            </div>
+            <img src="/app-icon.svg" alt="" className="w-8 h-8 shrink-0" />
             <div>
               <div className="font-bold text-white text-sm tracking-tight leading-tight">
                 LamSuite Admin
