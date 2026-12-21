@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 3.3.2 — 2026-12-21
+
+### Send a sales invoice to a linked store
+
+- Transactions has a **Send** action on invoice rows. The dialog previews each line's match in the buyer's catalog, lets you pick a buyer product per line, and adds unmatched products to the buyer catalog or leaves them unmapped.
+
+### Admin web access and counters
+
+- New admin web access panel, with sign-in sessions for the admin panel.
+- Fix: activating a counter from a machine already registered to another store or a retired counter no longer fails with a server error on MySQL.
+- A refreshed app icon and favicon.
+
 ## 3.3.1 — 2026-12-21
 
 ### Import sales from any Excel or CSV sheet
