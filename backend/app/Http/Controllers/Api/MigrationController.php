@@ -10,6 +10,7 @@ use App\Services\Migration\MigrationDiagnosticsService;
 use App\Services\Migration\MigrationPipelineRunner;
 use App\Services\Migration\MigrationReconciliationService;
 use App\Services\Migration\MigrationRollbackService;
+use App\Services\Migration\MigrationScopeResolver;
 use App\Services\Migration\MigrationSourceReader;
 use App\Services\Tax\StoreTaxPolicy;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +28,7 @@ class MigrationController extends Controller
         private readonly MigrationReconciliationService $reconciliationService,
         private readonly MigrationRollbackService $rollbackService,
         private readonly StoreTaxPolicy $taxPolicy,
+        private readonly MigrationScopeResolver $scopeResolver,
     ) {}
 
     /**
@@ -335,6 +337,138 @@ class MigrationController extends Controller
                 'run' => $run->fresh(),
             ], 500);
         }
+    }
+
+    /**
+     * Single-record migration, step one: find one document in the source and list everything it
+     * needs (party, products, batches, masters, original bill) with what already exists here.
+     * Nothing is written.
+     */
+    public function recordPreview(Request $request): JsonResponse
+    {
+        if ($denied = $this->migrationSwitchedOff($request)) {
+            return $denied;
+        }
+
+        [$storeId, $validated, $error] = $this->recordInput($request);
+        if ($error) {
+            return $error;
+        }
+
+        try {
+            $source = $this->sourceReader->readSource($validated['source_type'], $this->sourceConfig($request->input('config', [])));
+            $resolved = $this->scopeResolver->resolve($storeId, $source, $validated['record_type'], $validated['reference']);
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => [
+            'plan' => $resolved['plan'],
+            'warnings' => $resolved['warnings'],
+            'already_imported' => $resolved['already_imported'],
+            'stock_movement' => false,
+        ]]);
+    }
+
+    /**
+     * Single-record migration, step two: run the normal pipeline over the narrowed payload.
+     * Created products and batches carry zero stock, and the full-store reconciliation is not
+     * run because it compares totals against the whole source.
+     */
+    public function recordStart(Request $request): JsonResponse
+    {
+        if ($denied = $this->migrationSwitchedOff($request)) {
+            return $denied;
+        }
+
+        [$storeId, $validated, $error] = $this->recordInput($request);
+        if ($error) {
+            return $error;
+        }
+
+        $isDryRun = (bool) $request->boolean('is_dry_run');
+        $store = Store::findOrFail($storeId);
+        $config = $this->sourceConfig($request->input('config', []));
+
+        try {
+            $source = $this->sourceReader->readSource($validated['source_type'], $config);
+            $resolved = $this->scopeResolver->resolve($storeId, $source, $validated['record_type'], $validated['reference']);
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        if ($resolved['already_imported']) {
+            return response()->json([
+                'success' => false,
+                'code' => 'already_imported',
+                'message' => 'This record was already imported into this store.',
+                'data' => ['plan' => $resolved['plan']],
+            ], 409);
+        }
+
+        // Re-running the pipeline must not flip how this store reads prices, so the mode it
+        // already states wins; the operator's choice is only needed when the store has none.
+        $taxMode = $this->taxPolicy->statedModeForStore($storeId) ?? $request->input('mapping_config.tax_mode');
+
+        $run = MigrationRun::create([
+            'store_id' => $store->id,
+            'user_id' => $request->user()->id ?? null,
+            'run_uuid' => (string) Str::uuid(),
+            'source_type' => $validated['source_type'],
+            'source_reference' => $config['url'] ?? $config['bundle_ref'] ?? 'device-payload',
+            'status' => 'running',
+            'is_dry_run' => $isDryRun,
+            'mapping_config' => array_filter([
+                'tax_mode' => $taxMode,
+                'scope' => ['type' => $validated['record_type'], 'reference' => $validated['reference'], 'no_stock_movement' => true],
+            ]),
+        ]);
+
+        try {
+            $stats = $this->pipelineRunner->execute($run, $resolved['source'], $isDryRun);
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'run' => $this->runResource($run->fresh(['reconciliationReport', 'store'])),
+                    'stats' => $stats,
+                    'plan' => $resolved['plan'],
+                    'warnings' => $resolved['warnings'],
+                    'is_dry_run' => $isDryRun,
+                ],
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Migration failed: ' . $e->getMessage(),
+                'run' => $run->fresh(),
+            ], 500);
+        }
+    }
+
+    /**
+     * @return array{0: ?int, 1: array, 2: ?JsonResponse}
+     */
+    private function recordInput(Request $request): array
+    {
+        $validated = $request->validate([
+            'store_id' => 'nullable',
+            'source_type' => 'required|in:api,file,device',
+            'config' => 'required|array',
+            'record_type' => 'required|in:' . implode(',', array_keys(MigrationScopeResolver::TYPES)),
+            'reference' => 'required|string|max:100',
+            'mapping_config.tax_mode' => 'nullable|in:inclusive,exclusive',
+        ]);
+
+        $storeId = $this->resolveStoreId($request, $validated['store_id'] ?? null);
+        if (!$storeId) {
+            return [null, $validated, response()->json([
+                'success' => false,
+                'message' => 'Pick the store to migrate into.',
+            ], 422)];
+        }
+
+        return [$storeId, $validated, null];
     }
 
     /**

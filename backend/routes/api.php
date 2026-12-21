@@ -906,6 +906,8 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/migrations', [MigrationController::class, 'index']);
     Route::post('/migrations/precheck', [MigrationController::class, 'precheck']);
     Route::post('/migrations/start', [MigrationController::class, 'start']);
+    Route::post('/migrations/record/preview', [MigrationController::class, 'recordPreview']);
+    Route::post('/migrations/record/start', [MigrationController::class, 'recordStart'])->middleware('throttle:12,1,migration-record');
     Route::get('/migrations/{uuid}', [MigrationController::class, 'show']);
     Route::post('/migrations/{uuid}/reconcile', [MigrationController::class, 'reconcile']);
     Route::post('/migrations/{uuid}/rollback', [MigrationController::class, 'rollback']);

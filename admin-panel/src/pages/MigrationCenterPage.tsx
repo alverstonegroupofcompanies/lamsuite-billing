@@ -52,6 +52,40 @@ interface StartResult {
   cutover_phrase?: string;
 }
 
+type RecordType = "invoice" | "credit_note" | "purchase" | "debit_note" | "expense" | "payment";
+
+const RECORD_TYPES: Array<{ value: RecordType; label: string }> = [
+  { value: "invoice", label: "Sales invoice" },
+  { value: "credit_note", label: "Sales return / credit note" },
+  { value: "purchase", label: "Purchase bill" },
+  { value: "debit_note", label: "Purchase return / debit note" },
+  { value: "expense", label: "Expense" },
+  { value: "payment", label: "Customer payment" },
+];
+
+interface RecordPlanItem {
+  kind: string;
+  label: string;
+  old_id: string | null;
+  status: "create" | "exists";
+  note?: string | null;
+}
+
+interface RecordPreview {
+  plan: RecordPlanItem[];
+  warnings: string[];
+  already_imported: boolean;
+  stock_movement: boolean;
+}
+
+interface RecordResult {
+  run: MigrationRun;
+  stats: Record<string, number>;
+  plan: RecordPlanItem[];
+  warnings: string[];
+  is_dry_run: boolean;
+}
+
 const unwrap = <T,>(payload: { success: boolean; data: T; message?: string }): T => {
   if (!payload?.success) throw new ApiError(payload?.message || "The server refused this request.", 200, payload);
   return payload.data;
@@ -82,6 +116,11 @@ export const MigrationCenterPage: React.FC = () => {
   const [precheck, setPrecheck] = useState<PrecheckReport | null>(null);
   const [result, setResult] = useState<StartResult | null>(null);
 
+  const [recordType, setRecordType] = useState<RecordType>("invoice");
+  const [recordRef, setRecordRef] = useState<string>("");
+  const [recordPreview, setRecordPreview] = useState<RecordPreview | null>(null);
+  const [recordResult, setRecordResult] = useState<RecordResult | null>(null);
+
   const storeId = activeStore?.id;
 
   const describe = (err: unknown) => {
@@ -111,6 +150,8 @@ export const MigrationCenterPage: React.FC = () => {
   useEffect(() => {
     setPrecheck(null);
     setResult(null);
+    setRecordPreview(null);
+    setRecordResult(null);
     void fetchRuns();
   }, [storeId]);
 
@@ -194,6 +235,32 @@ export const MigrationCenterPage: React.FC = () => {
       );
       setResult(answer);
       setPrecheck(null);
+      await fetchRuns();
+    });
+
+  const recordBody = () => ({
+    store_id: storeId,
+    source_type: sourceType,
+    config: sourceConfig(),
+    record_type: recordType,
+    reference: recordRef.trim(),
+  });
+
+  const handleRecordPreview = () =>
+    runStep("Finding the record and what it needs", async () => {
+      if (!recordRef.trim()) throw new ApiError("Enter the document number or its source id.", 0);
+      setRecordResult(null);
+      setRecordPreview(unwrap<RecordPreview>(await api.post("/admin/migrations/record/preview", recordBody())));
+    });
+
+  const handleRecordStart = (isDryRun: boolean) =>
+    runStep(isDryRun ? "Running the dry-run" : "Importing the record", async () => {
+      if (!recordRef.trim()) throw new ApiError("Enter the document number or its source id.", 0);
+      const answer = unwrap<RecordResult>(
+        await api.post("/admin/migrations/record/start", { ...recordBody(), is_dry_run: isDryRun })
+      );
+      setRecordResult(answer);
+      if (!isDryRun) setRecordPreview(null);
       await fetchRuns();
     });
 
@@ -391,6 +458,134 @@ export const MigrationCenterPage: React.FC = () => {
             {busyLabel || "Execute Live Migration"}
           </button>
         </div>
+      </div>
+
+      {/* Single-record migration: one document and whatever it needs, no stock movement */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4" data-testid="single-record-card">
+        <div>
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+            <Search className="h-4 w-4 text-blue-400" /> Migrate a single record
+          </h2>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Uses the source chosen above. The document comes with its customer or supplier, products, batches and masters
+            that this branch does not already have. Products and batches are created with zero stock; nothing already here is changed.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label htmlFor="record-type" className="block text-slate-400 mb-1">Record type</label>
+            <select
+              id="record-type"
+              value={recordType}
+              onChange={(e) => {
+                setRecordType(e.target.value as RecordType);
+                setRecordPreview(null);
+                setRecordResult(null);
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white"
+            >
+              {RECORD_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="record-ref" className="block text-slate-400 mb-1">Document number or source id</label>
+            <input
+              id="record-ref"
+              type="text"
+              value={recordRef}
+              onChange={(e) => {
+                setRecordRef(e.target.value);
+                setRecordPreview(null);
+                setRecordResult(null);
+              }}
+              placeholder="e.g. INV-1042, or 5821 when a number is used twice"
+              className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            disabled={actionLoading || !storeId}
+            onClick={handleRecordPreview}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-medium flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <Search className="h-3.5 w-3.5 text-blue-400" /> Find &amp; preview
+          </button>
+          <button
+            type="button"
+            disabled={actionLoading || !storeId}
+            onClick={() => handleRecordStart(true)}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-medium flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <FlaskConical className="h-3.5 w-3.5 text-blue-400" /> Dry-run record
+          </button>
+          <button
+            type="button"
+            disabled={actionLoading || !storeId || recordPreview?.already_imported === true}
+            onClick={() => handleRecordStart(false)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <ArrowRight className="h-3.5 w-3.5" /> Import this record
+          </button>
+        </div>
+
+        {(recordPreview || recordResult) && (
+          <div className="space-y-3" data-testid="record-plan">
+            {recordResult && (
+              <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                <CheckCircle className="h-4 w-4" />
+                {recordResult.is_dry_run
+                  ? "Dry-run completed — nothing was written."
+                  : `Imported. Run ${recordResult.run?.run_uuid.substring(0, 8)}… can be rolled back below; it removes only what it created.`}
+              </p>
+            )}
+            {recordPreview?.already_imported && (
+              <p className="text-xs text-amber-400 flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4" /> This record was already imported into this branch.
+              </p>
+            )}
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="p-2">Kind</th>
+                  <th className="p-2">Item</th>
+                  <th className="p-2">Result</th>
+                  <th className="p-2">Note</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 text-slate-200">
+                {(recordResult?.plan ?? recordPreview?.plan ?? []).map((item, i) => (
+                  <tr key={`${item.kind}-${item.old_id}-${i}`}>
+                    <td className="p-2 uppercase text-[10px] text-slate-400">{item.kind.replace("_", " ")}</td>
+                    <td className="p-2">{item.label}</td>
+                    <td className="p-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          item.status === "create"
+                            ? "bg-blue-950 text-blue-300 border border-blue-800"
+                            : "bg-slate-800 text-slate-300 border border-slate-700"
+                        }`}
+                      >
+                        {item.status === "create" ? "Will create" : "Already here"}
+                      </span>
+                    </td>
+                    <td className="p-2 text-slate-400">{item.note || ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(recordResult?.warnings ?? recordPreview?.warnings ?? []).map((w, i) => (
+              <p key={i} className="text-xs text-amber-300 flex items-start gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                {w}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
 
       {precheck && (

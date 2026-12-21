@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 3.3.4 — 2026-12-21
+
+### Migrate a single record
+
+- Migration Center has a **Migrate a single record** card. Pick a sales invoice, return, purchase bill, debit note, expense or customer payment from the legacy source and it imports just that document with what it needs: the customer or supplier, products, batches and masters this branch does not already have.
+- Products and batches it creates start at **zero stock**, and anything already in the branch (matched by earlier import, barcode, name, phone or GSTIN) is linked, never rewritten.
+- A preview lists what will be created and what already exists, a dry run writes nothing, a record already imported is refused, and rolling the run back removes only what it created.
+
 ## 3.3.3 — 2026-12-21
 
 ### Inter-store purchases
