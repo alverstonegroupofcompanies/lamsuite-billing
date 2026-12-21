@@ -9,6 +9,7 @@ import { CustomerReceiptModal } from "../components/transactions/CustomerReceipt
 import { AllocationPicker } from "../components/transactions/AllocationPicker";
 import { PurchaseChargesPanel } from "../components/transactions/PurchaseChargesPanel";
 import { RowAction } from "../components/RowAction";
+import { SendToStoreModal } from "../components/transactions/SendToStoreModal";
 import { RecordInspector, type InspectorColumn } from "../components/RecordInspector";
 import {
   Receipt,
@@ -39,6 +40,7 @@ import {
   Trash2,
   ScrollText,
   Eye,
+  Send,
 } from "lucide-react";
 
 const todayInputValue = () => {
@@ -406,6 +408,7 @@ export const TransactionsPage: React.FC = () => {
 
   // Cancellation Modal state
   const [cancelModalInvoice, setCancelModalInvoice] = useState<Invoice | null>(null);
+  const [sendToStoreInvoice, setSendToStoreInvoice] = useState<Invoice | null>(null);
 
   // One-time edit/cancel approval state
   const [approvalInvoice, setApprovalInvoice] = useState<Invoice | null>(null);
@@ -1223,6 +1226,14 @@ export const TransactionsPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-1.5">
                           <RowAction icon={Eye} title="View invoice details" onClick={() => setInspector(inspectInvoice(inv))} tone="brand" />
                           <RowAction icon={Printer} title="View / Reprint Invoice" onClick={() => setSelectedInvoice(inv)} />
+                          {(inv.status === "issued" || inv.status === "paid") && hasPermission("trading", "create") && (
+                            <RowAction
+                              icon={Send}
+                              title={(inv as any).inter_store_to_store ? `Sent to ${(inv as any).inter_store_to_store}` : "Send to another store as a purchase"}
+                              onClick={() => setSendToStoreInvoice(inv)}
+                              tone={(inv as any).inter_store_to_store ? "brand" : "neutral"}
+                            />
+                          )}
 
                           {(inv.status === "issued" || inv.status === "paid") && canIssueEditPin && (
                             <>
@@ -2546,6 +2557,19 @@ export const TransactionsPage: React.FC = () => {
         danger={true}
         requireReason={true}
       />
+
+      {sendToStoreInvoice && (
+        <SendToStoreModal
+          invoiceId={sendToStoreInvoice.id}
+          invoiceNumber={sendToStoreInvoice.invoice_number}
+          onClose={() => setSendToStoreInvoice(null)}
+          onSent={(message) => {
+            setSendToStoreInvoice(null);
+            setActionFeedback({ kind: "success", message });
+            fetchTransactions();
+          }}
+        />
+      )}
 
       {docEditor && (
         <DocumentEditorModal

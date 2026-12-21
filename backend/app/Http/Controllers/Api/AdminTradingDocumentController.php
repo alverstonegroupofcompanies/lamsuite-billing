@@ -89,6 +89,158 @@ class AdminTradingDocumentController
     }
 
     /** IST-009: nudge the buyer again, or reopen a refused/cancelled unposted bill. */
+    /** Linked, enabled buyer stores this sales invoice may be sent to, plus any document already sent. */
+    public function invoiceTargets(Request $request, int $id): JsonResponse
+    {
+        $invoice = $this->findSendableInvoice($request, $id);
+
+        $links = StoreTradingLink::with('buyerStore:id,name,code')
+            ->where('seller_store_id', $invoice->store_id)
+            ->where('status', 'active')
+            ->where('enabled', true)
+            ->get()
+            ->filter(fn (StoreTradingLink $link) => $request->user()->canAccessStore((int) $link->buyer_store_id))
+            ->map(fn (StoreTradingLink $link) => [
+                'store_id' => (int) $link->buyer_store_id,
+                'name' => $link->buyerStore?->name,
+                'code' => $link->buyerStore?->code,
+                'auto_accept' => (bool) $link->auto_accept,
+            ])
+            ->values();
+
+        $existing = InterStoreDocument::with('link.buyerStore:id,name')
+            ->where('source_invoice_id', $invoice->id)->where('kind', 'invoice')->first();
+
+        return response()->json([
+            'targets' => $links,
+            'document' => $existing ? [
+                'id' => $existing->id,
+                'status' => $existing->status,
+                'to_store' => $existing->link?->buyerStore?->name,
+            ] : null,
+        ]);
+    }
+
+    /**
+     * What sending to one store would do, line by line: the buyer product each
+     * line already matches (read-only), or none — which means it will be added
+     * to the buyer's catalog unless the owner picks a product.
+     */
+    public function invoicePreview(Request $request, int $id): JsonResponse
+    {
+        $invoice = $this->findSendableInvoice($request, $id);
+        $data = $request->validate(['to_store_id' => 'required|integer']);
+        $link = $this->documents->resolveLinkForInvoice($invoice, (int) $data['to_store_id']);
+        $this->assertBothStoresReachable($request, (int) $link->seller_store_id, (int) $link->buyer_store_id);
+
+        $mapping = app(\App\Services\Trading\InterStoreMappingService::class);
+        $sellerProducts = \App\Models\Product::where('store_id', $invoice->store_id)
+            ->whereIn('id', $invoice->items->pluck('product_id')->filter()->all())->get()->keyBy('id');
+
+        $lines = [];
+        foreach ($invoice->items->unique('product_id') as $item) {
+            $seller = $sellerProducts->get($item->product_id);
+            if (!$seller) {
+                continue;
+            }
+            $match = $mapping->suggest($link, $seller);
+            $lines[] = [
+                'seller_product_id' => (int) $seller->id,
+                'name' => $seller->name,
+                'barcode' => $seller->barcode,
+                'qty' => (float) $invoice->items->where('product_id', $item->product_id)->sum('qty'),
+                'match' => $match ? $this->productRef($match) : null,
+            ];
+        }
+
+        return response()->json(['lines' => $lines]);
+    }
+
+    /** Search the buyer store's catalog so the owner can pick a product for a line. */
+    public function buyerProducts(Request $request, int $id): JsonResponse
+    {
+        $invoice = $this->findSendableInvoice($request, $id);
+        $data = $request->validate(['to_store_id' => 'required|integer', 'search' => 'nullable|string|max:100']);
+        $link = $this->documents->resolveLinkForInvoice($invoice, (int) $data['to_store_id']);
+        $this->assertBothStoresReachable($request, (int) $link->seller_store_id, (int) $link->buyer_store_id);
+
+        $term = trim((string) ($data['search'] ?? ''));
+        $products = \App\Models\Product::where('store_id', $link->buyer_store_id)
+            ->where('is_active', true)
+            ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w
+                ->where('name', 'like', "%{$term}%")->orWhere('barcode', 'like', "%{$term}%")))
+            ->orderBy('name')->limit(20)->get();
+
+        return response()->json(['products' => $products->map(fn ($p) => $this->productRef($p))->values()]);
+    }
+
+    private function productRef(\App\Models\Product $product): array
+    {
+        return [
+            'id' => (int) $product->id,
+            'name' => $product->name,
+            'barcode' => $product->barcode,
+            'units_per_pack' => (int) $product->units_per_pack,
+            'gst_percent' => (float) $product->gst_percent,
+        ];
+    }
+
+    /**
+     * Send one sales invoice to a linked store, exactly as the seller's counter would.
+     * `mappings` pins a buyer product to a seller product; any line left without one
+     * is matched automatically, else added to the buyer's catalog as a new product.
+     */
+    public function sendInvoice(Request $request, int $id): JsonResponse
+    {
+        $invoice = $this->findSendableInvoice($request, $id);
+        $data = $request->validate([
+            'to_store_id' => 'required|integer',
+            'mappings' => 'nullable|array',
+            'mappings.*.seller_product_id' => 'required|integer',
+            'mappings.*.buyer_product_id' => 'nullable|integer',
+            'create_missing' => 'nullable|boolean',
+        ]);
+
+        $link = $this->documents->resolveLinkForInvoice($invoice, (int) $data['to_store_id']);
+        $this->assertBothStoresReachable($request, (int) $link->seller_store_id, (int) $link->buyer_store_id);
+
+        $sellerIds = $invoice->items->pluck('product_id')->map(fn ($v) => (int) $v)->all();
+        $picks = [];
+        foreach ($data['mappings'] ?? [] as $row) {
+            if (empty($row['buyer_product_id'])) {
+                continue;
+            }
+            if (!in_array((int) $row['seller_product_id'], $sellerIds, true)) {
+                throw ValidationException::withMessages(['mappings' => ['Product ' . $row['seller_product_id'] . ' is not on this invoice.']]);
+            }
+            $picks[(int) $row['seller_product_id']] = (int) $row['buyer_product_id'];
+        }
+
+        $document = $this->documents->send(
+            $invoice,
+            $link,
+            $request->user(),
+            $request->header('X-Idempotency-Key'),
+            $picks,
+            (bool) ($data['create_missing'] ?? true)
+        );
+
+        return response()->json(
+            ['success' => true, 'document' => $document->load('link.sellerStore', 'link.buyerStore')],
+            $document->wasRecentlyCreated ? 201 : 200
+        );
+    }
+
+    private function findSendableInvoice(Request $request, int $id): \App\Models\Invoice
+    {
+        $invoice = \App\Models\Invoice::with('items')->findOrFail($id);
+        if (!in_array((int) $invoice->store_id, $this->readableStoreIds($request), true)) {
+            abort(404, 'This invoice is not visible to your store.');
+        }
+
+        return $invoice;
+    }
+
     public function resend(Request $request, int $id): JsonResponse
     {
         $document = $this->findReadableDocument($request, $id);

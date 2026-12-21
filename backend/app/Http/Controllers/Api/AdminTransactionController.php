@@ -78,7 +78,7 @@ class AdminTransactionController
         $isPharmacy = !$store || $store->store_type === 'pharmacy';
 
         // R6: cross-store lists must carry store identity for the admin store column
-        $query = Invoice::with(['items', 'customer:id,name,phone,gstin', 'payments', 'store:id,name,code'])
+        $query = Invoice::with(['items', 'customer:id,name,phone,gstin', 'payments', 'store:id,name,code', 'interStoreDocument.link.buyerStore:id,name'])
             ->when($storeId, fn($q) => $q->where('store_id', $storeId));
 
         if ($moduleKey = $request->query('module_key')) {
@@ -125,6 +125,7 @@ class AdminTransactionController
 
         $perPage = min((int) $request->query('per_page', 25), 500);
         $paginated = $query->paginate($perPage);
+        $paginated->getCollection()->transform(fn($inv) => $inv->decorateInterStore());
         if (!$isPharmacy) {
             $paginated->getCollection()->transform(fn($inv) => $this->sanitizeClinicalFields($inv, false));
         }

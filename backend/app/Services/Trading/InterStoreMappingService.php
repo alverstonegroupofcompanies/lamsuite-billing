@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StoreTradingLink;
 use App\Models\TransferProductMapping;
 use App\Models\User;
+use App\Services\Catalog\StoreCatalogCopyService;
 use App\Support\Catalog\ProductIdentity;
 use Illuminate\Validation\ValidationException;
 
@@ -20,6 +21,72 @@ use Illuminate\Validation\ValidationException;
  */
 class InterStoreMappingService
 {
+    public function __construct(private readonly StoreCatalogCopyService $catalogCopy)
+    {
+    }
+
+    /**
+     * Read-only twin of resolveLine for a seller product: what the buyer store
+     * would match it to today. Remembers nothing, changes nothing.
+     */
+    public function suggest(StoreTradingLink $link, Product $seller): ?Product
+    {
+        $mapping = TransferProductMapping::where('from_store_id', $link->seller_store_id)
+            ->where('to_store_id', $link->buyer_store_id)
+            ->where('source_product_id', $seller->id)
+            ->first();
+        if ($mapping) {
+            // @store-scope-ok: dest_product_id is a remembered buyer-store choice
+            $mapped = Product::where('store_id', $link->buyer_store_id)->find($mapping->dest_product_id);
+            if ($mapped && ($mapping->matched_by === 'manual' || ProductIdentity::conflicts($seller, $mapped) === [])) {
+                return $mapped;
+            }
+        }
+
+        $barcode = trim((string) $seller->barcode);
+        if ($barcode !== '') {
+            $byBarcode = Product::where('store_id', $link->buyer_store_id)->where('barcode', $barcode)->first();
+            if ($byBarcode && ProductIdentity::conflicts($seller, $byBarcode) === []) {
+                return $byBarcode;
+            }
+        }
+
+        $hsn = trim((string) $seller->hsn_sac_code);
+        $name = mb_strtolower(trim((string) $seller->name));
+        if ($hsn !== '' && $name !== '') {
+            return Product::where('store_id', $link->buyer_store_id)
+                ->where('hsn_sac_code', $hsn)
+                ->get()
+                ->first(fn (Product $p) => mb_strtolower(trim((string) $p->name)) === $name);
+        }
+
+        return null;
+    }
+
+    /**
+     * A line nobody could match: add the seller's article to the buyer's
+     * catalog as a new product and map the line (and the pair) to it.
+     */
+    public function createAndMap(StoreTradingLink $link, InterStoreDocumentLine $line, ?User $user = null): ?Product
+    {
+        $seller = Product::where('store_id', $link->seller_store_id)->find($line->seller_product_id);
+        if (!$seller) {
+            return null;
+        }
+
+        // A barcode already taken in the buyer store belongs to another article
+        // (otherwise resolveLine would have matched it): the copy goes in without it.
+        $barcodeTaken = trim((string) $seller->barcode) !== ''
+            && Product::where('store_id', $link->buyer_store_id)->where('barcode', $seller->barcode)->exists();
+
+        $created = $this->catalogCopy->createCopy($seller, (int) $link->buyer_store_id, $user?->id, !$barcodeTaken);
+
+        $this->remember($link, (int) $line->seller_product_id, $created->id, 'auto_create', $user);
+        $this->apply($line, $created, 'auto_create');
+
+        return $created;
+    }
+
     /** Resolve one snapshot line against the buyer's catalog, remembering machine matches. */
     public function resolveLine(StoreTradingLink $link, InterStoreDocumentLine $line, ?User $user = null): ?Product
     {

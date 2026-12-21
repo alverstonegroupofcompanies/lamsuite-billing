@@ -520,6 +520,11 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/devices/{id}/status', [AdminDeviceController::class, 'updateStatus'])->middleware('rbac:devices,edit');
     Route::get('/counters', [CounterController::class, 'index'])->middleware('rbac:devices,view');
     Route::post('/counters', [AdminCounterController::class, 'store'])->middleware('rbac:devices,create');
+    // One-time keys that open the web POS on a store without creating a counter.
+    Route::get('/web-access', [\App\Http\Controllers\Api\AdminWebAccessController::class, 'index'])->middleware('rbac:devices,view');
+    Route::post('/web-access/keys', [\App\Http\Controllers\Api\AdminWebAccessController::class, 'store'])->middleware('rbac:devices,create');
+    Route::post('/web-access/keys/{id}/revoke', [\App\Http\Controllers\Api\AdminWebAccessController::class, 'revokeKey'])->middleware('rbac:devices,edit');
+    Route::post('/web-access/sessions/{id}/revoke', [\App\Http\Controllers\Api\AdminWebAccessController::class, 'revokeSession'])->middleware('rbac:devices,edit');
     Route::put('/counters/{id}', [AdminCounterController::class, 'update'])->middleware('rbac:devices,edit');
     // ONL-001: the per-counter series rule is retired — the door answers, and the
     // frozen table keeps the historic rule for the migration survey.
@@ -884,6 +889,10 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::get('/trading/reconciliation', [AdminTradingDocumentController::class, 'reconciliation'])->middleware('rbac:trading,view');
     Route::get('/reports/inter-store', [AdminTradingDocumentController::class, 'report'])->middleware('rbac:trading,export');
     Route::get('/trading/documents/{id}', [AdminTradingDocumentController::class, 'show'])->middleware('rbac:trading,view');
+    Route::get('/trading/invoices/{id}/targets', [AdminTradingDocumentController::class, 'invoiceTargets'])->middleware('rbac:trading,view');
+    Route::get('/trading/invoices/{id}/preview', [AdminTradingDocumentController::class, 'invoicePreview'])->middleware('rbac:trading,view');
+    Route::get('/trading/invoices/{id}/buyer-products', [AdminTradingDocumentController::class, 'buyerProducts'])->middleware('rbac:trading,view');
+    Route::post('/trading/invoices/{id}/send', [AdminTradingDocumentController::class, 'sendInvoice'])->middleware(['rbac:trading,create', 'idempotency']);
     Route::post('/trading/documents/{id}/resend', [AdminTradingDocumentController::class, 'resend'])->middleware('rbac:trading,edit');
     Route::post('/trading/documents/{id}/cancel', [AdminTradingDocumentController::class, 'cancel'])->middleware('rbac:trading,delete');
     Route::post('/trading/documents/{id}/reassign', [AdminTradingDocumentController::class, 'reassign'])->middleware('rbac:trading,edit');

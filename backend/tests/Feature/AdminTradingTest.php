@@ -277,6 +277,111 @@ class AdminTradingTest extends TestCase
             ->getJson("/api/admin/trading/documents/{$document->id}")->assertNotFound();
     }
 
+    public function test_admin_sends_a_sales_invoice_to_a_linked_store(): void
+    {
+        $this->link();
+        $invoice = $this->invoice($this->sellerProduct());
+
+        $targets = $this->admin()->getJson("/api/admin/trading/invoices/{$invoice->id}/targets")->assertOk();
+        $this->assertSame([$this->buyer->id], collect($targets->json('targets'))->pluck('store_id')->all());
+        $this->assertNull($targets->json('document'));
+
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->buyer->id,
+            'idempotency_key' => 'admin-send-test-1',
+        ])->assertCreated();
+
+        $document = InterStoreDocument::where('source_invoice_id', $invoice->id)->sole();
+        $this->assertSame('sent', $document->status);
+        $this->assertSame($this->buyer->id, (int) $document->link->buyer_store_id);
+
+        // Sent once: the second ask reports the document that exists.
+        $this->admin()->getJson("/api/admin/trading/invoices/{$invoice->id}/targets")
+            ->assertOk()->assertJsonPath('document.status', 'sent');
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->buyer->id,
+            'idempotency_key' => 'admin-send-test-2',
+        ])->assertOk();
+        $this->assertSame(1, InterStoreDocument::where('source_invoice_id', $invoice->id)->count());
+
+        $this->admin()->getJson('/api/admin/invoices')->assertOk()
+            ->assertJsonPath('data.0.inter_store_status', 'sent')
+            ->assertJsonPath('data.0.inter_store_to_store', 'Buyer Store');
+    }
+
+    public function test_admin_send_maps_a_picked_product_and_previews_matches(): void
+    {
+        $this->link();
+        $invoice = $this->invoice($this->sellerProduct());
+        $pick = $this->buyerProduct('8901999999999', 10, 'Buyer Own Paracetamol');
+
+        // Nothing matches yet: the preview says so, and the buyer catalog is searchable.
+        $this->admin()->getJson("/api/admin/trading/invoices/{$invoice->id}/preview?to_store_id={$this->buyer->id}")
+            ->assertOk()->assertJsonPath('lines.0.match', null);
+        $this->admin()->getJson("/api/admin/trading/invoices/{$invoice->id}/buyer-products?to_store_id={$this->buyer->id}&search=Own")
+            ->assertOk()->assertJsonPath('products.0.id', $pick->id);
+
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->buyer->id,
+            'idempotency_key' => 'admin-send-pick',
+            'mappings' => [['seller_product_id' => $invoice->items->first()->product_id, 'buyer_product_id' => $pick->id]],
+        ])->assertCreated();
+
+        $line = InterStoreDocument::where('source_invoice_id', $invoice->id)->sole()->lines()->sole();
+        $this->assertSame($pick->id, (int) $line->buyer_product_id);
+        $this->assertSame('manual', $line->mapping_source);
+        $this->assertSame(1, Product::where('store_id', $this->buyer->id)->count());
+    }
+
+    public function test_admin_send_adds_unmapped_products_to_the_buyer_catalog(): void
+    {
+        $this->link();
+        $sellerProduct = $this->sellerProduct();
+        $invoice = $this->invoice($sellerProduct);
+
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->buyer->id,
+            'idempotency_key' => 'admin-send-create',
+        ])->assertCreated();
+
+        $created = Product::where('store_id', $this->buyer->id)->sole();
+        $this->assertSame($sellerProduct->name, $created->name);
+        $this->assertSame($sellerProduct->barcode, $created->barcode);
+        $this->assertEquals(0, $created->current_stock);
+
+        $line = InterStoreDocument::where('source_invoice_id', $invoice->id)->sole()->lines()->sole();
+        $this->assertSame($created->id, (int) $line->buyer_product_id);
+        $this->assertSame('auto_create', $line->mapping_source);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'ist_products_created_on_send']);
+    }
+
+    public function test_admin_send_can_keep_lines_unmapped(): void
+    {
+        $this->link();
+        $invoice = $this->invoice($this->sellerProduct());
+
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->buyer->id,
+            'idempotency_key' => 'admin-send-keep',
+            'create_missing' => false,
+        ])->assertCreated();
+
+        $this->assertSame(0, Product::where('store_id', $this->buyer->id)->count());
+        $this->assertNull(InterStoreDocument::where('source_invoice_id', $invoice->id)->sole()->lines()->sole()->buyer_product_id);
+    }
+
+    public function test_admin_send_refuses_an_unlinked_store(): void
+    {
+        $this->link();
+        $invoice = $this->invoice($this->sellerProduct());
+
+        $this->admin()->postJson("/api/admin/trading/invoices/{$invoice->id}/send", [
+            'to_store_id' => $this->outsider->id,
+            'idempotency_key' => 'admin-send-test-3',
+        ])->assertStatus(422);
+        $this->assertSame(0, InterStoreDocument::count());
+    }
+
     public function test_resend_renotifies_and_reopens_a_rejected_document(): void
     {
         $this->link();

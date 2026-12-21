@@ -68,8 +68,20 @@ class InterStoreDocumentService
     /**
      * Send once: a second send of the same invoice returns the document that
      * already exists (IST-013), never a second conversion.
+     *
+     * An owner sending from the admin panel may choose the buyer's product for a
+     * line up front ($picks: seller_product_id => buyer_product_id) and may ask
+     * that lines nobody matched be added to the buyer's catalog ($createMissing).
+     * Both happen before the buyer is told, so auto-accept sees the final mapping.
      */
-    public function send(Invoice $invoice, StoreTradingLink $link, ?User $user, ?string $idempotencyKey = null): InterStoreDocument
+    public function send(
+        Invoice $invoice,
+        StoreTradingLink $link,
+        ?User $user,
+        ?string $idempotencyKey = null,
+        array $picks = [],
+        bool $createMissing = false
+    ): InterStoreDocument
     {
         if ((int) $invoice->store_id !== (int) $link->seller_store_id) {
             throw ValidationException::withMessages(['invoice' => ['This invoice belongs to another store.']]);
@@ -86,7 +98,7 @@ class InterStoreDocumentService
             return $existing;
         }
 
-        return DB::transaction(function () use ($invoice, $link, $user, $idempotencyKey) {
+        return DB::transaction(function () use ($invoice, $link, $user, $idempotencyKey, $picks, $createMissing) {
             $document = InterStoreDocument::create([
                 'link_id' => $link->id,
                 'kind' => 'invoice',
@@ -165,6 +177,10 @@ class InterStoreDocumentService
                 $user?->id
             );
 
+            if ($picks !== [] || $createMissing) {
+                $this->applyOwnerChoices($document->load('lines'), $link, $picks, $createMissing, $user);
+            }
+
             if ($link->notify_on_send) {
                 $this->notify(
                     (int) $link->buyer_store_id,
@@ -186,6 +202,40 @@ class InterStoreDocumentService
 
             return $document;
         });
+    }
+
+    /** Owner's picks first, then automatic matches, then (if asked) new catalog entries. */
+    private function applyOwnerChoices(InterStoreDocument $document, StoreTradingLink $link, array $picks, bool $createMissing, ?User $user): void
+    {
+        $created = [];
+        foreach ($document->lines as $line) {
+            $pick = $picks[(int) $line->seller_product_id] ?? null;
+            if ($pick) {
+                $this->mapping->mapLine($link, $line, (int) $pick, $user);
+                continue;
+            }
+            if ($this->mapping->resolveLine($link, $line, $user)) {
+                continue;
+            }
+            if ($createMissing) {
+                $product = $this->mapping->createAndMap($link, $line, $user);
+                if ($product) {
+                    $created[] = $product->name;
+                }
+            }
+        }
+
+        if ($created !== []) {
+            AuditLog::log(
+                'ist_products_created_on_send',
+                'InterStoreDocument',
+                (string) $document->id,
+                null,
+                ['buyer_store_id' => (int) $link->buyer_store_id, 'products' => $created],
+                (int) $link->seller_store_id,
+                $user?->id
+            );
+        }
     }
 
     /** IST-007: the buyer opened the document — it is now received. */
