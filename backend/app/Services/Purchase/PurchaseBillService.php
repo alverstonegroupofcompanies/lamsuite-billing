@@ -107,16 +107,6 @@ class PurchaseBillService
                     $mismatchReason
                 );
 
-                // IST-022: a converted batch carries the seller's expiry; the posting
-                // path would otherwise invent one a year out. The buyer must say so.
-                foreach ($validated['lines'] as $i => $l) {
-                    if (trim((string) ($l['batch_no'] ?? '')) !== '' && trim((string) ($l['expiry_date'] ?? '')) === '') {
-                        throw ValidationException::withMessages([
-                            "lines.$i.expiry_date" => ['Enter the expiry date for batch ' . $l['batch_no'] . ' — the seller did not send one.'],
-                        ]);
-                    }
-                }
-
                 // IST-019: a scheduled drug is received over the same pharmacist
                 // registration that governs selling it.
                 $restrictedLines = RestrictedDrugResolver::forLines($storeId, array_map(

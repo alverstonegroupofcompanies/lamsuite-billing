@@ -77,6 +77,6 @@ class Product extends Model
 
     public function batches(): HasMany
     {
-        return $this->hasMany(ProductBatch::class)->orderBy('expiry_date', 'asc');
+        return $this->hasMany(ProductBatch::class)->orderByRaw('expiry_date IS NULL')->orderBy('expiry_date', 'asc');
     }
 }

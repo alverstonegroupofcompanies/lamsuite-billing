@@ -134,7 +134,7 @@ class PurchaseController
             'lines.*.hsn_code' => 'nullable|string|max:20',
             'lines.*.batch_no' => $batchRequired ? 'required|string' : 'nullable|string',
             'lines.*.mfg_date' => 'nullable|date',
-            'lines.*.expiry_date' => $batchRequired ? 'required|string' : 'nullable|string',
+            'lines.*.expiry_date' => 'nullable|string',
             'lines.*.pack_qty' => 'nullable|numeric|min:0',
             'lines.*.gross_weight_kg' => 'nullable|numeric|min:0',
             'lines.*.loose_qty' => 'nullable|numeric|min:0',

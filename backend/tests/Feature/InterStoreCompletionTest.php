@@ -58,15 +58,14 @@ class InterStoreCompletionTest extends TestCase
         $this->assertEquals(150, (float) $buyerProduct->fresh()->current_stock);
     }
 
-    public function test_a_missing_expiry_is_refused_not_invented(): void
+    public function test_a_missing_expiry_is_kept_empty_not_invented(): void
     {
         [, $document] = $this->sendInvoice([]); // no seller batch row and no expiry on the line
         $this->assertNull($document->lines()->sole()->expiry_date);
 
-        $this->convert($document)->assertStatus(422)->assertJsonValidationErrors(['lines.0.expiry_date']);
-        $this->assertSame(0, Purchase::count());
-
-        $this->assertSame('accepted', $document->fresh()->status);
+        $this->assertContains($this->convert($document)->status(), [200, 201]);
+        $this->assertSame(1, Purchase::count());
+        $this->assertNull(\App\Models\ProductBatch::where('store_id', $this->buyer->id)->latest('id')->first()->expiry_date);
     }
 
     public function test_invoice_reads_carry_the_sent_status_and_target_store(): void

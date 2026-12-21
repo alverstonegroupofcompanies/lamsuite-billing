@@ -773,11 +773,6 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       return;
     }
 
-    if (batchRequired && !draftLine.expiry_date.trim()) {
-      showNotification("Please specify expiry date (MM/YY)", "error");
-      return;
-    }
-
     const exp = draftLine.expiry_date.trim()
       ? parseExpiryInput(draftLine.expiry_date)
       : { isoDate: "", isValid: true, isExpired: false, isNearExpiry: false, display: "" };
@@ -1531,11 +1526,6 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       const missingBatch = allLinesToPost.find((l) => !l.batch_no?.trim());
       if (missingBatch) {
         showNotification(`Batch number missing for ${missingBatch.product_name}`, "error");
-        return;
-      }
-      const missingExpiry = allLinesToPost.find((l) => !l.expiry_date?.trim());
-      if (missingExpiry) {
-        showNotification(`Expiry date missing for ${missingExpiry.product_name}`, "error");
         return;
       }
     }

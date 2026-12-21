@@ -190,7 +190,7 @@ class PurchasePostingService
                     'mfg_date' => $line->mfg_date ? $line->mfg_date->format('Y-m-d') : null,
                     'expiry_date' => $line->expiry_date
                         ? $line->expiry_date->format('Y-m-d')
-                        : now()->addYear()->toDateString(),
+                        : null,
                     'stock_qty' => 0,
                     'mrp' => $line->mrp ?? 0,
                     'purchase_rate' => $line->purchase_rate ?? 0,

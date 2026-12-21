@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 3.3.5 — 2026-12-21
+
+### Purchases without an expiry date
+
+- **Expiry is no longer required** on a purchase line, in the entry row, when posting, on the server, or when converting an inter-store invoice. A batch posted without one keeps an empty expiry instead of an invented date a year ahead, and sorts after dated batches when stock is picked.
+- Batch number is still required on pharmacy stores.
+- Run the migration `make_product_batch_expiry_nullable` on deploy.
+
 ## 3.3.4 — 2026-12-21
 
 ### Migrate a single record

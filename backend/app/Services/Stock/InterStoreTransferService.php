@@ -329,7 +329,7 @@ class InterStoreTransferService
                         'batch_no' => $item->batch_no,
                     ],
                     [
-                        'expiry_date' => $sourceBatch?->expiry_date ?? now()->addYear()->toDateString(),
+                        'expiry_date' => $sourceBatch?->expiry_date,
                         'stock_qty' => 0,
                         'mrp' => $sourceBatch?->mrp ?? $destProduct->mrp,
                         'purchase_rate' => $sourceBatch?->purchase_rate ?? 0,

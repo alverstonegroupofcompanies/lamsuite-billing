@@ -90,13 +90,14 @@ class PurchaseEntryParityTest extends TestCase
         return $retail;
     }
 
-    public function test_pharmacy_requires_batch_and_expiry(): void
+    public function test_pharmacy_requires_batch_but_not_expiry(): void
     {
         $this->postJson('/api/purchases', $this->payload([
             'lines' => [$this->line(['batch_no' => null, 'expiry_date' => null])],
         ]))
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['lines.0.batch_no', 'lines.0.expiry_date']);
+            ->assertJsonValidationErrors(['lines.0.batch_no'])
+            ->assertJsonMissingValidationErrors(['lines.0.expiry_date']);
     }
 
     public function test_retail_store_allows_batchless_inward_and_persists_extended_fields(): void
