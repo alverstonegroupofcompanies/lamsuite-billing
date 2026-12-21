@@ -457,12 +457,14 @@ export class StoreDeviceService {
         }
 
         const code = String(body?.code ?? "");
+        // "Unrecognized" is deliberately not here: a token the server cannot find right now
+        // (a restore, a lookup hiccup, a deploy) is not the owner revoking the counter. The
+        // till stays registered and tries again; only a real revoke or expiry signs it out.
         const genuinelyRevoked =
           code === "counter_token_revoked" ||
           code === "counter_token_expired" ||
           body?.status === "revoked" ||
           body?.status === "expired" ||
-          body?.status === "unrecognized" ||
           (body?.action === "lock_and_reset" && body?.status !== "store_inactive");
 
         if (genuinelyRevoked) {

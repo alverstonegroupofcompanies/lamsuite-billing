@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 3.3.3 — 2026-12-21
+
+### Inter-store purchases
+
+- Admin Inter-Store Documents can now **Accept all**, **Reject**, or **Accept & post purchase** for the buying store. Post purchase no longer needs the edit permission as well.
+- The till's review screen has **Accept & create purchase** on a pending document.
+- Sending an invoice from Transactions lets you pick the buyer product for each line, or leave unmatched products to be added to the buyer's catalog.
+- A line the seller sold without a batch now books as **NO BATCH** instead of stopping the purchase; rename the batch later.
+
+### Counters
+
+- Counters has a default token expiry for new counters; leave it blank so counters never expire.
+- A till no longer signs itself out when the server briefly cannot recognise its token. Only a revoke or an expiry you set ends the session.
+
 ## 3.3.2 — 2026-12-21
 
 ### Send a sales invoice to a linked store

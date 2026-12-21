@@ -64,6 +64,19 @@ describe("Workstation session security (SEC-004)", () => {
     });
   }
 
+  it("4b. A token the server cannot find right now does not sign the counter out", async () => {
+    await seedRegisteredDevice();
+    vi.spyOn(global, "fetch").mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ valid: false, code: "unauthenticated", status: "unrecognized", action: "unauthenticated" }),
+    } as any);
+
+    const check = await storeDeviceService.validateDeviceSession();
+    expect(check.locked).toBe(false);
+    expect(await invokeCommand("secure_store_get", { key: "device_token" })).toBe("lsd_registered_token");
+  });
+
   it("4a. Pending approval never locks the workstation or clears the active store", async () => {
     await seedRegisteredDevice();
     vi.spyOn(global, "fetch").mockResolvedValueOnce({

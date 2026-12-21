@@ -25,7 +25,8 @@ export function interStoreLineToInput(raw: Record<string, unknown>): PurchaseLin
     hsn_code: text(raw.hsn_code),
     unit_name: text(raw.unit_name),
     sub_unit_name: text(raw.sub_unit_name),
-    batch_no: String(raw.batch_no ?? ""),
+    // A seller line without a batch is booked as NO BATCH; the buyer renames it later.
+    batch_no: text(raw.batch_no) ?? "NO BATCH",
     mfg_date: text(raw.mfg_date),
     expiry_date: String(raw.expiry_date ?? ""),
     pack_qty: num(raw.pack_qty),

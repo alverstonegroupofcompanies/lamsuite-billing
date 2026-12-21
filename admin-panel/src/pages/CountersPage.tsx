@@ -269,10 +269,32 @@ export const CountersPage: React.FC = () => {
     reply: { pin: string; message?: string };
   } | null>(null);
 
+  const [defaultExpiryDays, setDefaultExpiryDays] = useState<string>("");
+  const [defaultExpirySaved, setDefaultExpirySaved] = useState<string | null>(null);
+  const [defaultExpiryNote, setDefaultExpiryNote] = useState<string | null>(null);
+
+  const saveDefaultExpiry = async () => {
+    setDefaultExpiryNote(null);
+    try {
+      const days = defaultExpiryDays.trim() === "" ? null : Math.max(1, Math.round(Number(defaultExpiryDays)));
+      await api.put("/admin/settings/counter-token-expiry", { default_counter_token_expiry_days: days });
+      const text = days ? String(days) : "";
+      setDefaultExpiryDays(text);
+      setDefaultExpirySaved(text);
+      setDefaultExpiryNote(days ? `New counters will expire ${days} days after they register.` : "New counters will never expire.");
+    } catch (err: any) {
+      setDefaultExpiryNote(err?.message || "Failed to save the default expiry.");
+    }
+  };
+
   const fetchCounters = useCallback(async () => {
     try {
-      const res = await api.get<{ success: boolean; counters: AdminCounter[] }>("/admin/counters");
+      const res = await api.get<{ success: boolean; counters: AdminCounter[]; default_counter_token_expiry_days?: number | null }>("/admin/counters");
       setCounters(res.counters || []);
+      const days = res.default_counter_token_expiry_days;
+      const text = days ? String(days) : "";
+      setDefaultExpiryDays(text);
+      setDefaultExpirySaved(text);
       setError(null);
     } catch (err: any) {
       setError(err?.message || "Failed to load counters.");
@@ -571,6 +593,39 @@ export const CountersPage: React.FC = () => {
         >
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {canEdit && !isAllStores && !isLoading && (
+        <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div>
+            <label htmlFor="default-token-expiry" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              Default token expiry for new counters (days)
+            </label>
+            <input
+              id="default-token-expiry"
+              type="number"
+              min={1}
+              max={3650}
+              value={defaultExpiryDays}
+              placeholder="Never"
+              onChange={(e) => setDefaultExpiryDays(e.target.value)}
+              className="mt-1 w-40 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void saveDefaultExpiry()}
+            disabled={defaultExpiryDays === defaultExpirySaved}
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 disabled:opacity-40"
+          >
+            Save
+          </button>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md">
+            Leave blank so counters stay signed in until you revoke them. This applies only to counters registered from now on;
+            change a counter that is already registered with its own "Token expiry" button.
+          </p>
+          {defaultExpiryNote && <p role="status" className="w-full text-xs text-emerald-700 dark:text-emerald-400">{defaultExpiryNote}</p>}
         </div>
       )}
 

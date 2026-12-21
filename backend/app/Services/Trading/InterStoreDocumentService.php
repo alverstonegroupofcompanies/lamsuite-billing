@@ -26,6 +26,9 @@ use Illuminate\Validation\ValidationException;
  */
 class InterStoreDocumentService
 {
+    /** Batch booked for an inter-store line the seller sold without one. */
+    public const NO_BATCH = 'NO BATCH';
+
     public function __construct(private readonly InterStoreMappingService $mapping)
     {
     }
@@ -989,7 +992,9 @@ class InterStoreDocumentService
                 'product_id' => $buyer->id,
                 'product_name' => $buyer->name,
                 'hsn_code' => $buyer->hsn_sac_code,
-                'batch_no' => $line->batch_no,
+                // The seller sold this line without a batch: book it under a visible
+                // placeholder the buyer can rename later, rather than refusing the bill.
+                'batch_no' => trim((string) $line->batch_no) !== '' ? $line->batch_no : self::NO_BATCH,
                 'expiry_date' => $line->expiry_date?->toDateString(),
                 'mfg_date' => $line->mfg_date?->toDateString(),
                 'pack_qty' => $packQty,

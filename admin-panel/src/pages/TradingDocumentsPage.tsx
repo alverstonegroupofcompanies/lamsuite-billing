@@ -94,7 +94,7 @@ export const TradingDocumentsPage: React.FC = () => {
   const [selected, setSelected] = useState<DocumentRow | null>(null);
   const [audits, setAudits] = useState<AuditRow[]>([]);
 
-  const [action, setAction] = useState<null | { kind: "cancel" | "post" | "reassign"; doc: DocumentRow }>(null);
+  const [action, setAction] = useState<null | { kind: "cancel" | "post" | "reassign" | "reject"; doc: DocumentRow }>(null);
   const [reassignTo, setReassignTo] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
@@ -162,6 +162,25 @@ export const TradingDocumentsPage: React.FC = () => {
 
   const canEdit = hasPermission("trading", "edit");
   const finished = (d: DocumentRow) => ["posted", "returned"].includes(d.status);
+
+  const canPost = hasPermission("trading", "post");
+  const isPending = (d: DocumentRow) => ["sent", "received", "in_review"].includes(d.status);
+  const isAccepted = (d: DocumentRow) => ["accepted", "partially_accepted"].includes(d.status);
+
+  /** Status change: accept every line, or refuse the document. */
+  const decide = async (doc: DocumentRow, decision: "accept_all" | "reject", reason?: string, thenPost = false) => {
+    setActionError(null);
+    try {
+      await api.post(`/admin/trading/documents/${doc.id}/decide`, { decision, ...(reason ? { reason } : {}) });
+      setActionNote(decision === "accept_all" ? `Accepted ${doc.seller_invoice_number ?? doc.id}.` : `Rejected ${doc.seller_invoice_number ?? doc.id}.`);
+      setAction(null);
+      await loadDocuments();
+      await open(doc);
+      if (thenPost) setAction({ kind: "post", doc: { ...doc, status: "accepted" } });
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to change the status.");
+    }
+  };
 
   const run = async (doc: DocumentRow, kind: "resend" | "cancel" | "reassign" | "post", body: Record<string, unknown> = {}) => {
     setActionError(null);
@@ -345,15 +364,26 @@ export const TradingDocumentsPage: React.FC = () => {
           {actionNote && <div role="status" className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">{actionNote}</div>}
           {actionError && <Banner message={actionError} />}
 
-          {canEdit && selected.kind === "invoice" && !finished(selected) && (
+          {selected.kind === "invoice" && !finished(selected) && (canEdit || canPost) && (
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => void run(selected, "resend")} className="px-3 py-2 rounded-xl border border-slate-300 font-semibold">Resend notice</button>
-              {selected.status !== "cancelled" && <button onClick={() => { setActionError(null); setAction({ kind: "cancel", doc: selected }); }} className="px-3 py-2 rounded-xl border border-red-300 text-red-700 font-semibold">Cancel</button>}
-              {["sent", "received", "in_review"].includes(selected.status) && buyerLinks.length > 0 && (
-                <button onClick={() => { setActionError(null); setReassignTo(""); setAction({ kind: "reassign", doc: selected }); }} className="px-3 py-2 rounded-xl border border-slate-300 font-semibold">Reassign</button>
+              {canPost && isPending(selected) && (
+                <>
+                  <button onClick={() => void decide(selected, "accept_all")} className="px-3 py-2 rounded-xl border border-emerald-300 text-emerald-700 font-semibold">Accept all</button>
+                  <button onClick={() => { setActionError(null); setAction({ kind: "reject", doc: selected }); }} className="px-3 py-2 rounded-xl border border-red-300 text-red-700 font-semibold">Reject</button>
+                  <button onClick={() => void decide(selected, "accept_all", undefined, true)} className="px-3 py-2 rounded-xl bg-brand-600 text-white font-semibold">Accept &amp; post purchase</button>
+                </>
               )}
-              {hasPermission("trading", "post") && ["accepted", "partially_accepted"].includes(selected.status) && (
+              {canPost && isAccepted(selected) && (
                 <button onClick={() => { setActionError(null); setAction({ kind: "post", doc: selected }); }} className="px-3 py-2 rounded-xl bg-brand-600 text-white font-semibold">Post purchase</button>
+              )}
+              {canEdit && (
+                <>
+                  <button onClick={() => void run(selected, "resend")} className="px-3 py-2 rounded-xl border border-slate-300 font-semibold">Resend notice</button>
+                  {selected.status !== "cancelled" && <button onClick={() => { setActionError(null); setAction({ kind: "cancel", doc: selected }); }} className="px-3 py-2 rounded-xl border border-red-300 text-red-700 font-semibold">Cancel</button>}
+                  {isPending(selected) && buyerLinks.length > 0 && (
+                    <button onClick={() => { setActionError(null); setReassignTo(""); setAction({ kind: "reassign", doc: selected }); }} className="px-3 py-2 rounded-xl border border-slate-300 font-semibold">Reassign</button>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -381,6 +411,16 @@ export const TradingDocumentsPage: React.FC = () => {
         title="Cancel document"
         message="The buying store is told the invoice was withdrawn. A posted purchase cannot be cancelled here."
         confirmText="Cancel document"
+        danger
+        requireReason
+      />
+      <ConfirmModal
+        isOpen={action?.kind === "reject"}
+        onClose={() => setAction(null)}
+        onConfirm={(reason) => action && void decide(action.doc, "reject", reason)}
+        title="Reject document"
+        message="The buying store refuses this invoice. The selling store sees the reason and can resend it."
+        confirmText="Reject document"
         danger
         requireReason
       />

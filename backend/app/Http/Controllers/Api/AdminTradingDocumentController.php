@@ -349,6 +349,32 @@ class AdminTradingDocumentController
      * same PurchaseBillService the till's purchase entry uses — one path for
      * stock, ledger, supplier balance and tax.
      */
+    /**
+     * Status change on the buying store's behalf: accept every line (so the
+     * purchase can be posted) or refuse the document. Partial decisions stay a
+     * counter job — they need the person holding the goods.
+     */
+    public function decide(Request $request, int $id): JsonResponse
+    {
+        $document = $this->findReadableDocument($request, $id);
+        if ($document->kind !== 'invoice') {
+            throw ValidationException::withMessages(['document' => ['Only an invoice document can be accepted or rejected.']]);
+        }
+        $buyerStoreId = (int) $document->link->buyer_store_id;
+        if (!$request->user()->canAccessStore($buyerStoreId)) {
+            abort(403, 'You need access to the receiving store to decide on its documents.');
+        }
+
+        $data = $request->validate([
+            'decision' => 'required|in:accept_all,reject',
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $document = $this->documents->decide($document, $data['decision'], [], $data['reason'] ?? null, $request->user());
+
+        return response()->json(['success' => true, 'document' => $document->fresh()]);
+    }
+
     public function post(Request $request, int $id): JsonResponse
     {
         $document = $this->findReadableDocument($request, $id);

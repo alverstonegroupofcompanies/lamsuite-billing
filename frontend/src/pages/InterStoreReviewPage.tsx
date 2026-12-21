@@ -296,6 +296,22 @@ export const InterStoreReviewPage: React.FC = () => {
     });
   }, []);
 
+  /** One step: accept every line, then open the purchase entry for this document. */
+  const acceptAndCreatePurchase = async () => {
+    if (!id || busy) return;
+    setBusy(true);
+    setDecisionError(null);
+    try {
+      await decideDocument(id, { decision: "accept_all" });
+      createPurchase();
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : "The store did not accept the document.");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const createPurchase = () => {
     if (!document_) return;
     // The purchase-entry prefill reads this handoff on the purchases screen.
@@ -351,6 +367,16 @@ export const InterStoreReviewPage: React.FC = () => {
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </button>
+          {canDecide && (
+            <button
+              onClick={acceptAndCreatePurchase}
+              disabled={busy}
+              title="Accept every line and open the purchase"
+              className="rounded-lg bg-accent px-4 py-1.5 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"
+            >
+              Accept &amp; create purchase
+            </button>
+          )}
           {canCreatePurchase && (
             <button
               onClick={createPurchase}

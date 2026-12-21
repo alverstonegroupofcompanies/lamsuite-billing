@@ -895,6 +895,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     Route::post('/trading/invoices/{id}/send', [AdminTradingDocumentController::class, 'sendInvoice'])->middleware(['rbac:trading,create', 'idempotency']);
     Route::post('/trading/documents/{id}/resend', [AdminTradingDocumentController::class, 'resend'])->middleware('rbac:trading,edit');
     Route::post('/trading/documents/{id}/cancel', [AdminTradingDocumentController::class, 'cancel'])->middleware('rbac:trading,delete');
+    Route::post('/trading/documents/{id}/decide', [AdminTradingDocumentController::class, 'decide'])->middleware('rbac:trading,post');
     Route::post('/trading/documents/{id}/reassign', [AdminTradingDocumentController::class, 'reassign'])->middleware('rbac:trading,edit');
     Route::post('/trading/documents/{id}/post', [AdminTradingDocumentController::class, 'post'])->middleware(['rbac:trading,post', 'idempotency']);
 

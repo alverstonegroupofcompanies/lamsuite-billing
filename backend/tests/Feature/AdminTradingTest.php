@@ -370,6 +370,37 @@ class AdminTradingTest extends TestCase
         $this->assertNull(InterStoreDocument::where('source_invoice_id', $invoice->id)->sole()->lines()->sole()->buyer_product_id);
     }
 
+    public function test_admin_accepts_then_posts_and_can_reject(): void
+    {
+        $this->link();
+        $this->buyerProduct();
+        $document = $this->send($this->invoice($this->sellerProduct()));
+
+        $this->admin()->postJson("/api/admin/trading/documents/{$document->id}/decide", ['decision' => 'accept_all'])->assertOk();
+        $this->assertSame('accepted', $document->fresh()->status);
+
+        $this->admin()->postJson("/api/admin/trading/documents/{$document->id}/post", ['idempotency_key' => 'admin-accept-post'])->assertSuccessful();
+        $this->assertSame('posted', $document->fresh()->status);
+
+        $second = $this->send($this->invoice($this->sellerProduct('8901000000022', 'Second'), 'INV-IST-2'));
+        $this->admin()->postJson("/api/admin/trading/documents/{$second->id}/decide", ['decision' => 'reject'])->assertStatus(422);
+        $this->admin()->postJson("/api/admin/trading/documents/{$second->id}/decide", ['decision' => 'reject', 'reason' => 'Wrong goods'])->assertOk();
+        $this->assertSame('rejected', $second->fresh()->status);
+    }
+
+    public function test_a_line_sold_without_a_batch_posts_as_no_batch(): void
+    {
+        $this->link();
+        $this->buyerProduct();
+        $document = $this->send($this->invoice($this->sellerProduct()));
+        $document->lines()->update(['batch_no' => null]);
+
+        $this->admin()->postJson("/api/admin/trading/documents/{$document->id}/decide", ['decision' => 'accept_all'])->assertOk();
+        $this->admin()->postJson("/api/admin/trading/documents/{$document->id}/post", ['idempotency_key' => 'no-batch-post'])->assertSuccessful();
+
+        $this->assertDatabaseHas('purchase_items', ['batch_no' => 'NO BATCH']);
+    }
+
     public function test_admin_send_refuses_an_unlinked_store(): void
     {
         $this->link();
