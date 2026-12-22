@@ -155,7 +155,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - `macos-latest` (Apple Silicon) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `macos-latest` (Intel) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `ubuntu-22.04` (Linux) -> `.AppImage`, `.deb`, `.rpm`, `.AppImage.tar.gz`, and `.sig`.
-4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName` and `GetSystemTimePreciseAsFileTime` imports), bundles **WebView2 Fixed Version Runtime 109**, verifies zero banned entry points via `verify-win7-binary-imports.cjs`, and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
+4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports), stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
 5. **`publish-release`**: Consolidates all platform signatures into `latest.json` and legacy channel `latest-legacy-win7.json`, and changes release status from Draft to Published.
 6. **`verify-release`**: **The release quality gate.** It:
    - Confirms all required assets (modern installer, legacy installer, updater signatures, manifests) are attached to the release.
@@ -193,21 +193,26 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 
 ### Windows 7 / 8.1 Legacy VM Test Procedure
 > [!IMPORTANT]
-> Microsoft ceased all security updates for Windows 7 (Jan 2020) and Windows 8.1 (Jan 2023). WebView2 runtime 109 is the final supported build and contains known unpatched Chromium CVEs. Windows 7 must have Service Pack 1 and essential updates installed prior to running the legacy installer.
+> Microsoft ceased all security updates for Windows 7 (Jan 2020) and Windows 8.1 (Jan 2023). WebView2 runtime 109 is the final supported build and contains known unpatched Chromium CVEs. From 3.3.7 the legacy installer carries its own Universal CRT, so it must be tested on a VM that has **not** received KB2999226; a patched VM hides the defect.
 
 #### VM Environment Setup:
-1. **Clean Virtual Machine**: Windows 7 SP1 (Build 7601) or Windows 8.1, both x64 and x86.
-2. **Mandatory Updates**:
+1. **Clean Virtual Machine**: Windows 7 SP1 (Build 7601) or Windows 8.1, both x64 and x86. Keep one Windows 7 SP1 x86 VM with **no** optional updates installed — that is the till condition.
+2. **Baseline only**:
    - **KB4474419**: SHA-2 code signing support (mandatory for driver and installer validation).
    - **KB4490628**: Servicing Stack Update (SSU).
-   - **KB2999226 / KB3118401**: Universal C Runtime (UCRT).
+   - Do **not** install **KB2999226 / KB3118401** on the no-update VM. A legacy build that needs them is a regression: the installer must carry `ucrtbase.dll` and the `api-ms-win-crt-*.dll` forwarders itself (see `specs/cr/2026-12-22-app-local-ucrt/`).
 3. **TLS 1.2 Protocol Activation**:
    - Run the provided registry script (`enable-tls12-windows7.reg`) to set `DefaultSecureProtocols = 0x00000a00` in `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp`.
 4. **Root Certificate Installation**:
    - Import `isrgrootx1.der` (ISRG Root X1 / Let's Encrypt CA) into the Local Machine **Trusted Root Certification Authorities** store using `certmgr.msc` or `certutil -addstore -f "ROOT" isrgrootx1.der`.
 5. **Install & Verify**:
+   - Get the build to test **before** tagging: run the *Win7 Legacy UCRT Dry Run* workflow
+     (Actions -> *Run workflow*) and download `LamSuite-Billing-windows-legacy-<arch>-setup` from that
+     run's artifacts. Tagging `v3.3.7` instead would publish the updater manifest as a side effect.
    - Run `LamSuite-Billing-windows-legacy-x64-setup.exe` (`-x86-` on a 32-bit machine).
-   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName` or `KERNEL32.dll` missing-entry-point dialogs.
+   - Confirm the install folder holds `ucrtbase.dll` plus 15 `api-ms-win-crt-*.dll` next to the executable, and that the bundled WebView2 runtime folder has the same files beside `msedgewebview2.exe`.
+   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, or `api-ms-win-crt-*.dll is missing` dialogs.
+   - If a *different* `api-ms-win-*` or `ext-ms-win-*` file is reported missing, capture the exact name: the Actions log of the same build lists those imports under "Other API sets", and the set is not bundled yet.
    - Confirm bundled WebView2 Fixed Version 109 initializes the POS interface.
    - Log in with staff PIN, sync master catalogue from `https://api.lamstonehealthcare.com`, and execute test bills.
    - Verify local thermal receipt spooling (`RAW` ESC/POS) and dot-matrix continuous feed spooling (`ESC/P2`).

@@ -22,6 +22,7 @@ backend/.phpunit.result.cache
 *.sqlite-journal
 frontend/src-tauri/webview2-runtime/
 frontend/src-tauri/WebView2FixedRuntime/
+frontend/src-tauri/ucrt/
 frontend/vendor/
 *.cab
 

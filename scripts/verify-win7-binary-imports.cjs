@@ -9,6 +9,11 @@
  *
  * If any banned symbol is found in the Import Address Table (IAT) of KERNEL32.dll
  * or other system libraries, this script fails with exit code 1.
+ *
+ * The scan also reports which shipped binaries import the Universal CRT API sets
+ * (api-ms-win-crt-*). Windows 7 has no UCRT unless KB2999226 is installed, so those
+ * files are exactly the ones that need app-local UCRT DLLs placed beside them.
+ * This report is advisory: it never changes the exit code.
  */
 
 const fs = require('fs');
@@ -35,6 +40,14 @@ const BANNED_WIN7_SYMBOLS = new Set([
   'EventSetInformation',
 ]);
 
+// Windows API sets that resolve to the Universal CRT. Absent on an un-updated
+// Windows 7, where the loader reports "api-ms-win-crt-...dll is missing".
+const UCRT_APISET_PATTERN = /^api-ms-win-crt-/i;
+
+// Other API sets are informational only: most exist on Windows 7 or come from a
+// platform feature pack rather than the redistributable UCRT.
+const OTHER_APISET_PATTERN = /^(api-ms-win-|ext-ms-win-)/i;
+
 // Host-only compiler and build artifact directories that are NOT distributed to end-users
 const IGNORED_DIRS = new Set([
   'build',
@@ -46,7 +59,8 @@ const IGNORED_DIRS = new Set([
 ]);
 
 /**
- * Parses PE32 / PE32+ executable and extracts imported DLLs and function names.
+ * Parses a PE32 / PE32+ executable and extracts its architecture plus imported DLLs
+ * and function names. Returns null for anything that is not a readable PE image.
  */
 function parsePeImports(buffer) {
   if (buffer.length < 64 || buffer.readUInt16LE(0) !== 0x5a4d) {
@@ -70,6 +84,9 @@ function parsePeImports(buffer) {
     return null; // Unsupported architecture
   }
 
+  // The UCRT forwarders that satisfy these imports are architecture-specific.
+  const arch = is64Bit ? 'x64' : 'x86';
+
   // Data directories offset:
   // PE32: 96 bytes into optional header
   // PE32+: 112 bytes into optional header
@@ -79,7 +96,7 @@ function parsePeImports(buffer) {
   const importTableSize = buffer.readUInt32LE(dataDirOffset + 12);
 
   if (importTableRva === 0 || importTableSize === 0) {
-    return {}; // No imports
+    return { arch, imports: {} }; // No imports
   }
 
   // Read section headers
@@ -169,60 +186,134 @@ function parsePeImports(buffer) {
     descriptorOffset += 20;
   }
 
-  return imports;
+  return { arch, imports };
 }
 
-function scanFile(filePath) {
-  if (!fs.existsSync(filePath)) {
-    return [];
+/**
+ * Lists deployable PE paths (.exe / .dll) under a target, skipping host build
+ * artifacts. Returns null when the target itself is missing.
+ */
+function collectPeFiles(target, out = []) {
+  if (!fs.existsSync(target)) {
+    return null;
   }
 
-  const stats = fs.statSync(filePath);
-  if (stats.isDirectory()) {
-    const dirBase = path.basename(filePath);
-    if (IGNORED_DIRS.has(dirBase)) {
-      return [];
+  if (fs.statSync(target).isDirectory()) {
+    if (IGNORED_DIRS.has(path.basename(target))) {
+      return out;
     }
-
-    const results = [];
-    const entries = fs.readdirSync(filePath);
-    for (const entry of entries) {
+    for (const entry of fs.readdirSync(target)) {
       if (IGNORED_DIRS.has(entry)) {
         continue;
       }
-      const fullPath = path.join(filePath, entry);
-      results.push(...scanFile(fullPath));
+      collectPeFiles(path.join(target, entry), out);
     }
-    return results;
+    return out;
   }
 
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext !== '.exe' && ext !== '.dll') {
-    return [];
+  const ext = path.extname(target).toLowerCase();
+  if (ext === '.exe' || ext === '.dll') {
+    out.push(target);
+  }
+  return out;
+}
+
+/**
+ * Describes the UCRT API sets one binary imports, or null when it imports none.
+ */
+function ucrtRequirement(filePath, arch, imports) {
+  const dllNames = Object.keys(imports);
+  const ucrt = dllNames.filter((dll) => UCRT_APISET_PATTERN.test(dll)).sort();
+  if (ucrt.length === 0) {
+    return null;
   }
 
-  console.log(`Analyzing PE imports for: ${filePath}`);
-  const buffer = fs.readFileSync(filePath);
-  const imports = parsePeImports(buffer);
-  if (!imports) {
-    console.log(`  [SKIP] Not a valid PE binary or architecture.`);
-    return [];
-  }
+  const other = dllNames
+    .filter((dll) => OTHER_APISET_PATTERN.test(dll) && !UCRT_APISET_PATTERN.test(dll))
+    .sort();
 
-  const violations = [];
-  for (const [dll, funcs] of Object.entries(imports)) {
-    for (const func of funcs) {
-      if (BANNED_WIN7_SYMBOLS.has(func)) {
-        violations.push({ file: filePath, dll, func });
-      }
+  return { file: filePath, arch, ucrt, other };
+}
+
+/**
+ * Lists a folder's file names in lower case, cached, for app-local presence checks.
+ */
+const folderListingCache = new Map();
+function folderListings(dir) {
+  if (!folderListingCache.has(dir)) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      entries = [];
+    }
+    folderListingCache.set(dir, new Set(entries.map((entry) => entry.toLowerCase())));
+  }
+  return folderListingCache.get(dir);
+}
+
+/**
+ * Inspects one folder as a UCRT provider for `arch`: its ucrtbase architecture plus the
+ * API-set forwarders still missing there.
+ */
+function inspectUcrtFolder(dir, needed, arch) {
+  const listings = folderListings(dir);
+  const missing = needed.filter((dll) => !listings.has(dll.toLowerCase()));
+
+  let folderArch = null;
+  if (listings.has('ucrtbase.dll')) {
+    try {
+      const pe = parsePeImports(fs.readFileSync(path.join(dir, 'ucrtbase.dll')));
+      folderArch = pe ? pe.arch : null;
+    } catch {
+      folderArch = null;
     }
   }
 
-  return violations;
+  return { dir, arch: folderArch, missing, wantedArch: arch };
+}
+
+/**
+ * Finds a folder that can satisfy this binary's UCRT imports: either its own directory
+ * (app-local next to the exe) or the folder staged for the build.
+ */
+function resolveUcrtFolder(req, ucrtDir) {
+  const folders = [path.dirname(req.file)];
+  if (ucrtDir) {
+    const staged = path.resolve(ucrtDir);
+    if (!folders.includes(staged)) folders.push(staged);
+  }
+
+  let fallback = null;
+  for (const folder of folders) {
+    const info = inspectUcrtFolder(folder, req.ucrt, req.arch);
+    if (info.arch === req.arch && info.missing.length === 0) {
+      return { ok: true, info };
+    }
+    if (!fallback || info.missing.length < fallback.info.missing.length) fallback = { ok: false, info };
+  }
+  return fallback;
 }
 
 function main() {
-  const targets = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  let ucrtDir = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--ucrt-dir') {
+      ucrtDir = argv[++i];
+    } else if (argv[i].startsWith('--ucrt-dir=')) {
+      ucrtDir = argv[i].slice('--ucrt-dir='.length);
+    }
+  }
+  if (ucrtDir) {
+    if (!fs.existsSync(ucrtDir)) {
+      console.error(`[FATAL] --ucrt-dir "${ucrtDir}" does not exist. Stage it with scripts/prepare-ucrt-app-local.cjs first.`);
+      process.exit(1);
+    }
+    console.log(`Staged app-local UCRT folder: ${ucrtDir}`);
+  }
+
+  const targets = argv.filter((arg) => !arg.startsWith('--ucrt-dir'));
   if (targets.length === 0) {
     targets.push('frontend/src-tauri/target/release');
   }
@@ -232,21 +323,90 @@ function main() {
   console.log(`Banned Win8+ APIs checked: ${Array.from(BANNED_WIN7_SYMBOLS).join(', ')}\n`);
 
   let allViolations = [];
+  let ucrtNeeded = [];
   let scannedCount = 0;
 
   for (const target of targets) {
-    if (!fs.existsSync(target)) {
+    const files = collectPeFiles(target);
+    if (files === null) {
       console.warn(`[WARN] Target path "${target}" does not exist on disk. Skipping.`);
       continue;
     }
-    const violations = scanFile(target);
-    allViolations.push(...violations);
     scannedCount++;
+
+    for (const filePath of files) {
+      console.log(`Analyzing PE imports for: ${filePath}`);
+      const buffer = fs.readFileSync(filePath);
+      const pe = parsePeImports(buffer);
+      if (!pe) {
+        console.log(`  [SKIP] Not a valid PE binary or architecture.`);
+        continue;
+      }
+
+      for (const [dll, funcs] of Object.entries(pe.imports)) {
+        for (const func of funcs) {
+          if (BANNED_WIN7_SYMBOLS.has(func)) {
+            allViolations.push({ file: filePath, dll, func });
+          }
+        }
+      }
+
+      const requirement = ucrtRequirement(filePath, pe.arch, pe.imports);
+      if (requirement) {
+        ucrtNeeded.push(requirement);
+      }
+    }
   }
 
   if (scannedCount === 0) {
     console.warn(`[WARN] No target paths were found on disk to inspect.`);
     process.exit(0);
+  }
+
+  console.log('\n=== Universal CRT requirement report ===');
+  if (ucrtNeeded.length === 0) {
+    console.log('[OK] No scanned binary imports api-ms-win-crt-* forwarders.');
+    console.log('     App-local UCRT files are not required for these binaries.');
+  } else {
+    console.log(`[NEEDS UCRT] ${ucrtNeeded.length} binary/binary folder(s) need the Universal CRT,`);
+    console.log('which an un-updated Windows 7 SP1 does not have:');
+    for (const req of ucrtNeeded) {
+      console.log(`  - ${req.file} [${req.arch}]`);
+      console.log(`    UCRT API sets: ${req.ucrt.join(', ')}`);
+      if (req.other.length > 0) {
+        console.log(`    Other API sets: ${req.other.join(', ')}`);
+      }
+    }
+
+    if (ucrtDir) {
+      const ucrtGaps = [];
+      for (const req of ucrtNeeded) {
+        const verdict = resolveUcrtFolder(req, ucrtDir);
+        if (verdict.ok) {
+          console.log(`  [UCRT OK] ${path.basename(req.file)} [${req.arch}] <- ${verdict.info.dir}`);
+        } else {
+          ucrtGaps.push({ req, info: verdict.info });
+        }
+      }
+      if (ucrtGaps.length > 0) {
+        console.error('\n[FATAL] App-local UCRT coverage is incomplete:');
+        for (const gap of ucrtGaps) {
+          console.error(`  - ${gap.req.file} [${gap.req.arch}]`);
+          console.error(
+            `    ${gap.info.dir} has ucrtbase.dll for ${gap.info.arch ?? 'unknown architecture'},` +
+              ` and is missing: ${gap.info.missing.join(', ')}`
+          );
+        }
+        console.error('    Re-run scripts/prepare-ucrt-app-local.cjs for this architecture, or stage the');
+        console.error('    files into each binary folder listed above.');
+        process.exit(1);
+      }
+    } else {
+      console.log('    ucrtbase.dll plus the same-architecture api-ms-win-crt-*.dll forwarders must sit');
+      console.log('    in each folder above. A separate process (for example the WebView2 runtime) needs');
+      console.log('    its own copy beside its own executable.');
+      console.log('    Pass --ucrt-dir to make these findings fail the build instead of reporting.');
+    }
   }
 
   if (allViolations.length > 0) {

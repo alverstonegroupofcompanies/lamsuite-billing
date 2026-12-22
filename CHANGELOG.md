@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 3.3.7 — 2026-12-22
+
+### Opening the till on a Windows 7 PC that has never been updated
+
+- The 32-bit and 64-bit legacy builds now carry the Windows "Universal CRT" files inside the installer and place them beside the app and beside the bundled WebView2 browser. Previously these machines needed a Windows Update (KB2999226) before the app would start; without it the install completed and the app failed with "api-ms-win-crt-string-l1-1-0.dll is missing from your computer". No update, service pack or Visual C++ redistributable is required on the till anymore.
+- Each release records where those files came from and their fingerprints, so a store that misbehaves can be traced to the exact build shipped to it.
+- The build that prepares the installer now stops when a bundled program needs a Windows component we did not ship, naming the file and the component — so this class of problem breaks the build instead of the counter.
+- The bundled files cover only the Universal CRT. If a till reports a missing `api-ms-win-*` or `ext-ms-win-*` file with a different name, that is a new gap: capture the exact filename from the dialog and report it — the release log already lists which ones the app references.
+
 ## 3.3.6 — 2026-12-22
 
 ### Opening the till on a 32-bit Windows 7 or 8.1 PC

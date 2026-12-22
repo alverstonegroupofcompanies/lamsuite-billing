@@ -4,7 +4,7 @@
   },
   "package": {
     "productName": "LamSuite-Billing-Legacy",
-    "version": "3.3.6"
+    "version": "3.3.7"
   },
   "tauri": {
     "windows": [
@@ -23,6 +23,24 @@
     "bundle": {
       "identifier": "com.lamsuite.billing.legacy",
       "targets": ["nsis", "updater"],
+      "resources": {
+        "./ucrt/ucrtbase.dll": "ucrtbase.dll",
+        "./ucrt/api-ms-win-crt-conio-l1-1-0.dll": "api-ms-win-crt-conio-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-convert-l1-1-0.dll": "api-ms-win-crt-convert-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-environment-l1-1-0.dll": "api-ms-win-crt-environment-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-filesystem-l1-1-0.dll": "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-heap-l1-1-0.dll": "api-ms-win-crt-heap-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-locale-l1-1-0.dll": "api-ms-win-crt-locale-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-math-l1-1-0.dll": "api-ms-win-crt-math-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-multibyte-l1-1-0.dll": "api-ms-win-crt-multibyte-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-private-l1-1-0.dll": "api-ms-win-crt-private-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-process-l1-1-0.dll": "api-ms-win-crt-process-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-runtime-l1-1-0.dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-stdio-l1-1-0.dll": "api-ms-win-crt-stdio-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-string-l1-1-0.dll": "api-ms-win-crt-string-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-time-l1-1-0.dll": "api-ms-win-crt-time-l1-1-0.dll",
+        "./ucrt/api-ms-win-crt-utility-l1-1-0.dll": "api-ms-win-crt-utility-l1-1-0.dll"
+      },
       "windows": {
         "webviewInstallMode": {
           "type": "fixedRuntime",

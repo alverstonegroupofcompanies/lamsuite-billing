@@ -1,0 +1,132 @@
+name: Win7 Legacy UCRT Dry Run
+
+# Builds the legacy installers without touching a release, an updater manifest or the
+# updates server. This exists because v3.3.7 must be proven on Windows before `v3.3.7` is
+# tagged: the tag itself runs `publish-release` and `deploy-updater`, which would push an
+# unverified installer to every legacy till. Trigger it manually, read the log, then install
+# the artifact on the never-updated Win7 x86 VM.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: 'true'
+
+jobs:
+  probe:
+    name: Legacy build + app-local UCRT check (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            release_dir: target/release
+            target_args: ''
+          - arch: x86
+            rust_target: i686-pc-windows-msvc
+            release_dir: target/i686-pc-windows-msvc/release
+            target_args: '--target i686-pc-windows-msvc'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust Build Artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri -> target
+          key: win7-legacy-toolchain-v3-${{ matrix.arch }}
+
+      - name: Install Frontend Dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build Web Assets
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://api.lamstonehealthcare.com
+          VITE_ADMIN_PORTAL_URL: https://app.lamstonehealthcare.com
+        run: npm run build
+
+      - name: Stage Fixed WebView2 Runtime 109
+        shell: bash
+        run: |
+          node scripts/prepare-webview2-fixed-runtime.cjs ${{ matrix.arch }}
+
+      - name: Stage App-local Universal CRT
+        shell: bash
+        run: |
+          node scripts/prepare-ucrt-app-local.cjs ${{ matrix.arch }}
+
+      - name: Report UCRT staging provenance
+        shell: bash
+        run: |
+          cat frontend/src-tauri/ucrt/manifest.json
+          ls -l frontend/src-tauri/ucrt
+
+      - name: Build Legacy Windows Executable & Apply Windows 7 Import Compatibility
+        working-directory: frontend/src-tauri
+        run: |
+          cargo build --release ${{ matrix.target_args }}
+          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }}
+
+      - name: Build Legacy Windows NSIS Bundle
+        working-directory: frontend
+        run: |
+          npx tauri build --config src-tauri/tauri.legacy.conf.json ${{ matrix.target_args }} --bundles nsis
+
+      - name: Verify Windows 7 Binary Imports and App-local UCRT Coverage
+        run: |
+          node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}"
+
+      - name: Inspect Installer Contents for the App-local UCRT
+        shell: pwsh
+        run: |
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          $nsisDir = "frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis"
+          $exe = Get-ChildItem -Path $nsisDir -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::No NSIS installer under $nsisDir"; exit 1 }
+          Write-Host "Inspecting $($exe.FullName)"
+          $listing = & $sevenZip l $exe.FullName | Out-String
+          $listing | Set-Content -Path "installer-contents-${{ matrix.arch }}.txt"
+          $files = (node -p "require('./scripts/prepare-ucrt-app-local.cjs').UCRT_FILES.join(',')").Split(',')
+          $missing = @($files | Where-Object { $listing -notlike "*$_*" })
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Installer does not carry: $($missing -join ', ')"
+            Write-Host "--- 7z listing of $($exe.Name) ---"
+            Write-Host $listing
+            exit 1
+          }
+          Write-Host "[PASS] $($exe.Name) carries all $($files.Count) app-local UCRT files."
+
+      - name: Upload Installer File Listing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-contents-${{ matrix.arch }}
+          path: installer-contents-${{ matrix.arch }}.txt
+          retention-days: 14
+
+      - name: Upload Legacy Installer for VM Testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: LamSuite-Billing-windows-legacy-${{ matrix.arch }}-setup
+          path: frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
