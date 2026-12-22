@@ -13,8 +13,8 @@
  * Windows 7 SP1 & 8.1 API Compatibility Shim
  *
  * Provides local resolutions for Windows 8+ AppModel, Synchronization, Memory,
- * and Kernel APIs that are statically referenced by modern WebView2LoaderStatic.lib,
- * Rust standard library (1.78+), or toolchain components.
+ * Kernel and ETW APIs that are statically referenced by modern
+ * WebView2LoaderStatic.lib, Rust standard library (1.78+), or toolchain components.
  *
  * By defining both direct symbols and their __imp_ function pointers locally in an
  * object file linked with /NODEFAULTLIB:synchronization.lib and /FORCE:MULTIPLE,
@@ -405,7 +405,29 @@ BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData) {
 }
 
 // ============================================================================
-// 8. Windows 7 FastFail (INT 29h) Handler & Initialization
+// 8. ETW Provider Configuration API (EventSetInformation)
+//    advapi32.dll only exports EventSetInformation from Windows 8 onward, so a
+//    static reference aborts the process before any window is created. The
+//    TraceLogging calls that need it are diagnostics-only: reporting the
+//    request as unsupported still lets the provider register without metadata.
+// ============================================================================
+
+// REGHANDLE is a 64-bit value on both architectures (evntprov.h), which is what
+// decides the @20 stdcall decoration scripts/win7-x86-shim.test.cjs expects.
+ULONG WINAPI Shim_EventSetInformation(LONGLONG RegHandle, UINT32 InformationClass, PVOID EventInformation, ULONG InformationLength) {
+    (void)RegHandle;
+    (void)InformationClass;
+    (void)EventInformation;
+    (void)InformationLength;
+    return ERROR_NOT_SUPPORTED;
+}
+ULONG (WINAPI *__imp_EventSetInformation)(LONGLONG, UINT32, PVOID, ULONG) = Shim_EventSetInformation;
+ULONG WINAPI EventSetInformation(LONGLONG RegHandle, UINT32 InformationClass, PVOID EventInformation, ULONG InformationLength) {
+    return Shim_EventSetInformation(RegHandle, InformationClass, EventInformation, InformationLength);
+}
+
+// ============================================================================
+// 9. Windows 7 FastFail (INT 29h) Handler & Initialization
 //    On Windows 8+, __fastfail is a native CPU/kernel contract (INT 29h).
 //    On Windows 7 SP1, INT 29h is not handled and raises EXCEPTION_ACCESS_VIOLATION
 //    (0xC0000005). We catch it in a Vectored Exception Handler to display a clear

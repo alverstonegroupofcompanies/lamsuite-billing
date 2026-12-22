@@ -32,6 +32,7 @@ const BANNED_WIN7_SYMBOLS = new Set([
   'GetDpiForWindow',
   'SetProcessDpiAwarenessContext',
   'ProcessPrng',
+  'EventSetInformation',
 ]);
 
 // Host-only compiler and build artifact directories that are NOT distributed to end-users

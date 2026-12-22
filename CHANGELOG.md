@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.3.6 — 2026-12-22
+
+### Opening the till on a 32-bit Windows 7 or 8.1 PC
+
+- The 32-bit legacy build answers a newer-Windows system call locally instead of asking the operating system for it. On a 32-bit Windows 7 machine that call does not exist, so the installer finished happily but the app closed straight away with an "Entry point not found / advapi32.dll" message.
+- Release builds now fail, rather than ship, when any bundled Windows program still asks Windows 7 for something it cannot provide — and the report names the file that asks.
+
 ## 3.3.5 — 2026-12-21
 
 ### Purchases without an expiry date
