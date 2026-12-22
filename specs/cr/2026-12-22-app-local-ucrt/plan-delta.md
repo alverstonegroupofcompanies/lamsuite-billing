@@ -21,12 +21,10 @@ image. Two images import it here:
 2. `msedgewebview2.exe` (separate process, launched from the bundled fixed runtime) → files go
    into that runtime's folder, which is why staging copies into `WebView2FixedRuntime/` too.
 
-## How the files reach `$INSTDIR` (verified against tauri 1.x source)
+## How the files reach `$INSTDIR` — and the trap that shipped v3.3.7
 
-`tauri.legacy.conf.json` uses `bundle.resources` in **map form**. Tauri v1's
-`tooling/bundler/src/bundle/windows/nsis.rs` (`generate_resource_data`) turns each entry into a
-`(relative dir, file name)` pair and `templates/installer.nsi` emits, inside `Section Install`
-after `SetOutPath $INSTDIR`:
+`tauri.legacy.conf.json` uses `bundle.resources` in **map form**. The first version of this plan
+claimed the map value was the installed file name, read off `templates/installer.nsi`:
 
 ```nsis
 {{#each resources}}
@@ -34,14 +32,26 @@ after `SetOutPath $INSTDIR`:
 {{/each}}
 ```
 
-So `{"./ucrt/ucrtbase.dll": "ucrtbase.dll"}` installs to `$INSTDIR\ucrtbase.dll` — next to the
-exe, which is what the loader needs. Two consequences that shaped the design:
+That was a misreading of `{{this.[1]}}`, and v3.3.7 shipped it: `"./ucrt/ucrtbase.dll": "ucrtbase.dll"`
+puts a **folder** named `ucrtbase.dll` in `$INSTDIR`, the loader opens the folder instead of the DLL and
+the till dies with `0xC00000BA` — STATUS_FILE_IS_A_DIRECTORY — before any of our code runs.
 
-- List-form or directory resources would land under a subfolder, which the loader ignores.
-  Hence the 16 explicit entries in the config instead of one directory.
-- No custom NSIS `template` is required, so v3.3.7 does not fork upstream installer logic.
-- Resource paths are relative to the Tauri directory (same base as the existing
-  `beforeBundleCommand: node ../scripts/...`), not the repo root.
+What tauri 1.x actually does with a map entry (`core/tauri-utils/src/resources.rs`,
+`ResourcePathsIter::next`; the value is fed through `resource_relpath(dest)` and then
+`current_dest.join(path.file_name())`, and `tooling/bundler/src/bundle/windows/nsis.rs`
+`generate_resource_data` keeps `target_path.parent()`):
+
+- **the map value is a destination directory**, and the source file's own name is appended to it;
+- `template/installer.nsi` then emits `CreateDirectory "$INSTDIR\<value>"` plus the `File /a` line,
+  so `""` — the empty directory — is what installs a resource flat in the application folder;
+- list form or a non-empty value nests the DLL under `$INSTDIR\...`, which the loader ignores;
+- the paths are relative to the Tauri directory (same base as `beforeBundleCommand`), not the repo root.
+
+So the shipped config maps all 16 entries to `""`. No custom NSIS `template` is needed, which keeps
+v3.3.8 from forking upstream installer logic. The fixed-runtime folder is unaffected: under
+`#[cfg(windows)]` `tooling/cli/src/interface/rust.rs` auto-`push`es it into resources, and
+`BundleResources::push` on a Map inserts `path → path`, so the runtime still lands under
+`$INSTDIR\WebView2FixedRuntime\` where `msedgewebview2.exe` looks for it.
 
 ## Source decision
 
@@ -71,6 +81,13 @@ list: which PE imports which `api-ms-win-*` set, plus its architecture. With `--
 a hard gate (a required forwarder missing from both the image folder and the staged folder fails the
 build); without it the same information is advisory. The legacy job passes `--ucrt-dir`, so a future
 dependency that pulls in a new `api-ms-win-crt-*` import breaks the build instead of the till.
+
+That gate reads the **staged folder**, which is why it passed while the installer was wrong. The
+installer itself is now checked too: `scripts/verify-ucrt-installer-layout.cjs <setup.exe>` lists the
+built NSIS with `7z l -slt` and fails if any pinned name is missing, or if any path segment is a
+directory named like a DLL. It is a step in both `release.yml` (before any asset reaches the draft
+release) and the dry run, and its listing logic is covered by `scripts/ucrt-installer-layout.test.cjs`,
+which runs on macOS against synthetic listings — including the exact v3.3.7 entry shape.
 
 ## Release sequencing
 

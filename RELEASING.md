@@ -155,7 +155,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - `macos-latest` (Apple Silicon) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `macos-latest` (Intel) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `ubuntu-22.04` (Linux) -> `.AppImage`, `.deb`, `.rpm`, `.AppImage.tar.gz`, and `.sig`.
-4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports), stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
+4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports), stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, lists the finished NSIS payload with `verify-ucrt-installer-layout.cjs` so no UCRT name may exist as a *folder* in `$INSTDIR` (the v3.3.7 defect that produced `0xc0000ba` on the till), and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
 5. **`publish-release`**: Consolidates all platform signatures into `latest.json` and legacy channel `latest-legacy-win7.json`, and changes release status from Draft to Published.
 6. **`verify-release`**: **The release quality gate.** It:
    - Confirms all required assets (modern installer, legacy installer, updater signatures, manifests) are attached to the release.
@@ -208,12 +208,48 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 5. **Install & Verify**:
    - Get the build to test **before** tagging: run the *Win7 Legacy UCRT Dry Run* workflow
      (Actions -> *Run workflow*) and download `LamSuite-Billing-windows-legacy-<arch>-setup` from that
-     run's artifacts. Tagging `v3.3.7` instead would publish the updater manifest as a side effect.
+     run's artifacts. Read that run's *Inspect Installer Contents* step first: it must print
+     `[PASS] Installer carries all 16 app-local UCRT files as loadable files.` Tagging instead would
+     publish the updater manifest as a side effect.
    - Run `LamSuite-Billing-windows-legacy-x64-setup.exe` (`-x86-` on a 32-bit machine).
    - Confirm the install folder holds `ucrtbase.dll` plus 15 `api-ms-win-crt-*.dll` next to the executable, and that the bundled WebView2 runtime folder has the same files beside `msedgewebview2.exe`.
-   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, or `api-ms-win-crt-*.dll is missing` dialogs.
+     Each must be a **file**: an item of the same name that opens as an empty folder is the v3.3.7 layout bug and makes the app fail at launch with *Application Error `0xc0000ba`* — no missing-DLL dialog, because the loader found a directory where it wanted a DLL.
+   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, `api-ms-win-crt-*.dll is missing`, or `0xc0000ba` dialogs.
    - If a *different* `api-ms-win-*` or `ext-ms-win-*` file is reported missing, capture the exact name: the Actions log of the same build lists those imports under "Other API sets", and the set is not bundled yet.
    - Confirm bundled WebView2 Fixed Version 109 initializes the POS interface.
    - Log in with staff PIN, sync master catalogue from `https://api.lamstonehealthcare.com`, and execute test bills.
    - Verify local thermal receipt spooling (`RAW` ESC/POS) and dot-matrix continuous feed spooling (`ESC/P2`).
    - Trigger manual update check: verify `latest-legacy-win7.json` is queried and the app auto-updates strictly on the legacy channel without offering Windows 10/11 binaries.
+
+---
+
+## 7. Pulling a Bad Legacy Build Off the Air
+
+Tills poll the legacy channel every 30 minutes (`autoUpdateService.ts`), so a legacy release that
+cannot start — v3.3.7 reached the till as *Application Error `0xc0000ba`* — spreads on its own. The
+manifest, not the installer, is the kill switch: it decides what a healthy till downloads.
+
+1. **Rewind the served manifest.** Overwrite `latest-legacy-win7.json` on the updates host
+   (`/opt/lamsuite/updates/`) with the copy attached to the last known-good legacy release, then
+   re-point the GitHub fallback asset too, because a till that cannot reach the API reads
+   `releases/latest/download/latest-legacy-win7.json`:
+   ```bash
+   gh release download v3.3.6 -p latest-legacy-win7.json -D /tmp/legacy-rollback
+   scp /tmp/legacy-rollback/latest-legacy-win7.json "$SSH_USER@$SSH_HOST:/opt/lamsuite/updates/"
+   gh release upload v3.3.7 /tmp/legacy-rollback/latest-legacy-win7.json --clobber
+   ```
+   The manifest names the v3.3.6 archive and signature, both of which stay attached to `v3.3.6`, so
+   nothing else has to move. `deploy-updater` and `publish-release` will regenerate this file on the
+   next tag — that is intended, provided the next tag is proven first.
+2. **Leave the modern channel alone.** `latest.json` feeds Windows 10/11, macOS and Linux and is
+   independent; a legacy defect never touches it, and rewinding it would break healthy clients.
+3. **Reinstall the already-updated tills by hand.** A till running the broken build cannot start, so
+   it cannot run the updater. Run the last known-good legacy installer over it; local SQLite data and
+   activation survive an in-place reinstall.
+4. **Prove the rewind.** Fetch both URLs and confirm the version they advertise:
+   ```bash
+   curl -fsS https://api.lamstonehealthcare.com/api/app/update/latest-legacy-win7.json | head -5
+   curl -fsSL https://github.com/alverstonegroupofcompanies/lamsuite-billing/releases/latest/download/latest-legacy-win7.json | head -5
+   ```
+   `releases/latest` resolves to the newest tag, so after shipping a newer good legacy release this
+   second check must be pointed at that tag instead.

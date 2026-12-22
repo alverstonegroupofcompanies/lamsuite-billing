@@ -5,8 +5,8 @@
  *
  * The stager runs on Windows build hosts, so these cases exercise the parts that are
  * architecture and layout logic: source discovery, refusing a wrong-arch DLL, the pinned
- * file list, and the invariant that tauri.legacy.conf.json installs exactly those names
- * flat next to the executable.
+ * file list, and the invariant that tauri.legacy.conf.json maps every pinned file to the
+ * installer root — the only placement the Windows loader accepts beside the executable.
  *
  * Run with: node scripts/ucrt-app-local.test.cjs
  */
@@ -133,18 +133,39 @@ test('names every file it could not find', () => {
   });
 });
 
-test('the shipped legacy config installs exactly the pinned names flat', () => {
+/** A config body carrying `resources` exactly as the shipped file does. */
+function writeConf(resources) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ucrt-conf-'));
+  const conf = path.join(dir, 'tauri.legacy.conf.json');
+  fs.writeFileSync(conf, JSON.stringify({ tauri: { bundle: { resources } } }));
+  return conf;
+}
+
+test('the shipped legacy config maps every pinned UCRT file to the install root', () => {
   assert.deepStrictEqual(assertLegacyConfigMatches(LEGACY_CONF), []);
+  const shipped = JSON.parse(fs.readFileSync(LEGACY_CONF, 'utf8')).tauri.bundle.resources;
+  for (const name of UCRT_FILES) {
+    assert.strictEqual(shipped[`./ucrt/${name}`], '', `${name} must install into $INSTDIR`);
+  }
 });
 
-test('rejects a legacy config entry that would nest the DLL in a subfolder', () => {
-  const conf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ucrt-conf-')), 'tauri.legacy.conf.json');
-  const resources = Object.fromEntries(UCRT_FILES.map((n) => [`./ucrt/${n}`, `ucrt/${n}`]));
-  fs.writeFileSync(conf, JSON.stringify({ tauri: { bundle: { resources } } }));
+test('rejects the v3.3.7 form that named the destination file', () => {
+  // Tauri 1.x treats a resources map value as a destination *directory*, so naming the file there
+  // installs $INSTDIR\ucrtbase.dll\ucrtbase.dll and the loader fails with 0xC00000BA on the till.
+  const conf = writeConf(Object.fromEntries(UCRT_FILES.map((n) => [`./ucrt/${n}`, n])));
 
   const problems = assertLegacyConfigMatches(conf);
   assert.strictEqual(problems.length, UCRT_FILES.length);
-  assert.match(problems[0], /the loader needs it flat as/);
+  assert.match(problems[0], /which tauri reads as a folder/);
+  assert.match(problems[0], /Map it to ""/);
+});
+
+test('rejects a legacy config entry that would nest the DLL in a subfolder', () => {
+  const conf = writeConf(Object.fromEntries(UCRT_FILES.map((n) => [`./ucrt/${n}`, 'ucrt'])));
+
+  const problems = assertLegacyConfigMatches(conf);
+  assert.strictEqual(problems.length, UCRT_FILES.length);
+  assert.match(problems[0], /\$INSTDIR\\ucrt/);
 });
 
 test('rejects a legacy config that forgot the UCRT resources entirely', () => {
@@ -157,12 +178,9 @@ test('rejects a legacy config that forgot the UCRT resources entirely', () => {
 });
 
 test('flags a config entry that is not in the pinned list', () => {
-  const conf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ucrt-conf-')), 'tauri.legacy.conf.json');
-  const resources = Object.fromEntries(UCRT_FILES.map((n) => [`./ucrt/${n}`, n]));
-  resources['./ucrt/api-ms-win-crt-future-l1-1-0.dll'] = 'api-ms-win-crt-future-l1-1-0.dll';
-  fs.writeFileSync(conf, JSON.stringify({ tauri: { bundle: { resources } } }));
-
-  const problems = assertLegacyConfigMatches(conf);
+  const resources = Object.fromEntries(UCRT_FILES.map((n) => [`./ucrt/${n}`, '']));
+  resources['./ucrt/api-ms-win-crt-future-l1-1-0.dll'] = '';
+  const problems = assertLegacyConfigMatches(writeConf(resources));
   assert.deepStrictEqual(problems, ['Unexpected UCRT resource "api-ms-win-crt-future-l1-1-0.dll" is not in UCRT_FILES.']);
 });
 

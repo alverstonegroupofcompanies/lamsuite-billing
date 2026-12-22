@@ -45,11 +45,6 @@ const UCRT_FILES = [
   'api-ms-win-crt-utility-l1-1-0.dll',
 ];
 
-const arch = process.argv[2] || 'x64';
-if (!['x64', 'x86'].includes(arch)) {
-  throw new Error(`[FATAL] Unknown architecture "${arch}". Use x64 or x86.`);
-}
-
 const PE_MACHINE = { x64: 0x8664, x86: 0x014c };
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -167,8 +162,11 @@ function assertRuntimeStaged(targetArch) {
 }
 
 /**
- * tauri.legacy.conf.json must list exactly the staged files, installed flat next to the
- * executable. A silent mismatch would ship an installer without the UCRT.
+ * tauri.legacy.conf.json must list exactly the staged files, each mapped to "" so the installer
+ * puts them in the application folder. In tauri 1.x a resources map value is a destination
+ * *directory* (`ResourcePathsIter` builds the target as `dest.join(sourceFileName)`), so naming the
+ * file there installs `$INSTDIR\ucrtbase.dll\ucrtbase.dll`: a folder shadows the DLL and the loader
+ * fails with STATUS_FILE_IS_A_DIRECTORY (0xC00000BA) on the till. v3.3.7 shipped exactly that.
  */
 function assertLegacyConfigMatches(confPath = legacyConfPath) {
   if (!fs.existsSync(confPath)) {
@@ -185,12 +183,13 @@ function assertLegacyConfigMatches(confPath = legacyConfPath) {
 
   if (!resources || typeof resources !== 'object' || Array.isArray(resources)) {
     return [
-      `${confPath} has no tauri.bundle.resources map; the app-local UCRT cannot reach the executable folder.`,
+      `${confPath} has no tauri.bundle.resources map; the app-local UCRT cannot reach the executable folder.` +
+        ' A list entry would nest the DLL under $INSTDIR\\ucrt, which the loader ignores.',
     ];
   }
 
   const problems = [];
-  const expected = new Map(UCRT_FILES.map((name) => [`ucrt/${name}`, name]));
+  const expected = new Set(UCRT_FILES.map((name) => `ucrt/${name}`));
 
   for (const [source, target] of Object.entries(resources)) {
     const key = source.replace(/^\.\//, '');
@@ -198,13 +197,16 @@ function assertLegacyConfigMatches(confPath = legacyConfPath) {
     const name = key.slice('ucrt/'.length);
     if (!UCRT_FILES.includes(name)) {
       problems.push(`Unexpected UCRT resource "${name}" is not in UCRT_FILES.`);
-    } else if (target !== name) {
-      problems.push(`Resource "${source}" installs as "${target}"; the loader needs it flat as "${name}".`);
+    } else if (target !== '') {
+      problems.push(
+        `Resource "${source}" maps to "${target}", which tauri reads as a folder: ${name} would land in` +
+          ` $INSTDIR\\${target} instead of beside the executable. Map it to "" instead.`
+      );
     }
     expected.delete(key);
   }
 
-  for (const key of expected.keys()) {
+  for (const key of expected) {
     problems.push(`Legacy config is missing the resource entry "./${key}".`);
   }
 
@@ -212,6 +214,11 @@ function assertLegacyConfigMatches(confPath = legacyConfPath) {
 }
 
 function main() {
+  const arch = process.argv[2] || 'x64';
+  if (!['x64', 'x86'].includes(arch)) {
+    throw new Error(`[FATAL] Unknown architecture "${arch}". Use x64 or x86.`);
+  }
+
   console.log('=== Staging app-local Universal CRT for the Legacy build ===');
   console.log(`Architecture: ${arch}`);
 

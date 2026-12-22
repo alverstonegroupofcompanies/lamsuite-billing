@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## 3.3.8 — 2026-12-22
+
+### Fix for 3.3.7: the till still would not open
+
+- The files added in 3.3.7 reached the till in the wrong shape — each one arrived as a **folder carrying the file's own name**, so Windows found a directory where it needed the component and the app closed immediately with "The application was unable to start correctly (0xc0000ba)". They are now installed directly next to the program and next to the bundled browser, which is where Windows looks.
+- The release build now opens the finished installer and checks that every one of those files is really usable there. Previously it only checked the files prepared for it, which is how 3.3.7 passed the build and still failed at the counter.
+- `RELEASING.md` gained a runbook section for withdrawing a bad legacy build from the update channel, and the rollback step for 3.3.7. Till machines that already installed 3.3.7 need the installer run again by hand — they cannot update themselves because the app never starts.
+
 ## 3.3.7 — 2026-12-22
+
+> Superseded by 3.3.8 the same day: the bundled files landed as folders, so an un-patched Windows 7 till failed with 0xc0000ba instead of starting.
 
 ### Opening the till on a Windows 7 PC that has never been updated
 

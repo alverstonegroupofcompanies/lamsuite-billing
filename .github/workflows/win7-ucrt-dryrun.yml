@@ -96,24 +96,15 @@ jobs:
           node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}"
 
       - name: Inspect Installer Contents for the App-local UCRT
-        shell: pwsh
+        shell: bash
         run: |
-          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
-          $nsisDir = "frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis"
-          $exe = Get-ChildItem -Path $nsisDir -Filter *.exe | Select-Object -First 1
-          if (-not $exe) { Write-Host "::error::No NSIS installer under $nsisDir"; exit 1 }
-          Write-Host "Inspecting $($exe.FullName)"
-          $listing = & $sevenZip l $exe.FullName | Out-String
-          $listing | Set-Content -Path "installer-contents-${{ matrix.arch }}.txt"
-          $files = (node -p "require('./scripts/prepare-ucrt-app-local.cjs').UCRT_FILES.join(',')").Split(',')
-          $missing = @($files | Where-Object { $listing -notlike "*$_*" })
-          if ($missing.Count -gt 0) {
-            Write-Host "::error::Installer does not carry: $($missing -join ', ')"
-            Write-Host "--- 7z listing of $($exe.Name) ---"
-            Write-Host $listing
+          exe=$(find "frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis" -maxdepth 1 -name '*.exe' | head -1)
+          if [ -z "$exe" ]; then
+            echo "::error::No NSIS installer under frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis"
             exit 1
-          }
-          Write-Host "[PASS] $($exe.Name) carries all $($files.Count) app-local UCRT files."
+          fi
+          # Fails if a UCRT name exists only as a folder: that is the v3.3.7 0xC00000BA layout.
+          node scripts/verify-ucrt-installer-layout.cjs "$exe" --write-listing "installer-contents-${{ matrix.arch }}.txt"
 
       - name: Upload Installer File Listing
         if: always()

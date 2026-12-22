@@ -310,6 +310,18 @@ jobs:
         run: |
           npx tauri build --config src-tauri/tauri.legacy.conf.json ${{ matrix.target_args }} --bundles nsis,updater
 
+      - name: Check App-local UCRT Layout in the NSIS Installer
+        shell: bash
+        run: |
+          exe=$(find "frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis" -maxdepth 1 -name '*.exe' | head -1)
+          if [ -z "$exe" ]; then
+            echo "::error::No NSIS installer under frontend/src-tauri/${{ matrix.release_dir }}/bundle/nsis"
+            exit 1
+          fi
+          # A UCRT name that exists only as a folder starts the till with 0xC00000BA; that shipped in
+          # v3.3.7, so the installer contents are verified here before any asset reaches a release.
+          node scripts/verify-ucrt-installer-layout.cjs "$exe"
+
       - name: Package Legacy Windows Artifacts & Checksums
         shell: bash
         run: |
