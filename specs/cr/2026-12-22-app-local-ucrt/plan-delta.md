@@ -106,8 +106,9 @@ in `WebView2FixedRuntime/`.
 
 The source is Microsoft's official VC++ redistributable (`https://aka.ms/vs/17/release/vc_redist.<arch>.exe`):
 it exists precisely to place these files on an un-updated Windows 7. The CI legacy job installs it
-silently (exit codes 0/3010 accepted), after which the stager's existing `System32` / `SysWOW64` search
-paths resolve every name. The residual risk is a **WinRT** api set (`api-ms-win-core-winrt-*`), which
+silently (exit codes 0/3010 accepted, plus 1638 "another version is already installed" — the state
+the v3.3.10 run met, since the runner image ships the redist already), after which the stager's
+existing `System32` / `SysWOW64` search paths resolve every name. The residual risk is a **WinRT** api set (`api-ms-win-core-winrt-*`), which
 no package Microsoft ships for Windows 7 carries: the gate reports those as advisory because the only
 importers (`vccorlib140.dll`, `notification_helper.exe`, `dwritemin.dll`) are never loaded by the till.
 

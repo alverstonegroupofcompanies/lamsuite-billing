@@ -2,7 +2,16 @@
 
 ## Unreleased
 
+## 3.3.11 — 2026-12-23
+
+### Release build fix: the build machine already has the redistributable we ask for
+
+- 3.3.10's release build stopped because the build machine already carried Microsoft's Visual C++ redistributable (GitHub's machine image ships it), and the installer answered "another version is already installed" — which the build step treated as a failure, so no 3.3.10 legacy installer was ever produced and nothing was published. The step now accepts that answer as success: the files it exists to provide are already there, which is exactly the state it was installing for.
+- Till machines see no difference: no 3.3.10 build ever reached them, and the update channel still serves the last working build.
+
 ## 3.3.10 — 2026-12-23
+
+> Superseded by 3.3.11 before any installer shipped: both legacy build jobs stopped at the redistributable step (exit 1638, "another version is already installed"), so the release was never published.
 
 ### The real reason 3.3.8/3.3.9 kept failing: the CRT's own core was not shipped
 
