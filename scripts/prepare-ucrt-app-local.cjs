@@ -10,16 +10,20 @@
  * supported (explicitly "not recommended") app-local deployment path, and it is the
  * only option for tills that never reach Windows Update.
  *
- * UCRT_FILES is exactly the set KB2999226 drops into %SystemRoot%\System32 on Windows 7,
- * read from that package's own component manifests. tauri.legacy.conf.json installs the
- * same names flat next to the app executable through `bundle.resources`, so the list and
- * the config are cross-checked here and must never drift.
+ * UCRT_FILES is what the till needs beside every image that uses the CRT: the CRT forwarders
+ * KB2999226 drops into %SystemRoot%\System32 on Windows 7, plus the core API-set forwarders that
+ * ucrtbase.dll itself imports (Windows 7 resolves those only as physical files, never through an
+ * API-set schema). tauri.legacy.conf.json installs the same names flat next to the app executable
+ * through `bundle.resources`, so the list and the config are cross-checked here and must never drift.
  *
  * No Windows binary is committed: files are resolved from the build host at build time,
  * in the order below, and every candidate is verified to match the requested architecture.
  *   1. LAMSUITE_UCRT_DIR (operator-supplied, e.g. a copy pinned from one patched machine)
  *   2. Windows SDK redist: Windows Kits\10\Redist\<ver>\ucrt\DLLs\<arch>
- *   3. The build OS itself: System32 / SysWOW64 plus their `downlevel` API-set folders
+ *   3. The build OS itself: System32 / SysWOW64 plus their `downlevel` API-set folders —
+ *      after the official VC++ redistributable is installed (the CI steps do that), this is
+ *      where the core forwarders live, because that is exactly the package Microsoft ships
+ *      to put them on an un-updated Windows 7.
  */
 
 const fs = require('fs');
@@ -28,6 +32,8 @@ const crypto = require('crypto');
 
 const UCRT_FILES = [
   'ucrtbase.dll',
+  // Universal CRT contract. Windows 7 only has these as physical files after KB2999226/KB3118401;
+  // these are the names the app exe and the WebView2 runtime DLLs import directly.
   'api-ms-win-crt-conio-l1-1-0.dll',
   'api-ms-win-crt-convert-l1-1-0.dll',
   'api-ms-win-crt-environment-l1-1-0.dll',
@@ -43,6 +49,41 @@ const UCRT_FILES = [
   'api-ms-win-crt-string-l1-1-0.dll',
   'api-ms-win-crt-time-l1-1-0.dll',
   'api-ms-win-crt-utility-l1-1-0.dll',
+  // Downlevel core contracts. ucrtbase.dll itself imports every one of these, and Windows 7 has no
+  // API-set schema, so each must be a physical file beside ucrtbase.dll. v3.3.8/3.3.9 shipped only
+  // the CRT names above and the till reported the first missing core name —
+  // "api-ms-win-core-sysinfo-l1-2-0.dll is missing" — which is not a file KB3118401 carries and is
+  // why no import rewrite of our exe could answer it. The list is exactly the api-set imports of the
+  // downlevel ucrtbase.dll Microsoft publishes (verified against the shipped v3.3.9 installer).
+  'api-ms-win-core-console-l1-1-0.dll',
+  'api-ms-win-core-datetime-l1-1-0.dll',
+  'api-ms-win-core-debug-l1-1-0.dll',
+  'api-ms-win-core-errorhandling-l1-1-0.dll',
+  'api-ms-win-core-fibers-l1-1-0.dll',
+  'api-ms-win-core-fibers-l1-1-1.dll',
+  'api-ms-win-core-file-l1-1-0.dll',
+  'api-ms-win-core-file-l1-2-0.dll',
+  'api-ms-win-core-file-l2-1-0.dll',
+  'api-ms-win-core-handle-l1-1-0.dll',
+  'api-ms-win-core-heap-l1-1-0.dll',
+  'api-ms-win-core-interlocked-l1-1-0.dll',
+  'api-ms-win-core-kernel32-legacy-l1-1-1.dll',
+  'api-ms-win-core-libraryloader-l1-1-0.dll',
+  'api-ms-win-core-localization-l1-2-0.dll',
+  'api-ms-win-core-memory-l1-1-0.dll',
+  'api-ms-win-core-namedpipe-l1-1-0.dll',
+  'api-ms-win-core-processenvironment-l1-1-0.dll',
+  'api-ms-win-core-processthreads-l1-1-0.dll',
+  'api-ms-win-core-processthreads-l1-1-1.dll',
+  'api-ms-win-core-profile-l1-1-0.dll',
+  'api-ms-win-core-rtlsupport-l1-1-0.dll',
+  'api-ms-win-core-string-l1-1-0.dll',
+  'api-ms-win-core-synch-l1-1-0.dll',
+  'api-ms-win-core-synch-l1-2-0.dll',
+  'api-ms-win-core-sysinfo-l1-1-0.dll',
+  'api-ms-win-core-sysinfo-l1-2-0.dll',
+  'api-ms-win-core-timezone-l1-1-0.dll',
+  'api-ms-win-core-util-l1-1-0.dll',
 ];
 
 const PE_MACHINE = { x64: 0x8664, x86: 0x014c };

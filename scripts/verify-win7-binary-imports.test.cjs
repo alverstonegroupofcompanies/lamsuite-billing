@@ -113,8 +113,8 @@ test('reports UCRT API sets and the image architecture', () => {
   });
   const { status, out } = scan([dir]);
 
-  assert.strictEqual(status, 0, `gate must stay advisory for UCRT findings:\n${out}`);
-  assert.match(out, /\[NEEDS UCRT\]/);
+  assert.strictEqual(status, 0, `gate must stay advisory for API-set findings:\n${out}`);
+  assert.match(out, /\[NEEDS APISETS\]/);
   assert.match(out, /App\.exe \[x86\]/);
   assert.match(out, /api-ms-win-crt-string-l1-1-0\.dll/);
   assert.match(out, /Other API sets: api-ms-win-core-synch-l1-2-0\.dll/);
@@ -143,7 +143,7 @@ test('says nothing is needed when no binary imports the UCRT', () => {
   const { status, out } = scan([dir]);
 
   assert.strictEqual(status, 0, out);
-  assert.match(out, /\[OK\] No scanned binary imports api-ms-win-crt-\* forwarders\./);
+  assert.match(out, /\[OK\] No scanned binary imports Windows API-set forwarders\./);
 });
 
 test('fails on a banned Windows 8+ entry point from advapi32', () => {
@@ -209,11 +209,12 @@ test('warns instead of failing when a target path is absent', () => {
 });
 
 /** Writes a same-architecture ucrtbase.dll plus every forwarder the app binary imports. */
-function stageUcrt({ is64Bit = false, skip = [] } = {}) {
+function stageUcrt({ is64Bit = false, skip = [], extra = [] } = {}) {
   const names = [
     'ucrtbase.dll',
     'api-ms-win-crt-string-l1-1-0.dll',
     'api-ms-win-crt-heap-l1-1-0.dll',
+    ...extra,
   ].filter((name) => !skip.includes(name));
 
   const files = {};
@@ -238,7 +239,7 @@ test('--ucrt-dir passes when the staged set matches the imports', () => {
   const { status, out } = scan(['--ucrt-dir', ucrtDir, appDir]);
 
   assert.strictEqual(status, 0, out);
-  assert.match(out, /\[UCRT OK\] App\.exe \[x86\]/);
+  assert.match(out, /\[COVERED\] App\.exe \[x86\]/);
   assert.match(out, /\[PASS\] Verified 0 banned Windows 8\+ entry points/);
 });
 
@@ -248,8 +249,96 @@ test('--ucrt-dir fails when a forwarder is missing', () => {
   const { status, out } = scan(['--ucrt-dir', ucrtDir, appDir]);
 
   assert.strictEqual(status, 1, `an incomplete UCRT set must fail the build:\n${out}`);
-  assert.match(out, /\[FATAL\] App-local UCRT coverage is incomplete/);
+  assert.match(out, /\[FATAL\] App-local API-set coverage is incomplete/);
   assert.match(out, /missing: api-ms-win-crt-heap-l1-1-0\.dll/);
+});
+
+const CORE_APP = {
+  'App.exe': buildPe({
+    imports: [
+      { dll: 'api-ms-win-core-sysinfo-l1-2-0.dll', funcs: ['GetSystemTimePreciseAsFileTime'] },
+      { dll: 'api-ms-win-core-synch-l1-2-0.dll', funcs: ['WaitOnAddress'] },
+    ],
+  }),
+};
+
+test('--ucrt-dir covers core api sets, not just the crt-* names', () => {
+  const appDir = tempDir(CORE_APP);
+  const ucrtDir = stageUcrt({
+    extra: ['api-ms-win-core-sysinfo-l1-2-0.dll', 'api-ms-win-core-synch-l1-2-0.dll'],
+  });
+  const { status, out } = scan(['--ucrt-dir', ucrtDir, appDir]);
+
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\[COVERED\] App\.exe \[x86\]/);
+});
+
+test('--ucrt-dir fails when a core api set is missing', () => {
+  const appDir = tempDir(CORE_APP);
+  const ucrtDir = stageUcrt({ extra: ['api-ms-win-core-sysinfo-l1-2-0.dll'] });
+  const { status, out } = scan(['--ucrt-dir', ucrtDir, appDir]);
+
+  assert.strictEqual(status, 1, `ucrtbase's own core-set imports must be covered:\n${out}`);
+  assert.match(out, /\[FATAL\] App-local API-set coverage is incomplete/);
+  assert.match(out, /missing: api-ms-win-core-synch-l1-2-0\.dll/);
+});
+
+const WINRT_APP = {
+  'App.exe': buildPe({
+    imports: [{ dll: 'api-ms-win-core-winrt-string-l1-1-0.dll', funcs: ['WindowsCreateString'] }],
+  }),
+};
+
+test('winrt api sets are reported but never fail coverage', () => {
+  const appDir = tempDir(WINRT_APP);
+  const ucrtDir = stageUcrt();
+  const { status, out } = scan(['--ucrt-dir', ucrtDir, appDir]);
+
+  // No package Microsoft ships for Windows 7 carries the winrt names; the binaries
+  // that import them (vccorlib140, notification_helper) are never loaded by the till.
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /WinRT API sets \(advisory, never staged/);
+  assert.match(out, /api-ms-win-core-winrt-string-l1-1-0\.dll/);
+  assert.match(out, /\[PASS\] Verified 0 banned Windows 8\+ entry points/);
+});
+
+test('banned names imported from an API set are not violations', () => {
+  const dir = tempDir(CORE_APP);
+  const { status, out } = scan([dir]);
+
+  // The app-local forwarder resolves these to Win7-safe functions; only real
+  // system DLL imports (kernel32, advapi32, ...) can carry a banned entry point.
+  assert.strictEqual(status, 0, out);
+  assert.match(out, /\[PASS\] Verified 0 banned Windows 8\+ entry points/);
+});
+
+test('banned imports inside WebView2FixedRuntime warn instead of failing', () => {
+  const dir = tempDir({
+    'WebView2FixedRuntime/dwritemin.dll': buildPe({
+      imports: [{ dll: 'advapi32.dll', funcs: ['EventSetInformation'] }],
+    }),
+    'App.exe': buildPe({ imports: [{ dll: 'KERNEL32.dll', funcs: ['GetTickCount'] }] }),
+  });
+  const { status, out } = scan([dir]);
+
+  assert.strictEqual(status, 0, `Microsoft-shipped runtime binaries must not block the release:\n${out}`);
+  assert.match(out, /\[WARN\] Windows 8\+ imports inside WebView2FixedRuntime/);
+  assert.match(out, /advapi32\.dll!EventSetInformation/);
+});
+
+test('skips the PdfPreview folder inside WebView2FixedRuntime', () => {
+  const dir = tempDir({
+    'WebView2FixedRuntime/PdfPreview/PdfPreviewHandler.dll': buildPe({
+      imports: [{ dll: 'api-ms-win-core-path-l1-1-0.dll', funcs: ['PathCchCombineEx'] }],
+    }),
+    'App.exe': buildPe({ imports: [{ dll: 'KERNEL32.dll', funcs: ['GetTickCount'] }] }),
+  });
+  const { status, out } = scan([dir]);
+
+  // path-l1-1-0 can never exist on Windows 7; the folder is never loaded by the till.
+  assert.strictEqual(status, 0, out);
+  assert.ok(!out.includes('PdfPreviewHandler.dll'), 'PdfPreview must be skipped entirely');
+  assert.ok(!out.includes('path-l1-1-0'), 'the unsatisfiable api set must never be reported');
 });
 
 test('--ucrt-dir fails when the staged ucrtbase is the wrong architecture', () => {
@@ -273,7 +362,7 @@ test('a binary folder that carries its own UCRT wins over the staged folder', ()
   const { status, out } = scan(['--ucrt-dir', staged, appDir]);
 
   assert.strictEqual(status, 0, `the exe folder already satisfies the imports:\n${out}`);
-  assert.match(out, /\[UCRT OK\] App\.exe \[x86\]/);
+  assert.match(out, /\[COVERED\] App\.exe \[x86\]/);
 });
 
 test('--ucrt-dir must exist', () => {

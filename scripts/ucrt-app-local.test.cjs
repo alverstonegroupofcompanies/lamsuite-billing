@@ -67,15 +67,26 @@ function withUcrtDir(dir, fn) {
   }
 }
 
-test('pins ucrtbase plus the KB2999226 crt API sets, without duplicates', () => {
+test('pins ucrtbase plus the crt and core API sets, without duplicates', () => {
   assert.ok(UCRT_FILES.includes('ucrtbase.dll'));
   assert.strictEqual(new Set(UCRT_FILES).size, UCRT_FILES.length);
+  assert.strictEqual(UCRT_FILES.length, 45, '16 crt names + 29 core names = 45 files');
+
+  const crt = UCRT_FILES.filter((name) => name.startsWith('api-ms-win-crt-'));
+  const core = UCRT_FILES.filter((name) => name.startsWith('api-ms-win-core-'));
+  assert.strictEqual(crt.length, 15);
+  assert.strictEqual(core.length, 29);
   assert.ok(
-    UCRT_FILES.slice(1).every((name) => /^api-ms-win-crt-[a-z]+-l\d-\d-\d\.dll$/.test(name)),
-    `unexpected entry: ${UCRT_FILES.find((name) => !/^api-ms-win-crt-|^ucrtbase/.test(name))}`
+    crt.every((name) => /^api-ms-win-crt-[a-z]+-l\d-\d-\d\.dll$/.test(name)),
+    `unexpected crt entry: ${crt.find((name) => !/^api-ms-win-crt-[a-z]+-l\d-\d-\d\.dll$/.test(name))}`
   );
-  // The field failure was on this exact file; it must never drop out of the list.
+  assert.ok(
+    core.every((name) => /^api-ms-win-core-[a-z0-9-]+-l\d-\d-\d\.dll$/.test(name)),
+    `unexpected core entry: ${core.find((name) => !/^api-ms-win-core-[a-z0-9-]+-l\d-\d-\d\.dll$/.test(name))}`
+  );
+  // The two field failures were on these exact files; they must never drop out of the list.
   assert.ok(UCRT_FILES.includes('api-ms-win-crt-string-l1-1-0.dll'));
+  assert.ok(UCRT_FILES.includes('api-ms-win-core-sysinfo-l1-2-0.dll'));
 });
 
 test('reads the architecture out of a PE header', () => {

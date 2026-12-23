@@ -61,12 +61,12 @@ The build-time source had to yield plain, correctly named, same-architecture DLL
 |---|---|
 | KB2999226 MSU, downloaded and unpacked in CI | **Rejected.** Verified on this machine: the x86 MSU (`https://download.microsoft.com/download/4/f/e/4fe73868-5edd-4b47-8b33-ce1bb7b2b16a/Windows6.1-KB2999226-x86.msu`, 629,006 bytes, SHA-256 `909e76c81ef0eb176144b253ddffe7a8fdfacebfaa15e97def003d2262fbf084`) unpacks to cab entries named `0`–`23`, and each payload starts with `PA30` — Microsoft's patch-stream container, which `expand`, `cabextract` and 7-Zip will not decode into a DLL. Recovering the files needs a decompressor we would be writing blind. The x64 MSU is not in that folder either. |
 | Windows SDK `Redist\<ver>\ucrt\DLLs\<arch>` | **Primary.** Clean names, both architectures, documented app-local source; the SDK is already on the runner because `build.rs` assembles `win7_compat_shim_x86.asm` with `ml.exe` from it. |
-| `%SystemRoot%\System32\downlevel` + `SysWOW64\downlevel` | **Fallback.** Same files the OS carries for downlevel deployment; present on the Server 2022 images the runners use. |
+| `%SystemRoot%\System32\downlevel` + `SysWOW64\downlevel` | **Fallback, and the only source for the 29 core names.** Same files the OS carries for downlevel deployment; present on the Server 2022 images the runners use. The core names come from installing Microsoft's official `vc_redist` on the runner first (the job step does this) — that package is exactly what Microsoft ships to put those forwarders on an un-updated Windows 7, so it is the honest provenance for them. |
 | `LAMSUITE_UCRT_DIR` | **Always available override**, used when a specific UCRT build must be pinned for one store or one release. |
 
-Unverified assumption: that `windows-latest` actually carries `Redist\*\ucrt\DLLs`. If it does
-not, the SDK probe falls through to the OS folders; if both miss, staging aborts with the full
-searched list, which is the intended loud failure.
+Unverified assumption: that `windows-latest` actually carries `Redist\*\ucrt\DLLs` for the crt names
+and that the installed vc_redist lands the core names in the searched OS folders. If either misses,
+staging aborts with the full searched list, which is the intended loud failure.
 
 ## Bundling and gate design
 
@@ -78,9 +78,12 @@ because the WebView2 stager wipes and repopulates that folder on an architecture
 
 `scripts/verify-win7-binary-imports.cjs` gained a second output on top of the banned-entry-point
 list: which PE imports which `api-ms-win-*` set, plus its architecture. With `--ucrt-dir` it becomes
-a hard gate (a required forwarder missing from both the image folder and the staged folder fails the
-build); without it the same information is advisory. The legacy job passes `--ucrt-dir`, so a future
-dependency that pulls in a new `api-ms-win-crt-*` import breaks the build instead of the till.
+a hard gate (any imported stageable api-set name missing from both the image folder and the staged
+folder fails the build); without it the same information is advisory. The legacy job passes
+`--ucrt-dir` and scans the built exe, the staged `ucrt/` folder and `WebView2FixedRuntime/`, so a
+future dependency that pulls in a new `api-ms-win-*` import — or a forwarder that `ucrtbase.dll`
+needs — breaks the build instead of the till. WinRT names are advisory by design (see above), and
+banned-entry-point findings inside `WebView2FixedRuntime` warn instead of failing.
 
 That gate reads the **staged folder**, which is why it passed while the installer was wrong. The
 installer itself is now checked too: `scripts/verify-ucrt-installer-layout.cjs <setup.exe>` lists the
@@ -89,33 +92,24 @@ directory named like a DLL. It is a step in both `release.yml` (before any asset
 release) and the dry run, and its listing logic is covered by `scripts/ucrt-installer-layout.test.cjs`,
 which runs on macOS against synthetic listings — including the exact v3.3.7 entry shape.
 
-## When a file cannot answer: rewriting the imported module
+## When a file cannot answer: rewriting the imported module — disproven for the sysinfo case
 
-The 16 forwarders only cover the Universal CRT. v3.3.8 reported
-`api-ms-win-core-sysinfo-l1-2-0.dll is missing`, and there is no honest file to ship for that name:
-Windows 7 has no API-set schema at all, and Microsoft's own offline UCRT update for 7 (KB3118401,
-639,386-byte x86 MSU, SHA-256
-`46af0fb4eb4452b03790887950add4590f0754657760940f6daefdf7eee1003f`) ships exactly the 15 `crt` names
-we pin plus `core-file-l1-2-0`, `core-file-l2-1-0`, `core-localization-l1-2-0`,
-`core-processthreads-l1-1-1`, `core-synch-l1-2-0`, `core-timezone-l1-1-0` and `core-xstate-l2-1-0` —
-`core-sysinfo` is absent, and its payload is `PA30`-stream cab entries, so even the names were read
-from the `.manifest` XML rather than unpacked.
+The v3.3.9 theory was that `api-ms-win-core-sysinfo-l1-2-0.dll` is imported by **our exe** and that
+no honest file exists for that name, so `MODULE_PATCHES` rewrote the module string to `kernel32.dll`
+(which carries the contract on Windows 7). The till's "still im getting above error" report, plus
+opening the shipped v3.3.9 installer with 7z and scanning the real payload PEs locally, disproved the
+premise: the importing image is the bundled **`ucrtbase.dll`** — Microsoft's downlevel CRT build
+statically imports 29 `api-ms-win-core-*` sets — and a module rewrite of our exe could never touch a
+Microsoft image. The rewrite stays (it is inert, and the entry-point renames remain useful), but the
+fix is to ship the 29 core names as physical forwarder files beside `ucrtbase.dll`, in `$INSTDIR` and
+in `WebView2FixedRuntime/`.
 
-So the import is removed instead of satisfied. `scripts/patch-win7-binary-imports.cjs` already renamed
-the one sysinfo-contract function Windows 7 lacks (`GetSystemTimePreciseAsFileTime` →
-`GetSystemTimeAsFileTime`); `MODULE_PATCHES` now rewrites the module string itself to `kernel32.dll`,
-which carries every other member of that contract on Windows 7. The rewrite is byte-span preserving
-(same reason the function rename pads with NULs): the file size, section offsets and the rest of the
-import table are untouched, so the authenticode signature and the NSIS payload layout stay consistent
-with what was built. Both the `.dll` and extension-less spellings are handled, and a duplicate
-`kernel32.dll` descriptor is fine — the loader resolves each descriptor against the same loaded module.
-This runs in `bundle.beforeBundleCommand` and in the legacy build step, i.e. before NSIS packages the
-exe, so what the installer carries is the patched image.
-
-The residual risk is a bundled Microsoft image importing a non-`crt` set — `ucrtbase.dll` or
-`msedgewebview2.exe` would need an app-local forwarder DLL, not an edit of our binary. The dry run's
-`--require` flag is what distinguishes those two cases before a tag is cut, and the gate's "Other API
-sets" report names the file.
+The source is Microsoft's official VC++ redistributable (`https://aka.ms/vs/17/release/vc_redist.<arch>.exe`):
+it exists precisely to place these files on an un-updated Windows 7. The CI legacy job installs it
+silently (exit codes 0/3010 accepted), after which the stager's existing `System32` / `SysWOW64` search
+paths resolve every name. The residual risk is a **WinRT** api set (`api-ms-win-core-winrt-*`), which
+no package Microsoft ships for Windows 7 carries: the gate reports those as advisory because the only
+importers (`vccorlib140.dll`, `notification_helper.exe`, `dwritemin.dll`) are never loaded by the till.
 
 ## Release sequencing
 
@@ -129,10 +123,11 @@ being offered a broken one.
 
 Nothing here has been executed on Windows: no `tauri build`, no NSIS run, no installer contents
 inspection, and no launch on the field till. The PE parsing and all staging logic are covered by
-synthetic-binary tests that do run on macOS, but the placement claim rests on reading tauri 1.x
-source, and the sysinfo rewrite rests on reading the import table shape — not on a built installer.
-`.github/workflows/win7-ucrt-dryrun.yml` is the pre-tag check that has to retire that gap: it builds
-the real legacy NSIS installer on `windows-latest`, then asserts the staging `[PASS]`, the gate's
-`[UCRT OK]`, that a 7-Zip listing of the `.exe` names all 16 UCRT files, and that the patcher's
-`--require api-ms-win-core-sysinfo-l1-2-0.dll` leg is green — none of which requires a release, a
+synthetic-binary tests that do run on macOS, plus a local scan of the real binaries extracted from the
+shipped v3.3.9 installer (which is how the 29-name list was obtained), but the placement claim rests on
+reading tauri 1.x source and on the stager's Windows-host resolution. `.github/workflows/win7-ucrt-dryrun.yml`
+is the pre-tag check that has to retire that gap: it builds the real legacy NSIS installer on
+`windows-latest` (installing vc_redist first), then asserts the staging `[PASS]`, the gate's
+`[PASS]` with the staged `ucrt/` and `WebView2FixedRuntime/` folders scanned under `--ucrt-dir`, and
+that a 7-Zip listing of the `.exe` names all 45 UCRT files — none of which requires a release, a
 signing key, or the updates server.

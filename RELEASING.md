@@ -155,7 +155,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - `macos-latest` (Apple Silicon) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `macos-latest` (Intel) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `ubuntu-22.04` (Linux) -> `.AppImage`, `.deb`, `.rpm`, `.AppImage.tar.gz`, and `.sig`.
-4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports) plus `patch-win7-binary-imports.cjs`, which also rewrites imported **module** names Windows 7 can never resolve — `api-ms-win-core-sysinfo-l1-2-0.dll` becomes `kernel32.dll` (the v3.3.8 field error; KB3118401 does not ship that forwarder either, so no bundled file could satisfy it). Stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, lists the finished NSIS payload with `verify-ucrt-installer-layout.cjs` so no UCRT name may exist as a *folder* in `$INSTDIR` (the v3.3.7 defect that produced `0xc0000ba` on the till), and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
+4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports) plus `patch-win7-binary-imports.cjs` for the entry-point renames (the v3.3.9 module-name rewrite is inert since 3.3.10: the importing image is the bundled `ucrtbase.dll`, not our exe). Stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, 45 files: `ucrtbase.dll` + the 15 `api-ms-win-crt-*` forwarders + the 29 `api-ms-win-core-*` forwarders that `ucrtbase.dll` itself imports; the job installs Microsoft's official VC++ redistributable as the source, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete API-set coverage via `verify-win7-binary-imports.cjs --ucrt-dir` — which scans the built exe, the staged `ucrt/` and `WebView2FixedRuntime/` folders, and fails when any imported `api-ms-win-*` name (except the advisory WinRT sets) is not a staged file — then lists the finished NSIS payload with `verify-ucrt-installer-layout.cjs` so no UCRT name may exist as a *folder* in `$INSTDIR` (the v3.3.7 defect that produced `0xc0000ba` on the till), and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
 5. **`publish-release`**: Consolidates all platform signatures into `latest.json` and legacy channel `latest-legacy-win7.json`, and changes release status from Draft to Published.
 6. **`verify-release`**: **The release quality gate.** It:
    - Confirms all required assets (modern installer, legacy installer, updater signatures, manifests) are attached to the release.
@@ -200,7 +200,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 2. **Baseline only**:
    - **KB4474419**: SHA-2 code signing support (mandatory for driver and installer validation).
    - **KB4490628**: Servicing Stack Update (SSU).
-   - Do **not** install **KB2999226 / KB3118401** on the no-update VM. A legacy build that needs them is a regression: the installer must carry `ucrtbase.dll` and the `api-ms-win-crt-*.dll` forwarders itself (see `specs/cr/2026-12-22-app-local-ucrt/`).
+   - Do **not** install **KB2999226 / KB3118401** on the no-update VM. A legacy build that needs them is a regression: the installer must carry `ucrtbase.dll`, the `api-ms-win-crt-*.dll` forwarders and the `api-ms-win-core-*.dll` forwarders itself (see `specs/cr/2026-12-22-app-local-ucrt/`).
 3. **TLS 1.2 Protocol Activation**:
    - Run the provided registry script (`enable-tls12-windows7.reg`) to set `DefaultSecureProtocols = 0x00000a00` in `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp`.
 4. **Root Certificate Installation**:
@@ -209,21 +209,23 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - Get the build to test **before** tagging: run the *Win7 Legacy UCRT Dry Run* workflow
      (Actions -> *Run workflow*) and download `LamSuite-Billing-windows-legacy-<arch>-setup` from that
      run's artifacts. Two of its steps carry the evidence; both must be green before the tag.
-     - *Inspect Installer Contents*: `[PASS] Installer carries all 16 app-local UCRT files as loadable files.`
-     - *Build Legacy Windows Executable*: `[SUMMARY] Patched N PE file(s); module rewrites applied for: api-ms-win-core-sysinfo-l1-2-0.dll`.
-       That step passes `--require`, so it fails rather than passing silently when our binary is not the
-       image importing that api set — which would mean the offender is a bundled Microsoft image and this
-       patch cannot help it.
+     - *Inspect Installer Contents*: `[PASS] Installer carries all 45 app-local UCRT files as loadable files.`
+     - *Verify Windows 7 Binary Imports*: `[PASS] Verified 0 banned Windows 8+ entry points found in
+       deployed binaries.` — the step now scans the staged `ucrt/` and `WebView2FixedRuntime/` folders
+       too, so a forwarder that `ucrtbase.dll` or the runtime needs but is not staged fails the leg
+       (the gap that let v3.3.8/3.3.9 ship). `WinRT API sets (advisory...)` lines are expected and
+       must stay advisory.
      Tagging without these publishes the updater manifest as a side effect.
    - Run `LamSuite-Billing-windows-legacy-x64-setup.exe` (`-x86-` on a 32-bit machine).
-   - Confirm the install folder holds `ucrtbase.dll` plus 15 `api-ms-win-crt-*.dll` next to the executable, and that the bundled WebView2 runtime folder has the same files beside `msedgewebview2.exe`.
+   - Confirm the install folder holds `ucrtbase.dll` plus 15 `api-ms-win-crt-*.dll` and 29 `api-ms-win-core-*.dll` forwarders next to the executable, and that the bundled WebView2 runtime folder has the same files beside `msedgewebview2.exe`.
      Each must be a **file**: an item of the same name that opens as an empty folder is the v3.3.7 layout bug and makes the app fail at launch with *Application Error `0xc0000ba`* — no missing-DLL dialog, because the loader found a directory where it wanted a DLL.
-   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, `api-ms-win-crt-*.dll is missing`, or `0xc0000ba` dialogs.
+   - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, `api-ms-win-*.dll is missing`, or `0xc0000ba` dialogs.
    - If a *different* `api-ms-win-*` or `ext-ms-win-*` file is reported missing, capture the exact name.
-     The Actions log of the same build lists those imports under "Other API sets", which says which image
-     asks for them: if it is ours, add it to `MODULE_PATCHES` in `scripts/patch-win7-binary-imports.cjs`
-     like v3.3.9 did for `api-ms-win-core-sysinfo-l1-2-0.dll`; if it is a Microsoft file we ship
-     (`ucrtbase.dll`, `msedgewebview2.exe`), only an app-local forwarder DLL beside it can help.
+     The Actions log of the same build lists those imports under "Other API sets" / "WinRT API sets",
+     which says which image asks for them. A new `api-ms-win-core-*` (non-winrt) name means the pinned
+     29-name list in `scripts/prepare-ucrt-app-local.cjs` is stale: extend it, mirror the entry in
+     `tauri.legacy.conf.json`, and rebuild. A winrt name would be the first field evidence that a
+     runtime component the till loads needs them — until then they are advisory.
    - Confirm bundled WebView2 Fixed Version 109 initializes the POS interface.
    - Log in with staff PIN, sync master catalogue from `https://api.lamstonehealthcare.com`, and execute test bills.
    - Verify local thermal receipt spooling (`RAW` ESC/POS) and dot-matrix continuous feed spooling (`ESC/P2`).

@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+## 3.3.10 — 2026-12-23
+
+### The real reason 3.3.8/3.3.9 kept failing: the CRT's own core was not shipped
+
+- The till's next report exposed the mistake behind 3.3.9: the missing Windows component is not asked for by the LamSuite program at all — it is asked for by the Windows "Universal CRT" file the installer bundles, which needs 29 Windows "core" components itself, and only the 15 CRT names were ever shipped. The installer now carries all 45 files — taken from Microsoft's own Visual C++ redistributable on the build machine — beside the app and beside the bundled browser, which is exactly what Microsoft's package would have put on the machine.
+- The build gate that lets a release happen now checks **every** Windows component name any bundled program asks for against what the installer actually carries, and scans the finished folders rather than only the staging area — the two gaps that let 3.3.8 and 3.3.9 pass every check and still fail at the counter. Microsoft's browser-preview and WinRT helper components are reported instead of enforced, because the counter never loads them.
+- Till machines on 3.3.8 can update normally. Machines that took 3.3.6 or 3.3.7 still need the installer run again by hand — the app never started there.
+
 ## 3.3.9 — 2026-12-23
+
+> Superseded by 3.3.10 the same day: the rewritten component is not one the program asks for — the bundled CRT file asks for it, so the rewrite changed nothing on the till and the same dialog returned.
 
 ### Fix for 3.3.8: a Windows component the bundled files cannot cover
 

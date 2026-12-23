@@ -278,6 +278,18 @@ jobs:
         run: |
           node scripts/prepare-webview2-fixed-runtime.cjs ${{ matrix.arch }}
 
+      - name: Install the Official VC++ Redistributable (UCRT core forwarders source)
+        shell: pwsh
+        run: |
+          # ucrtbase.dll imports 29 api-ms-win-core-* sets; the SDK redist folder only carries the
+          # CRT names. Microsoft's vc_redist is the package that puts the core forwarders on an
+          # un-updated Windows 7, so it is the source for those files on the build host.
+          $url = "https://aka.ms/vs/17/release/vc_redist.${{ matrix.arch }}.exe"
+          $exe = "$env:RUNNER_TEMP\vc_redist.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          $p = Start-Process -FilePath $exe -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "vc_redist install failed with exit code $($p.ExitCode)" }
+
       - name: Stage App-local Universal CRT
         shell: bash
         run: |
@@ -345,7 +357,10 @@ jobs:
 
       - name: Verify Windows 7 Binary Imports (Automated Zero Win8+ Entry Points Gate)
         run: |
-          node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}" dist-legacy
+          # The staged ucrt/ and WebView2FixedRuntime/ folders are scanned on purpose: v3.3.8
+          # shipped without scanning them, so the gate never saw ucrtbase.dll's 29 core api-set
+          # imports and the till died on api-ms-win-core-sysinfo-l1-2-0.dll.
+          node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}" dist-legacy frontend/src-tauri/ucrt frontend/src-tauri/WebView2FixedRuntime
 
       - name: Upload Legacy Assets to Draft Release
         uses: actions/github-script@v7

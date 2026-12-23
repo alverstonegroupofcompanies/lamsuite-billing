@@ -105,7 +105,7 @@ test('the CLI runs from CI flags without the stager import reading its argv', ()
   const script = path.join(__dirname, 'verify-ucrt-installer-layout.cjs');
 
   const pass = execFileSync(process.execPath, [script, '--listing', good], { encoding: 'utf8' });
-  assert.match(pass, /\[PASS\] Installer carries all 16 app-local UCRT files as loadable files\./);
+  assert.match(pass, /\[PASS\] Installer carries all 45 app-local UCRT files as loadable files\./);
 
   let code = 0;
   try {

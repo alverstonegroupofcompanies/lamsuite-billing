@@ -69,6 +69,18 @@ jobs:
         run: |
           node scripts/prepare-webview2-fixed-runtime.cjs ${{ matrix.arch }}
 
+      - name: Install the Official VC++ Redistributable (UCRT core forwarders source)
+        shell: pwsh
+        run: |
+          # ucrtbase.dll imports 29 api-ms-win-core-* sets; the SDK redist folder only carries the
+          # CRT names. Microsoft's vc_redist is the package that puts the core forwarders on an
+          # un-updated Windows 7, so it is the source for those files on the build host.
+          $url = "https://aka.ms/vs/17/release/vc_redist.${{ matrix.arch }}.exe"
+          $exe = "$env:RUNNER_TEMP\vc_redist.exe"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          $p = Start-Process -FilePath $exe -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "vc_redist install failed with exit code $($p.ExitCode)" }
+
       - name: Stage App-local Universal CRT
         shell: bash
         run: |
@@ -84,10 +96,12 @@ jobs:
         working-directory: frontend/src-tauri
         run: |
           cargo build --release ${{ matrix.target_args }}
-          # --require fails this dry run if our binary does not import the api set we rewrite,
-          # which means the importer is a bundled Microsoft image and needs an app-local forwarder
-          # instead. The [SUMMARY] line is the evidence that the sysinfo patch actually landed.
-          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }} --require api-ms-win-core-sysinfo-l1-2-0.dll
+          # The v3.3.9 theory — that our exe imports api-ms-win-core-sysinfo-l1-2-0.dll and needs the
+          # module rewritten — was disproven by opening the shipped installer: the exe imports only
+          # api-ms-win-crt-* sets, and ucrtbase.dll is the image importing the core sets. This step
+          # still runs for the entry-point renames, but the module rewrite is now inert and no
+          # --require is asserted here. The [SUMMARY] line logs what (if anything) it rewrote.
+          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }}
 
       - name: Build Legacy Windows NSIS Bundle
         working-directory: frontend
@@ -96,7 +110,10 @@ jobs:
 
       - name: Verify Windows 7 Binary Imports and App-local UCRT Coverage
         run: |
-          node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}"
+          # The staged ucrt/ and WebView2FixedRuntime/ folders are scanned on purpose: v3.3.8
+          # shipped without scanning them, so the gate never saw ucrtbase.dll's 29 core api-set
+          # imports and the till died on api-ms-win-core-sysinfo-l1-2-0.dll.
+          node scripts/verify-win7-binary-imports.cjs --ucrt-dir frontend/src-tauri/ucrt "frontend/src-tauri/${{ matrix.release_dir }}" frontend/src-tauri/ucrt frontend/src-tauri/WebView2FixedRuntime
 
       - name: Inspect Installer Contents for the App-local UCRT
         shell: bash

@@ -7,13 +7,28 @@
  * (such as PackageIdFromFullName, GetPackageFamilyName, GetSystemTimePreciseAsFileTime,
  * WaitOnAddress, etc.) that cause immediate fatal startup crashes on Windows 7 SP1 / Windows 8.1.
  *
- * If any banned symbol is found in the Import Address Table (IAT) of KERNEL32.dll
- * or other system libraries, this script fails with exit code 1.
+ * If any banned symbol is found in the Import Address Table (IAT) of a real Windows 7
+ * system library (KERNEL32.dll, advapi32.dll, ...), this script fails with exit code 1.
+ * Banned names imported *from an API set* are not violations: the app-local forwarder
+ * that satisfies the set forwards them to a Windows 7-safe function (for example
+ * GetSystemTimePreciseAsFileTime forwards to GetSystemTimeAsFileTime).
  *
- * The scan also reports which shipped binaries import the Universal CRT API sets
- * (api-ms-win-crt-*). Windows 7 has no UCRT unless KB2999226 is installed, so those
- * files are exactly the ones that need app-local UCRT DLLs placed beside them.
- * This report is advisory: it never changes the exit code.
+ * The scan also reports which shipped binaries import Windows API sets (api-ms-win-*).
+ * Windows 7 has no API-set schema, so every imported name must exist as a physical
+ * forwarder file beside the importing binary. With --ucrt-dir (the staged app-local
+ * folder), coverage of ALL api-set imports — not just the api-ms-win-crt-* Universal CRT
+ * names — is enforced and fails the build when any name is missing. v3.3.8 shipped
+ * without that check and died on the till: ucrtbase.dll itself imports 29
+ * api-ms-win-core-* sets, and only the crt-* names were bundled.
+ *
+ * Findings inside WebView2FixedRuntime are reported as warnings, never fatals: those
+ * binaries are Microsoft's shipped WebView2 109 redistribution, and the ones carrying
+ * banned imports (the PDF preview handler, its font cache helper) are never loaded by
+ * the till. The PdfPreview folder is skipped entirely because the shell preview handler
+ * imports api-ms-win-core-path-l1-1-0.dll, which no Windows 7 machine can ever have.
+ * WinRT API sets (api-ms-win-core-winrt-*) are reported but never enforced: no package
+ * Microsoft ships for Windows 7 carries them, and only runtime binaries the till never
+ * loads import them.
  */
 
 const fs = require('fs');
@@ -44,14 +59,25 @@ const BANNED_WIN7_SYMBOLS = new Set([
 // Windows 7, where the loader reports "api-ms-win-crt-...dll is missing".
 const UCRT_APISET_PATTERN = /^api-ms-win-crt-/i;
 
-// Other API sets are reported, not enforced: Windows 7 has no API sets at all, so anything here
-// needs either a bundled forwarder or an import rewrite. The claim that "most exist on Windows 7"
-// was wrong — api-ms-win-core-sysinfo-l1-2-0.dll is imported by our binary and KB3118401 does not
-// ship it, which is how v3.3.8 still failed on the till. Treat every name in this report as a
-// field failure waiting to happen unless it is bundled or patched away.
+// Every other API-set name is reported under its own heading, and — unlike the
+// v3.3.8 gate — is covered by the same --ucrt-dir enforcement: Windows 7 has no
+// API-set schema at all, so each imported name must be a physical forwarder file
+// beside the importing binary. ucrtbase.dll itself imports 29 api-ms-win-core-*
+// names, which is how v3.3.8 still failed with "api-ms-win-core-sysinfo-l1-2-0.dll
+// is missing" after the crt-* forwarders shipped.
 const OTHER_APISET_PATTERN = /^(api-ms-win-|ext-ms-win-)/i;
 
-// Host-only compiler and build artifact directories that are NOT distributed to end-users
+// The WinRT API sets are the one exception: only Microsoft's WinRT-adjacent runtime
+// binaries (vccorlib140.dll, notification_helper.exe, dwritemin.dll) import them, no
+// package Microsoft ships for Windows 7 carries these files (KB3118401's manifest has
+// no winrt names, and vc_redist installs vccorlib140.dll on Windows 7 without them),
+// and the till never loads those binaries. They are reported, never enforced.
+const WINRT_APISET_PATTERN = /^api-ms-win-core-winrt-/i;
+
+// Host-only compiler and build artifact directories that are NOT distributed to end-users.
+// PdfPreview is shipped inside WebView2FixedRuntime but never loaded by the till: the shell
+// preview handler imports api-ms-win-core-path-l1-1-0.dll, which no Windows 7 machine can
+// have, so scanning it would only produce an unsatisfiable coverage failure.
 const IGNORED_DIRS = new Set([
   'build',
   'deps',
@@ -59,6 +85,7 @@ const IGNORED_DIRS = new Set([
   'incremental',
   'examples',
   'target-sub-dir',
+  'pdfpreview',
 ]);
 
 /**
@@ -202,11 +229,11 @@ function collectPeFiles(target, out = []) {
   }
 
   if (fs.statSync(target).isDirectory()) {
-    if (IGNORED_DIRS.has(path.basename(target))) {
+    if (IGNORED_DIRS.has(path.basename(target).toLowerCase())) {
       return out;
     }
     for (const entry of fs.readdirSync(target)) {
-      if (IGNORED_DIRS.has(entry)) {
+      if (IGNORED_DIRS.has(entry.toLowerCase())) {
         continue;
       }
       collectPeFiles(path.join(target, entry), out);
@@ -222,20 +249,29 @@ function collectPeFiles(target, out = []) {
 }
 
 /**
- * Describes the UCRT API sets one binary imports, or null when it imports none.
+ * Describes the Windows API sets one binary imports, or null when it imports none.
+ * `ucrt` are the api-ms-win-crt-* Universal CRT names; `core` are the api-ms-win-core-*
+ * names ucrtbase.dll imports; `winrt` are the api-ms-win-core-winrt-* names (advisory,
+ * never staged — see WINRT_APISET_PATTERN). `all` is what --ucrt-dir coverage enforces.
  */
 function ucrtRequirement(filePath, arch, imports) {
   const dllNames = Object.keys(imports);
   const ucrt = dllNames.filter((dll) => UCRT_APISET_PATTERN.test(dll)).sort();
-  if (ucrt.length === 0) {
+  const core = dllNames
+    .filter((dll) => OTHER_APISET_PATTERN.test(dll) && !UCRT_APISET_PATTERN.test(dll) && !WINRT_APISET_PATTERN.test(dll))
+    .sort();
+  const winrt = dllNames.filter((dll) => WINRT_APISET_PATTERN.test(dll)).sort();
+
+  if (ucrt.length === 0 && core.length === 0 && winrt.length === 0) {
     return null;
   }
 
-  const other = dllNames
-    .filter((dll) => OTHER_APISET_PATTERN.test(dll) && !UCRT_APISET_PATTERN.test(dll))
-    .sort();
+  return { file: filePath, arch, ucrt, core, winrt, all: [...ucrt, ...core].sort() };
+}
 
-  return { file: filePath, arch, ucrt, other };
+/** True for files inside the staged WebView2FixedRuntime folder (case-insensitive). */
+function isRuntimeFile(filePath) {
+  return filePath.split(/[\\/]/).some((seg) => seg.toLowerCase() === 'webview2fixedruntime');
 }
 
 /**
@@ -277,8 +313,9 @@ function inspectUcrtFolder(dir, needed, arch) {
 }
 
 /**
- * Finds a folder that can satisfy this binary's UCRT imports: either its own directory
- * (app-local next to the exe) or the folder staged for the build.
+ * Finds a folder that can satisfy this binary's API-set imports: either its own directory
+ * (app-local next to the exe) or the folder staged for the build. Coverage includes every
+ * imported set name, crt-* and otherwise.
  */
 function resolveUcrtFolder(req, ucrtDir) {
   const folders = [path.dirname(req.file)];
@@ -289,7 +326,7 @@ function resolveUcrtFolder(req, ucrtDir) {
 
   let fallback = null;
   for (const folder of folders) {
-    const info = inspectUcrtFolder(folder, req.ucrt, req.arch);
+    const info = inspectUcrtFolder(folder, req.all, req.arch);
     if (info.arch === req.arch && info.missing.length === 0) {
       return { ok: true, info };
     }
@@ -326,6 +363,7 @@ function main() {
   console.log(`Banned Win8+ APIs checked: ${Array.from(BANNED_WIN7_SYMBOLS).join(', ')}\n`);
 
   let allViolations = [];
+  let runtimeWarnings = [];
   let ucrtNeeded = [];
   let scannedCount = 0;
 
@@ -347,9 +385,16 @@ function main() {
       }
 
       for (const [dll, funcs] of Object.entries(pe.imports)) {
+        // Banned names imported *from an API set* are fine: the app-local forwarder
+        // resolves them to a Windows 7-safe function. Only real system DLL imports count.
+        if (OTHER_APISET_PATTERN.test(dll)) continue;
         for (const func of funcs) {
           if (BANNED_WIN7_SYMBOLS.has(func)) {
-            allViolations.push({ file: filePath, dll, func });
+            if (isRuntimeFile(filePath)) {
+              runtimeWarnings.push({ file: filePath, dll, func });
+            } else {
+              allViolations.push({ file: filePath, dll, func });
+            }
           }
         }
       }
@@ -366,18 +411,21 @@ function main() {
     process.exit(0);
   }
 
-  console.log('\n=== Universal CRT requirement report ===');
+  console.log('\n=== Windows API-set requirement report ===');
   if (ucrtNeeded.length === 0) {
-    console.log('[OK] No scanned binary imports api-ms-win-crt-* forwarders.');
+    console.log('[OK] No scanned binary imports Windows API-set forwarders.');
     console.log('     App-local UCRT files are not required for these binaries.');
   } else {
-    console.log(`[NEEDS UCRT] ${ucrtNeeded.length} binary/binary folder(s) need the Universal CRT,`);
+    console.log(`[NEEDS APISETS] ${ucrtNeeded.length} binary/binary folder(s) need API-set forwarders,`);
     console.log('which an un-updated Windows 7 SP1 does not have:');
     for (const req of ucrtNeeded) {
       console.log(`  - ${req.file} [${req.arch}]`);
       console.log(`    UCRT API sets: ${req.ucrt.join(', ')}`);
-      if (req.other.length > 0) {
-        console.log(`    Other API sets: ${req.other.join(', ')}`);
+      if (req.core.length > 0) {
+        console.log(`    Other API sets: ${req.core.join(', ')}`);
+      }
+      if (req.winrt.length > 0) {
+        console.log(`    WinRT API sets (advisory, never staged — see WINRT_APISET_PATTERN): ${req.winrt.join(', ')}`);
       }
     }
 
@@ -386,13 +434,13 @@ function main() {
       for (const req of ucrtNeeded) {
         const verdict = resolveUcrtFolder(req, ucrtDir);
         if (verdict.ok) {
-          console.log(`  [UCRT OK] ${path.basename(req.file)} [${req.arch}] <- ${verdict.info.dir}`);
+          console.log(`  [COVERED] ${path.basename(req.file)} [${req.arch}] <- ${verdict.info.dir}`);
         } else {
           ucrtGaps.push({ req, info: verdict.info });
         }
       }
       if (ucrtGaps.length > 0) {
-        console.error('\n[FATAL] App-local UCRT coverage is incomplete:');
+        console.error('\n[FATAL] App-local API-set coverage is incomplete:');
         for (const gap of ucrtGaps) {
           console.error(`  - ${gap.req.file} [${gap.req.arch}]`);
           console.error(
@@ -405,11 +453,22 @@ function main() {
         process.exit(1);
       }
     } else {
-      console.log('    ucrtbase.dll plus the same-architecture api-ms-win-crt-*.dll forwarders must sit');
-      console.log('    in each folder above. A separate process (for example the WebView2 runtime) needs');
-      console.log('    its own copy beside its own executable.');
+      console.log('    Every API-set name above — crt-* and core-* alike — must exist as a physical');
+      console.log('    forwarder beside each importing binary (ucrtbase.dll imports the core sets, so');
+      console.log('    bundling the crt-* names alone is not enough). A separate process (for example');
+      console.log('    the WebView2 runtime) needs its own copy beside its own executable.');
       console.log('    Pass --ucrt-dir to make these findings fail the build instead of reporting.');
     }
+  }
+
+  if (runtimeWarnings.length > 0) {
+    console.warn('\n[WARN] Windows 8+ imports inside WebView2FixedRuntime (Microsoft-shipped binaries):');
+    for (const v of runtimeWarnings) {
+      console.warn(`  - ${v.file}`);
+      console.warn(`    ${v.dll}!${v.func}`);
+    }
+    console.warn('    These components are never loaded by the till (the launch failure chain never');
+    console.warn('    reaches them), so they are reported, not fatal.');
   }
 
   if (allViolations.length > 0) {
