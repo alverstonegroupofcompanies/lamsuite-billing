@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 3.3.9 — 2026-12-23
+
+### Fix for 3.3.8: a Windows component the bundled files cannot cover
+
+- An un-updated Windows 7 till moved on to the next complaint: "The program can't start because api-ms-win-core-sysinfo-l1-2-0.dll is missing from your computer". Old Windows has no answer for that name at all — Microsoft's own offline update for these machines does not include it, so shipping more files could never have fixed it. The program now asks Windows 7 for the same information from the component it does have, the same way 3.3.8 already answers a newer clock call.
+- The build now treats any other Windows-component name the till could still be asked for as a build failure with the offending file named, instead of a closed counter. The manual pre-release check proves the fix landed by printing which names it rewrote before a version is tagged.
+- Till machines already on 3.3.8 are unaffected and can update normally; the app starts there.
+
 ## 3.3.8 — 2026-12-22
 
 ### Fix for 3.3.7: the till still would not open

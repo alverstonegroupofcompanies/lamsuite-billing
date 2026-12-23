@@ -22,13 +22,19 @@ Store tills are offline or never patched, so a Windows Update prerequisite is no
 | UCR-009 | No Windows binary enters git. The staged folder is ignored and rebuilt per architecture on the runner. | `.gitignore` `frontend/src-tauri/ucrt/`; `git status` stays clean after staging |
 | UCR-010 | The manifest records where each staged DLL came from and its SHA-256, so a field failure can be traced to a specific UCRT build. | `frontend/src-tauri/ucrt/manifest.json` |
 | UCR-011 | The **built installer**, not just the staged folder, must carry every pinned file as a loadable file: no entry may be a directory whose name is one of them. UCR-007 alone cannot prove this — v3.3.7 passed the staged-file gate and still put `$INSTDIR\ucrtbase.dll\` on the till, which fails at launch with 0xC00000BA. | `scripts/ucrt-installer-layout.test.cjs` (7 cases on synthetic `-slt` listings) + `scripts/verify-ucrt-installer-layout.cjs` step in `release.yml` and `win7-ucrt-dryrun.yml`, which lists the real installer with 7-Zip |
+| UCR-012 | An imported module that Windows 7 has no way to satisfy is rewritten in the PE import table to the system DLL that does carry the contract, keeping every string's original byte span. `api-ms-win-core-sysinfo-l1-2-0.dll` → `kernel32.dll` is the first such rewrite; it pairs with the existing `GetSystemTimePreciseAsFileTime` → `GetSystemTimeAsFileTime` rename, because that is the only member of the sysinfo contract Windows 7 lacks. | `scripts/patch-win7-binary-imports.test.cjs` (10 cases) + the `[SUMMARY]` / `--require` evidence in the dry-run log |
 
 ## Explicitly out of scope (this CR)
 
-- Non-`crt` API sets (`api-ms-win-core-*-l1-2-0`, `ext-ms-win-*`). KB2999226 also carries a
-  handful of downlevel core forwarders. They are **not** bundled yet: no confirmed field
-  failure names one, and the SDK `ucrt\DLLs` folder does not contain them. The gate reports
-  them under "Other API sets" so the Actions log tells us whether a till needs them next.
+- Forwarding the non-`crt` API sets by **shipping a file** for them. v3.3.8 made this a live defect
+  rather than a hypothetical one (`api-ms-win-core-sysinfo-l1-2-0.dll is missing`), and bundling
+  cannot answer it: Windows 7 predates API sets, and KB3118401 — Microsoft's offline UCRT update for
+  Windows 7 — ships the 15 `api-ms-win-crt-*` names we pin plus `core-file-l1-2-0`,
+  `core-file-l2-1-0`, `core-localization-l1-2-0`, `core-processthreads-l1-1-1`, `core-synch-l1-2-0`,
+  `core-timezone-l1-1-0` and `core-xstate-l2-1-0`, and **no** `core-sysinfo`. The MSU payload is a
+  `PA30` stream that cabextract/7-Zip cannot unpack, so even the names came from its manifests.
+  Anything in that 7-name set that a bundled Microsoft image turns out to import (see the gate's
+  "Other API sets" report) still needs a hand-built app-local forwarder, which is not in this CR.
 - Replacing the WebView2 x86 fixed runtime's third-party mirror source, or pinning its
   SHA-256 (tracked as a separate risk).
 - Windows 8.1: it has the UCRT in box, so this CR neither helps nor hurts it.

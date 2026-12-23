@@ -297,6 +297,9 @@ jobs:
         working-directory: frontend/src-tauri
         run: |
           cargo build --release ${{ matrix.target_args }}
+          # Renames the Win8+ entry points and the api-set module names Windows 7 cannot resolve, then
+          # NSIS packages the patched exe. --require is deliberately absent here: the dry run proves the
+          # rewrite applied, and a required x64 leg must not block a release over an arch difference.
           node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }}
 
       - name: Build Legacy Windows NSIS Bundle

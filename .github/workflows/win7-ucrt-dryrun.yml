@@ -84,7 +84,10 @@ jobs:
         working-directory: frontend/src-tauri
         run: |
           cargo build --release ${{ matrix.target_args }}
-          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }}
+          # --require fails this dry run if our binary does not import the api set we rewrite,
+          # which means the importer is a bundled Microsoft image and needs an app-local forwarder
+          # instead. The [SUMMARY] line is the evidence that the sysinfo patch actually landed.
+          node ../../scripts/patch-win7-binary-imports.cjs ${{ matrix.release_dir }} --require api-ms-win-core-sysinfo-l1-2-0.dll
 
       - name: Build Legacy Windows NSIS Bundle
         working-directory: frontend

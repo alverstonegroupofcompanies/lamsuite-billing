@@ -44,8 +44,11 @@ const BANNED_WIN7_SYMBOLS = new Set([
 // Windows 7, where the loader reports "api-ms-win-crt-...dll is missing".
 const UCRT_APISET_PATTERN = /^api-ms-win-crt-/i;
 
-// Other API sets are informational only: most exist on Windows 7 or come from a
-// platform feature pack rather than the redistributable UCRT.
+// Other API sets are reported, not enforced: Windows 7 has no API sets at all, so anything here
+// needs either a bundled forwarder or an import rewrite. The claim that "most exist on Windows 7"
+// was wrong — api-ms-win-core-sysinfo-l1-2-0.dll is imported by our binary and KB3118401 does not
+// ship it, which is how v3.3.8 still failed on the till. Treat every name in this report as a
+// field failure waiting to happen unless it is bundled or patched away.
 const OTHER_APISET_PATTERN = /^(api-ms-win-|ext-ms-win-)/i;
 
 // Host-only compiler and build artifact directories that are NOT distributed to end-users

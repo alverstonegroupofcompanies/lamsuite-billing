@@ -155,7 +155,7 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
    - `macos-latest` (Apple Silicon) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `macos-latest` (Intel) -> DMG, `.app.tar.gz`, and `.app.tar.gz.sig`.
    - `ubuntu-22.04` (Linux) -> `.AppImage`, `.deb`, `.rpm`, `.AppImage.tar.gz`, and `.sig`.
-4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports), stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, lists the finished NSIS payload with `verify-ucrt-installer-layout.cjs` so no UCRT name may exist as a *folder* in `$INSTDIR` (the v3.3.7 defect that produced `0xc0000ba` on the till), and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
+4. **`build-windows-legacy`** (runs once for x64 and once for x86; a failed x86 run does not block the release, so check its log): Compiles an isolated Windows 7/8.1 binary using `win7_compat_shim.c` (neutralizing Windows 8+ `PackageIdFromFullName`, `EventSetInformation` and `GetSystemTimePreciseAsFileTime` imports) plus `patch-win7-binary-imports.cjs`, which also rewrites imported **module** names Windows 7 can never resolve — `api-ms-win-core-sysinfo-l1-2-0.dll` becomes `kernel32.dll` (the v3.3.8 field error; KB3118401 does not ship that forwarder either, so no bundled file could satisfy it). Stages **WebView2 Fixed Version Runtime 109** and the **app-local Universal CRT** (`prepare-ucrt-app-local.cjs`, so an un-patched Windows 7 starts without KB2999226), verifies zero banned entry points and complete UCRT coverage via `verify-win7-binary-imports.cjs --ucrt-dir`, lists the finished NSIS payload with `verify-ucrt-installer-layout.cjs` so no UCRT name may exist as a *folder* in `$INSTDIR` (the v3.3.7 defect that produced `0xc0000ba` on the till), and packages `LamSuite-Billing-windows-legacy-<x64|x86>-setup.exe`.
 5. **`publish-release`**: Consolidates all platform signatures into `latest.json` and legacy channel `latest-legacy-win7.json`, and changes release status from Draft to Published.
 6. **`verify-release`**: **The release quality gate.** It:
    - Confirms all required assets (modern installer, legacy installer, updater signatures, manifests) are attached to the release.
@@ -208,14 +208,22 @@ The release workflow `.github/workflows/release.yml` executes in seven stages:
 5. **Install & Verify**:
    - Get the build to test **before** tagging: run the *Win7 Legacy UCRT Dry Run* workflow
      (Actions -> *Run workflow*) and download `LamSuite-Billing-windows-legacy-<arch>-setup` from that
-     run's artifacts. Read that run's *Inspect Installer Contents* step first: it must print
-     `[PASS] Installer carries all 16 app-local UCRT files as loadable files.` Tagging instead would
-     publish the updater manifest as a side effect.
+     run's artifacts. Two of its steps carry the evidence; both must be green before the tag.
+     - *Inspect Installer Contents*: `[PASS] Installer carries all 16 app-local UCRT files as loadable files.`
+     - *Build Legacy Windows Executable*: `[SUMMARY] Patched N PE file(s); module rewrites applied for: api-ms-win-core-sysinfo-l1-2-0.dll`.
+       That step passes `--require`, so it fails rather than passing silently when our binary is not the
+       image importing that api set — which would mean the offender is a bundled Microsoft image and this
+       patch cannot help it.
+     Tagging without these publishes the updater manifest as a side effect.
    - Run `LamSuite-Billing-windows-legacy-x64-setup.exe` (`-x86-` on a 32-bit machine).
    - Confirm the install folder holds `ucrtbase.dll` plus 15 `api-ms-win-crt-*.dll` next to the executable, and that the bundled WebView2 runtime folder has the same files beside `msedgewebview2.exe`.
      Each must be a **file**: an item of the same name that opens as an empty folder is the v3.3.7 layout bug and makes the app fail at launch with *Application Error `0xc0000ba`* — no missing-DLL dialog, because the loader found a directory where it wanted a DLL.
    - Confirm installer unpacks and launches with **zero** `PackageIdFromFullName`, `KERNEL32.dll` missing-entry-point, `api-ms-win-crt-*.dll is missing`, or `0xc0000ba` dialogs.
-   - If a *different* `api-ms-win-*` or `ext-ms-win-*` file is reported missing, capture the exact name: the Actions log of the same build lists those imports under "Other API sets", and the set is not bundled yet.
+   - If a *different* `api-ms-win-*` or `ext-ms-win-*` file is reported missing, capture the exact name.
+     The Actions log of the same build lists those imports under "Other API sets", which says which image
+     asks for them: if it is ours, add it to `MODULE_PATCHES` in `scripts/patch-win7-binary-imports.cjs`
+     like v3.3.9 did for `api-ms-win-core-sysinfo-l1-2-0.dll`; if it is a Microsoft file we ship
+     (`ucrtbase.dll`, `msedgewebview2.exe`), only an app-local forwarder DLL beside it can help.
    - Confirm bundled WebView2 Fixed Version 109 initializes the POS interface.
    - Log in with staff PIN, sync master catalogue from `https://api.lamstonehealthcare.com`, and execute test bills.
    - Verify local thermal receipt spooling (`RAW` ESC/POS) and dot-matrix continuous feed spooling (`ESC/P2`).
@@ -253,3 +261,14 @@ manifest, not the installer, is the kill switch: it decides what a healthy till 
    ```
    `releases/latest` resolves to the newest tag, so after shipping a newer good legacy release this
    second check must be pointed at that tag instead.
+5. **Optional field unblock for a till that will not start: KB3118401.** Microsoft's offline UCRT
+   update for Windows 7 SP1 installs the same `api-ms-win-crt-*` forwarders plus `ucrtbase.dll` that
+   3.3.7 onward ships inside the installer, so on a machine where a reinstall is awkward it clears a
+   missing-UCRT dialog on its own. Copy the MSU to the till on USB and run
+   `wusa.exe Windows6.1-KB3118401-x86.msu /quiet /norestart`. Verify the download against the copy
+   used while planning this CR before installing it: 639,386 bytes, SHA-256
+   `46af0fb4eb4452b03790887950add4590f0754657760940f6daefdf7eee1003f` (the x86 package; x64 is a
+   separate download from the same Microsoft page).
+   It is **not** a fix for 3.3.7's or 3.3.8's specific failures — the layout bug is a folder, and
+   `api-ms-win-core-sysinfo-l1-2-0.dll` is not in this update's manifest at all — so a till on 3.3.8
+   still needs 3.3.9 or later. Treat it as a stopgap that buys time, not as a release prerequisite.

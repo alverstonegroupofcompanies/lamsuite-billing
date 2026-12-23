@@ -89,6 +89,34 @@ directory named like a DLL. It is a step in both `release.yml` (before any asset
 release) and the dry run, and its listing logic is covered by `scripts/ucrt-installer-layout.test.cjs`,
 which runs on macOS against synthetic listings — including the exact v3.3.7 entry shape.
 
+## When a file cannot answer: rewriting the imported module
+
+The 16 forwarders only cover the Universal CRT. v3.3.8 reported
+`api-ms-win-core-sysinfo-l1-2-0.dll is missing`, and there is no honest file to ship for that name:
+Windows 7 has no API-set schema at all, and Microsoft's own offline UCRT update for 7 (KB3118401,
+639,386-byte x86 MSU, SHA-256
+`46af0fb4eb4452b03790887950add4590f0754657760940f6daefdf7eee1003f`) ships exactly the 15 `crt` names
+we pin plus `core-file-l1-2-0`, `core-file-l2-1-0`, `core-localization-l1-2-0`,
+`core-processthreads-l1-1-1`, `core-synch-l1-2-0`, `core-timezone-l1-1-0` and `core-xstate-l2-1-0` —
+`core-sysinfo` is absent, and its payload is `PA30`-stream cab entries, so even the names were read
+from the `.manifest` XML rather than unpacked.
+
+So the import is removed instead of satisfied. `scripts/patch-win7-binary-imports.cjs` already renamed
+the one sysinfo-contract function Windows 7 lacks (`GetSystemTimePreciseAsFileTime` →
+`GetSystemTimeAsFileTime`); `MODULE_PATCHES` now rewrites the module string itself to `kernel32.dll`,
+which carries every other member of that contract on Windows 7. The rewrite is byte-span preserving
+(same reason the function rename pads with NULs): the file size, section offsets and the rest of the
+import table are untouched, so the authenticode signature and the NSIS payload layout stay consistent
+with what was built. Both the `.dll` and extension-less spellings are handled, and a duplicate
+`kernel32.dll` descriptor is fine — the loader resolves each descriptor against the same loaded module.
+This runs in `bundle.beforeBundleCommand` and in the legacy build step, i.e. before NSIS packages the
+exe, so what the installer carries is the patched image.
+
+The residual risk is a bundled Microsoft image importing a non-`crt` set — `ucrtbase.dll` or
+`msedgewebview2.exe` would need an app-local forwarder DLL, not an edit of our binary. The dry run's
+`--require` flag is what distinguishes those two cases before a tag is cut, and the gate's "Other API
+sets" report names the file.
+
 ## Release sequencing
 
 `continue-on-error: ${{ matrix.arch == 'x86' }}` stays as it is for v3.3.7. Promoting the x86 leg to
@@ -102,7 +130,9 @@ being offered a broken one.
 Nothing here has been executed on Windows: no `tauri build`, no NSIS run, no installer contents
 inspection, and no launch on the field till. The PE parsing and all staging logic are covered by
 synthetic-binary tests that do run on macOS, but the placement claim rests on reading tauri 1.x
-source, not on a built installer. `.github/workflows/win7-ucrt-dryrun.yml` is the pre-tag check that
-has to retire that gap: it builds the real legacy NSIS installer on `windows-latest`, then asserts the
-staging `[PASS]`, the gate's `[UCRT OK]`, and that a 7-Zip listing of the `.exe` names all 16 UCRT
-files — none of which requires a release, a signing key, or the updates server.
+source, and the sysinfo rewrite rests on reading the import table shape — not on a built installer.
+`.github/workflows/win7-ucrt-dryrun.yml` is the pre-tag check that has to retire that gap: it builds
+the real legacy NSIS installer on `windows-latest`, then asserts the staging `[PASS]`, the gate's
+`[UCRT OK]`, that a 7-Zip listing of the `.exe` names all 16 UCRT files, and that the patcher's
+`--require api-ms-win-core-sysinfo-l1-2-0.dll` leg is green — none of which requires a release, a
+signing key, or the updates server.
