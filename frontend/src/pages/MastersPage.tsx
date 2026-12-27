@@ -467,6 +467,8 @@ export const MastersPage: React.FC = () => {
           ptss: Number(prodForm.ptss) || 0,
           gst_percent: Number(prodForm.gst_percent) || 0,
           units_per_pack: Number(prodForm.units_per_pack) || 1,
+          allow_loose_sale:
+            prodForm.allow_loose_sale ?? (Number(prodForm.units_per_pack) || 1) > 1,
           generic_name: prodForm.generic_name || "",
           schedule_code: prodForm.schedule_type || "NONE",
           // The labels the bill prints and the scanner reads: a pack saved without
@@ -501,6 +503,8 @@ export const MastersPage: React.FC = () => {
       ptss: Number(prodForm.ptss) || 0,
       gst_percent: Number(prodForm.gst_percent) || 0,
       units_per_pack: Number(prodForm.units_per_pack) || 1,
+      allow_loose_sale:
+        prodForm.allow_loose_sale ?? (Number(prodForm.units_per_pack) || 1) > 1,
       unit_name: prodForm.unit_name?.trim() || undefined,
       sub_unit_name: prodForm.sub_unit_name?.trim() || undefined,
       generic_name: prodForm.generic_name || "",
@@ -2070,6 +2074,21 @@ export const MastersPage: React.FC = () => {
                     />
                   </div>
                 </div>
+                <label className="mt-3 flex items-center gap-2 text-xs cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={(prodForm.allow_loose_sale ?? ((prodForm.units_per_pack || 1) > 1)) && (prodForm.units_per_pack || 1) > 1}
+                    disabled={(prodForm.units_per_pack || 1) <= 1}
+                    onChange={(e) => setProdForm({ ...prodForm, allow_loose_sale: e.target.checked })}
+                    className="h-3.5 w-3.5 rounded border-line text-accent focus:ring-accent"
+                  />
+                  <span className="font-semibold text-ink">Allow loose sale</span>
+                  <span className="text-ink-2">
+                    {(prodForm.units_per_pack || 1) <= 1
+                      ? "Only whole packs can be sold when 1 pack = 1 unit"
+                      : `Sell individual ${prodForm.sub_unit_name?.trim() || "units"} from an opened ${prodForm.unit_name?.trim() || "pack"}`}
+                  </span>
+                </label>
               </div>
 
               <div className="grid grid-cols-5 gap-4">

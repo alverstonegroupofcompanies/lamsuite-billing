@@ -4,6 +4,7 @@ import { X, Layers, Check, Sparkles, Store, Pill, ShoppingBag, Database } from "
 import type { PosCartLine } from "../lib/billing/posCartService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import { unitsStore, type UnitMaster } from "../lib/masters/unitsStore";
+import { resolveBatchUnitsPerPack } from "../lib/masters/productsStore";
 import { UnitAutocompleteInput } from "./UnitAutocompleteInput";
 
 interface ConversionModalProps {
@@ -16,7 +17,8 @@ interface ConversionModalProps {
     unitsPerPack: number,
     packName: string,
     looseName: string,
-    persistMaster: boolean
+    persistMaster: boolean,
+    allowLoose: boolean
   ) => void | Promise<void>;
 }
 
@@ -79,7 +81,8 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
   useModalEscape(isOpen && Boolean(line), onClose);
 
   const [activeCategory, setActiveCategory] = useState<string>("cosmetics_retail");
-  const [unitsPerPack, setUnitsPerPack] = useState<number>(line?.product.units_per_pack || 1);
+  const [unitsPerPack, setUnitsPerPack] = useState<number>(resolveBatchUnitsPerPack(line?.product, line?.selectedBatch));
+  const [allowLoose, setAllowLoose] = useState<boolean>(line?.product.allow_loose_sale ?? (resolveBatchUnitsPerPack(line?.product, line?.selectedBatch) > 1));
   const [packName, setPackName] = useState<string>(line?.product.unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pack" : "pc"));
   const [looseName, setLooseName] = useState<string>(line?.product.sub_unit_name || ((line?.product.units_per_pack || 1) > 1 ? "pc" : "unit"));
   const [persistMaster, setPersistMaster] = useState<boolean>(defaultPersistMaster);
@@ -95,8 +98,9 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
 
   useEffect(() => {
     if (line) {
-      const upp = line.product.units_per_pack || 1;
+      const upp = resolveBatchUnitsPerPack(line.product, line.selectedBatch);
       setUnitsPerPack(upp);
+      setAllowLoose(line.product.allow_loose_sale ?? upp > 1);
       setPackName(line.product.unit_name || (upp > 1 ? "pack" : "pc"));
       setLooseName(line.product.sub_unit_name || (upp > 1 ? "pc" : "unit"));
       setPersistMaster(defaultPersistMaster);
@@ -164,7 +168,8 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
         upp,
         finalPack,
         finalLoose,
-        persistMaster
+        persistMaster,
+        allowLoose
       );
       onClose();
     } catch (err) {
@@ -319,6 +324,22 @@ export const ConversionModal: React.FC<ConversionModalProps> = ({
                 />
               </div>
             </div>
+
+            <label className="mt-3 flex items-center gap-2 text-xs cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={unitsPerPack > 1 && allowLoose}
+                disabled={unitsPerPack <= 1}
+                onChange={(e) => setAllowLoose(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-line text-accent focus:ring-accent"
+              />
+              <span className="font-semibold text-ink">Allow loose sale</span>
+              <span className="text-ink-2">
+                {unitsPerPack <= 1
+                  ? `Only whole ${packName.trim() || "packs"} can be sold when 1 pack = 1 unit`
+                  : `Sell individual ${looseName.trim() || "units"} from an opened ${packName.trim() || "pack"}`}
+              </span>
+            </label>
 
             {/* Calculated Rates Summary */}
             <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between text-xs">

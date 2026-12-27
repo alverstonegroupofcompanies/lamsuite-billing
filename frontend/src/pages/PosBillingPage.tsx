@@ -1061,7 +1061,8 @@ export const PosBillingPage: React.FC = () => {
     unitsPerPack: number,
     packName: string,
     looseName: string,
-    persistMaster: boolean
+    persistMaster: boolean,
+    allowLoose: boolean
   ) => {
     try {
       if (packName.trim()) await unitsStore.ensureUnitExists(packName.trim());
@@ -1070,7 +1071,7 @@ export const PosBillingPage: React.FC = () => {
       console.warn("Could not ensure unit in master:", err);
     }
 
-    await posCartService.updateLineConversion(lineId, unitsPerPack, packName, looseName, persistMaster);
+    await posCartService.updateLineConversion(lineId, unitsPerPack, packName, looseName, persistMaster, allowLoose);
     refreshCartState();
     showNotification(
       persistMaster

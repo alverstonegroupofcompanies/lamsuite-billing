@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { posCartService, type PosCartLine } from "./posCartService";
 import type { ProductItem, ProductBatch } from "../masters/productsStore";
+import { withMasters } from "../../test/mastersFixture";
 
 describe("Keyboard-Operable POS Billing Workflow", () => {
   const dummyProduct1: ProductItem = {
@@ -56,6 +57,10 @@ describe("Keyboard-Operable POS Billing Workflow", () => {
 
   beforeEach(() => {
     posCartService.clearCart();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("1. Adds item, enters pack + loose quantity, and calculates accurate totals", () => {
@@ -137,5 +142,60 @@ describe("Keyboard-Operable POS Billing Workflow", () => {
     expect(updatedLine.product.units_per_pack).toBe(10);
     expect(updatedLine.product.unit_name).toBe("box");
     expect(updatedLine.product.sub_unit_name).toBe("bottle");
+  });
+
+  it("6. A persisted conversion saves the pack size to the product master as well as the batch", async () => {
+    const puts: { url: string; body: Record<string, unknown> }[] = [];
+    const handled = withMasters(async () => new Response(JSON.stringify({ id: "batch-1" }), { status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? "GET").toUpperCase() === "PUT") {
+          puts.push({ url: String(input), body: JSON.parse(String(init?.body ?? "{}")) });
+        }
+        return handled(input, init);
+      })
+    );
+
+    posCartService.addProductToCart(dummyProduct1, dummyBatch1, 1, 0);
+    const lineId = posCartService.getLines()[0].id;
+
+    await posCartService.updateLineConversion(lineId, 20, "strip", "tablet", true);
+
+    const batchPut = puts.find((p) => p.url.includes("/products/prod-1/batches/batch-1"));
+    const productPut = puts.find((p) => /\/api\/products\/prod-1$/.test(p.url));
+    expect(batchPut?.body.units_per_pack).toBe(20);
+    expect(productPut?.body.units_per_pack).toBe(20);
+    expect(productPut?.body.allow_loose_sale).toBe(true);
+    expect(productPut?.body.unit_name).toBe("strip");
+    expect(productPut?.body.sub_unit_name).toBe("tablet");
+
+    const line = posCartService.getLines()[0];
+    expect(line.product.units_per_pack).toBe(20);
+    expect(line.selectedBatch.units_per_pack).toBe(20);
+  });
+
+  it("7. The allow-loose-sale choice from the conversion modal is what reaches the product master", async () => {
+    const puts: { url: string; body: Record<string, unknown> }[] = [];
+    const handled = withMasters(async () => new Response(JSON.stringify({ id: "prod-1" }), { status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? "GET").toUpperCase() === "PUT") {
+          puts.push({ url: String(input), body: JSON.parse(String(init?.body ?? "{}")) });
+        }
+        return handled(input, init);
+      })
+    );
+
+    posCartService.addProductToCart(dummyProduct1, dummyBatch1, 1, 0);
+    const lineId = posCartService.getLines()[0].id;
+
+    await posCartService.updateLineConversion(lineId, 30, "strip", "tablet", true, false);
+
+    const productPut = puts.find((p) => /\/api\/products\/prod-1$/.test(p.url));
+    expect(productPut?.body.units_per_pack).toBe(30);
+    expect(productPut?.body.allow_loose_sale).toBe(false);
+    expect(posCartService.getLines()[0].product.allow_loose_sale).toBe(false);
   });
 });

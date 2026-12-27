@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { BatchFormModal } from "./BatchFormModal";
 
 vi.mock("../lib/settings/companySettingsService", () => ({
@@ -28,13 +28,68 @@ describe("BatchFormModal, product chosen inside the dialog", () => {
         onSubmit={vi.fn()}
       />
     );
-    const picker = screen.getAllByRole("combobox")[0];
+    const picker = screen.getByLabelText("Product *");
     expect(screen.queryByDisplayValue("77")).toBeNull();
 
-    fireEvent.change(picker, { target: { value: "p1" } });
+    fireEvent.change(picker, { target: { value: "Item p1" } });
+    fireEvent.click(screen.getByRole("option", { name: /Item p1/ }));
     expect(screen.getAllByDisplayValue("77").length).toBeGreaterThan(0);
 
-    fireEvent.change(picker, { target: { value: "p2" } });
+    fireEvent.change(picker, { target: { value: "Item p2" } });
+    fireEvent.click(screen.getByRole("option", { name: /Item p2/ }));
     expect(screen.queryByDisplayValue("77")).toBeNull();
+  });
+
+  it("filters the product list by name or barcode as the operator types", () => {
+    render(
+      <BatchFormModal
+        isOpen
+        mode="masters"
+        product={null}
+        products={
+          [
+            { id: "p1", name: "Paracetamol 500mg", barcode: "890111", mrp: 30, sel_rate: 30 },
+            { id: "p2", name: "Dolo 1.5G", barcode: "890222", mrp: 40, sel_rate: 40 },
+          ] as any[]
+        }
+        onClose={() => {}}
+        onSubmit={vi.fn()}
+      />
+    );
+    const picker = screen.getByLabelText("Product *");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.change(picker, { target: { value: "890222" } });
+    const matches = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(matches).toHaveLength(1);
+    expect(matches[0].textContent).toMatch(/Dolo/);
+
+    fireEvent.change(picker, { target: { value: "nothing matches this" } });
+    expect(within(screen.getByRole("listbox")).queryAllByRole("option")).toHaveLength(0);
+    expect(screen.getByText("No products match")).toBeTruthy();
+  });
+
+  it("Enter picks the highlighted match and advances to Batch No", () => {
+    render(
+      <BatchFormModal
+        isOpen
+        mode="masters"
+        product={null}
+        products={
+          [
+            { id: "p1", name: "Paracetamol 500mg", barcode: "890111", mrp: 30, sel_rate: 30 },
+            { id: "p2", name: "Dolo 1.5G", barcode: "890222", mrp: 40, sel_rate: 40 },
+          ] as any[]
+        }
+        onClose={() => {}}
+        onSubmit={vi.fn()}
+      />
+    );
+    const picker = screen.getByLabelText("Product *") as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: "dolo" } });
+    fireEvent.keyDown(picker, { key: "Enter" });
+
+    expect(picker.value).toBe("Dolo 1.5G");
+    expect(document.activeElement?.id).toBe("batch-modal-batch-no");
   });
 });

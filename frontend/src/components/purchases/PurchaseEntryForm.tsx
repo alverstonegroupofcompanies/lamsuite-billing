@@ -44,7 +44,7 @@ import { saveProduct, updateBatch, listLookups, resolveScannedBarcode, masterWri
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
-import { parseQuantityEntry, parseExpiryInput, calculateLineMargin, isValidHsn } from "../../lib/purchases/purchaseEntryUtils";
+import { parseQuantityEntry, parseExpiryInput, calculateLineMargin } from "../../lib/purchases/purchaseEntryUtils";
 import { SupplierCombobox } from "./SupplierCombobox";
 import { PurchaseGridRow } from "./PurchaseGridRow";
 import { PurchaseShortcutHintBar, type PurchaseFocusContext } from "./PurchaseShortcutHintBar";
@@ -791,11 +791,6 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       return;
     }
 
-    if (draftLine.hsn_code && !isValidHsn(draftLine.hsn_code)) {
-      showNotification("HSN/SAC must be 4, 6 or 8 digits", "error");
-      return;
-    }
-
     // Add draftLine to committed lines
     const finalLine: PurchaseLineItemInput = {
       ...draftLine,
@@ -1528,12 +1523,6 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         showNotification(`Batch number missing for ${missingBatch.product_name}`, "error");
         return;
       }
-    }
-
-    const invalidHsnLine = allLinesToPost.find((l) => l.hsn_code && !isValidHsn(l.hsn_code));
-    if (invalidHsnLine) {
-      showNotification(`Invalid HSN/SAC for ${invalidHsnLine.product_name} (use 4, 6 or 8 digits)`, "error");
-      return;
     }
 
     const invalidMfgLine = allLinesToPost.find(
@@ -2758,7 +2747,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             unitsPerPack: number,
             packName: string,
             looseName: string,
-            persistMaster: boolean
+            persistMaster: boolean,
+            allowLoose: boolean
           ) => {
             const targetBatchNo = selectedLineForConversion.batch_no;
             const cleanPackName = packName.trim().toUpperCase();
@@ -2820,21 +2810,21 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   const unitPayload: Record<string, unknown> = {
                     unit_name: packName,
                     sub_unit_name: looseName,
+                    units_per_pack: unitsPerPack,
+                    allow_loose_sale: allowLoose,
                   };
-                  if (!matchingBatch) {
-                    unitPayload.units_per_pack = unitsPerPack;
-                  }
                   await saveProduct(unitPayload, { id: existing.id, key: masterWriteKey("product") });
                   await productsStore.upsertProduct({
                     ...existing,
-                    ...(matchingBatch ? {} : { units_per_pack: unitsPerPack }),
+                    units_per_pack: unitsPerPack,
+                    allow_loose_sale: allowLoose,
                     unit_name: packName,
                     sub_unit_name: looseName,
                   });
                 }
                 showNotification(
                   matchingBatch
-                    ? `Updated batch ${matchingBatch.batch_no} pack size: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Batch)`
+                    ? `Updated batch ${matchingBatch.batch_no} pack size: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Batch & Product)`
                     : `Updated conversion: 1 ${packName} = ${unitsPerPack} ${looseName} (Saved to Master)`,
                   "success"
                 );

@@ -601,7 +601,8 @@ export class PosCartService {
     unitsPerPack: number,
     packName?: string,
     looseName?: string,
-    persistToProductMaster = false
+    persistToProductMaster = false,
+    allowLoose?: boolean
   ): Promise<void> {
     const index = this.lines.findIndex((l) => l.id === lineId);
     if (index >= 0) {
@@ -613,9 +614,10 @@ export class PosCartService {
       };
       const updatedProduct: ProductItem = {
         ...line.product,
+        units_per_pack: upp,
         unit_name: packName || line.product.unit_name || "strip",
         sub_unit_name: looseName || (upp > 1 ? "tab" : "unit"),
-        allow_loose_sale: upp > 1,
+        allow_loose_sale: allowLoose ?? upp > 1,
       };
 
       line.selectedBatch = updatedBatch;
@@ -652,16 +654,14 @@ export class PosCartService {
             { key: masterWriteKey("batch") }
           );
           await productsStore.upsertBatch(updatedBatch);
-          await this.saveProductToMaster(updatedProduct, false);
-        } else {
-          await this.saveProductToMaster({ ...updatedProduct, units_per_pack: upp }, true);
         }
+        await this.saveProductToMaster(updatedProduct);
       }
     }
   }
 
   /** ONL-001: the master change is the server's; the cache mirrors its answer. */
-  private async saveProductToMaster(product: ProductItem, includeUnitsPerPack = true): Promise<void> {
+  private async saveProductToMaster(product: ProductItem): Promise<void> {
     await saveProduct(
       {
         name: product.name,
@@ -675,7 +675,8 @@ export class PosCartService {
         pts: product.pts,
         ptss: product.ptss,
         gst_percent: product.gst_percent,
-        ...(includeUnitsPerPack ? { units_per_pack: product.units_per_pack } : {}),
+        units_per_pack: product.units_per_pack,
+        allow_loose_sale: product.allow_loose_sale,
         unit_name: product.unit_name,
         sub_unit_name: product.sub_unit_name,
         rack_location: product.rack_location,

@@ -1156,13 +1156,8 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   }
                 }}
                 placeholder="HSN 4/6/8"
-                aria-invalid={Boolean(line.hsn_code && !isValidHsn(line.hsn_code))}
-                className={`w-20 text-center font-mono text-xs rounded border bg-surface px-1 py-1 text-ink focus:outline-none ${
-                  line.hsn_code && !isValidHsn(line.hsn_code)
-                    ? "border-danger-line ring-1 ring-danger-line"
-                    : "border-line focus:border-accent"
-                }`}
-                title="HSN/SAC must be 4, 6 or 8 digits"
+                className="w-20 text-center font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
+                title="HSN/SAC code"
               />
             ) : isCellEditing && line ? (
               <input

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 3.3.12 — 2026-12-27
+
+### Pack size now saves to the product master, and "Allow loose sale" can be chosen
+
+- Fixing a pack size from the billing screen saved the pack and loose unit names but quietly dropped the "Contains Qty" number: since 3.2.10 the product master was deliberately left alone whenever the product had a batch, so every new bill started again from the old pack size. A conversion saved with "Update Product Master permanently" now writes the pack size to the batch **and** the product, on the billing screen and the purchase entry screen alike, and the bill's line shows the new size immediately.
+- "Allow loose sale" — whether an opened pack's individual units may be sold — was never editable anywhere; it was always assumed from the pack size. The product form under Masters and the unit conversion dialog both have an **Allow loose sale** checkbox now, and the choice is saved to the product master. It is greyed out when one pack equals one unit, since there is nothing to break open.
+- Purchase entry no longer refuses an HSN/SAC that is not 4, 6 or 8 digits; the field is accepted as typed.
+- The batch dialog under Masters picks its product from a searchable list (name or barcode) instead of a long drop-down.
+
 ## 3.3.11 — 2026-12-23
 
 ### Release build fix: the build machine already has the redistributable we ask for

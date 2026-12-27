@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatINR } from "./ui/format";
+import { Combobox, type SelectOption } from "./ui/Select";
 import { AlertTriangle, Check, Layers, ShieldAlert, X } from "lucide-react";
 import {
   type BatchStatus,
@@ -99,7 +100,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
   const formRef = useRef<HTMLFormElement>(null);
   const batchNoRef = useRef<HTMLInputElement>(null);
-  const productSelectRef = useRef<HTMLSelectElement>(null);
+  const productSelectRef = useRef<HTMLInputElement>(null);
 
   const settings = companySettingsService.getSettings();
   const isPharmacy = (settings.store_type || "pharmacy") === "pharmacy";
@@ -111,10 +112,21 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
     settings.default_mrp_includes_tax ?? settings.tax_mode !== "exclusive";
 
   const [selectedProductId, setSelectedProductId] = useState<string>(product?.id || "");
+  const [productQuery, setProductQuery] = useState<string>(product?.name || "");
   const activeProduct = useMemo(() => {
     if (product) return product;
     return products.find((p) => String(p.id) === String(selectedProductId)) || null;
   }, [product, products, selectedProductId]);
+
+  const productOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      products.map((p) => ({
+        value: String(p.id),
+        label: p.name,
+        detail: p.barcode || "No barcode",
+      })),
+    [products]
+  );
 
   const lastBatch = useMemo(() => {
     // No product chosen means no history: another product's batch must not seed this one.
@@ -156,7 +168,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedProductId(product?.id || editingBatch?.product_id || "");
+    const initialProductId = product?.id || editingBatch?.product_id || "";
+    setSelectedProductId(initialProductId);
+    setProductQuery(
+      product?.name || products.find((p) => String(p.id) === String(initialProductId))?.name || ""
+    );
 
     const srcBatch = editingBatch || lastBatch;
     const seedBatchNo = editingBatch?.batch_no || initialLine?.batch_no || initialBatchNo || "";
@@ -519,21 +535,27 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
           {mode === "masters" && !product && (
             <div>
-              <label className="font-semibold text-ink block mb-1">Product *</label>
-              <select
-                ref={productSelectRef}
-                required
-                value={selectedProductId}
-                onChange={(e) => chooseProduct(e.target.value)}
-                className="w-full rounded border border-line px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
-              >
-                <option value="">Select Product...</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.barcode || "No barcode"})
-                  </option>
-                ))}
-              </select>
+              <label htmlFor="batch-modal-product" className="font-semibold text-ink block mb-1">
+                Product *
+              </label>
+              <Combobox
+                id="batch-modal-product"
+                inputRef={productSelectRef}
+                size="sm"
+                value={activeProduct ? String(activeProduct.id) : null}
+                query={productQuery}
+                onQueryChange={setProductQuery}
+                onChange={(id) => {
+                  if (id === null) {
+                    setSelectedProductId("");
+                    return;
+                  }
+                  chooseProduct(id);
+                }}
+                options={productOptions}
+                placeholder="Search product name or barcode..."
+                emptyText="No products match"
+              />
             </div>
           )}
 
