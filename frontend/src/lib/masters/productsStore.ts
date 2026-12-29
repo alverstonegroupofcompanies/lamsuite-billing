@@ -1,7 +1,10 @@
+import { memoryCache } from "../data/memoryCache";
 import {
   fetchProduct,
   listBatches,
   listProducts,
+  MASTER_CACHE_KEYS,
+  listProductPage,
   mirrorHeldBatch,
   mirrorHeldProduct,
   removeHeldProduct,
@@ -312,14 +315,31 @@ export class ProductsStore {
     return (await listProducts({ force })).map(toProduct);
   }
 
-  async getProductById(id: string, force = false): Promise<ProductItem | null> {
-    const listed = (await this.getAllProducts(force)).find((row) => String(row.id) === String(id));
-    if (listed) return listed;
+  /** One page of the whole catalogue, searched on the server. */
+  async getProductPage(params: { q?: string; page: number; page_size: number }): Promise<{ rows: ProductItem[]; total: number }> {
+    const answer = await listProductPage(params);
+    return { rows: answer.rows.map(toProduct), total: answer.total };
+  }
 
-    // A long catalogue is paged, so an id the held page does not carry is asked for
-    // by name rather than reported as missing.
+  /**
+   * One product, without reading the whole catalogue to find it: the held list if
+   * there is one, else that row alone.
+   */
+  async getProductById(id: string, force = false): Promise<ProductItem | null> {
+    const same = (row: ProductItem) => String(row.id) === String(id);
+    const held = force ? undefined : this.heldProducts()?.find(same);
+    if (held) return held;
+
     const raw = await fetchProduct(id).catch(() => null);
-    return raw ? toProduct(raw) : null;
+    if (raw) return toProduct(raw);
+
+    // The by-id door knows the server's numeric id only.
+    if (/^\d+$/.test(String(id))) return null;
+    return (await this.getAllProducts(force)).find(same) ?? null;
+  }
+
+  private heldProducts(): ProductItem[] | undefined {
+    return memoryCache.peek<Record<string, unknown>[]>(MASTER_CACHE_KEYS.products())?.map(toProduct);
   }
 
   /**
@@ -342,22 +362,24 @@ export class ProductsStore {
   }
 
   /**
-   * Type-ahead. The server narrows on a prefix of the indexed columns, which is
-   * what keeps a keystroke inside the search budget (ONL-006); the list this
-   * screen already holds is scanned for a term typed in the middle of a name,
-   * which costs no request and is what a cashier does all day.
+   * Type-ahead. The server searches the whole catalogue, anywhere in the fields,
+   * prefix hits first. A held catalogue adds matches past the first 25; it is
+   * never waited for, because a keystroke must not download every product.
    */
   async searchProducts(query: string): Promise<ProductItem[]> {
     const term = query.trim();
     if (!term) return [];
     const needle = term.toLowerCase();
 
-    const server = (await listProducts({ q: term, page_size: 25, ttlMs: 0 }))
+    const server = (await listProducts({ q: term, match: "contains", page_size: 25, ttlMs: 0 }))
       .map(toProduct)
       .filter((row) => row.is_active);
 
+    const catalogue = this.heldProducts();
+    if (!catalogue) void this.getAllProducts().catch(() => {});
+
     const seen = new Set(server.map((row) => String(row.id)));
-    const held = (await this.getAllProducts())
+    const held = (catalogue ?? [])
       .filter((row) => row.is_active && !seen.has(String(row.id)) && matches(row, needle))
       .sort((a, b) => a.name.localeCompare(b.name));
 

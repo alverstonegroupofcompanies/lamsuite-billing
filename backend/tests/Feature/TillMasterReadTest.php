@@ -137,6 +137,34 @@ class TillMasterReadTest extends TestCase
         $this->assertArrayHasKey('batches_in_stock', $hits[0]);
     }
 
+    public function test_the_masters_screen_searches_the_middle_of_a_name_and_pages_without_gaps(): void
+    {
+        foreach (['A', 'B', 'C'] as $code) {
+            $this->product($this->storeA, 'Same Name TAB', ['barcode' => "DUP-{$code}"]);
+        }
+        $this->product($this->storeA, 'Glove Box', ['hsn_sac_code' => '40151900', 'secondary_barcodes' => ['77001234']]);
+        $this->product($this->storeB, 'Other Store TAB');
+
+        $ids = [];
+        foreach ([1, 2] as $page) {
+            $body = $this->getJson("/api/till/masters/products?q=name+tab&match=contains&page={$page}&page_size=2", $this->asCounter())
+                ->assertOk()
+                ->assertJsonPath('total_count', 3)
+                ->json('products');
+            $ids = array_merge($ids, array_column($body, 'id'));
+        }
+        $this->assertCount(3, array_unique($ids));
+
+        foreach (['401519', '001234'] as $term) {
+            $this->getJson("/api/till/masters/products?q={$term}&match=contains", $this->asCounter())
+                ->assertJsonPath('total_count', 1)
+                ->assertJsonPath('products.0.name', 'Glove Box');
+        }
+
+        // Without `match`, the counter's type-ahead is still a prefix.
+        $this->getJson('/api/till/masters/products?q=tab', $this->asCounter())->assertJsonPath('total_count', 0);
+    }
+
     public function test_a_scanned_barcode_is_matched_on_the_server(): void
     {
         $this->product($this->storeA, 'Dolo 650 Tablet', ['barcode' => '8901234567890']);

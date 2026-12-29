@@ -37,6 +37,8 @@ import {
   type ProductItem,
   type ProductBatch,
 } from "../lib/masters/productsStore";
+import { useRenderWindow } from "../components/ui/useRenderWindow";
+import { useProductPages } from "../lib/masters/useProductPages";
 import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
 import { counterSessionService } from "../lib/auth/counterSessionService";
@@ -218,6 +220,20 @@ export const MastersPage: React.FC = () => {
   useModalEscape(isProductModalOpen, () => setIsProductModalOpen(false));
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
 
+  // The table pages through the whole catalogue; `products` above is only the
+  // held list the batch forms pick from.
+  const productPages = useProductPages(searchQuery);
+  const tablePanelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tablePanelRef.current) tablePanelRef.current.scrollTop = 0;
+  }, [productPages.term]);
+  const handleTableScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (activeTab !== "products") return tableWindow.onScroll(e);
+    if (productPages.error) return;
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) productPages.loadMore();
+  };
+
   // Batches state
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [selectedProductIdForBatches, setSelectedProductIdForBatches] = useState<string>("");
@@ -340,6 +356,7 @@ export const MastersPage: React.FC = () => {
   };
 
   const loadData = async (forceSync = false) => {
+    productPages.refresh();
     try {
       // T3.1 / ONL-013: the catalogue, its batches and the party directory are the
       // doors' answers held for this visit. A save re-reads with `force`, so a
@@ -386,18 +403,6 @@ export const MastersPage: React.FC = () => {
   }, []);
 
   // Filtered lists
-  const filteredProducts = products.filter((p) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      (p.name ? String(p.name).toLowerCase().includes(q) : false) ||
-      (p.barcode ? String(p.barcode).toLowerCase().includes(q) : false) ||
-      (p.secondary_barcodes?.some((b) => b ? String(b).toLowerCase().includes(q) : false) ?? false) ||
-      (p.generic_name ? String(p.generic_name).toLowerCase().includes(q) : false) ||
-      (p.hsn_sac_code ? String(p.hsn_sac_code).toLowerCase().includes(q) : false)
-    );
-  });
-
   const filteredBatches = batches.filter((b) => {
     if (selectedProductIdForBatches && b.product_id !== selectedProductIdForBatches) return false;
     if (!searchQuery) return true;
@@ -414,6 +419,10 @@ export const MastersPage: React.FC = () => {
       (p.gstin?.toLowerCase().includes(q) ?? false)
     );
   });
+
+  // Batches and parties are held whole; only the rows drawn grow with the scroll.
+  const tableRows = activeTab === "batches" ? filteredBatches.length : activeTab === "parties" ? filteredParties.length : 0;
+  const tableWindow = useRenderWindow(tableRows, `${activeTab}|${searchQuery}|${partyTypeFilter}|${selectedProductIdForBatches}`);
 
   const filteredUnits = units.filter((u) => {
     if (!searchQuery) return true;
@@ -703,6 +712,8 @@ export const MastersPage: React.FC = () => {
     try {
       await deleteProduct(product.id, { key: masterWriteKey("product_delete") });
       await productsStore.deactivateProduct(product.id);
+      productPages.remove(product.id);
+      refreshCounts();
       showNotification(`Product "${product.name}" deactivated`);
       setProducts(await productsStore.getAllProducts(false));
     } catch (err: any) {
@@ -1378,7 +1389,7 @@ export const MastersPage: React.FC = () => {
         </div>
 
       {/* Main Content Tables */}
-      <div {...tabPanelProps("masters", activeTab)} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
+      <div {...tabPanelProps("masters", activeTab)} ref={tablePanelRef} onScroll={handleTableScroll} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
         {activeTab === "products" && (
           <table className="w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
@@ -1395,10 +1406,10 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-line/50 font-sans">
-              {!isLoaded || filteredProducts.length === 0 ? (
+              {productPages.rows.length === 0 && !productPages.error ? (
                 <StateRow
                   colSpan={9}
-                  loading={!isLoaded}
+                  loading={productPages.loading}
                   noun={tabMeta("products").searchNoun}
                   message={tabMeta("products").emptyMessage}
                   filtered={searchQuery !== ""}
@@ -1406,7 +1417,7 @@ export const MastersPage: React.FC = () => {
                   onAdd={addActions.products}
                 />
               ) : (
-                filteredProducts.map((p) => (
+                productPages.rows.map((p) => (
                   <tr key={p.id} className="hover:bg-canvas transition-colors">
                     <td className="px-4 py-2.5 font-medium text-ink">
                       <div className="flex items-center gap-1.5">
@@ -1472,6 +1483,39 @@ export const MastersPage: React.FC = () => {
           </table>
         )}
 
+        {tableRows > 0 && (
+          <div className="flex items-center justify-center gap-3 border-t border-line px-4 py-3 text-xs text-ink-2">
+            <span className="tabular-nums">
+              Showing {tableWindow.count.toLocaleString("en-IN")} of {tableRows.toLocaleString("en-IN")}
+            </span>
+            {tableWindow.hasMore && (
+              <button type="button" onClick={tableWindow.showMore} className={secondaryBtn}>Load more</button>
+            )}
+          </div>
+        )}
+
+        {activeTab === "products" && (productPages.rows.length > 0 || productPages.error) && (
+          <div className="flex items-center justify-center gap-3 border-t border-line px-4 py-3 text-xs text-ink-2">
+            {productPages.error ? (
+              <>
+                <span role="alert" className="text-danger">{productPages.error}</span>
+                <button type="button" onClick={productPages.refresh} className={secondaryBtn}>Retry</button>
+              </>
+            ) : (
+              <>
+                <span className="tabular-nums">
+                  Showing {productPages.rows.length.toLocaleString("en-IN")} of {productPages.total.toLocaleString("en-IN")}
+                </span>
+                {productPages.hasMore && (
+                  <button type="button" onClick={productPages.loadMore} disabled={productPages.loading} className={secondaryBtn}>
+                    {productPages.loading ? "Loading…" : "Load more"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {activeTab === "batches" && (
           <table className="w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
@@ -1498,7 +1542,7 @@ export const MastersPage: React.FC = () => {
                   onAdd={addActions.batches}
                 />
               ) : (
-                filteredBatches.map((b) => {
+                filteredBatches.slice(0, tableWindow.count).map((b) => {
                   const product = products.find((p) => p.id === b.product_id);
                   const expired = isBatchExpired(b.expiry_date);
                   const expiringSoon = !expired && isBatchExpiringSoon(b.expiry_date);
@@ -1598,7 +1642,7 @@ export const MastersPage: React.FC = () => {
                   onAdd={addActions.parties}
                 />
               ) : (
-                filteredParties.map((pty) => {
+                filteredParties.slice(0, tableWindow.count).map((pty) => {
                   const hasLedger = pty.type === "customer" || pty.type === "supplier";
                   return (
                   <tr

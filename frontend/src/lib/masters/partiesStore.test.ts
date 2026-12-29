@@ -276,8 +276,8 @@ describe("PartiesStore & Statutory Validators (MST-003, MST-004, MST-005)", () =
       expect(warmed.count).toBe(7);
     });
 
-    it("reads back a customer the held page did not carry", async () => {
-      const crowd = Array.from({ length: 1001 }, (_, index) => ({
+    it("reads the whole directory, past the door's page size", async () => {
+      const crowd = Array.from({ length: 2001 }, (_, index) => ({
         id: index + 1,
         type: "customer",
         name: `Customer ${String(index + 1).padStart(4, "0")}`,
@@ -287,13 +287,8 @@ describe("PartiesStore & Statutory Validators (MST-003, MST-004, MST-005)", () =
       const paged = mastersServer({ parties: crowd });
       vi.stubGlobal("fetch", paged.fetch);
 
-      // The door pages a thousand rows at a time, so a regular can sit outside the
-      // page this screen holds; an id outside it is asked for by id instead.
-      expect(await partiesStore.getAllCustomers()).toHaveLength(1000);
-
-      const late = await partiesStore.getCustomerById("1001");
-      expect(late?.name).toBe("Customer 1001");
-      expect(paged.calls.some((call) => call.path === "/api/customers/1001")).toBe(true);
+      expect(await partiesStore.getAllCustomers()).toHaveLength(2001);
+      expect((await partiesStore.getCustomerById("2001"))?.name).toBe("Customer 2001");
 
       expect(await partiesStore.getCustomerById("9999")).toBeNull();
     });

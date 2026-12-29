@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Search, X } from "lucide-react";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
+import { useRenderWindow } from "../ui/useRenderWindow";
 import { ProductSearchDropdown } from "./ProductSearchDropdown";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 
@@ -87,6 +88,8 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
     [onSelect]
   );
 
+  const drawn = useRenderWindow(results.length, results, highlight);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -171,10 +174,11 @@ export const ProductPickerModal: React.FC<ProductPickerModalProps> = ({
             results.length > 0 ? `product-picker-option-${highlight}` : undefined
           }
           className="min-h-0 flex-1 overflow-y-auto"
+          onScroll={drawn.onScroll}
         >
           {results.length > 0 ? (
             <ProductSearchDropdown
-              results={results}
+              results={results.slice(0, drawn.count)}
               query=""
               selectedIndex={highlight}
               canQuickAdd={false}

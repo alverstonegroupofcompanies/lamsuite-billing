@@ -44,14 +44,26 @@ class TillMasterController
         $started = hrtime(true);
 
         $builder = Product::where('store_id', $storeId);
-        $this->prefix($builder, $term, ['barcode', 'name', 'generic_name', 'print_name']);
+        // The counter's type-ahead stays a prefix; the masters screen asks for `match=contains`.
+        if ($request->query('match') === 'contains') {
+            $this->contains($builder, $term);
+        } else {
+            $this->prefix($builder, $term, ['barcode', 'name', 'generic_name', 'print_name']);
+        }
         $this->barcode($builder, $barcode);
 
         $total = (clone $builder)->count();
+        // A short type-ahead answer must not lose the names that start with the term to ones that merely hold it.
+        if ($term !== '' && $request->query('match') === 'contains') {
+            $builder->orderByRaw('case when name like ? then 0 else 1 end', [$term . '%']);
+        }
+
         $rows = $builder
             // The counter needs to know there is stock to sell without loading every batch.
             ->withCount(['batches as batches_in_stock' => fn ($q) => $q->where('stock_qty', '>', 0)])
             ->orderBy('name')
+            // Same-named products must not repeat or go missing between pages.
+            ->orderBy('id')
             ->forPage($page, $perPage)
             ->get();
 
@@ -90,8 +102,8 @@ class TillMasterController
 
         $total = (clone $builder)->count();
         $rows = $frequent
-            ? $builder->orderByDesc('invoice_count')->orderBy('name')->forPage($page, $perPage)->get()
-            : $builder->orderBy('name')->forPage($page, $perPage)->get();
+            ? $builder->orderByDesc('invoice_count')->orderBy('name')->orderBy('id')->forPage($page, $perPage)->get()
+            : $builder->orderBy('name')->orderBy('id')->forPage($page, $perPage)->get();
 
         return $this->answer('parties', $rows, $total, $page, $perPage, $started);
     }
@@ -180,7 +192,7 @@ class TillMasterController
         $this->prefix($builder, $term, ['batch_no']);
 
         $total = (clone $builder)->count();
-        $rows = $builder->orderBy('expiry_date')->forPage($page, $perPage)->get();
+        $rows = $builder->orderBy('expiry_date')->orderBy('id')->forPage($page, $perPage)->get();
 
         return $this->answer('batches', $rows, $total, $page, $perPage, $started);
     }
@@ -318,6 +330,26 @@ class TillMasterController
             $q->where('barcode', $code)
               ->orWhereJsonContains('secondary_barcodes', $code)
               ->orWhereJsonContains('secondary_barcodes', (int) $code);
+        });
+    }
+
+    /**
+     * A term anywhere in what names a product. Extra barcodes are a JSON list, so
+     * they are only searched for digits, which cannot match its key names.
+     */
+    private function contains($builder, string $term): void
+    {
+        if ($term === '') {
+            return;
+        }
+
+        $builder->where(function ($q) use ($term) {
+            foreach (['name', 'generic_name', 'print_name', 'barcode', 'hsn_sac_code'] as $column) {
+                $q->orWhere($column, 'like', "%{$term}%");
+            }
+            if (ctype_digit($term)) {
+                $q->orWhere('secondary_barcodes', 'like', "%{$term}%");
+            }
         });
     }
 

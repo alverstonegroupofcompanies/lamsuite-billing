@@ -148,7 +148,12 @@ export function mastersServer(rows: MastersRows = {}): MastersServer {
               (row.secondary_barcodes as unknown[]).map(String).includes(query.barcode)),
         );
       } else if (query.q) {
-        list = list.filter((row) => beginsWith(row, query.q, PREFIXED[entity]));
+        const needle = query.q.toLowerCase();
+        list = list.filter((row) =>
+          query.match === "contains"
+            ? [...PREFIXED[entity], "hsn_sac_code"].some((c) => String(row[c] ?? "").toLowerCase().includes(needle))
+            : beginsWith(row, query.q, PREFIXED[entity]),
+        );
       }
       const pageSize = Number(query.page_size ?? query.limit ?? 1000) || 1000;
       const page = Number(query.page ?? 1) || 1;

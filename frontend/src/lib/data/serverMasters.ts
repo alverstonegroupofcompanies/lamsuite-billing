@@ -254,6 +254,8 @@ export interface MasterReadParams {
   page_size?: number;
   /** Narrow on the server: the same `q` the type-ahead sends, the same door answers. */
   q?: string;
+  /** Only for `product`: match `q` anywhere in the fields, not only at their start. */
+  match?: "contains";
   /** Only for `product`: a scanned code, matched whole on the main or extra barcodes. */
   barcode?: string;
   /** Only for `party` (customer/supplier/doctor/patient) and `lookup` (unit/charge_head). */
@@ -300,13 +302,19 @@ function cacheKey(entity: MasterEntity, params: MasterReadParams): string {
   return parts.join(":");
 }
 
+/** The most one request may ask for — the masters door's own ceiling. */
+const DOOR_PAGE_MAX = 2000;
+
+/** Lists a screen needs every row of. Lookups already answer whole. */
+const PAGED_ENTITIES: ReadonlySet<MasterEntity> = new Set(["product", "batch", "party", "salesperson"]);
+
 async function readMasters<T>(
   entity: MasterEntity,
   params: MasterReadParams,
 ): Promise<T[]> {
   const key = cacheKey(entity, params);
 
-  return memoryCache.load(key, async () => {
+  const readOne = async (page: number | undefined, pageSize: number | undefined) => {
     const response = await apiRequest<Record<string, unknown>>({
       method: "GET",
       path: `/api/till/masters/${COLLECTIONS[entity]}`,
@@ -315,9 +323,10 @@ async function readMasters<T>(
         sort: entity === "party" ? params.sort : undefined,
         product_id: entity === "batch" ? params.productId : undefined,
         q: params.q,
+        match: entity === "product" ? params.match : undefined,
         barcode: entity === "product" ? params.barcode : undefined,
-        page: params.page,
-        page_size: params.page_size,
+        page,
+        page_size: pageSize,
       },
       fetchFn: params.fetchFn,
       identity: params.identity,
@@ -326,16 +335,41 @@ async function readMasters<T>(
     });
 
     const body = response.body ?? {};
+    const total = Number(body.total_count);
     for (const rowKey of ROW_KEYS[entity]) {
       const rows = body[rowKey];
-      if (Array.isArray(rows)) return rows as T[];
+      if (Array.isArray(rows)) return { rows: rows as T[], total };
     }
     const data = body.data;
     if (data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).data)) {
-      return (data as Record<string, unknown>).data as T[];
+      return { rows: (data as Record<string, unknown>).data as T[], total };
     }
 
     throw new Error(`The server answered the ${entity} list without a list in it.`);
+  };
+
+  // A caller that names no window wants the whole list, however long it is.
+  const whole =
+    PAGED_ENTITIES.has(entity) && params.page === undefined && params.page_size === undefined && !params.barcode;
+
+  return memoryCache.load(key, async () => {
+    if (!whole) return (await readOne(params.page, params.page_size)).rows;
+
+    const first = await readOne(1, DOOR_PAGE_MAX);
+    if (!(first.total > first.rows.length) || first.rows.length === 0) return first.rows;
+
+    // The first answer says how long the list is; the rest are asked for together.
+    const pages = Math.ceil(first.total / first.rows.length);
+    const rest = await Promise.all(
+      Array.from({ length: pages - 1 }, (_, i) => readOne(i + 2, DOOR_PAGE_MAX)),
+    );
+
+    // A row written between two pages can shift onto both.
+    const byId = new Map<string, T>();
+    for (const row of [first, ...rest].flatMap((answer) => answer.rows)) {
+      byId.set(String((row as { id?: unknown }).id), row);
+    }
+    return [...byId.values()];
   }, { scope: scopeOf(entity), force: params.force, ttlMs: params.ttlMs });
 }
 
@@ -367,6 +401,44 @@ export async function countMasters(
 
 export const listProducts = (params: MasterReadParams = {}): Promise<Record<string, unknown>[]> =>
   readMasters("product", params);
+
+export interface ProductPageParams extends Pick<MasterReadParams, "fetchFn" | "identity" | "signal" | "timeoutMs"> {
+  q?: string;
+  page: number;
+  page_size: number;
+}
+
+/**
+ * One page of the catalogue with the server's count of everything that matches.
+ * The masters screen scrolls through these, so nothing is held: a page read after
+ * a save or an import is the store's.
+ */
+export async function listProductPage(
+  params: ProductPageParams,
+): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: "/api/till/masters/products",
+    query: {
+      q: params.q || undefined,
+      // A search on this screen matches the middle of a name, not only its start.
+      match: params.q ? "contains" : undefined,
+      page: params.page,
+      page_size: params.page_size,
+    },
+    fetchFn: params.fetchFn,
+    identity: params.identity,
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
+  const body = response.body ?? {};
+  const rows = body.products;
+  const total = Number(body.total_count);
+  if (!Array.isArray(rows) || !Number.isFinite(total)) {
+    throw new Error("The server answered the product list without a list in it.");
+  }
+  return { rows: rows as Record<string, unknown>[], total };
+}
 
 /**
  * One product by id. The masters door is a list door, and a catalogue longer than

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 3.3.14 — 2026-12-29
+
+### Master lists show every item, not only the first 1,000
+
+- The till's Masters → Products table stopped at the first 1,000 products by name, and its search looked only inside those. It now loads 100 at a time as you scroll, and the search is answered by the server over the whole catalogue, anywhere in the name, barcode or HSN code.
+- Batches and parties, and the product, batch and party pickers on the billing, purchase, stock and transfer screens, now reach every item. Long lists draw 100 rows at a time.
+- Billing search matches the middle of a name across all products, with names that start with what you typed first.
+- Update the server with the till: an older server still matches only the start of a name.
+
+### Admin panel
+
+- A CSV product import keeps a GST of 0 instead of turning it into 12%.
+
 ## 3.3.13 — 2026-12-29
 
 ### Windows 7: the till can trust the store server's certificate

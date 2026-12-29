@@ -9,6 +9,7 @@ import {
   type ProductBatch,
   type ProductItem,
 } from "../lib/masters/productsStore";
+import { useRenderWindow } from "./ui/useRenderWindow";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 
 export interface BatchComboboxOption {
@@ -358,6 +359,14 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
     }
   }, [highlightedIndex, isOpen]);
 
+  // Every batch is searched; only the rows drawn grow with the scroll. The index
+  // after the last row is the "new batch" entry, which needs no extra rows.
+  const drawn = useRenderWindow(
+    filteredOptions.length,
+    filteredOptions,
+    Math.min(highlightedIndex, filteredOptions.length - 1),
+  );
+
   const selectOption = (opt: BatchComboboxOption) => {
     onChange(opt.batch.id, opt.batch, opt.product);
     setIsOpen(false);
@@ -573,7 +582,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
             </div>
 
             {/* Results List */}
-            <div className="overflow-y-auto divide-y divide-line/50 flex-1">
+            <div className="overflow-y-auto divide-y divide-line/50 flex-1" onScroll={drawn.onScroll}>
               {filteredOptions.length === 0 ? (
                 <div className="p-6 text-center text-xs text-ink-2">
                   <Search className="mx-auto h-5 w-5 opacity-40 mb-1.5" />
@@ -583,7 +592,7 @@ export const BatchCombobox: React.FC<BatchComboboxProps> = ({
                   </p>
                 </div>
               ) : (
-                filteredOptions.map((opt, idx) => {
+                filteredOptions.slice(0, drawn.count).map((opt, idx) => {
                   const isHighlighted = highlightedIndex === idx;
                   const isCurrent = opt.batch.id === value;
 
