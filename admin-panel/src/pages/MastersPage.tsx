@@ -665,7 +665,7 @@ export const MastersPage: React.FC = () => {
         hsn_sac_code: parts[2] || "30049099",
         mrp: Number(parts[3]) || 0,
         sel_rate: Number(parts[4]) || 0,
-        gst_percent: Number(parts[5]) || 12,
+        gst_percent: parts[5] && Number.isFinite(Number(parts[5])) ? Number(parts[5]) : 12,
         current_stock: Number(parts[6]) || 0,
       };
     });
