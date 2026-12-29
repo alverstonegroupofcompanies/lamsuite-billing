@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.3.13 — 2026-12-29
+
+### Windows 7: the till can trust the store server's certificate
+
+- A Windows 7 computer that has missed Microsoft's root certificate updates may not trust ISRG Root X1, the root behind the store server's certificate, and then cannot reach the server even with the right address. The legacy app now carries that root and, on startup, adds it for the current Windows user if it is missing. Windows shows a security warning once; press **Yes**. No administrator password is needed.
+- The other desktop builds are unchanged.
+
 ## 3.3.12 — 2026-12-27
 
 ### Pack size now saves to the product master, and "Allow loose sale" can be chosen

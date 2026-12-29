@@ -2,6 +2,7 @@
 
 mod credential_vault;
 mod print_spooler;
+mod root_cert;
 mod updater_feed;
 mod upgrade;
 
@@ -759,6 +760,10 @@ fn main() {
             }
         })
         .setup(|app| {
+            // Off the UI thread: Windows shows a confirmation while this waits.
+            if app.config().tauri.bundle.identifier == "com.lamsuite.billing.legacy" {
+                std::thread::spawn(root_cert::ensure_isrg_root_x1);
+            }
             if let Some(window) = app.get_window("main") {
                 let _ = window.show();
                 let _ = window.set_focus();
