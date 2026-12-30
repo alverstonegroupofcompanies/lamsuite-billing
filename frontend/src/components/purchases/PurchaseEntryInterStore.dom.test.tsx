@@ -115,6 +115,7 @@ describe("Purchase entry from an inter-store invoice", () => {
     open();
 
     await waitFor(() => expect(screen.getByText(/₹0.50 more than the sales invoice/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "My sell rate" }));
     const reason = screen.getByLabelText(/Reason for the difference/) as HTMLInputElement;
 
     // F12 without a reason: refused, cursor lands on the reason box.
@@ -123,6 +124,35 @@ describe("Purchase entry from an inter-store invoice", () => {
     fireEvent.keyDown(window, { key: "F12" });
     await waitFor(() => expect(screen.getByText(/Enter the reason for the difference/)).toBeTruthy());
     expect(document.activeElement).toBe(reason);
+  });
+
+  it("asks which sell rate to use and puts the choice on the lines", async () => {
+    const base = payload();
+    payloadRef.current = payload({ lines: [{ ...base.lines[0], mrp: 150, selling_rate: 131 }] });
+    const { container } = open();
+    const row = () => container.querySelector("tbody tr[role='row']")!.textContent ?? "";
+
+    await waitFor(() => expect(screen.getByText("Which sell rate for these items?")).toBeTruthy());
+    expect(row()).toContain("131.00");
+
+    fireEvent.click(screen.getByRole("button", { name: "MRP" }));
+    await waitFor(() => expect(screen.queryByText("Which sell rate for these items?")).toBeNull());
+    expect(row()).not.toContain("131.00");
+
+    // Changing the mind brings the store's own rate back.
+    fireEvent.click(screen.getByRole("button", { name: /Sell rate: MRP/ }));
+    fireEvent.click(screen.getByRole("button", { name: "My sell rate" }));
+    await waitFor(() => expect(row()).toContain("131.00"));
+  });
+
+  it("will not post a manual-rate bill while a line has no sell rate", async () => {
+    payloadRef.current = payload();
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Enter manually" }));
+    await waitFor(() => expect(screen.getAllByText("Bal:").length).toBeGreaterThan(0));
+    fireEvent.keyDown(window, { key: "F12" });
+    await waitFor(() => expect(screen.getByText(/Enter the sell rate for Converted Paracetamol/)).toBeTruthy());
   });
 
   it("opens the purchase it already became instead of a second one", async () => {

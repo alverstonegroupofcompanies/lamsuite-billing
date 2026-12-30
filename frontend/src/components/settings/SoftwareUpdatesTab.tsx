@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   autoUpdateService,
+  isWindows7,
   type UpdateChannel,
   type UpdateCheckDiagnostic,
   type UpdateInfo,
@@ -257,6 +258,7 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                 type="radio"
                 name="update_channel"
                 checked={config.channel === "stable"}
+                disabled={isWindows7()}
                 onChange={() => handleChannelChange("stable")}
                 className="mt-0.5 text-accent focus:ring-accent"
               />
@@ -293,6 +295,7 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
                 type="radio"
                 name="update_channel"
                 checked={config.channel === "beta"}
+                disabled={isWindows7()}
                 onChange={() => handleChannelChange("beta")}
                 className="mt-0.5 text-accent focus:ring-accent"
               />

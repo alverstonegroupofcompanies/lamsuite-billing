@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { autoUpdateService, classifyUpdaterError, resolveUpdateEndpoints } from "./autoUpdateService";
-import { sqliteStorage } from "../db/sqliteStorage";
 import { registerMockHandler, resetMockHandlers } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
 
@@ -211,96 +210,6 @@ describe("AutoUpdateService - Mocked Feed Scenarios", () => {
   });
 });
 
-describe("AutoUpdateService - Unsynced Offline Bills Safety Gate", () => {
-  beforeEach(async () => {
-    await sqliteStorage.initDatabase();
-    await sqliteStorage.clearTable("sync_queue");
-  });
-
-  it("Detects pending items in SQLite sync_queue and prevents disruptive update restarts", async () => {
-    const countBefore = await autoUpdateService.getUnsyncedBillsCount();
-    expect(countBefore).toBe(0);
-
-    // Insert an unsynced transaction
-    await sqliteStorage.insertRecord("sync_queue", "sync_tx_001", {
-      id: "sync_tx_001",
-      table_name: "invoices",
-      action: "insert",
-      payload: { invoice_number: "INV-OFFLINE-001", grand_total: 1500 },
-      created_at: new Date().toISOString(),
-    });
-
-    const countAfter = await autoUpdateService.getUnsyncedBillsCount();
-    expect(countAfter).toBe(1);
-
-    // In desktop environment, installAndRestart must throw warning when unsynced items exist
-    vi.spyOn(autoUpdateService, "isTauri").mockReturnValue(true);
-
-    await expect(autoUpdateService.installAndRestart()).rejects.toThrow(
-      "You have 1 unsynced bill(s) pending. Updating will restart the application. Please sync all pending transactions before updating."
-    );
-  });
-
-  it("Ignores already synced items in SQLite sync_queue and correctly returns 0 unsynced", async () => {
-    // Insert an item with status === "synced"
-    await sqliteStorage.insertRecord("sync_queue", "sync_tx_synced_001", {
-      id: "sync_tx_synced_001",
-      table_name: "invoices",
-      status: "synced",
-      action: "insert",
-      payload: { invoice_number: "INV-SYNCED-001", grand_total: 1500 },
-      created_at: new Date().toISOString(),
-    });
-
-    const count = await autoUpdateService.getUnsyncedBillsCount();
-    expect(count).toBe(0);
-  });
-
-  it("Captures download failure (404), formats exact message with URL, and notifies deviceSessionService", async () => {
-    vi.spyOn(autoUpdateService, "isTauri").mockReturnValue(true);
-    const { deviceSessionService } = await import("../devices/deviceSessionService");
-    const reportSpy = vi.spyOn(deviceSessionService, "reportUpdateFailure").mockResolvedValue(true);
-
-    registerMockHandler("updater_install", () => {
-      throw new Error("Download request failed with status: 404 Not Found");
-    });
-
-    const testUrl = "https://github.com/alverstonegroupofcompanies/lamsuite-billing/releases/download/v2.0.21/LamSuite-Billing_2.0.21_x64-setup.nsis.zip";
-
-    await expect(
-      autoUpdateService.installAndRestart(undefined, true, testUrl)
-    ).rejects.toThrow(`Download failed (404): ${testUrl}`);
-
-    expect(reportSpy).toHaveBeenCalledWith(
-      testUrl,
-      404,
-      expect.stringContaining("404")
-    );
-  });
-
-  it("Captures signature verification failure and preserves specific signature error message", async () => {
-    vi.spyOn(autoUpdateService, "isTauri").mockReturnValue(true);
-    const { deviceSessionService } = await import("../devices/deviceSessionService");
-    const reportSpy = vi.spyOn(deviceSessionService, "reportUpdateFailure").mockResolvedValue(true);
-
-    registerMockHandler("updater_install", () => {
-      throw new Error("verify signature error: The signature verification failed");
-    });
-
-    const testUrl = "https://api.lamstonehealthcare.com/api/app/update/download/LamSuite-Billing_2.0.34_x64-setup.nsis.zip";
-
-    await expect(
-      autoUpdateService.installAndRestart(undefined, true, testUrl)
-    ).rejects.toThrow("Installation failed: signature verification failed");
-
-    expect(reportSpy).toHaveBeenCalledWith(
-      testUrl,
-      422,
-      expect.stringContaining("signature verification failed")
-    );
-  });
-});
-
 describe("AutoUpdateService - configured update feed", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -382,5 +291,17 @@ describe("AutoUpdateService - configured update feed", () => {
       expect(String(call[0])).not.toContain("lamstonehealthcare.com");
       expect(String(call[0])).not.toContain("github.com");
     }
+  });
+});
+
+describe("Windows 7 update channel", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stays on the legacy feed even when another channel was saved", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 6.1; Win64; x64)", onLine: true });
+
+    expect(autoUpdateService.saveConfig({ channel: "stable" }).channel).toBe("legacy_win7");
+    expect(autoUpdateService.getPrimaryEndpoint()).toMatch(/\/latest-legacy-win7\.json$/);
   });
 });

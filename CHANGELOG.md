@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 3.3.15 — 2026-12-30
+
+### Purchases from another store: choose the sell rate
+
+- When a linked sales invoice opens as a purchase, the till asks which sell rate the lines start from: your own sell rate (the default), MRP, or typed by hand. A line with no MRP keeps your sell rate, and with "Enter manually" the bill does not post until every line has a rate.
+
+### Barcode is optional on a product
+
+- Only the name is required when you create or edit a product. A blank barcode gets a 12-digit number on save. Clearing the barcode of an existing product gives it a new one, so labels printed earlier no longer match.
+
+### Windows 7: the till updates only from its own feed
+
+- A Windows 7 till started on the Stable update channel, which carries the Windows 10 installer. It now always uses the Windows 7 feed, whatever channel was saved.
+- When the till can read the update feed but the updater itself cannot connect, it now says so and asks you to install from the setup file, instead of "Cannot reach the update server".
+- An update error saved by an older version is no longer shown.
+
 ## 3.3.14 — 2026-12-29
 
 ### Master lists show every item, not only the first 1,000

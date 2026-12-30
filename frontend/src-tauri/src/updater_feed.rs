@@ -13,9 +13,21 @@ fn validate_endpoint(endpoint: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+/// The legacy build must never read the modern feed: `latest.json` carries the
+/// Windows 10 installer, which does not run on Windows 7.
+fn channel_endpoint(identifier: &str, endpoint: String) -> String {
+    match endpoint.strip_suffix("/latest.json") {
+        Some(base) if identifier == "com.lamsuite.billing.legacy" => {
+            format!("{}/latest-legacy-win7.json", base)
+        }
+        _ => endpoint,
+    }
+}
+
 #[tauri::command]
 pub async fn updater_check(app: tauri::AppHandle, endpoint: String) -> Result<Value, String> {
     let endpoint = validate_endpoint(&endpoint)?;
+    let endpoint = channel_endpoint(&app.config().tauri.bundle.identifier, endpoint);
     match tauri::updater::builder(app).endpoints(&[endpoint]).check().await {
         Ok(update) => Ok(json!({
             "shouldUpdate": update.is_update_available(),
@@ -33,6 +45,7 @@ pub async fn updater_check(app: tauri::AppHandle, endpoint: String) -> Result<Va
 #[tauri::command]
 pub async fn updater_install(app: tauri::AppHandle, endpoint: String) -> Result<(), String> {
     let endpoint = validate_endpoint(&endpoint)?;
+    let endpoint = channel_endpoint(&app.config().tauri.bundle.identifier, endpoint);
     let update = tauri::updater::builder(app)
         .endpoints(&[endpoint])
         .check()
@@ -46,7 +59,7 @@ pub async fn updater_install(app: tauri::AppHandle, endpoint: String) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::validate_endpoint;
+    use super::{channel_endpoint, validate_endpoint};
 
     #[test]
     fn accepts_configured_server_feed() {
@@ -54,6 +67,16 @@ mod tests {
             validate_endpoint(" http://127.0.0.1:8000/api/app/update/latest.json ").unwrap(),
             "http://127.0.0.1:8000/api/app/update/latest.json"
         );
+    }
+
+    #[test]
+    fn legacy_build_reads_only_the_legacy_feed() {
+        let modern = "https://example.test/api/app/update/latest.json".to_string();
+        assert_eq!(
+            channel_endpoint("com.lamsuite.billing.legacy", modern.clone()),
+            "https://example.test/api/app/update/latest-legacy-win7.json"
+        );
+        assert_eq!(channel_endpoint("com.lamsuite.billing", modern.clone()), modern);
     }
 
     #[test]

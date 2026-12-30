@@ -4,6 +4,7 @@ import { deviceSessionService } from "../devices/deviceSessionService";
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { invokeCommand } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
+import { windows7PrereqService } from "../platform/windows7PrereqService";
 
 export type UpdateChannel = "stable" | "legacy_win7" | "beta";
 
@@ -83,6 +84,11 @@ export function resolveUpdateEndpoints(
 interface NativeUpdateCheck {
   shouldUpdate: boolean;
   manifest?: { version: string; date?: string | null; body?: string };
+}
+
+/** Windows 7 can only run the legacy build, whatever channel was saved. */
+export function isWindows7(): boolean {
+  return windows7PrereqService.detectLegacyWindows().osName === "Windows 7 SP1";
 }
 
 /**
@@ -234,6 +240,11 @@ class AutoUpdateService {
    * Retrieve active updater configuration
    */
   public getConfig(): UpdateSettingsConfig {
+    const config = this.readStoredConfig();
+    return isWindows7() ? { ...config, channel: "legacy_win7" } : config;
+  }
+
+  private readStoredConfig(): UpdateSettingsConfig {
     try {
       const stored = safeGetStorage(STORAGE_KEY_CONFIG);
       if (stored) {
@@ -258,7 +269,7 @@ class AutoUpdateService {
     const updated: UpdateSettingsConfig = { ...current, ...config };
     safeSetStorage(STORAGE_KEY_CONFIG, JSON.stringify(updated));
     this.initBackgroundTimer();
-    return updated;
+    return this.getConfig();
   }
 
   /**
@@ -277,7 +288,9 @@ class AutoUpdateService {
     try {
       const stored = safeGetStorage(STORAGE_KEY_DIAGNOSTICS);
       if (stored) {
-        return JSON.parse(stored);
+        const diag: UpdateCheckDiagnostic = JSON.parse(stored);
+        // A failure recorded by an older version says nothing about this one.
+        return diag.currentVersion === CURRENT_VERSION ? diag : null;
       }
     } catch {
       // Fallback
@@ -496,7 +509,15 @@ class AutoUpdateService {
         // Native Tauri updater encountered an issue; probe endpoint to gather granular error details
         const probe = await this.probeUpdateFeed(config.channel, 1);
         const responseTimeMs = Date.now() - startTime;
-        const classified = classifyUpdaterError(ipcErr || probe.error, probe.url, probe.status);
+        let classified = classifyUpdaterError(ipcErr || probe.error, probe.url, probe.status);
+        // The page can read the feed but the native updater (Windows' own TLS) cannot.
+        if (classified.category === "server_unreachable" && probe.data?.version) {
+          classified = {
+            category: "native_updater_blocked",
+            readableMessage: `The server is reachable, but the updater could not connect to it. Install version ${probe.data.version} with its setup file.`,
+            isOnline: true,
+          };
+        }
 
         const diag: UpdateCheckDiagnostic = {
           timestamp: new Date().toISOString(),

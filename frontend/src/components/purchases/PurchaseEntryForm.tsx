@@ -79,7 +79,14 @@ import { registerNavigationGuard } from "../../lib/keyboard/navigationGuard";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
 import { purchaseImportService } from "../../lib/purchases/purchaseImportService";
 import { getPurchasePayload, refreshPendingIncomingCount } from "../../lib/sales/interStoreInboxService";
-import { checkInterStoreTotals, seedFromPayload, type InterStoreEntrySeed } from "../../lib/purchases/interStorePrefill";
+import {
+  applySellRateChoice,
+  checkInterStoreTotals,
+  seedFromPayload,
+  type InterStoreEntrySeed,
+  type InterStoreSellRateChoice,
+} from "../../lib/purchases/interStorePrefill";
+import { Dialog } from "../ui/Dialog";
 import { PharmacistConfirmationDialog } from "../PharmacistConfirmationDialog";
 import {
   PharmacistConfirmationRequiredError,
@@ -196,6 +203,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   const [interStoreSeed, setInterStoreSeed] = useState<InterStoreEntrySeed | null>(null);
   const [mismatchReason, setMismatchReason] = useState("");
   const mismatchReasonRef = useRef<HTMLInputElement | null>(null);
+  const [sellRatePromptOpen, setSellRatePromptOpen] = useState(false);
+  const [sellRateChoice, setSellRateChoice] = useState<InterStoreSellRateChoice>("own");
+  const ownSellRateButtonRef = useRef<HTMLButtonElement>(null);
+
+  const chooseSellRate = (choice: InterStoreSellRateChoice) => {
+    const ownRates = interStoreSeed?.lines.map((l) => l.selling_rate || 0) ?? [];
+    setLines((prev) => applySellRateChoice(prev, choice, ownRates));
+    setSellRateChoice(choice);
+    setSellRatePromptOpen(false);
+  };
   const [pharmacistPrompt, setPharmacistPrompt] = useState<PharmacistConfirmationRequiredError | null>(null);
   const pharmacistCredentialRef = useRef<PharmacistCredential | null>(null);
 
@@ -480,6 +497,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           setIsInterstate(seed.isInterstate);
           if (seed.placeOfSupply) setPlaceOfSupply(seed.placeOfSupply);
           setLines(seed.lines);
+          setSellRatePromptOpen(seed.lines.length > 0);
           setChargeRows(seed.charges.map((c) => chargeRowToDraft(c as Parameters<typeof chargeRowToDraft>[0])));
           try {
             const sups = await supplierLedgerService.getAllSuppliers();
@@ -1511,6 +1529,17 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
     const allLinesToPost = lines;
 
+    if (sellRatePromptOpen) return;
+
+    // Manual was asked for: a blank rate would silently bill at the product's old rate.
+    if (interStoreSeed && sellRateChoice === "manual") {
+      const unrated = allLinesToPost.find((l) => !l.selling_rate);
+      if (unrated) {
+        showNotification(`Enter the sell rate for ${unrated.product_name}`, "error");
+        return;
+      }
+    }
+
     if (allLinesToPost.length === 0) {
       showNotification("Cannot post empty purchase bill. Add at least one item [F1].", "error");
       entryProductInputRef.current?.focus();
@@ -1903,6 +1932,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 From invoice {interStoreSeed.invoiceNumber} · {interStoreCheck.matches ? "✓ " : ""}
                 {interStoreCheck.message}
               </div>
+              <button
+                type="button"
+                onClick={() => setSellRatePromptOpen(true)}
+                className="underline underline-offset-2"
+              >
+                Sell rate: {sellRateChoice === "mrp" ? "MRP" : sellRateChoice === "manual" ? "manual" : "my sell rate"} (change)
+              </button>
               {!interStoreCheck.matches && (
                 <input
                   ref={mismatchReasonRef}
@@ -2703,6 +2739,24 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           setIsRoundOffModalOpen(false);
         }}
       />
+
+      {/* Which sell rate the converted lines start from */}
+      <Dialog
+        open={sellRatePromptOpen}
+        onClose={() => setSellRatePromptOpen(false)}
+        title="Which sell rate for these items?"
+        description="Applies to every line. You can still change a line afterwards."
+        size="sm"
+        initialFocusRef={ownSellRateButtonRef}
+      >
+        <div className="flex flex-col gap-2">
+          <Button ref={ownSellRateButtonRef} variant="primary" onClick={() => chooseSellRate("own")}>
+            My sell rate
+          </Button>
+          <Button onClick={() => chooseSellRate("mrp")}>MRP</Button>
+          <Button onClick={() => chooseSellRate("manual")}>Enter manually</Button>
+        </div>
+      </Dialog>
 
       {/* Bill Discount Modal (Ctrl+F2) */}
       <BillDiscountModal

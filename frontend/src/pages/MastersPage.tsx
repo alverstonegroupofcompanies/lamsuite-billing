@@ -74,6 +74,8 @@ import { companySettingsService } from "../lib/settings/companySettingsService";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
 
+const generateBarcode = () => String(Math.floor(100000000000 + Math.random() * 900000000000));
+
 export type MastersTab = "products" | "batches" | "parties" | "discounts" | "units" | "charge_heads";
 
 interface MastersTabMeta {
@@ -445,8 +447,8 @@ export const MastersPage: React.FC = () => {
   // Save Product
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prodForm.name?.trim() || !prodForm.barcode?.trim()) {
-      showNotification("Product name and Barcode are required", "error");
+    if (!prodForm.name?.trim()) {
+      showNotification("Product name is required", "error");
       return;
     }
     if (Number(prodForm.mrp) > 0 && Number(prodForm.sel_rate) > Number(prodForm.mrp)) {
@@ -461,13 +463,16 @@ export const MastersPage: React.FC = () => {
       await unitsStore.ensureUnitExists(prodForm.sub_unit_name.trim());
     }
 
+    // A blank barcode gets one generated, so the product can still be scanned and labelled.
+    const barcode = prodForm.barcode?.trim() || generateBarcode();
+
     let reply: Awaited<ReturnType<typeof saveProduct>>;
     try {
       reply = await saveProduct(
         {
           name: prodForm.name,
           print_name: prodForm.print_name || prodForm.name,
-          barcode: prodForm.barcode.trim(),
+          barcode,
           hsn_sac_code: prodForm.hsn_sac_code || "30049099",
           mrp: Number(prodForm.mrp) || 0,
           sel_rate: Number(prodForm.sel_rate) || 0,
@@ -502,7 +507,7 @@ export const MastersPage: React.FC = () => {
       id: String(reply.id),
       name: prodForm.name,
       print_name: prodForm.print_name || prodForm.name,
-      barcode: prodForm.barcode.trim(),
+      barcode,
       secondary_barcodes: prodForm.secondary_barcodes || [],
       hsn_sac_code: prodForm.hsn_sac_code || "30049099",
       mrp: Number(prodForm.mrp) || 0,
@@ -1059,7 +1064,7 @@ export const MastersPage: React.FC = () => {
     setEditingProduct(null);
     setProdForm({
       name: "",
-      barcode: String(Math.floor(100000000000 + Math.random() * 900000000000)),
+      barcode: generateBarcode(),
       hsn_sac_code: "30049099",
       mrp: 0,
       sel_rate: 0,
@@ -2035,14 +2040,13 @@ export const MastersPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-ink-2">Barcode *</label>
+                  <label className="block text-xs font-semibold text-ink-2">Barcode</label>
                   <input
                     type="text"
-                    required
                     value={prodForm.barcode || ""}
                     onChange={(e) => setProdForm({ ...prodForm, barcode: e.target.value })}
                     className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                    placeholder="8901234567890"
+                    placeholder="Auto-generated if left empty"
                   />
                 </div>
               </div>

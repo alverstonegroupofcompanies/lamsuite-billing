@@ -45,6 +45,26 @@ export function interStoreLineToInput(raw: Record<string, unknown>): PurchaseLin
   };
 }
 
+/** Where the sell rate of a converted bill comes from. The buyer is asked once. */
+export type InterStoreSellRateChoice = "own" | "mrp" | "manual";
+
+/**
+ * "own" keeps the rates the server sent (this store's product sell rate), "mrp"
+ * takes each line's MRP, "manual" clears them for the operator to type.
+ * `ownRates` are the server's rates in line order, so a second choice can undo the first.
+ */
+export function applySellRateChoice(
+  lines: PurchaseLineItemInput[],
+  choice: InterStoreSellRateChoice,
+  ownRates: number[]
+): PurchaseLineItemInput[] {
+  return lines.map((line, i) => {
+    const own = ownRates[i] ?? line.selling_rate ?? 0;
+    const selling_rate = choice === "manual" ? 0 : choice === "mrp" ? line.mrp || own : own;
+    return { ...line, selling_rate };
+  });
+}
+
 export interface InterStoreTotalsCheck {
   /** The converted bill equals the sales invoice to the paisa. */
   matches: boolean;
