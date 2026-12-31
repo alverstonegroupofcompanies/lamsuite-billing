@@ -170,6 +170,7 @@ export const BillsPage: React.FC = () => {
 
   // Manager / admin approval gate for edit and cancellation
   const [approvalAction, setApprovalAction] = useState<"edit" | "cancel">("edit");
+  const [approverRequired, setApproverRequired] = useState(true);
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
 
   // Receive Payment Dialog
@@ -770,11 +771,21 @@ export const BillsPage: React.FC = () => {
       showNotification("Cancelled invoices cannot be modified.", "error");
       return;
     }
+    // An age-locked bill opens only with a grant, whatever the counter's switch says.
+    const approverRequired =
+      counterSessionService.needsApprover(action === "edit" ? "edits" : "cancellations") ||
+      invoiceManagementService.checkInvoiceLockStatus(selectedInvoice).isLocked;
+    if (action === "edit" && !approverRequired) {
+      setIsDetailModalOpen(false);
+      navigate(`/pos?edit=${selectedInvoice.id}`);
+      return;
+    }
     setApprovalAction(action);
+    setApproverRequired(approverRequired);
     setIsApprovalModalOpen(true);
   };
 
-  const handleApproved = async (grant: InvoiceApprovalGrant, reason: string) => {
+  const handleApproved = async (grant: InvoiceApprovalGrant | null, reason: string) => {
     if (!selectedInvoice) return;
     setIsApprovalModalOpen(false);
 
@@ -784,17 +795,16 @@ export const BillsPage: React.FC = () => {
       return;
     }
 
-    const approval: InvoiceEditApproval = {
-      id: grant.id,
-      token: grant.token,
-      mode: grant.mode,
-      approvedByName: grant.approvedByName,
-    };
+    const approval: InvoiceEditApproval | undefined = grant
+      ? { id: grant.id, token: grant.token, mode: grant.mode, approvedByName: grant.approvedByName }
+      : undefined;
     try {
       await invoiceManagementService.cancelInvoice(
         selectedInvoice.id,
         reason,
-        grant.approvedByName || "Manager",
+        grant
+          ? grant.approvedByName || "Manager"
+          : counterSessionService.state().counterName || "Counter 01",
         approval
       );
       showNotification(`Invoice ${selectedInvoice.invoice_number} cancelled. Stock restored.`);
@@ -1871,6 +1881,7 @@ export const BillsPage: React.FC = () => {
         isOpen={isApprovalModalOpen}
         action={approvalAction}
         invoice={selectedInvoice}
+        approverRequired={approverRequired}
         onClose={() => setIsApprovalModalOpen(false)}
         onApproved={handleApproved}
       />

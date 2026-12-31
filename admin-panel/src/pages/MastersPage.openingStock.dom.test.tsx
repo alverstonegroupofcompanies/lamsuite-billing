@@ -46,15 +46,15 @@ describe("MastersPage — opening stock (STK-01 / PRD-01)", () => {
 
     expect(fieldFor("Batch No").value).toBe("");
     expect(fieldFor("Expiry Date").value).toBe("");
-    expect(fieldFor("Stock Quantity").value).toBe("0");
+    expect(fieldFor("Packs in stock").value).toBe("");
   });
 
   it("refuses to submit opening stock without a batch number and expiry", async () => {
     await openCreateProduct();
 
     await userEvent.type(fieldFor("Product / Brand Item Name *"), "Ibuprofen 400mg");
-    await userEvent.clear(fieldFor("Stock Quantity"));
-    await userEvent.type(fieldFor("Stock Quantity"), "25");
+    await userEvent.clear(fieldFor("Packs in stock"));
+    await userEvent.type(fieldFor("Packs in stock"), "25");
 
     await userEvent.click(screen.getByRole("button", { name: /^Save Product$/ }));
 
@@ -62,14 +62,16 @@ describe("MastersPage — opening stock (STK-01 / PRD-01)", () => {
     expect(posts).toHaveLength(0);
   });
 
-  it("sends the opening batch only when stock is positive", async () => {
+  it("sends the opening batch in single units", async () => {
     await openCreateProduct();
 
     await userEvent.type(fieldFor("Product / Brand Item Name *"), "Ibuprofen 400mg");
-    await userEvent.type(fieldFor("Batch No"), "OPEN-9");
+    await userEvent.clear(fieldFor("Units Per Pack"));
+    await userEvent.type(fieldFor("Units Per Pack"), "10");
+    await userEvent.type(fieldFor("Batch No"), "open-9");
     await userEvent.type(fieldFor("Expiry Date"), "2028-06-30");
-    await userEvent.clear(fieldFor("Stock Quantity"));
-    await userEvent.type(fieldFor("Stock Quantity"), "25");
+    await userEvent.clear(fieldFor("Packs in stock"));
+    await userEvent.type(fieldFor("Packs in stock"), "25");
 
     await userEvent.click(screen.getByRole("button", { name: /^Save Product$/ }));
 
@@ -79,6 +81,35 @@ describe("MastersPage — opening stock (STK-01 / PRD-01)", () => {
 
     const [, init] = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST")!;
     const body = JSON.parse(String((init as RequestInit).body));
-    expect(body.initial_batch).toEqual({ batch_no: "OPEN-9", expiry_date: "2028-06-30", stock_qty: 25 });
+    expect(body.initial_batch).toEqual({ batch_no: "OPEN-9", expiry_date: "2028-06-30", stock_qty: 250, units_per_pack: 10 });
+  });
+
+  it("adds a batch to a product being edited", async () => {
+    const product = { id: 7, name: "Dolo 650", mrp: 33.6, sel_rate: 30, ptr: 22, units_per_pack: 15, gst_percent: 12, is_active: true };
+    fetchMock.mockImplementation(async () =>
+      new Response(JSON.stringify({ data: [product], current_page: 1, last_page: 1, total: 1 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }));
+    render(<MastersPage />);
+    await userEvent.click(await screen.findByTitle("Edit Product"));
+
+    await userEvent.type(fieldFor("Batch No"), "b2");
+    await userEvent.type(fieldFor("Expiry Date"), "2028-06-30");
+    await userEvent.type(fieldFor("Packs in stock"), "4");
+    await userEvent.click(screen.getByRole("button", { name: /^Save (Product|Changes)$/ }));
+
+    const post = () => fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    await waitFor(() => expect(post()).toBeTruthy());
+    expect(String(post()![0])).toContain("/admin/products/7/batches");
+    expect(JSON.parse(String((post()![1] as RequestInit).body))).toEqual({
+      batch_no: "B2",
+      expiry_date: "2028-06-30",
+      stock_qty: 60,
+      units_per_pack: 15,
+      mrp: 33.6,
+      selling_rate: 30,
+      purchase_rate: 22,
+    });
   });
 });

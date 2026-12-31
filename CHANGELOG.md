@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 3.3.17 — 2026-12-31
+
+### Till
+
+- Billing lines are one row high, with warnings behind an icon after the product name. Arrow keys move between cells.
+- A batch number the store does not have now opens "Add batch" on every line.
+- The product form, on the till and in the admin panel, can add a batch and its stock while saving.
+- UPI, card and cheque bills can be finished without a payment reference. A reference that is typed is still checked.
+- After any save, stock and master lists are read again from the server, so a corrected item leaves the Negative Stock tab at once.
+- The quick action bar has new icons, in shortcut order, with a Masters button.
+- A counter retired by the owner no longer blocks its replacement on the same machine.
+
+### Approvals
+
+- Manager approval for editing and for cancelling a bill can be switched off for each counter. Bills over 30 days old still ask.
+- Saving an edited bill is no longer refused after the manager approved it.
+
 ## 3.3.16 — 2026-12-31
 
 ### Billing screen

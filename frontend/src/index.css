@@ -303,3 +303,100 @@ html[data-compact] .compact-hide {
 html[data-compact] .compact-narrow {
   max-width: 170px;
 }
+
+/* Billing items drawn as a spreadsheet: ruled cells, and the value boxes are the cells.
+   Unlayered on purpose, so it wins over the inputs' own utility classes. */
+.pos-sheet th,
+.pos-sheet td {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.pos-sheet tr > :first-child {
+  border-left: 1px solid var(--line);
+}
+.pos-sheet thead th {
+  background: var(--accent);
+  color: #fff;
+  border-top: 1px solid var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 70%, #fff);
+  height: 26px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+.pos-sheet td {
+  height: 32px;
+  padding: 0 6px;
+}
+.pos-sheet td input {
+  height: 22px;
+  padding: 0 4px;
+}
+.pos-sheet td button {
+  padding: 0;
+}
+/* The product search is the whole cell, so its focus outline is the cell's. */
+.pos-sheet td input[aria-haspopup="listbox"] {
+  display: block;
+  height: 32px;
+  padding: 0 6px;
+}
+.pos-sheet td:has(input[aria-haspopup="listbox"]) {
+  padding: 0;
+}
+.pos-sheet td button > svg.h-3\.5 {
+  display: block;
+}
+.pos-sheet input {
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pos-sheet input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.pos-sheet .sheet-qty:not(.sheet-qty-flash) {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 0;
+}
+.pos-sheet .sheet-qty:focus-within {
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.pos-sheet .sheet-qty input:focus {
+  box-shadow: none;
+}
+/* Billing quantities are typed (or arrow keys), so the grid shows no +/- buttons. */
+.pos-sheet .sheet-step {
+  display: none;
+}
+/* Free Qty reads like Pack and Loose: a plain number and its unit, no pill and no running total. */
+.pos-sheet .sheet-pair {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.pos-sheet .sheet-part {
+  background: transparent;
+}
+.pos-sheet .sheet-part > * {
+  color: var(--ink);
+}
+.pos-sheet .sheet-part > span {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.pos-sheet .sheet-hint {
+  display: none;
+}
+.pos-sheet .sheet-single {
+  flex-direction: row;
+  justify-content: center;
+  gap: 4px;
+}
+.pos-sheet .sheet-single > span {
+  margin-top: 0;
+}

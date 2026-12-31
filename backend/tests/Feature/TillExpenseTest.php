@@ -266,8 +266,15 @@ class TillExpenseTest extends TestCase
         ])->assertStatus(201);
     }
 
-    public function test_upi_expense_without_reference_is_refused(): void
+    public function test_upi_expense_without_a_required_reference_is_refused(): void
     {
+        \App\Models\CompanySetting::create([
+            'store_id' => $this->store->id,
+            'key' => 'payments',
+            'value' => ['modes' => [['id' => 'upi', 'name' => 'UPI', 'referenceRequirement' => 'required']]],
+            'is_secret' => false,
+        ]);
+
         $this->bookExpense([
             'expense_head' => 'Courier',
             'amount' => 90.00,

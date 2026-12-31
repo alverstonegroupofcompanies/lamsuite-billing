@@ -5,6 +5,7 @@ import {
   Info,
   Keyboard,
   Languages,
+  LayoutGrid,
   Lock,
   Maximize,
   Minimize,
@@ -16,6 +17,8 @@ import { companySettingsService } from "../lib/settings/companySettingsService";
 import { uncertainSavesStore } from "../lib/data/uncertainSavesStore";
 import { CommandPalette } from "./CommandPalette";
 import { TopNav } from "./TopNav";
+import { QuickActionBar } from "./QuickActionBar";
+import { prefs } from "../lib/prefs";
 import { DISPLAY_SIZE_OPTIONS, getDisplaySize, setDisplaySize, type DisplaySize } from "../lib/settings/displayScaleService";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { counterLockingService } from "../lib/auth/counterLockingService";
@@ -62,6 +65,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [displaySize, setDisplaySizeState] = useState<DisplaySize>(getDisplaySize);
   const [isStoreDisabled, setIsStoreDisabled] = useState(false);
+  const [showQuickBar, setShowQuickBar] = useState(() => prefs.get("quick_bar") !== "off");
   const [counter, setCounter] = useState<CounterSessionState>(() => counterSessionService.state());
   const [enabledMenus, setEnabledMenus] = useState<string[]>([
     "dashboard",
@@ -418,6 +422,15 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
                 onSelect: toggleFullscreen,
               },
               {
+                id: "quick_actions",
+                label: `${showQuickBar ? "✓ " : ""}${t("layout.quick_actions")}`,
+                icon: LayoutGrid,
+                onSelect: () => {
+                  prefs.set("quick_bar", showQuickBar ? "off" : "on");
+                  setShowQuickBar(!showQuickBar);
+                },
+              },
+              {
                 id: "language",
                 label: `${t("layout.language")}: ${locale === "en" ? "English → മലയാളം" : "മലയാളം → English"}`,
                 icon: Languages,
@@ -442,6 +455,8 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           />
         </div>
       </header>
+
+      {showQuickBar && <QuickActionBar enabledMenus={enabledMenus} />}
 
       <ConnectionBanner />
 

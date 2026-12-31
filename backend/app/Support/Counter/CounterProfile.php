@@ -73,8 +73,8 @@ class CounterProfile
         'discount' => ['max_pct' => 'percent', 'approval_pct' => 'percent', 'max_amount' => 'amount'],
         'price_override' => ['allowed' => 'bool', 'approval_pct' => 'percent'],
         'sell_beyond_stock' => ['allowed' => 'bool', 'approval_required' => 'bool'],
-        'edits' => ['allowed' => 'bool', 'approval_required' => 'bool', 'window_days' => 'days'],
-        'cancellations' => ['allowed' => 'bool', 'approval_required' => 'bool'],
+        'edits' => ['allowed' => 'bool', 'approval_required' => 'bool', 'till_approval' => 'bool', 'window_days' => 'days'],
+        'cancellations' => ['allowed' => 'bool', 'approval_required' => 'bool', 'till_approval' => 'bool'],
         'returns' => ['allowed' => 'bool', 'approval_value_limit' => 'amount'],
         'stock_adjustments' => ['allowed' => 'bool', 'approval_limit_qty' => 'amount'],
         'transfers' => ['dispatch' => 'bool', 'receive' => 'bool'],
@@ -100,8 +100,8 @@ class CounterProfile
             'discount' => ['max_pct' => 20, 'approval_pct' => 10, 'max_amount' => null],
             'price_override' => ['allowed' => true, 'approval_pct' => 10],
             'sell_beyond_stock' => ['allowed' => true, 'approval_required' => false],
-            'edits' => ['allowed' => true, 'approval_required' => false, 'window_days' => null],
-            'cancellations' => ['allowed' => true, 'approval_required' => false],
+            'edits' => ['allowed' => true, 'approval_required' => false, 'till_approval' => true, 'window_days' => null],
+            'cancellations' => ['allowed' => true, 'approval_required' => false, 'till_approval' => true],
             'returns' => ['allowed' => true, 'approval_value_limit' => null],
             'purchase_entry' => true,
             'stock_adjustments' => ['allowed' => true, 'approval_limit_qty' => null],
@@ -165,6 +165,20 @@ class CounterProfile
         }
 
         return $document;
+    }
+
+    /**
+     * Whether editing or cancelling a saved bill asks for a manager at this counter.
+     * `till_approval` is on unless the owner switched it off; a counter whose owner
+     * demanded `approval_required` still asks.
+     *
+     * @param  array<string,mixed>  $profile
+     * @param  'edits'|'cancellations'  $control
+     */
+    public static function needsApprover(array $profile, string $control): bool
+    {
+        return ($profile[$control]['till_approval'] ?? true) !== false
+            || !empty($profile[$control]['approval_required']);
     }
 
     /** The document as it stands, without touching the row. */

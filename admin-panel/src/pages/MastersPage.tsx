@@ -347,19 +347,46 @@ export const MastersPage: React.FC = () => {
     e.preventDefault();
     if (!editingProduct || !activeStore) return;
 
+    // Checked before anything is saved, so a typing slip does not leave half the entry done.
+    const batchNo = initialBatchData.batch_no.trim().toUpperCase();
+    const packs = Number(initialBatchData.stock_qty) || 0;
+    const wantsBatch = Boolean(batchNo || initialBatchData.expiry_date || packs);
+    if (wantsBatch && (!batchNo || !initialBatchData.expiry_date || packs <= 0)) {
+      showToast("A batch needs a batch number, an expiry date and the packs in stock.", "error");
+      return;
+    }
+    const unitsPerPack = Number(editingProduct.units_per_pack) || 1;
+    const batch = {
+      batch_no: batchNo,
+      expiry_date: initialBatchData.expiry_date,
+      // Stock is counted in single units on the server.
+      stock_qty: Math.round(packs * unitsPerPack),
+      units_per_pack: unitsPerPack,
+    };
+
     try {
       if (editingProduct.id) {
         await api.put(`/admin/products/${editingProduct.id}`, editingProduct);
+        if (wantsBatch) {
+          try {
+            await api.post(`/admin/products/${editingProduct.id}/batches`, {
+              ...batch,
+              mrp: Number(editingProduct.mrp),
+              selling_rate: Number(editingProduct.sel_rate) || Number(editingProduct.mrp),
+              purchase_rate: Number(editingProduct.ptr) || undefined,
+            });
+          } catch (err: any) {
+            showToast(`Product saved, but the batch was not: ${err?.message || "the server refused it"}`, "error");
+            await fetchData();
+            return;
+          }
+        }
         showToast(`Product "${editingProduct.name}" updated successfully.`);
       } else {
-        if (Number(initialBatchData.stock_qty) > 0 && (!initialBatchData.batch_no.trim() || !initialBatchData.expiry_date)) {
-          showToast("Opening stock needs a batch number and an expiry date.", "error");
-          return;
-        }
         await api.post("/admin/products", {
           ...editingProduct,
           store_id: activeStore.id,
-          initial_batch: Number(initialBatchData.stock_qty) > 0 ? initialBatchData : undefined,
+          initial_batch: wantsBatch ? batch : undefined,
         });
         showToast(`Product "${editingProduct.name}" created successfully.`);
       }
@@ -1163,6 +1190,7 @@ export const MastersPage: React.FC = () => {
                           <button
                             onClick={() => {
                               setEditingProduct({ ...p, hsn_sac_code: p.hsn_sac_code || "30049099" });
+                              setInitialBatchData({ batch_no: "", expiry_date: "", stock_qty: 0 });
                               setIsProductModalOpen(true);
                             }}
                             className="p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-950/40 rounded-lg"
@@ -1915,11 +1943,10 @@ export const MastersPage: React.FC = () => {
                 </div>
               </div>
 
-              {!editingProduct.id && (
                 <div className="bg-slate-50 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-2">
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">Opening Stock Batch (Optional)</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200 block">{editingProduct.id ? "Add a batch (optional)" : "Batch and stock (optional)"}</span>
                   <p className="text-[10px] text-slate-500">
-                    Enter a quantity to create the batch. Batch number and expiry are required when stock is positive.
+                    Fill all three to add stock now. MRP and rates are taken from above.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
@@ -1941,17 +1968,16 @@ export const MastersPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-500 mb-0.5">Stock Quantity</label>
+                      <label className="block text-[10px] text-slate-500 mb-0.5">Packs in stock</label>
                       <input
                         type="number"
-                        value={initialBatchData.stock_qty}
+                        value={initialBatchData.stock_qty || ""}
                         onChange={(e) => setInitialBatchData({ ...initialBatchData, stock_qty: Number(e.target.value) })}
                         className="w-full px-2 py-1 font-mono rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800"
                       />
                     </div>
                   </div>
                 </div>
-              )}
 
               <div className="flex items-center gap-2 pt-1">
                 <input

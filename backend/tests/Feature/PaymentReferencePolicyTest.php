@@ -102,14 +102,36 @@ class PaymentReferencePolicyTest extends TestCase
             ->postJson('/api/invoices', $payload);
     }
 
-    public function test_default_policy_requires_upi_reference(): void
+    private function requireReference(string ...$modes): void
     {
+        CompanySetting::create([
+            'store_id' => $this->store->id,
+            'key' => 'payments',
+            'value' => ['modes' => array_map(
+                fn ($id) => ['id' => $id, 'name' => $id, 'referenceRequirement' => 'required'],
+                $modes
+            )],
+            'is_secret' => false,
+        ]);
+    }
+
+    public function test_default_policy_needs_no_digital_reference(): void
+    {
+        foreach (['UPI', 'Card', 'Cheque'] as $mode) {
+            $this->postInvoice($this->payload($mode, null))->assertStatus(201);
+        }
+    }
+
+    public function test_required_upi_reference_is_enforced(): void
+    {
+        $this->requireReference('upi');
         $this->postInvoice($this->payload('UPI', null))->assertStatus(422);
         $this->assertSame(0, Invoice::count());
     }
 
-    public function test_default_policy_requires_card_reference(): void
+    public function test_required_card_reference_is_enforced(): void
     {
+        $this->requireReference('card');
         $this->postInvoice($this->payload('Card', null))->assertStatus(422);
         $this->assertSame(0, Invoice::count());
     }
@@ -158,6 +180,7 @@ class PaymentReferencePolicyTest extends TestCase
      */
     public function test_synced_upi_without_reference_is_booked_and_flagged(): void
     {
+        $this->requireReference('upi');
         $payload = $this->payload('UPI', null) + [
             'store_id' => $this->store->id,
             'invoice_number' => 'REF-SYNC-1',

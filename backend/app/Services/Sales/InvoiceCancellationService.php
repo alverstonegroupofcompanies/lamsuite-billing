@@ -12,6 +12,7 @@ use App\Models\StockLedgerEntry;
 use App\Services\DayClose\StoreDayCloseService;
 use App\Services\Payments\GiftCardService;
 use App\Services\Webhook\WebhookOutboxService;
+use App\Support\Counter\CounterProfile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -49,7 +50,13 @@ class InvoiceCancellationService
             $oldStatus = (string) $invoice->status;
 
             $approval = null;
-            if (! $quotation) {
+            // Only a counter can be excused, by its own profile; anyone else presents a grant.
+            $counterId = \App\Support\RequestTenant::counterId(request());
+            $counter = $counterId !== null ? \App\Models\Counter::find($counterId) : null;
+            $needsGrant = $counter === null
+                || CounterProfile::needsApprover(CounterProfile::resolve($counter), 'cancellations');
+
+            if (! $quotation && $needsGrant) {
                 $approval = app(InvoiceApprovalService::class)->consume(
                     $invoice,
                     'cancel',

@@ -20,6 +20,23 @@ describe("approval rules", () => {
     api.put.mockResolvedValue({});
   });
 
+  it("starts edit and cancel approval ticked, and switches cancel off on its own", async () => {
+    api.get.mockResolvedValue({ profile: { permissions: { edits: {}, cancellations: {} } } });
+    api.put.mockClear();
+    const user = userEvent.setup();
+    render(<ApprovalRulesForm counter={{ id: 3, counter_name: "Front" }} others={[]} onSaved={vi.fn()} />);
+
+    expect(await screen.findByLabelText("Editing a saved bill")).toBeChecked();
+    await user.click(screen.getByLabelText("Cancelling a bill"));
+    await user.click(screen.getByRole("button", { name: "Save rules" }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].profile).toMatchObject({
+      edits: { till_approval: true },
+      cancellations: { till_approval: false, approval_required: false },
+    });
+  });
+
   it("saves null for every rule that is switched off, on every chosen counter", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
@@ -39,7 +56,8 @@ describe("approval rules", () => {
       price_override: { approval_pct: null },
       returns: { approval_value_limit: null },
       stock_adjustments: { approval_limit_qty: null },
-      edits: { approval_required: false },
+      edits: { till_approval: false, approval_required: false },
+      cancellations: { till_approval: false, approval_required: false },
       sell_beyond_stock: { approval_required: false },
     });
   });

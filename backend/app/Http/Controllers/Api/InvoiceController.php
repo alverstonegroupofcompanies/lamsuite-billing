@@ -1320,15 +1320,33 @@ class InvoiceController
         // PRF-003/Q9: a profile that deferred this edit is settled against the bill the
         // grant names before the revision is applied — a spent grant is the cost of an
         // edit that then fails, never an edit that went unapproved.
+        $required = (array) $request->attributes->get('counter_approvals_required', []);
+        $editGrant = null;
+
+        // The till's Edit Bill dialog mints a grant for this bill, not a threshold grant.
+        if (isset($required['invoice.edit'])) {
+            try {
+                $editGrant = app(\App\Services\Sales\InvoiceApprovalService::class)->consume(
+                    $invoice,
+                    'edit',
+                    $validated['approval_token'] ?? null,
+                    $request->user()?->id
+                );
+                unset($required['invoice.edit']);
+            } catch (BusinessRuleException) {
+                // Not an edit grant; the threshold rules below decide.
+            }
+        }
+
         $approval = app(\App\Services\Counter\ApprovalService::class)->settle(
-            (array) $request->attributes->get('counter_approvals_required', []),
+            $required,
             $validated['approval_token'] ?? null,
             $storeId,
             $counter?->id,
             \App\Services\Counter\ApprovalService::DOCUMENT_INVOICE,
             $invoice->external_id ?: (string) $invoice->id,
             (int) $invoice->id
-        );
+        ) ?? $editGrant;
 
         // Only what the operator changed travels; everything else keeps the value the
         // server filed. The document number is never part of an edit.

@@ -10,9 +10,8 @@ use DomainException;
  * PAY-04 — the till has always described the rule, the server never applied it.
  *
  * A store's payment modes are stored under `company_settings.payments.modes`.
- * The defaults below mirror the till's own defaults, with UPI and Card now
- * requiring a reference so an unconfigured store cannot bank an unreconcilable
- * digital payment.
+ * The defaults below mirror the till's own defaults. A reference is optional
+ * unless the store sets a mode to required; only a gift voucher needs its code.
  */
 class PaymentModePolicy
 {
@@ -21,7 +20,7 @@ class PaymentModePolicy
         [
             'id' => 'upi',
             'name' => 'UPI',
-            'referenceRequirement' => 'required',
+            'referenceRequirement' => 'optional',
             'referenceLabel' => 'UPI Transaction ID / UTR',
             'referenceRegex' => '^[0-9A-Za-z_-]{6,35}$',
             'referenceMinLength' => 6,
@@ -31,7 +30,7 @@ class PaymentModePolicy
         [
             'id' => 'card',
             'name' => 'Card',
-            'referenceRequirement' => 'required',
+            'referenceRequirement' => 'optional',
             'referenceLabel' => 'Card Approval Code / Auth Code',
             'duplicateCheck' => 'warn',
         ],
@@ -45,7 +44,7 @@ class PaymentModePolicy
         [
             'id' => 'cheque',
             'name' => 'Cheque',
-            'referenceRequirement' => 'required',
+            'referenceRequirement' => 'optional',
             'referenceLabel' => 'Cheque Number',
             'referenceMinLength' => 6,
             'referenceMaxLength' => 20,

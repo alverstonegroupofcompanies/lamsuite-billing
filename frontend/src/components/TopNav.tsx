@@ -181,7 +181,7 @@ export function filterNav(
     .filter((item): item is NavItemConfig => item !== null);
 }
 
-function isPathActive(path: string, pathname: string): boolean {
+export function isPathActive(path: string, pathname: string): boolean {
   if (path === "/dashboard") return pathname === "/dashboard" || pathname === "/";
   if (path === "/stock") return pathname === "/stock";
   return pathname === path || pathname.startsWith(`${path}/`);

@@ -150,6 +150,17 @@ export class CounterSessionService {
     return (control as Record<string, unknown>)[leg] !== false;
   }
 
+  /**
+   * Whether editing or cancelling a saved bill asks for a manager here. The owner switches it off
+   * per counter; a till holding no document, or a server that names no switch, still asks.
+   */
+  needsApprover(control: "edits" | "cancellations"): boolean {
+    const rules = this.current.document?.[control];
+    if (!rules || typeof rules !== "object") return true;
+    const { till_approval, approval_required } = rules as Record<string, unknown>;
+    return till_approval !== false || approval_required === true;
+  }
+
   /** What the Masters screen may write. The server refuses the rest; this only hides it. */
   allowsMaster(
     action: "add_product" | "edit_product" | "delete_product" | "add_batch" | "edit_batch"

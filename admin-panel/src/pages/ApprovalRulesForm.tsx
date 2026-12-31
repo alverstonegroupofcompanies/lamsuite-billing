@@ -9,7 +9,7 @@ import { api } from "../services/api";
  * profile is left as it is.
  */
 type LimitKey = "discount" | "price" | "returns" | "stock";
-type FlagKey = "edits" | "beyondStock";
+type FlagKey = "edits" | "cancels" | "beyondStock";
 type Limit = { on: boolean; value: string };
 
 const LIMITS: Array<{ key: LimitKey; label: string; unit: string; fallback: string; max?: number }> = [
@@ -21,11 +21,16 @@ const LIMITS: Array<{ key: LimitKey; label: string; unit: string; fallback: stri
 
 const FLAGS: Array<{ key: FlagKey; label: string }> = [
   { key: "edits", label: "Editing a saved bill" },
+  { key: "cancels", label: "Cancelling a bill" },
   { key: "beyondStock", label: "Selling beyond available stock" },
 ];
 
 const numberClass =
   "w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-sm text-slate-900 dark:text-white disabled:opacity-40";
+
+// Editing and cancelling ask for a manager unless switched off, so an unset switch reads as on.
+const asksApprover = (rule: any) => rule?.till_approval !== false || Boolean(rule?.approval_required);
+const billRule = (on: boolean) => (on ? { till_approval: true } : { till_approval: false, approval_required: false });
 
 const asText = (value: unknown) => (value === null || value === undefined ? "" : String(value));
 
@@ -36,7 +41,7 @@ export const ApprovalRulesForm: React.FC<{
   onSaved: () => void;
 }> = ({ counter, others, onSaved }) => {
   const [limits, setLimits] = useState<Record<LimitKey, Limit> | null>(null);
-  const [flags, setFlags] = useState<Record<FlagKey, boolean>>({ edits: false, beyondStock: false });
+  const [flags, setFlags] = useState<Record<FlagKey, boolean>>({ edits: true, cancels: true, beyondStock: false });
   const [maxDiscount, setMaxDiscount] = useState("");
   const [applyToAll, setApplyToAll] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -60,7 +65,8 @@ export const ApprovalRulesForm: React.FC<{
           stock: limit(rules.stock_adjustments?.approval_limit_qty),
         });
         setFlags({
-          edits: Boolean(rules.edits?.approval_required),
+          edits: asksApprover(rules.edits),
+          cancels: asksApprover(rules.cancellations),
           beyondStock: Boolean(rules.sell_beyond_stock?.approval_required),
         });
         setMaxDiscount(asText(rules.discount?.max_pct));
@@ -92,7 +98,7 @@ export const ApprovalRulesForm: React.FC<{
           }
         : prev
     );
-    setFlags({ edits: false, beyondStock: false });
+    setFlags({ edits: false, cancels: false, beyondStock: false });
   };
 
   const save = async (event: React.FormEvent) => {
@@ -111,7 +117,8 @@ export const ApprovalRulesForm: React.FC<{
       price_override: { approval_pct: value("price") },
       returns: { approval_value_limit: value("returns") },
       stock_adjustments: { approval_limit_qty: value("stock") },
-      edits: { approval_required: flags.edits },
+      edits: billRule(flags.edits),
+      cancellations: billRule(flags.cancels),
       sell_beyond_stock: { approval_required: flags.beyondStock },
     };
 
@@ -206,10 +213,6 @@ export const ApprovalRulesForm: React.FC<{
           <span className="w-7 text-slate-500 dark:text-slate-400">%</span>
         </span>
       </div>
-
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        Cancelling a bill always needs approval and cannot be switched off here.
-      </p>
 
       {others.length > 0 && (
         <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">

@@ -1,5 +1,6 @@
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { dropStaleAfterWrite } from "../data/writeInvalidation";
 
 export interface LoyaltyProgramInfo {
   is_active: boolean;
@@ -47,6 +48,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     return body as T;
   } finally {
     clearTimeout(timeoutId);
+    if (init.method === "POST") dropStaleAfterWrite(`/api${path}`);
   }
 }
 

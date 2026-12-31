@@ -16,7 +16,9 @@ export interface InvoiceApprovalDialogProps {
   action: InvoiceApprovalAction;
   invoice: InvoiceRecord | null;
   onClose: () => void;
-  onApproved: (grant: InvoiceApprovalGrant, reason: string) => void | Promise<void>;
+  /** False when the owner switched approval off for this counter: only the reason is asked. */
+  approverRequired?: boolean;
+  onApproved: (grant: InvoiceApprovalGrant | null, reason: string) => void | Promise<void>;
 }
 
 /**
@@ -30,6 +32,7 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
   invoice,
   onClose,
   onApproved,
+  approverRequired = true,
 }) => {
   const [mode, setMode] = useState<InvoiceApprovalMode>("manager");
   const [identifier, setIdentifier] = useState("");
@@ -53,7 +56,9 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
   }, [isOpen, invoice?.id, action]);
 
   const isCancel = action === "cancel";
-  const title = isCancel ? "Authorize Invoice Cancellation" : "Authorize Invoice Edit";
+  const title = !approverRequired
+    ? "Cancel Invoice"
+    : isCancel ? "Authorize Invoice Cancellation" : "Authorize Invoice Edit";
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -61,6 +66,16 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
 
     if (isCancel && !reason.trim()) {
       setError("A cancellation reason is mandatory.");
+      return;
+    }
+
+    if (!approverRequired) {
+      setIsSubmitting(true);
+      try {
+        await onApproved(null, reason.trim());
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -137,120 +152,126 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
         </div>
 
         <p className="text-xs text-ink-2">
-          {isCancel
+          {!approverRequired
+            ? "Cancelling restores stock and reverses payments."
+            : isCancel
             ? "Cancelling restores stock and reverses payments. Manager credentials or an admin-issued one-time PIN are required."
             : "Editing a saved invoice requires manager verification. The approving manager is recorded in the audit trail."}
         </p>
 
-        <div className="grid grid-cols-2 gap-1.5 rounded bg-surface-subtle p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("manager");
-              setError("");
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-              mode === "manager"
-                ? "bg-surface text-ink shadow-2xs"
-                : "text-ink-2 hover:text-ink"
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Manager credentials</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("one_time_pin");
-              setError("");
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-              mode === "one_time_pin"
-                ? "bg-surface text-ink shadow-2xs"
-                : "text-ink-2 hover:text-ink"
-            }`}
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-            <span>One-time PIN</span>
-          </button>
-        </div>
+        {approverRequired && (
+          <>
+            <div className="grid grid-cols-2 gap-1.5 rounded bg-surface-subtle p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("manager");
+                  setError("");
+                }}
+                className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === "manager"
+                    ? "bg-surface text-ink shadow-2xs"
+                    : "text-ink-2 hover:text-ink"
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Manager credentials</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("one_time_pin");
+                  setError("");
+                }}
+                className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === "one_time_pin"
+                    ? "bg-surface text-ink shadow-2xs"
+                    : "text-ink-2 hover:text-ink"
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>One-time PIN</span>
+              </button>
+            </div>
 
-        {mode === "manager" ? (
-          <>
-            <div>
-              <label
-                htmlFor="invoice-approval-identifier"
-                className="text-xs font-semibold text-ink-2 block mb-1"
-              >
-                Manager Username or Email
-              </label>
-              <input
-                id="invoice-approval-identifier"
-                type="text"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="manager"
-                autoComplete="username"
-                className="w-full rounded border border-line bg-surface px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="invoice-approval-secret"
-                className="text-xs font-semibold text-ink-2 block mb-1"
-              >
-                Manager Password or PIN
-              </label>
-              <input
-                id="invoice-approval-secret"
-                type="password"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder="Enter your own password or PIN"
-                autoComplete="current-password"
-                className="w-full rounded border border-line bg-surface px-3 py-2 text-xs font-mono tracking-widest text-ink focus:border-accent focus:outline-none"
-              />
-            </div>
-          </>
-        ) : (
-          <>
-            <div>
-              <label
-                htmlFor="invoice-approval-staff-user"
-                className="text-xs font-semibold text-ink-2 block mb-1"
-              >
-                Staff Username, Email or ID the PIN was issued for
-              </label>
-              <input
-                id="invoice-approval-staff-user"
-                type="text"
-                value={staffUserId}
-                onChange={(e) => setStaffUserId(e.target.value)}
-                placeholder="manager1 or manager@store.com"
-                className="w-full rounded border border-line bg-surface px-3 py-2 text-xs font-mono text-ink focus:border-accent focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="invoice-approval-one-time-pin"
-                className="text-xs font-semibold text-ink-2 block mb-1"
-              >
-                One-time PIN
-              </label>
-              <input
-                id="invoice-approval-one-time-pin"
-                type="password"
-                inputMode="numeric"
-                value={oneTimePin}
-                onChange={(e) => setOneTimePin(e.target.value)}
-                placeholder="6-digit PIN"
-                className="w-full rounded border border-line bg-surface px-3 py-2 text-center text-sm font-mono tracking-[0.35em] text-ink focus:border-accent focus:outline-none"
-              />
-            </div>
-            <p className="text-xs leading-relaxed text-ink-2">
-              An administrator issues this PIN from Admin Panel → Transactions → Allow edit. It is shown
-              once, is bound to this invoice and user, and expires in minutes.
-            </p>
+            {mode === "manager" ? (
+              <>
+                <div>
+                  <label
+                    htmlFor="invoice-approval-identifier"
+                    className="text-xs font-semibold text-ink-2 block mb-1"
+                  >
+                    Manager Username or Email
+                  </label>
+                  <input
+                    id="invoice-approval-identifier"
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="manager"
+                    autoComplete="username"
+                    className="w-full rounded border border-line bg-surface px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="invoice-approval-secret"
+                    className="text-xs font-semibold text-ink-2 block mb-1"
+                  >
+                    Manager Password or PIN
+                  </label>
+                  <input
+                    id="invoice-approval-secret"
+                    type="password"
+                    value={secret}
+                    onChange={(e) => setSecret(e.target.value)}
+                    placeholder="Enter your own password or PIN"
+                    autoComplete="current-password"
+                    className="w-full rounded border border-line bg-surface px-3 py-2 text-xs font-mono tracking-widest text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="invoice-approval-staff-user"
+                    className="text-xs font-semibold text-ink-2 block mb-1"
+                  >
+                    Staff Username, Email or ID the PIN was issued for
+                  </label>
+                  <input
+                    id="invoice-approval-staff-user"
+                    type="text"
+                    value={staffUserId}
+                    onChange={(e) => setStaffUserId(e.target.value)}
+                    placeholder="manager1 or manager@store.com"
+                    className="w-full rounded border border-line bg-surface px-3 py-2 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="invoice-approval-one-time-pin"
+                    className="text-xs font-semibold text-ink-2 block mb-1"
+                  >
+                    One-time PIN
+                  </label>
+                  <input
+                    id="invoice-approval-one-time-pin"
+                    type="password"
+                    inputMode="numeric"
+                    value={oneTimePin}
+                    onChange={(e) => setOneTimePin(e.target.value)}
+                    placeholder="6-digit PIN"
+                    className="w-full rounded border border-line bg-surface px-3 py-2 text-center text-sm font-mono tracking-[0.35em] text-ink focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs leading-relaxed text-ink-2">
+                  An administrator issues this PIN from Admin Panel → Transactions → Allow edit. It is shown
+                  once, is bound to this invoice and user, and expires in minutes.
+                </p>
+              </>
+            )}
           </>
         )}
 
@@ -284,7 +305,7 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
             onClick={onClose}
             className="rounded border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
           >
-            Cancel
+            {approverRequired ? "Cancel" : "Keep Bill"}
           </button>
           <button
             type="submit"
@@ -295,7 +316,9 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
                 : "bg-accent hover:bg-accent-hover"
             }`}
           >
-            {isSubmitting ? "Verifying..." : isCancel ? "Authorize Cancellation" : "Authorize Edit"}
+            {!approverRequired
+              ? isSubmitting ? "Cancelling..." : "Cancel Bill"
+              : isSubmitting ? "Verifying..." : isCancel ? "Authorize Cancellation" : "Authorize Edit"}
           </button>
         </div>
       </form>

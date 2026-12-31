@@ -95,6 +95,7 @@ import { CustomerCombobox } from "../components/CustomerCombobox";
 import { SalespersonCombobox } from "../components/SalespersonCombobox";
 import { SmartQtyInput } from "../components/SmartQtyInput";
 import { PosGridRow, type PosRateBasis } from "../components/PosGridRow";
+import { handleGridArrowKey } from "../lib/billing/gridArrowNav";
 import { ProductSearchDropdown } from "../components/pos/ProductSearchDropdown";
 import { ProductQuickAddModal } from "../components/purchases/ProductQuickAddModal";
 import { BillingColumnsModal } from "../components/BillingColumnsModal";
@@ -1131,11 +1132,9 @@ export const PosBillingPage: React.FC = () => {
       }
       await posCartService.swapLineProductAndBatch(line.id, line.product, match);
       refreshCartState();
-    } else if (line.isAdhocBatch) {
-      await applyLineBatchValue(line.id, { batch_no: batchNo });
     } else {
-      // Renaming a stocked batch would sell one batch's stock under another's number,
-      // so a number the system lacks is added as a batch of its own.
+      // A number the system lacks is added as a batch of its own, on every line: renaming
+      // would sell one batch's stock under another's number, or leave it with no expiry.
       setNewBatch({ line, batchNo, batches, writeKey: masterWriteKey("batch") });
     }
   };
@@ -2698,13 +2697,22 @@ export const PosBillingPage: React.FC = () => {
     notificationTimer.current = window.setTimeout(() => setNotification(null), needsReading ? 8000 : 4000);
   };
 
+  /** Arrow keys leaving the search box land in that line's quantity cell. */
+  const enterLineFromSearch = (idx: number) => {
+    handleSelectRow(idx);
+    document.getElementById(`qty-input-${lines[idx].id}-pack`)?.focus();
+  };
+
   const handleBarcodeOrEnter = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Kept from the page's shortcut listener, which would move on by a second row.
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") e.stopPropagation();
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (searchResults.length > 0) {
         setSelectedSearchIndex((prev) => (prev < searchResults.length - 1 ? prev + 1 : prev));
       } else if (lines.length > 0 && productEntryStyle === "search_bar") {
-        handleSelectRow(0);
+        enterLineFromSearch(0);
       }
       return;
     }
@@ -2714,7 +2722,7 @@ export const PosBillingPage: React.FC = () => {
       if (searchResults.length > 0) {
         setSelectedSearchIndex((prev) => (prev > 0 ? prev - 1 : 0));
       } else if (productEntryStyle === "inline_row" && lines.length > 0) {
-        handleSelectRow(lines.length - 1);
+        enterLineFromSearch(lines.length - 1);
       }
       return;
     }
@@ -3465,7 +3473,7 @@ export const PosBillingPage: React.FC = () => {
       }
 
       const grant = invoiceApprovalService.getGrant(editingInvoice.id);
-      if (!grant) {
+      if (!grant && counterSessionService.needsApprover("edits")) {
         showNotification(
           "Edit authorization expired. Return to Past Bills and request manager approval again.",
           "error"
@@ -3483,12 +3491,9 @@ export const PosBillingPage: React.FC = () => {
         // The income-ledger rows as revised on this screen; an empty list means the
         // cashier removed them and the revision must drop them too.
         charges: posCartService.getCharges(),
-        approval: {
-          id: grant.id,
-          token: grant.token,
-          mode: grant.mode,
-          approvedByName: grant.approvedByName,
-        },
+        approval: grant
+          ? { id: grant.id, token: grant.token, mode: grant.mode, approvedByName: grant.approvedByName }
+          : undefined,
       });
 
       if (res.success) {
@@ -4710,14 +4715,14 @@ export const PosBillingPage: React.FC = () => {
 
           return (
             <div className="min-h-0 flex-1 overflow-auto">
-              <table role="grid" aria-label="POS Billing Items" className="w-full border-separate border-spacing-0 text-left text-sm tabular">
-                <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
+              <table role="grid" aria-label="POS Billing Items" onKeyDownCapture={handleGridArrowKey} className="pos-sheet w-full border-separate border-spacing-0 text-left text-sm tabular">
+                <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2">
                   <tr>
                     {visibleCols.map((col: ColumnSetting) => {
                       if (col.id === "qty") {
                         return (
                           <React.Fragment key="qty">
-                            {([["Pack", 104], ["Conv.", 52], ["Loose", 104]] as const).map(([label, width]) => (
+                            {([["Pack", 116], ["Conv.", 52], ["Loose", 116]] as const).map(([label, width]) => (
                               <th
                                 key={label}
                                 style={{ width: `${width}px` }}
@@ -4751,7 +4756,7 @@ export const PosBillingPage: React.FC = () => {
                     })}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line-soft">
+                <tbody>
                   {productEntryStyle === "inline_row" && entryRowPosition === "top" && renderInlineEntryRow()}
                   {lines.length === 0 ? (
                     productEntryStyle === "search_bar" ? (

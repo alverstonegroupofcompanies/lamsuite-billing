@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "../../config/env";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { dropStaleAfterWrite } from "../data/writeInvalidation";
 
 /**
  * MIG-01 — the wizard drives the server pipeline, in the store's own database.
@@ -164,7 +165,13 @@ async function request<T>(
 
 /** `{ success, data }` is the shape every migration endpoint answers with. */
 async function unwrap<T>(path: string, options: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
-  const payload = await request<{ success: boolean; message?: string; data: T }>(path, options);
+  let payload: { success: boolean; message?: string; data: T };
+  try {
+    payload = await request(path, options);
+  } finally {
+    // A run, rollback or cutover rewrites the catalogue and the stock.
+    if (options.method === "POST") dropStaleAfterWrite("/api/migration");
+  }
 
   if (payload.success === false) {
     throw new MigrationRequestError(payload.message || "The server refused this migration step.", 200);

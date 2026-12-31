@@ -1,5 +1,6 @@
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { APP_VERSION } from "../../config/version";
+import { dropStaleAfterWrite } from "./writeInvalidation";
 
 /**
  * ONL-005 / R4 — one door to the server for the data seam.
@@ -211,6 +212,8 @@ export async function apiRequest<T = unknown>(options: ApiRequestOptions): Promi
     throw new TransportError(reason);
   } finally {
     clearTimeout(timer);
+    // Answered or not, a write may have changed what is held.
+    if (options.method !== "GET") dropStaleAfterWrite(options.path);
   }
 
   const latencyMs = Math.max(0, now() - startedAt);

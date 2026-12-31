@@ -257,23 +257,27 @@ export class StoreRegistryService {
    * Registers a newly paired store and stores its credentials.
    * CNT-008: the store owns the slot on this machine, so a store holds one
    * counter. Re-claiming that counter refreshes its credential in place; a
-   * different counter claimed into the same store is refused, not stacked.
+   * different counter claimed into the same store is refused, not stacked —
+   * unless the held one was retired by the owner, which the new one replaces.
    */
   async registerStore(
     profile: StoreDeviceProfile,
     tokens: { deviceToken: string; refreshToken: string },
     options?: { alias?: string; color_badge?: string }
   ): Promise<RegisteredStoreRecord> {
-    const existing = this.registry.stores.find((s) => String(s.id) === String(profile.store_id));
+    let existing = this.registry.stores.find((s) => String(s.id) === String(profile.store_id));
     if (existing) {
       const sameCounter =
         String(existing.counter_id) === String(profile.counter_id) ||
         (existing.counter_name || "").trim().toLowerCase() === (profile.counter_name || "").trim().toLowerCase();
-      if (!sameCounter) {
+      if (!sameCounter && !isRetiredFromThisTill(existing)) {
         throw new Error(
           `This workstation already works "${existing.counter_name}" in "${existing.name}". Release that counter before claiming another one here.`
         );
       }
+      // A retired record is hidden from the shell, so nothing could release it.
+      // The new counter gets a fresh record in its place.
+      if (!sameCounter) existing = undefined;
     }
 
     // CNT-008: the credential is written and read back before the registry
@@ -303,6 +307,7 @@ export class StoreRegistryService {
       last_sync_at: Date.now(),
       pending_sync_count: 0,
       sync_status: "synced",
+      disabled_reason: undefined,
     };
 
     let record: RegisteredStoreRecord;
@@ -319,7 +324,10 @@ export class StoreRegistryService {
         registered_at: profile.registered_at || Date.now(),
         last_opened_at: Date.now(),
       } as RegisteredStoreRecord;
-      this.registry.stores.push(record);
+      this.registry.stores = [
+        ...this.registry.stores.filter((s) => String(s.id) !== String(profile.store_id)),
+        record,
+      ];
     }
 
     // Save per-store tokens and profile securely

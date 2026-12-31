@@ -52,7 +52,7 @@ export interface MemoryCacheOptions {
 
 export class MemoryCache {
   private entries = new Map<string, Entry>();
-  private inFlight = new Map<string, Promise<unknown>>();
+  private inFlight = new Map<string, { request: Promise<unknown>; tags: string[] }>();
   /** Bumped by clear(); an answer older than the current generation is thrown away. */
   private generation = 0;
   private hits = 0;
@@ -73,22 +73,26 @@ export class MemoryCache {
 
     this.entries.delete(key);
     const running = this.inFlight.get(key);
-    if (running) return running as Promise<T>;
+    if (running) return running.request as Promise<T>;
 
     const startedIn = this.generation;
+    const mine: { request?: Promise<unknown>; tags: string[] } = { tags: options.tags ?? tagsOfKey(key) };
     const request = (async () => {
       try {
         const value = await loader();
-        // A store switch or sign-out while this was in flight makes the answer stale
-        // before it is useful, so it is returned to this caller but never held.
-        if (this.generation === startedIn) this.prime(key, value, options);
+        // A store switch, a sign-out or a write while this was in flight makes the
+        // answer stale, so it is returned to this caller but never held.
+        if (this.generation === startedIn && this.inFlight.get(key) === mine) {
+          this.prime(key, value, options);
+        }
         return value;
       } finally {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === mine) this.inFlight.delete(key);
       }
     })();
 
-    this.inFlight.set(key, request);
+    mine.request = request;
+    this.inFlight.set(key, mine as { request: Promise<unknown>; tags: string[] });
     this.misses += 1;
     return request;
   }
@@ -131,6 +135,10 @@ export class MemoryCache {
   }
 
   dropTag(tag: string): number {
+    // A read still on its way was asked before the change: later callers ask again.
+    for (const [key, running] of [...this.inFlight]) {
+      if (running.tags.includes(tag)) this.inFlight.delete(key);
+    }
     let dropped = 0;
     for (const [key, entry] of [...this.entries]) {
       if (entry.tags.includes(tag) && this.forget(key)) dropped += 1;

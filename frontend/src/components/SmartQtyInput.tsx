@@ -299,14 +299,14 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
   // --- Non-loose single unit view ---
   if (!isLooseAllowed) {
     const singleControl = (
-      <div className={`flex flex-col items-center select-none ${className}`}>
-        <div className="inline-flex items-center rounded-lg border border-line bg-surface shadow-2xs overflow-hidden focus-within:ring-2 focus-within:ring-accent focus-within:border-accent transition-colors">
+      <div className={`sheet-single flex flex-col items-center select-none ${className}`}>
+        <div className="sheet-qty inline-flex items-center rounded-lg border border-line bg-surface shadow-2xs overflow-hidden focus-within:ring-2 focus-within:ring-accent focus-within:border-accent transition-colors">
           <button
             type="button"
             tabIndex={-1}
             disabled={disabled || packs <= 1}
             onClick={() => handlePackChange(Math.max(1, packs - 1))}
-            className="px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-30 transition-colors"
+            className="sheet-step px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-30 transition-colors"
             title="Decrease Quantity"
           >
             <Minus className="h-3 w-3" />
@@ -368,7 +368,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
             tabIndex={-1}
             disabled={disabled}
             onClick={() => handlePackChange(packs + 1)}
-            className="px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-30 transition-colors"
+            className="sheet-step px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-30 transition-colors"
             title="Increase Quantity"
           >
             <Plus className="h-3 w-3" />
@@ -387,17 +387,17 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
     if (!asCells) return singleControl;
     return (
       <>
-        <td className="px-1 py-1.5 text-center" onClick={stop}>{singleControl}</td>
-        <td className="px-1 py-1.5 text-center" onClick={stop}>{conversionCell}</td>
-        <td className="px-1 py-1.5 text-center text-ink-3">—</td>
+        <td className="px-1 py-0 text-center" onClick={stop}>{singleControl}</td>
+        <td className="px-1 py-0 text-center" onClick={stop}>{conversionCell}</td>
+        <td className="px-1 py-0 text-center text-ink-3">—</td>
       </>
     );
   }
 
-  const stepButton = "px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors";
-  const boxClass = `inline-flex items-center rounded border overflow-hidden ${
+  const stepButton = "sheet-step px-1 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors";
+  const boxClass = `sheet-qty inline-flex items-center rounded border overflow-hidden ${
     showNormalizedHighlight
-      ? "border-warn-line ring-2 ring-warn bg-warn-bg"
+      ? "sheet-qty-flash border-warn-line ring-2 ring-warn bg-warn-bg"
       : "border-line bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent"
   }`;
 
@@ -408,7 +408,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
       const value = isPack ? packs : loose;
       const step = isPack ? handlePackChange : handleLooseChange;
       return (
-        <div className="flex flex-col items-center select-none">
+        <div className="flex items-center justify-center gap-0.5 select-none">
           <div className={boxClass}>
             <button
               type="button"
@@ -459,13 +459,13 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
               <Plus className="h-3 w-3" />
             </button>
           </div>
-          <span className="mt-0.5 text-xs text-ink-3 lowercase">{name}</span>
+          <span className="text-xs text-ink-3 lowercase">{name}</span>
         </div>
       );
     };
     return (
       <>
-        <td className="px-1 py-1.5 text-center" onClick={stop}>
+        <td className="px-1 py-0 text-center" onClick={stop}>
           {field("pack")}
           {errorText && (
             <span role="alert" className="block text-xs font-semibold text-danger">
@@ -473,8 +473,8 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
             </span>
           )}
         </td>
-        <td className="px-1 py-1.5 text-center" onClick={stop}>{conversionCell}</td>
-        <td className="px-1 py-1.5 text-center" onClick={stop}>{field("loose")}</td>
+        <td className="px-1 py-0 text-center" onClick={stop}>{conversionCell}</td>
+        <td className="px-1 py-0 text-center" onClick={stop}>{field("loose")}</td>
       </>
     );
   }
@@ -483,7 +483,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
   return (
     <div className={`flex flex-col items-center select-none ${className}`}>
       <div
-        className={`inline-flex items-center rounded-lg border bg-surface shadow-2xs overflow-hidden transition-colors ${
+        className={`sheet-pair inline-flex items-center rounded-lg border bg-surface shadow-2xs overflow-hidden transition-colors ${
           showNormalizedHighlight
             ? "border-warn-line ring-2 ring-warn bg-warn-bg"
             : "border-line focus-within:border-accent focus-within:ring-2 focus-within:ring-accent"
@@ -495,14 +495,14 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           tabIndex={-1}
           disabled={disabled || (packs <= 0 && loose <= 0)}
           onClick={() => handlePackChange(Math.max(0, packs - 1))}
-          className="px-1 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors"
+          className="sheet-step px-1 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors"
           title={`Decrease ${packName}`}
         >
           <Minus className="h-3 w-3" />
         </button>
 
         {/* Pack Input Box */}
-        <div className="flex items-center bg-surface-subtle px-0.5 rounded">
+        <div className="sheet-part flex items-center bg-surface-subtle px-0.5 rounded">
           <input
             ref={packInputRef}
             id={inputId ? `${inputId}-pack` : undefined}
@@ -536,7 +536,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           tabIndex={-1}
           disabled={disabled}
           onClick={() => handlePackChange(packs + 1)}
-          className="px-1 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors"
+          className="sheet-step px-1 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors"
           title={`Increase ${packName}`}
         >
           <Plus className="h-3 w-3" />
@@ -551,14 +551,14 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           tabIndex={-1}
           disabled={disabled || (loose <= 0 && packs <= 0)}
           onClick={() => handleLooseChange(Math.max(0, loose - 1))}
-          className="px-1 py-1 text-accent hover:text-accent hover:bg-accent-soft disabled:opacity-20 transition-colors"
+          className="sheet-step px-1 py-1 text-accent hover:text-accent hover:bg-accent-soft disabled:opacity-20 transition-colors"
           title={`Decrease ${looseName}`}
         >
           <Minus className="h-3 w-3" />
         </button>
 
         {/* Loose Input Box */}
-        <div className="flex items-center bg-accent-soft px-0.5 rounded">
+        <div className="sheet-part flex items-center bg-accent-soft px-0.5 rounded">
           <input
             ref={looseInputRef}
             id={inputId ? `${inputId}-loose` : undefined}
@@ -592,7 +592,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           tabIndex={-1}
           disabled={disabled}
           onClick={() => handleLooseChange(loose + 1)}
-          className="px-1 py-1 text-accent hover:text-accent hover:bg-accent-soft disabled:opacity-20 transition-colors"
+          className="sheet-step px-1 py-1 text-accent hover:text-accent hover:bg-accent-soft disabled:opacity-20 transition-colors"
           title={`Increase ${looseName}`}
         >
           <Plus className="h-3 w-3" />
@@ -600,7 +600,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
       </div>
 
       {/* Live Total & Conversion Hint */}
-      <div className="mt-0.5 text-xs text-ink-3 font-medium whitespace-nowrap">
+      <div className="sheet-hint mt-0.5 text-xs text-ink-3 font-medium whitespace-nowrap">
         <span className="text-accent font-semibold">
           = {totalBaseUnits} {totalBaseUnits === 1 ? looseName : `${looseName}s`}
         </span>

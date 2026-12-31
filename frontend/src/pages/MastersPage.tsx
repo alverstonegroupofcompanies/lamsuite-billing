@@ -41,6 +41,7 @@ import { useRenderWindow } from "../components/ui/useRenderWindow";
 import { useProductPages } from "../lib/masters/useProductPages";
 import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
+import { EMPTY_OPENING_BATCH, readOpeningBatch } from "../lib/masters/openingBatch";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import {
@@ -221,6 +222,23 @@ export const MastersPage: React.FC = () => {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   useModalEscape(isProductModalOpen, () => setIsProductModalOpen(false));
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
+  // The optional batch typed alongside the product, and the ones it already has.
+  const [openingBatch, setOpeningBatch] = useState(EMPTY_OPENING_BATCH);
+  const [productBatches, setProductBatches] = useState<ProductBatch[]>([]);
+  useEffect(() => {
+    setOpeningBatch(EMPTY_OPENING_BATCH);
+    setProductBatches([]);
+  }, [isProductModalOpen]);
+  useEffect(() => {
+    if (!isProductModalOpen || !editingProduct) return;
+    let current = true;
+    void productsStore.getBatchesForProduct(editingProduct.id, false).then((rows) => {
+      if (current) setProductBatches(rows);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isProductModalOpen, editingProduct?.id]);
 
   // The table pages through the whole catalogue; `products` above is only the
   // held list the batch forms pick from.
@@ -456,6 +474,15 @@ export const MastersPage: React.FC = () => {
       return;
     }
 
+    // Checked before anything is saved, so a typing slip does not leave half the entry done.
+    const batchEntry = counterSessionService.allowsMaster("add_batch")
+      ? readOpeningBatch(openingBatch, prodForm, productBatches.map((b) => b.batch_no))
+      : null;
+    if (batchEntry && "error" in batchEntry) {
+      showNotification(batchEntry.error, "error");
+      return;
+    }
+
     if (prodForm.unit_name?.trim()) {
       await unitsStore.ensureUnitExists(prodForm.unit_name.trim());
     }
@@ -535,7 +562,37 @@ export const MastersPage: React.FC = () => {
     };
 
     await productsStore.upsertProduct(item);
-    showNotification(`Product "${item.name}" saved successfully`);
+
+    if (batchEntry) {
+      try {
+        const saved = await saveBatch(item.id, { ...batchEntry.payload }, { key: masterWriteKey("batch") });
+        await productsStore.upsertBatch({
+          ...batchEntry.payload,
+          id: String(saved.id),
+          product_id: item.id,
+          purchase_rate: batchEntry.payload.purchase_rate ?? 0,
+        });
+        item.current_stock = (item.current_stock ?? 0) + batchEntry.payload.stock_qty;
+        await productsStore.upsertProduct(item);
+      } catch (err: any) {
+        // The product is in. Stay on it, so pressing Save again retries the batch
+        // instead of creating a second product.
+        setEditingProduct(item);
+        setProdForm((form) => ({ ...form, barcode }));
+        showNotification(
+          `Product saved, but the batch was not: ${err?.message || "the server refused it"}`,
+          "error"
+        );
+        loadData();
+        return;
+      }
+    }
+
+    showNotification(
+      batchEntry
+        ? `Product "${item.name}" and batch ${batchEntry.payload.batch_no} saved`
+        : `Product "${item.name}" saved successfully`
+    );
     setIsProductModalOpen(false);
     setEditingProduct(null);
     loadData();
@@ -2247,6 +2304,49 @@ export const MastersPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {counterSessionService.allowsMaster("add_batch") && (
+                <fieldset className="rounded border border-line bg-canvas p-3.5">
+                  <legend className="px-1 text-xs font-semibold text-ink">
+                    {editingProduct ? "Add a batch (optional)" : "Batch and stock (optional)"}
+                  </legend>
+                  {productBatches.length > 0 && (
+                    <p className="mb-2 max-h-16 overflow-y-auto text-xs text-ink-2">
+                      Already has:{" "}
+                      <span className="font-mono">
+                        {productBatches
+                          .map((b) => `${b.batch_no} (${formatExpiryDisplay(b.expiry_date)}, ${b.stock_qty} units)`)
+                          .join(" · ")}
+                      </span>
+                    </p>
+                  )}
+                  <div className="grid grid-cols-3 gap-3">
+                    {(
+                      [
+                        ["batchNo", "Batch number", "e.g. AB123"],
+                        ["expiry", "Expiry (MM/YY)", "MM/YY"],
+                        ["packs", "Packs in stock", "0"],
+                      ] as const
+                    ).map(([key, label, placeholder]) => (
+                      <label key={key} className="block text-xs font-semibold text-ink-2">
+                        {label}
+                        <input
+                          type="text"
+                          inputMode={key === "packs" ? "decimal" : "text"}
+                          value={openingBatch[key]}
+                          placeholder={placeholder}
+                          onChange={(e) => setOpeningBatch({ ...openingBatch, [key]: e.target.value })}
+                          className={`mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent ${key === "batchNo" ? "uppercase" : ""}`}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-ink-2">
+                    MRP and rates are taken from above. This adds stock now, so do not enter the same packs again as a
+                    purchase.
+                  </p>
+                </fieldset>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-line">
                 <button
