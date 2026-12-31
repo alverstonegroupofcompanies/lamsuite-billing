@@ -18,7 +18,7 @@ import {
   type PhysicalReconciliationLine,
   type InterStoreTransferInput,
 } from "../lib/stock/inventoryService";
-import { productsStore, formatExpiryDisplay, type ProductBatch, type ProductItem } from "../lib/masters/productsStore";
+import { productsStore, formatExpiryDisplay, isBatchExpired, type ProductBatch, type ProductItem } from "../lib/masters/productsStore";
 import { listStockLedger } from "../lib/data/serverStock";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import { BatchCombobox } from "../components/BatchCombobox";
@@ -107,7 +107,7 @@ export const StockLedgerPage: React.FC = () => {
 
   const showNotification = (message: string, type: "success" | "error" = "success") => {
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3000);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   const handleAdjustmentPosted = (result: StockAdjustmentPostResult) => {
@@ -157,7 +157,7 @@ export const StockLedgerPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
+          className={`fixed bottom-32 right-4 z-50 flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             notification.type === "success"
               ? "bg-accent-soft text-accent border border-accent"
               : "bg-danger-bg text-danger border border-danger-line"
@@ -308,7 +308,8 @@ export const StockLedgerPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <div className="font-semibold text-ink">{tx.product_name || "-"}</div>
                       </td>
-                      <td className="px-4 py-3 text-ink font-medium">{tx.reference_number || tx.reference_type || "-"}</td>
+                      <td className="px-4 py-3 text-ink font-medium">{/* A transfer's reference_id is its document number; other ids are row keys. */}
+                        {tx.reference_number || (tx.reference_type === "STOCK_TRANSFER" && tx.reference_id) || tx.reference_type || "-"}</td>
                       <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
                         <span className={tx.qty_delta >= 0 ? "text-accent" : "text-danger"}>
                           {tx.qty_delta >= 0 ? `+${tx.qty_delta}` : tx.qty_delta}
@@ -361,9 +362,15 @@ export const StockLedgerPage: React.FC = () => {
                     <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums">{b.stock_qty}</td>
                     <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">{formatINR(Number(b.mrp || 0))}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
-                        EXPIRING SOON
-                      </span>
+                      {isBatchExpired(b.expiry_date) ? (
+                        <span className="rounded-full bg-danger-bg px-2.5 py-0.5 text-xs font-semibold text-danger">
+                          EXPIRED
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
+                          EXPIRING SOON
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))

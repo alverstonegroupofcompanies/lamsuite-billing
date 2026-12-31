@@ -858,3 +858,30 @@ describe("Printing Engine & Document Layouts (PRN-001, PRN-002, PRN-005)", () =>
     });
   });
 });
+
+describe("thermal credit note", () => {
+  const note = {
+    document_title: "CREDIT NOTE",
+    invoice_number: "SRN/1",
+    invoice_date: "2026-12-31",
+    store_name: "Test Store",
+    customer_name: "Buyer",
+    terms_and_conditions: "Goods once sold cannot be returned.",
+    jurisdiction_note: "Local jurisdiction only.",
+    lines: [{ description: "Item", qty: 5, rate: 2, gst_percent: 12, amount: 10 }],
+    subtotal: 8.93,
+    tax_total: 1.07,
+    round_off: 0,
+    grand_total: 10,
+  } as any;
+
+  it("states the credit and leaves out the sale terms, on both thermal paths", () => {
+    const html = printingEngine.generateThermalInvoiceHtml(note);
+    const raw = new TextDecoder().decode(printingEngine.generateEscPosReceiptBytes(note));
+    expect(html).toContain("CREDIT AMOUNT:");
+    expect(raw).toContain("Credit Amount:");
+    for (const out of [html, raw]) {
+      expect(out).not.toMatch(/NET PAYABLE|Goods once sold|jurisdiction only/i);
+    }
+  });
+});

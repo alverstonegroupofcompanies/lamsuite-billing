@@ -281,6 +281,8 @@ class LedgerGapsTest extends TestCase
             ->assertStatus(200);
 
         $this->assertSame(0, Notification::where('type', 'negative_stock')->count());
+        // Recorded against whoever pushed it, never an assumed user number 1.
+        $this->assertNull(\App\Models\StockAdjustment::latest('id')->value('user_id'));
     }
 
     // --- the rebuild command -----------------------------------------------------------

@@ -1,7 +1,10 @@
+import { storeToday, addDaysToDateString } from "../lib/dateTimeUtils";
 import React, { useState, useEffect } from "react";
 import { SummaryStrip } from "../components/ui/SummaryStrip";
 import { formatINR } from "../components/ui/format";
 import { useLocation, useNavigate } from "react-router-dom";
+import { productsStore } from "../lib/masters/productsStore";
+import { orderToBillLines } from "../lib/purchases/orderToBillLines";
 import {
   Truck,
   Plus,
@@ -225,24 +228,20 @@ export const PurchasesPage: React.FC = () => {
 
   const showNotification = (message: string, type: "success" | "error" = "success") => {
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3000);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   // Convert PO to Inward Bill
-  const handleConvertPO = (po: PurchaseOrderRecord) => {
-    const lines: PurchaseLineItemInput[] = po.items
-      .filter((it) => (it.ordered_qty || 0) > (it.received_qty || 0))
-      .map((it) => ({
-        product_id: it.product_id,
-        product_name: it.product_name,
-        hsn_code: it.hsn_code,
-        batch_no: "",
-        expiry_date: "",
-        pack_qty: Math.max(1, (it.ordered_qty || 0) - (it.received_qty || 0)),
-        units_per_pack: 1,
-        purchase_rate: it.purchase_rate,
-        gst_percent: it.gst_percent,
-      }));
+  const handleConvertPO = async (po: PurchaseOrderRecord) => {
+    let products;
+    try {
+      products = await productsStore.getAllProducts();
+    } catch (err) {
+      // Without the product there is no pack size, and a guessed one puts the wrong stock in.
+      showNotification(err instanceof Error ? err.message : "The product list could not be read", "error");
+      return;
+    }
+    const lines = orderToBillLines(po.items, products);
 
     setPoToConvert({
       po_id: po.id,
@@ -268,18 +267,10 @@ export const PurchasesPage: React.FC = () => {
     }
 
     if (dateFilterPreset !== "all") {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = storeToday();
       if (dateFilterPreset === "today" && p.purchase_date !== todayStr) return false;
-      if (dateFilterPreset === "week") {
-        const d = new Date();
-        d.setDate(d.getDate() - 7);
-        if (p.purchase_date < d.toISOString().slice(0, 10)) return false;
-      }
-      if (dateFilterPreset === "month") {
-        const d = new Date();
-        d.setDate(d.getDate() - 30);
-        if (p.purchase_date < d.toISOString().slice(0, 10)) return false;
-      }
+      if (dateFilterPreset === "week" && p.purchase_date < addDaysToDateString(todayStr, -7)) return false;
+      if (dateFilterPreset === "month" && p.purchase_date < addDaysToDateString(todayStr, -30)) return false;
     }
 
     return true;
@@ -301,7 +292,7 @@ export const PurchasesPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2.5 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
+          className={`fixed bottom-32 right-4 z-50 flex items-center gap-2.5 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
               ? "bg-ink text-accent-ink border-ok"
               : "bg-danger text-accent-ink border-danger"

@@ -1,3 +1,4 @@
+import { storeToday } from "../dateTimeUtils";
 import { discardDraft, listDrafts, loadDraft, saveDraft, type ServerDraft } from "../data/serverDrafts";
 import type { PurchaseDocumentInput } from "./purchaseService";
 
@@ -20,7 +21,7 @@ const EMPTY_DOCUMENT = (): PurchaseDocumentInput => ({
   supplier_id: "",
   supplier_name: "",
   supplier_invoice_no: "",
-  purchase_date: new Date().toISOString().slice(0, 10),
+  purchase_date: storeToday(),
   lines: [],
 });
 

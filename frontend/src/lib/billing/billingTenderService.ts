@@ -108,6 +108,17 @@ const isCashMode = (mode: string): boolean => modeKey(mode) === "CASH";
 const isCreditMode = (mode: string): boolean =>
   modeKey(mode) === "CREDIT" || modeKey(mode) === "UDHARI";
 
+/**
+ * The amounts a customer is likely to hand over for `due`: the exact figure, then
+ * the next round sums above it. Each is the whole cash received, not an add-on.
+ */
+export function cashSuggestions(due: number): number[] {
+  const exact = money(due);
+  if (exact <= 0) return [];
+  const rounded = [10, 50, 100, 500, 2000].map((step) => Math.ceil(exact / step) * step);
+  return Array.from(new Set([exact, ...rounded]));
+}
+
 export class BillingTenderService {
 
   /**

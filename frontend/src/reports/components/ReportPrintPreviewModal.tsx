@@ -1,3 +1,4 @@
+import { storeToday } from "../../lib/dateTimeUtils";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Printer,
@@ -450,7 +451,7 @@ export const ReportPrintPreviewModal: React.FC<ReportPrintPreviewModalProps> = (
 
     try {
       const cleanTitle = report.title.replace(/[^a-zA-Z0-9_-]/g, "_");
-      const defaultFileName = `${cleanTitle}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const defaultFileName = `${cleanTitle}_${storeToday()}.pdf`;
 
       if (printLayout.startsWith("dot-matrix")) {
         const is6in = printLayout === "dot-matrix-60";

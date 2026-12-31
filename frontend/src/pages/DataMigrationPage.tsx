@@ -458,7 +458,7 @@ export const DataMigrationPage: React.FC = () => {
                       placeholder="Sanctum token"
                       autoComplete="off"
                     />
-                    <p className="text-xs text-ink-3 mt-1">
+                    <p className="text-xs text-ink-3 mt-1 break-all">
                       Mint it at {LEGACY_API_URL}/admin/migration-token against the store being migrated.
                     </p>
                   </div>

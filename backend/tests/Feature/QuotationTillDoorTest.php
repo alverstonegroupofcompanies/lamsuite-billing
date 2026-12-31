@@ -93,6 +93,25 @@ class QuotationTillDoorTest extends TestCase
             ->assertJsonPath('document.number', $quotation['invoice_number']);
     }
 
+    public function test_an_inclusive_till_rate_is_not_taxed_twice_and_loose_units_count(): void
+    {
+        $quotation = $this->till()->postJson('/api/quotations', $this->payload([
+            'tax_mode' => 'inclusive',
+            'items' => [[
+                'product_name' => 'Estimate Widget',
+                'qty' => 1,
+                'loose_qty' => 5,
+                'units_per_pack' => 10,
+                'unit_price' => 118,
+                'gst_percent' => 18,
+            ]],
+        ]))->assertCreated()->json('quotation');
+
+        $this->assertSame(177.0, (float) $quotation['grand_total']);
+        $this->assertSame(27.0, (float) $quotation['tax_total']);
+        $this->assertSame(150.0, (float) $quotation['subtotal']);
+    }
+
     public function test_a_draft_takes_no_number_and_issuing_it_draws_the_series(): void
     {
         $draft = $this->till()->postJson('/api/quotations', $this->payload([

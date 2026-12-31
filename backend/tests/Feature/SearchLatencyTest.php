@@ -137,9 +137,9 @@ class SearchLatencyTest extends TestCase
 
     public function test_the_search_indexes_exist(): void
     {
-        $products = collect(DB::select("PRAGMA index_list('products')"))->pluck('name')->all();
-        $parties = collect(DB::select("PRAGMA index_list('parties')"))->pluck('name')->all();
-        $salespeople = collect(DB::select("PRAGMA index_list('salespeople')"))->pluck('name')->all();
+        $products = collect(\Illuminate\Support\Facades\Schema::getIndexes('products'))->pluck('name')->all();
+        $parties = collect(\Illuminate\Support\Facades\Schema::getIndexes('parties'))->pluck('name')->all();
+        $salespeople = collect(\Illuminate\Support\Facades\Schema::getIndexes('salespeople'))->pluck('name')->all();
 
         $this->assertContains('products_store_id_name_index', $products);
         $this->assertContains('products_store_id_barcode_index', $products);

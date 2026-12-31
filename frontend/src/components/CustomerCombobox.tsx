@@ -471,7 +471,9 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
           disabled={disabled}
           value={searchTerm}
           placeholder={placeholder}
-          onFocus={() => {
+          onFocus={(e) => {
+            // Typing replaces the name shown ("Walk-in Customer") instead of adding to it.
+            e.currentTarget.select();
             setIsOpen(true);
             updatePosition();
           }}
@@ -845,7 +847,7 @@ export const CustomerCombobox: React.FC<CustomerComboboxProps> = ({
                   <input
                     type="number"
                     min="0"
-                    step="100"
+                    step="any"
                     value={quickAddCreditLimit}
                     onChange={(e) => setQuickAddCreditLimit(e.target.value)}
                     placeholder="e.g. 5000"

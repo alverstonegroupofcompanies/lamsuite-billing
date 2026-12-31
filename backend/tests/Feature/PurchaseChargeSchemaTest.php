@@ -149,8 +149,46 @@ class PurchaseChargeSchemaTest extends TestCase
             'total_amount' => 50,
         ]);
 
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The trigger is SQLite only; the model guard covers MySQL.');
+        }
+
         $this->expectException(\Throwable::class);
         DB::table('purchase_charge_allocations')->insert([
+            'store_id' => $this->storeA->id,
+            'purchase_charge_id' => $charge,
+            'purchase_item_id' => $otherItem->id,
+            'basis_amount' => 50,
+            'basis_share' => 1,
+            'allocated_amount' => 50,
+            'is_remainder_paisa' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    public function test_the_app_refuses_an_allocation_to_another_stores_line(): void
+    {
+        $charge = $this->insertCharge('chg-for-allocation');
+        $otherStorePurchase = Purchase::create([
+            'store_id' => $this->storeB->id,
+            'supplier_name' => 'Other Store Supplier',
+            'invoice_number' => 'CHG-ITEMS',
+            'invoice_date' => '2026-11-01',
+            'grand_total' => 0,
+        ]);
+        $otherItem = PurchaseItem::create([
+            'purchase_id' => $otherStorePurchase->id,
+            'product_name' => 'Foreign Item',
+            'batch_no' => 'FB-1',
+            'expiry_date' => '2027-12-31',
+            'qty' => 1,
+            'purchase_rate' => 50,
+            'total_amount' => 50,
+        ]);
+
+        $this->expectException(\Throwable::class);
+        \App\Models\PurchaseChargeAllocation::create([
             'store_id' => $this->storeA->id,
             'purchase_charge_id' => $charge,
             'purchase_item_id' => $otherItem->id,

@@ -221,7 +221,8 @@ export class DashboardMetricsService {
 
     // 4. Recent documents: one page of the store's own bills register
     const recentBills = await listBills({ perPage: 15, timeZone: tz });
-    const sortedAll = [...recentBills.bills].sort((a, b) => {
+    // A quotation is neither a completed bill nor money owed, so it is not listed here.
+    const sortedAll = recentBills.bills.filter((b) => b.module_key !== "quotation").sort((a, b) => {
       const timeA = a.created_at || new Date(a.invoice_date).getTime();
       const timeB = b.created_at || new Date(b.invoice_date).getTime();
       return timeB - timeA;
@@ -245,7 +246,7 @@ export class DashboardMetricsService {
       let paymentStatus: "paid" | "partial" | "unpaid" | "cancelled" = "paid";
       if (inv.status === "cancelled") {
         paymentStatus = "cancelled";
-      } else if (inv.payment_mode?.toLowerCase() === "credit" || (Number(inv.paid_amount) || 0) < rawAmount) {
+      } else if (!isReturn && (Number(inv.paid_amount) || 0) < rawAmount - 0.01) {
         paymentStatus = "unpaid";
       }
 

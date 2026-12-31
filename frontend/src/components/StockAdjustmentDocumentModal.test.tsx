@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../lib/masters/productsStore", () => ({
   formatExpiryDisplay: (value: string | null | undefined) => value || "—",
+  isBatchNearExpiry: () => false,
+  isBatchExpired: () => false,
 }));
 
 vi.mock("../lib/stock/stockAdjustmentService", () => {

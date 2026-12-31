@@ -1,5 +1,6 @@
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeDeviceService } from "../auth/storeDeviceService";
+import { masterWriteKey } from "../data/serverMasters";
 
 export interface SalesOrderLineInput {
   product_id?: string | number | null;
@@ -88,7 +89,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 6000);
   try {
-    const res = await fetch(`${baseUrl}/api${path}`, { ...init, headers: await headers(), signal: controller.signal });
+    const res = await fetch(`${baseUrl}/api${path}`, { ...init, headers: { ...(await headers()), ...init.headers }, signal: controller.signal });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(body?.message || `Request failed (${res.status})`);
@@ -100,11 +101,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 class SalesOrderService {
+  /** The order still unanswered, so sending it again cannot file it twice. */
+  private pending: { body: string; key: string } | null = null;
+
   async createOrder(input: CreateSalesOrderInput): Promise<{ order: SalesOrderSummary }> {
-    return request<{ order: SalesOrderSummary }>("/sales-orders", {
+    const body = JSON.stringify(input);
+    if (this.pending?.body !== body) {
+      this.pending = { body, key: masterWriteKey("sales-order") };
+    }
+    const saved = await request<{ order: SalesOrderSummary }>("/sales-orders", {
       method: "POST",
-      body: JSON.stringify(input),
+      headers: { "Idempotency-Key": this.pending.key },
+      body,
     });
+    this.pending = null;
+    return saved;
   }
 
   async listOpenOrders(customerId?: string | number | null): Promise<SalesOrderSummary[]> {

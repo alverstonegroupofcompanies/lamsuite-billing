@@ -103,7 +103,8 @@ class AdminDashboardController
             ->whereIn('invoices.module_key', array_merge(OutwardSalesService::SALES_MODULES, OutwardSalesService::RETURN_MODULES))
             ->select(
                 'invoice_items.product_name',
-                DB::raw("SUM(invoice_items.qty * ({$returnSign})) as total_qty"),
+                // In units: a bill counts packs and a return counts tablets, so both are expanded first.
+                DB::raw("SUM((invoice_items.qty * COALESCE(invoice_items.units_per_pack, 1) + COALESCE(invoice_items.loose_qty, 0)) * ({$returnSign})) as total_qty"),
                 DB::raw("SUM(invoice_items.total_amount * ({$returnSign})) as total_revenue")
             )
             ->groupBy('invoice_items.product_name')

@@ -36,7 +36,7 @@ import { invoiceManagementService, type InvoiceRecord, type InvoiceItemRecord } 
 import { printingEngine, type CreditNotePrintData } from "../lib/printing/printingEngine";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { partiesStore, type Customer } from "../lib/masters/partiesStore";
-import { formatExpiryDisplay } from "../lib/masters/productsStore";
+import { productsStore, formatExpiryDisplay } from "../lib/masters/productsStore";
 import { PrintPreviewModal } from "../components/PrintPreviewModal";
 
 const RETURN_REASONS: { value: ReturnReason; label: string }[] = [
@@ -48,6 +48,13 @@ const RETURN_REASONS: { value: ReturnReason; label: string }[] = [
 ];
 
 const REFUND_MODES: RefundPaymentMode[] = ["Cash", "UPI", "Card", "Credit Adjust", "Store Credit"];
+
+/** Credit can come off a bill still owed, or be held for a customer on the books. */
+const holdsCredit = (
+  bill: { customer_id?: string; customer_name?: string; grand_total?: number; paid_amount?: number } | null
+) =>
+  Number(bill?.grand_total) - Number(bill?.paid_amount) > 0.01 ||
+  (Boolean(bill?.customer_id) && !/walk[- ]?in/i.test(bill?.customer_name ?? ""));
 
 interface ReturnLineState {
   product_id: string;
@@ -167,7 +174,7 @@ export const SalesReturnPage: React.FC = () => {
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 6000);
   };
 
   // ── Open form helpers ─────────────────────────────────────────────────────────
@@ -327,6 +334,8 @@ export const SalesReturnPage: React.FC = () => {
 
   const selectInvoice = async (inv: InvoiceRecord) => {
     setSelectedInvoice(inv);
+    // Nothing paid means there is nothing to hand back.
+    setRefundMode(holdsCredit(inv) && !(Number(inv.paid_amount) > 0) ? "Credit Adjust" : "Cash");
     setInvoiceSearchResults([]);
     setInvoiceSearchQuery(inv.invoice_number);
 
@@ -459,7 +468,19 @@ export const SalesReturnPage: React.FC = () => {
 
   const totals = calcTotals();
 
-  const handlePrintCreditNote = (ret: any) => {
+  const handlePrintCreditNote = async (ret: any) => {
+    // A note saved without the HSN on its line takes it from the product.
+    const lines = await Promise.all(
+      (ret.lines || []).map(async (l: any) => {
+        if (l.hsn_code) return l;
+        const product = await productsStore.getProductById(String(l.product_id)).catch(() => null);
+        return { ...l, hsn_code: product?.hsn_sac_code };
+      })
+    );
+    // On a freshly activated till the store profile may not have arrived yet.
+    if (companySettingsService.getSettings().store_name === "Retail Store") {
+      await companySettingsService.syncSettingsWithServer().catch(() => undefined);
+    }
     const header = companySettingsService.getStorePrintHeader();
     const printData: CreditNotePrintData = {
       return_number: ret.return_number,
@@ -474,7 +495,7 @@ export const SalesReturnPage: React.FC = () => {
       customer_name: ret.customer_name || "Walk-in Customer",
       customer_phone: ret.customer_phone,
       customer_gstin: ret.customer_gstin,
-      lines: (ret.lines || []).map((l: any) => ({
+      lines: lines.map((l: any) => ({
         description: l.product_name,
         hsn_code: l.hsn_code,
         batch_no: l.batch_no,
@@ -486,9 +507,11 @@ export const SalesReturnPage: React.FC = () => {
         amount: l.total_amount,
         reason: l.reason,
       })),
-      subtotal: ret.subtotal,
+      // A tax-inclusive note stores the gross as its subtotal; the paper prints the value before tax.
+      subtotal: Math.round((ret.grand_total - ret.tax_total - (ret.round_off || 0)) * 100) / 100,
       cgst_total: ret.cgst_total,
       sgst_total: ret.sgst_total,
+      igst_total: ret.igst_total,
       tax_total: ret.tax_total,
       round_off: ret.round_off,
       grand_total: ret.grand_total,
@@ -590,7 +613,7 @@ export const SalesReturnPage: React.FC = () => {
       {/* Toast */}
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold text-accent-ink shadow-dialog ${
+          className={`fixed bottom-32 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold text-accent-ink shadow-dialog ${
             toast.type === "success" ? "bg-accent" : "bg-danger"
           }`}
         >
@@ -1213,7 +1236,9 @@ export const SalesReturnPage: React.FC = () => {
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-ink">Refund Mode</label>
                         <div className="grid grid-cols-1 gap-1.5">
-                          {REFUND_MODES.map((mode) => (
+                          {REFUND_MODES.filter(
+                            (mode) => holdsCredit(selectedInvoice) || (mode !== "Store Credit" && mode !== "Credit Adjust")
+                          ).map((mode) => (
                             <button
                               key={mode}
                               onClick={() => setRefundMode(mode)}

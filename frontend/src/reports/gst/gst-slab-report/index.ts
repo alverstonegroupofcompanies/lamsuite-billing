@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -81,7 +82,7 @@ export const gstSlabColumns: ReportColumn<GstSlabRow>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 const startOfMonth = `${today.slice(0, 7)}-01`;
 
 /** Standard GST slabs, pre-seeded so an empty period still prints the familiar rate table. */

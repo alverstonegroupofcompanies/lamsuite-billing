@@ -1,3 +1,4 @@
+import { localDate } from "../utils/localDate";
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -146,7 +147,7 @@ export const SalesOrdersPage: React.FC = () => {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({
     customer_id: "" as string,
-    order_date: new Date().toISOString().slice(0, 10),
+    order_date: localDate(),
     expected_delivery_date: "",
     notes: "",
   });
@@ -158,7 +159,7 @@ export const SalesOrdersPage: React.FC = () => {
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [dispatchOrder, setDispatchOrder] = useState<SalesOrderRow | null>(null);
   const [dispatchMeta, setDispatchMeta] = useState({
-    challan_date: new Date().toISOString().slice(0, 10),
+    challan_date: localDate(),
     transporter_name: "",
     vehicle_no: "",
     notes: "",
@@ -240,7 +241,7 @@ export const SalesOrdersPage: React.FC = () => {
     setEditingId(null);
     setForm({
       customer_id: "",
-      order_date: new Date().toISOString().slice(0, 10),
+      order_date: localDate(),
       expected_delivery_date: "",
       notes: "",
     });
@@ -415,7 +416,7 @@ export const SalesOrdersPage: React.FC = () => {
       }
       setDispatchQty(initial);
       setDispatchMeta({
-        challan_date: new Date().toISOString().slice(0, 10),
+        challan_date: localDate(),
         transporter_name: "",
         vehicle_no: "",
         notes: "",

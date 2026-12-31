@@ -1,3 +1,4 @@
+import { storeToday } from "../dateTimeUtils";
 import { productsStore, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import {
   companySettingsService,
@@ -273,7 +274,7 @@ export function validateStockAdjustmentDocument(
     }
   }
 
-  const documentDate = String(document.document_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const documentDate = String(document.document_date || storeToday()).slice(0, 10);
   if (policy.locked_before_date && documentDate <= String(policy.locked_before_date).slice(0, 10)) {
     errors.push(`Stock adjustments on or before ${policy.locked_before_date} are locked by the store policy.`);
   }
@@ -343,7 +344,7 @@ export async function postStockAdjustment(
     document.document_id ||
     options.documentId ||
     `adj_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
-  const documentDate = String(document.document_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const documentDate = String(document.document_date || storeToday()).slice(0, 10);
   const postedLines = lines.filter((line) => line.adjustment_qty !== 0);
 
   const payload = {

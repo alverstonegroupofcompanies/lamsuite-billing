@@ -1,3 +1,4 @@
+import { storeToday } from "../dateTimeUtils";
 import { partiesStore, type PartyMaster } from "../masters/partiesStore";
 import { masterWriteKey, saveParty } from "../data/serverMasters";
 import { readPartyLedger } from "../data/serverPartyLedger";
@@ -340,10 +341,11 @@ export class SupplierLedgerService {
    * from nothing would tell the cashier the shop owes nobody.
    */
   async getSupplierAgeingAnalysis(asOfDate?: string): Promise<SupplierAgeingSummary[]> {
-    const targetDate = asOfDate || new Date().toISOString().slice(0, 10);
-    const [suppliers, bills] = await Promise.all([
+    const targetDate = asOfDate || storeToday();
+    const [suppliers, bills, returns] = await Promise.all([
       this.getAllSuppliers(),
       listStorePurchases({ module: "purchases" }),
+      listStorePurchases({ module: "purchase_returns" }),
     ]);
 
     const bySupplier = new Map<string, Record<string, any>[]>();
@@ -357,6 +359,37 @@ export class SupplierLedgerService {
       const bucket = bySupplier.get(key);
       if (bucket) bucket.push(bill);
       else bySupplier.set(key, [bill]);
+    }
+
+    // Goods sent back come off the bill the note names; the rest off the supplier's oldest bill.
+    const owedOn = (bill: Record<string, any>) =>
+      round2(Math.max(0, Number(bill.grand_total ?? 0) - Number(bill.paid_amount ?? 0)));
+    const due = new Map<Record<string, any>, number>();
+    for (const rows of bySupplier.values()) {
+      rows.sort((a, b) =>
+        String(a.invoice_date ?? a.purchase_date ?? "").localeCompare(String(b.invoice_date ?? b.purchase_date ?? ""))
+      );
+      for (const bill of rows) due.set(bill, owedOn(bill));
+    }
+    const take = (bill: Record<string, any>, amount: number) => {
+      const used = Math.min(due.get(bill) ?? 0, amount);
+      due.set(bill, round2((due.get(bill) ?? 0) - used));
+      return round2(amount - used);
+    };
+    const spare = new Map<string, number>();
+    for (const note of returns) {
+      if (String(note.status ?? "").toLowerCase() === "cancelled") continue;
+      const key = String(note.supplier_id ?? note.supplier_name ?? "");
+      let left = Math.abs(Number(note.grand_total ?? 0));
+      for (const bill of bySupplier.get(key) ?? []) {
+        const names = [bill.supplier_invoice_no, bill.invoice_number].filter(Boolean);
+        if (names.includes(note.supplier_invoice_no)) left = take(bill, left);
+      }
+      spare.set(key, round2((spare.get(key) ?? 0) + left));
+    }
+    for (const [key, rows] of bySupplier) {
+      let left = spare.get(key) ?? 0;
+      for (const bill of rows) left = take(bill, left);
     }
 
     const named = new Map(suppliers.map((s) => [s.id, s]));
@@ -373,7 +406,7 @@ export class SupplierLedgerService {
       let days90Plus = 0;
 
       for (const bill of rows) {
-        const unpaid = round2(Math.max(0, Number(bill.grand_total ?? 0) - Number(bill.paid_amount ?? 0)));
+        const unpaid = due.get(bill) ?? 0;
         const billDate = String(bill.invoice_date ?? bill.purchase_date ?? "").slice(0, 10);
         const ageInDays = Math.floor(
           (Date.parse(`${targetDate}T00:00:00`) - Date.parse(`${billDate}T00:00:00`)) / 86_400_000

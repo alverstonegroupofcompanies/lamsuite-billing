@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck, AlertTriangle } from "lucide-react";
 import { getResolvedApiBaseUrl } from "../../config/env";
 import { storeDeviceService } from "../../lib/auth/storeDeviceService";
-import { getIpcBridge } from "../../lib/ipc/ipcBridge";
+import { platform } from "../../lib/platform";
 import { getLastAuthError, getRecentRequests, type RequestTraceEntry } from "../../lib/data/transport";
 
 function maskToken(token: string | null): string {
@@ -44,7 +44,7 @@ export const ConnectionSessionDiagnostics: React.FC = () => {
     void refresh();
   }, []);
 
-  const runtime = getIpcBridge().runtime;
+  const runtime = platform().kind;
   const origin = typeof window !== "undefined" && window.location ? window.location.origin : "unknown";
   const apiUrl = getResolvedApiBaseUrl();
 

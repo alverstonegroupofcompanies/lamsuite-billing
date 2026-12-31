@@ -6,6 +6,7 @@ use App\Models\CustomerDebitNote;
 use App\Models\Invoice;
 use App\Models\Party;
 use App\Models\Store;
+use App\Services\Tax\StoreTaxPolicy;
 use App\Services\Tax\PlaceOfSupply;
 use App\Support\RequestTenant;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,18 @@ use Illuminate\Http\Request;
 class CustomerDebitNoteController
 {
     private const LOCKED_STATUSES = ['credit_note_issued', 'settled', 'cancelled'];
+
+    /** What an allocation keeps besides its quantities. */
+    private const ALLOCATION_FIELDS = [
+        'invoice_id', 'invoice_number', 'invoice_date', 'invoice_item_id',
+        'product_id', 'product_name', 'batch_id', 'batch_no', 'expiry_date',
+        'unit_price', 'discount_percent', 'discount_amount', 'gst_percent', 'cess_percent',
+        'cgst_amount', 'sgst_amount', 'igst_amount', 'taxable_amount',
+        'condition', 'reason', 'status', 'is_auto_suggested', 'suggestion_method',
+        'sec_34_warning', 'period_locked',
+        // How the bill priced the line, so a changed quantity can be priced the same way.
+        'rate_basis', 'is_tax_inclusive', 'is_inter_state', 'place_of_supply',
+    ];
 
     private const STATUSES = [
         'received', 'under_verification', 'approved', 'partially_approved',
@@ -312,31 +325,48 @@ class CustomerDebitNoteController
 
         $lines = [];
         $ourTotal = 0.0;
+        // A store whose rates include GST has it inside the customer's rate already.
+        $inclusive = app(StoreTaxPolicy::class)->forStore($storeId)['tax_mode'] === 'inclusive';
 
         foreach ($validated['lines'] as $index => $line) {
             $qty = (float) $line['customer_qty'];
             $price = (float) $line['customer_unit_price'];
             $gst = (float) ($line['customer_gst_percent'] ?? 0);
-            $taxable = round($qty * $price, 2);
-            $customerLineTotal = round($taxable + round($taxable * $gst / 100, 2), 2);
+            // Loose tablets are priced as their share of a pack.
+            $loose = (float) ($line['customer_loose_qty'] ?? 0);
+            $unitsPerPack = max(1, (int) ($line['units_per_pack'] ?? $line['allocations'][0]['units_per_pack'] ?? 1));
+            if ($qty * $unitsPerPack + $loose <= 0) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "lines.{$index}.customer_qty" => 'Line ' . ($index + 1) . ' has no quantity.',
+                ]);
+            }
+            $taxable = round(($qty + $loose / $unitsPerPack) * $price, 2);
+            $customerLineTotal = $inclusive ? $taxable : round($taxable + round($taxable * $gst / 100, 2), 2);
 
             $allocations = [];
             $allocatedQty = 0.0;
+            $allocatedLoose = 0.0;
+            $allocatedUnits = 0.0;
             $ourLineTotal = 0.0;
             foreach ((array) ($line['allocations'] ?? []) as $alloc) {
                 $normalized = $this->normalizeAllocation($alloc, $index, count($allocations));
                 $allocations[] = $normalized;
                 $allocatedQty += (float) $normalized['return_qty'];
+                $allocatedLoose += (float) $normalized['return_loose_qty'];
+                // The bill's own pack size counts its tablets; one sent without it is in the line's.
+                $allocatedUnits += $normalized['return_qty'] * (isset($alloc['units_per_pack']) ? $normalized['units_per_pack'] : $unitsPerPack)
+                    + $normalized['return_loose_qty'];
                 $ourLineTotal = round($ourLineTotal + (float) $normalized['total_amount'], 2);
             }
 
             $allocationStatus = 'unmatched';
+            $customerUnits = $qty * $unitsPerPack + $loose;
             if ($allocations !== []) {
-                if (abs($allocatedQty - $qty) < 0.005) {
+                if (abs($allocatedUnits - $customerUnits) < 0.005) {
                     $allocationStatus = 'full';
-                } elseif ($allocatedQty > $qty) {
+                } elseif ($allocatedUnits > $customerUnits) {
                     $allocationStatus = 'over';
-                } elseif ($allocatedQty > 0) {
+                } elseif ($allocatedUnits > 0) {
                     $allocationStatus = 'partial';
                 } else {
                     $allocationStatus = 'unallocated';
@@ -352,11 +382,14 @@ class CustomerDebitNoteController
                 'batch_no' => $line['batch_no'] ?? null,
                 'expiry_date' => $line['expiry_date'] ?? null,
                 'customer_qty' => $qty,
+                'customer_loose_qty' => $loose,
+                'units_per_pack' => $unitsPerPack,
                 'customer_unit_price' => $price,
                 'customer_gst_percent' => $gst,
                 'customer_line_total' => $customerLineTotal,
                 'allocations' => $allocations,
                 'allocated_qty' => round($allocatedQty, 2),
+                'allocated_loose_qty' => round($allocatedLoose, 2),
                 'allocation_status' => $allocationStatus,
                 'our_line_total' => $ourLineTotal,
                 'line_variance' => round($customerLineTotal - $ourLineTotal, 2),
@@ -374,23 +407,19 @@ class CustomerDebitNoteController
 
     private function normalizeAllocation(array $alloc, int $lineIndex, int $allocIndex): array
     {
-        $fields = [
-            'invoice_id', 'invoice_number', 'invoice_date', 'invoice_item_id',
-            'product_id', 'product_name', 'batch_id', 'batch_no', 'expiry_date',
-            'unit_price', 'discount_percent', 'discount_amount', 'gst_percent',
-            'cgst_amount', 'sgst_amount', 'igst_amount', 'taxable_amount',
-            'condition', 'reason', 'status', 'is_auto_suggested', 'suggestion_method',
-            'sec_34_warning', 'period_locked',
-        ];
-
         $out = ['id' => (string) ($alloc['id'] ?? ('alloc_' . $lineIndex . '_' . $allocIndex))];
-        foreach ($fields as $field) {
+        foreach (self::ALLOCATION_FIELDS as $field) {
             if (array_key_exists($field, $alloc)) {
                 $out[$field] = $alloc[$field];
             }
         }
 
         $out['return_qty'] = round((float) ($alloc['return_qty'] ?? 0), 2);
+        $out['return_loose_qty'] = round((float) ($alloc['return_loose_qty'] ?? 0), 2);
+        $out['units_per_pack'] = max(1, (int) ($alloc['units_per_pack'] ?? 1));
+        $out['sold_loose_qty'] = round((float) ($alloc['sold_loose_qty'] ?? 0), 2);
+        $out['already_returned_loose_qty'] = round((float) ($alloc['already_returned_loose_qty'] ?? 0), 2);
+        $out['remaining_returnable_loose_qty'] = round((float) ($alloc['remaining_returnable_loose_qty'] ?? 0), 2);
         $out['sold_qty'] = round((float) ($alloc['sold_qty'] ?? 0), 2);
         $out['already_returned_qty'] = round((float) ($alloc['already_returned_qty'] ?? 0), 2);
         $out['remaining_returnable_qty'] = round((float) ($alloc['remaining_returnable_qty'] ?? 0), 2);
@@ -452,7 +481,7 @@ class CustomerDebitNoteController
             'customer_name' => 'nullable|string|max:190',
             'customer_gstin' => 'nullable|string|max:20',
             'customer_phone' => 'nullable|string|max:30',
-            'place_of_supply' => 'nullable|string|max:30',
+            'place_of_supply' => 'nullable|string|max:60',
             'customer_dn_amount' => 'nullable|numeric|min:0',
             'credit_note_option' => 'nullable|in:A,B',
             'notes' => 'nullable|string|max:5000',
@@ -469,7 +498,10 @@ class CustomerDebitNoteController
             'lines.*.hsn_code' => 'nullable|string|max:20',
             'lines.*.batch_no' => 'nullable|string|max:50',
             'lines.*.expiry_date' => 'nullable|string|max:30',
-            'lines.*.customer_qty' => 'required|numeric|min:0.01',
+            // Zero packs is fine when loose tablets came back; compute() refuses an empty line.
+            'lines.*.customer_qty' => 'required|numeric|min:0',
+            'lines.*.customer_loose_qty' => 'nullable|numeric|min:0',
+            'lines.*.units_per_pack' => 'nullable|integer|min:1',
             'lines.*.customer_unit_price' => 'required|numeric|min:0',
             'lines.*.customer_gst_percent' => 'nullable|numeric|min:0|max:50',
             'lines.*.allocations' => 'nullable|array',
@@ -481,6 +513,14 @@ class CustomerDebitNoteController
             'lines.*.line_status' => 'nullable|string|max:30',
             'lines.*.rejection_reason' => 'nullable|string|max:255',
         ];
+
+        // validate() keeps only the keys it has a rule for, so every field an allocation
+        // carries is named here or it never reaches the note.
+        foreach ([...self::ALLOCATION_FIELDS, 'id', 'sold_qty', 'sold_loose_qty', 'already_returned_qty',
+            'already_returned_loose_qty', 'remaining_returnable_qty', 'remaining_returnable_loose_qty',
+            'return_loose_qty', 'units_per_pack'] as $field) {
+            $rules["lines.*.allocations.*.{$field}"] ??= 'nullable';
+        }
 
         if ($create) {
             $rules['external_id'] = 'nullable|string|max:100';

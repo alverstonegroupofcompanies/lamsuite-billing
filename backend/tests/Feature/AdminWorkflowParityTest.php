@@ -119,6 +119,32 @@ class AdminWorkflowParityTest extends TestCase
         $this->admin()->deleteJson('/api/admin/quotations/' . $quotation['id'])->assertStatus(422);
     }
 
+    public function test_editing_an_inclusive_quotation_in_the_panel_does_not_add_gst_again(): void
+    {
+        $line = ['product_name' => 'Basmati Rice 5kg', 'qty' => 1, 'unit_price' => 112, 'gst_percent' => 12];
+
+        $till = app(\App\Services\Quotations\QuotationWriter::class)->save([
+            'customer_id' => $this->customer->id,
+            'invoice_date' => now()->toDateString(),
+            'tax_mode' => 'inclusive',
+            'bill_discount_amount' => 12,
+            'items' => [$line + ['batch_no' => 'B1', 'loose_qty' => 5, 'units_per_pack' => 10]],
+        ], $this->store->id, $this->store);
+        $this->assertEqualsWithDelta(156, (float) $till->grand_total, 0.01);
+
+        // The panel's form sends back only the name, quantity, rate and GST.
+        $update = $this->admin()->putJson('/api/admin/quotations/' . $till->id, [
+            'customer_id' => $this->customer->id,
+            'invoice_date' => now()->toDateString(),
+            'items' => [$line],
+        ]);
+
+        $update->assertOk();
+        $this->assertEqualsWithDelta(156, (float) $update->json('quotation.grand_total'), 0.01);
+        $this->assertEquals(5, (float) $update->json('quotation.items.0.loose_qty'));
+        $this->assertSame('B1', $update->json('quotation.items.0.batch_no'));
+    }
+
     public function test_quotation_requires_registered_customer_before_conversion(): void
     {
         $res = $this->admin()->postJson('/api/admin/quotations', [

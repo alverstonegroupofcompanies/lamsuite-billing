@@ -1,3 +1,4 @@
+import { storeToday } from "../../lib/dateTimeUtils";
 import React, { useState, useEffect } from "react";
 import { formatINR } from "../ui/format";
 import { X, CreditCard, Check, AlertCircle } from "lucide-react";
@@ -25,7 +26,7 @@ export const SupplierPaymentModal: React.FC<SupplierPaymentModalProps> = ({
 
   const [suppliers, setSuppliers] = useState<SupplierMaster[]>([]);
   const [supplierId, setSupplierId] = useState(defaultSupplierId || "");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(storeToday());
   const [amount, setAmount] = useState<number | "">(defaultAmount || "");
   const [paymentMode, setPaymentMode] = useState<"Cash" | "Bank Transfer" | "Cheque" | "UPI">("Bank Transfer");
   const [referenceNo, setReferenceNo] = useState("");

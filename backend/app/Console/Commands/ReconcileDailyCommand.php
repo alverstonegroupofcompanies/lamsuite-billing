@@ -42,7 +42,7 @@ class ReconcileDailyCommand extends Command
                 ->first();
 
             $purchaseCount = Purchase::where('store_id', $store->id)
-                ->whereDate('purchase_date', $targetDate)
+                ->whereDate('invoice_date', $targetDate)
                 ->count();
 
             $stockEvents = StockLedgerEntry::where('store_id', $store->id)

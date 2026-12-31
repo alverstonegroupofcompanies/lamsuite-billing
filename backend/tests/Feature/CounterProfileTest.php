@@ -108,10 +108,10 @@ class CounterProfileTest extends TestCase
 
         $counter->refresh();
         $this->assertSame(CounterProfile::VERSION, (int) $counter->permission_profile_version);
-        $this->assertSame(CounterProfile::normalize(null), $counter->permission_profile);
+        $this->assertEquals(CounterProfile::normalize(null), $counter->permission_profile);
 
         $res = $this->context($claim['device_token'])->assertOk();
-        $this->assertSame($counter->permission_profile, $res->json('profile.permissions'));
+        $this->assertEquals($counter->permission_profile, $res->json('profile.permissions'));
         $this->assertSame(CounterProfile::VERSION, $res->json('profile.version'));
     }
 

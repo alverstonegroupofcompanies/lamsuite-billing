@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { taxReconciliationService, type TaxAnomaly } from "../../../lib/tax-engine/taxReconciliationService";
 
@@ -66,7 +67,7 @@ export const taxReconciliationColumns: ReportColumn<TaxAnomaly>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
   .toISOString()
   .slice(0, 10);

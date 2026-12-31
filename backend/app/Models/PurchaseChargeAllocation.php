@@ -32,6 +32,23 @@ class PurchaseChargeAllocation extends Model
         'is_remainder_paisa' => 'boolean',
     ];
 
+    /**
+     * SQLite enforces this with a trigger. MySQL's foreign keys only tie the allocation to
+     * its charge's store, not to the goods line's, and shared hosting may refuse a trigger.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $allocation): void {
+            $lineStore = Purchase::whereKey(
+                PurchaseItem::whereKey($allocation->purchase_item_id)->value('purchase_id')
+            )->value('store_id');
+
+            if ($lineStore !== null && (int) $lineStore !== (int) $allocation->store_id) {
+                throw new \RuntimeException('CR-C: a charge or allocation cannot cross the store of its purchase');
+            }
+        });
+    }
+
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);

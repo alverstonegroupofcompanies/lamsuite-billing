@@ -902,7 +902,9 @@ class ReportController
         $storeStateCode = $request->query('store_state_code', '32');
         $storeId = $this->resolveStoreId($request);
 
-        $invoicesQuery = Invoice::with('items')
+        // A quotation is not a tax document, so there is nothing in it to audit.
+        $invoicesQuery = Invoice::with('items.product:id,hsn_sac_code')
+            ->where(fn ($q) => $q->where('module_key', '!=', 'quotation')->orWhereNull('module_key'))
             ->whereDate('invoice_date', '>=', substr($startDate, 0, 10))
             ->whereDate('invoice_date', '<=', substr($endDate, 0, 10))
             ->where('status', '!=', 'cancelled');
@@ -911,7 +913,7 @@ class ReportController
         }
         $invoices = $invoicesQuery->get();
 
-        $statutoryRates = [0, 0.25, 3, 5, 12, 18, 28];
+        $statutoryRates = [0.0, 0.25, 3.0, 5.0, 12.0, 18.0, 28.0]; // floats: compared strictly with the line's rate
         $gstinChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         $anomalies = [];
         $cleanCount = 0;
@@ -957,7 +959,8 @@ class ReportController
                     $lineSumTotal += $lTot;
 
                     // HSN check
-                    $hsn = trim($item->hsn_code ?? '');
+                    // Bill lines carry no HSN of their own; it is the product's.
+                    $hsn = trim((string) ($item->product?->hsn_sac_code ?? ''));
                     if (empty($hsn) || strlen($hsn) < 4) {
                         $hasAnomaly = true;
                         $anomalies[] = [

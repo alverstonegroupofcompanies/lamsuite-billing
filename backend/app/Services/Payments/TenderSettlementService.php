@@ -204,6 +204,23 @@ class TenderSettlementService
             $policy('Walk-in bills must be settled in full. Add a payment line or select a registered customer for credit.');
         }
 
+        // Wallet is the customer's own store credit, so it takes a customer and a balance.
+        $wallet = $this->money(array_sum(array_map(
+            fn ($l) => $this->modeKey($l['mode']) === 'wallet' ? $l['amount'] : 0,
+            $lines
+        )));
+        if ($wallet > 0.001) {
+            if ($this->isWalkIn($party)) {
+                $policy('Wallet needs a registered customer. Select the customer or take another payment mode.');
+            } else {
+                $held = app(\App\Services\Credit\CreditControlService::class)
+                    ->unallocatedCreditForCustomer($storeId, (int) $party->id, $ignoreInvoiceId);
+                if ($wallet > $held + 0.005) {
+                    $policy("'{$party->name}' has ₹" . number_format($held, 2) . ' in the wallet, less than the ₹' . number_format($wallet, 2) . ' entered.');
+                }
+            }
+        }
+
         if ($credit > 0.001) {
             $limit = (float) ($party?->credit_limit ?? 0);
             if ($limit > 0) {
@@ -255,6 +272,7 @@ class TenderSettlementService
             ))),
             'digital' => $this->money($digital),
             'gift_card' => $this->money($giftCard),
+            'wallet' => $wallet,
             'change_due' => $changeDue,
             'balance_due' => $balanceDue,
             'primary_mode' => $primaryMode,

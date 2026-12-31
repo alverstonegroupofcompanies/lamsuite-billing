@@ -1,3 +1,4 @@
+import { toStoreDateString, addDaysToDateString } from "../dateTimeUtils";
 import { memoryCache } from "../data/memoryCache";
 import {
   fetchProduct,
@@ -109,7 +110,7 @@ export function formatExpiryDisplay(raw: string | null | undefined): string {
 export const isBatchExpired = (expiryDate: string, referenceDate: Date = new Date()): boolean => {
   if (!expiryDate) return false;
   const parts = parseExpiryDateParts(expiryDate);
-  const todayStr = referenceDate.toISOString().slice(0, 10);
+  const todayStr = toStoreDateString(referenceDate);
   if (parts) {
     if (parts.fullDateStr.endsWith("-01") && (expiryDate.length === 7 || expiryDate.includes("/"))) {
       return `${parts.fullDateStr.slice(0, 7)}` < todayStr.slice(0, 7);
@@ -143,11 +144,9 @@ export const isBatchNearExpiry = (
 ): boolean => {
   const expiryDate = parseExpiryDateParts(batch.expiry_date)?.fullDateStr;
   if (!expiryDate) return false;
-  const todayStr = referenceDate.toISOString().split("T")[0];
+  const todayStr = toStoreDateString(referenceDate);
   if (expiryDate < todayStr) return false;
-  const limitDate = new Date(referenceDate.getTime() + Math.max(0, warningDays) * 86400000)
-    .toISOString()
-    .split("T")[0];
+  const limitDate = addDaysToDateString(todayStr, Math.max(0, warningDays));
   return expiryDate <= limitDate;
 };
 

@@ -468,10 +468,12 @@ class CounterShiftService
             ->whereRaw('LOWER(payment_mode) LIKE ?', ['%cash%'])
             ->sum('amount');
 
-        $float = (float) CounterShift::query()
+        $shifts = CounterShift::query()
             ->where('counter_id', $counter->id)
-            ->whereBetween('opened_at', [$from, $to])
-            ->sum('opening_float');
+            ->whereBetween('opened_at', [$from, $to]);
+        $float = (float) (clone $shifts)->sum('opening_float');
+        $cashIn = (float) (clone $shifts)->sum('cash_in');
+        $drops = (float) (clone $shifts)->sum('cash_drops');
 
         return [
             'cash_collected' => self::money($cashCollected),
@@ -481,7 +483,9 @@ class CounterShiftService
             'receipts' => $receipts,
             'returns' => $returns->count(),
             'opening_float' => self::money($float),
-            'expected_cash' => self::money($float + $cashCollected - $cashRefunded - $cashExpenses),
+            'cash_in' => self::money($cashIn),
+            'cash_drops' => self::money($drops),
+            'expected_cash' => self::money($float + $cashIn + $cashCollected - $cashRefunded - $drops - $cashExpenses),
         ];
     }
 

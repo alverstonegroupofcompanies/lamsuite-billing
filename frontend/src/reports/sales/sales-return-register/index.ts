@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -112,7 +113,7 @@ export const salesReturnColumns: ReportColumn<SalesReturnRow>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 const startOfMonth = `${today.slice(0, 7)}-01`;
 
 export const salesReturnFilters: ReportFilterDef[] = [

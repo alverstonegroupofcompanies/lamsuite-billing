@@ -4,6 +4,8 @@ import {
   DebitNotePrintData,
   HsnSummaryRow,
   calculateHsnSummary,
+  isCreditNoteDocument,
+  returnQtyText,
   numberToWordsIndian,
   chargeName,
   chargeInPayable,
@@ -129,6 +131,10 @@ export function resolveDotMatrixColumns(options?: { columns?: number; paperWidth
   }
   return 80;
 }
+
+/** Padded to one width, so the amounts stay in line. */
+const totalLabel = (data: { document_title?: string }) =>
+  isCreditNoteDocument(data) ? "CREDIT AMOUNT     : " : "GRAND TOTAL       : ";
 
 export class DotMatrixRenderer {
   /**
@@ -445,14 +451,14 @@ export class DotMatrixRenderer {
     if (is50Col) {
       rightMeta.push(`Inv No: #${data.invoice_number}`.substring(0, rightColWidth));
       rightMeta.push(`Date  : ${this.formatInvoiceDate(data.invoice_date)}`.substring(0, rightColWidth));
-      rightMeta.push(`Pay   : ${data.payment_mode || "Cash"}`.substring(0, rightColWidth));
+      rightMeta.push(`${isCreditNoteDocument(data) ? "Refund: " : "Pay   : "}${data.payment_mode || "Cash"}`.substring(0, rightColWidth));
       if (data.place_of_supply) {
         rightMeta.push(`POS   : ${data.place_of_supply}`.substring(0, rightColWidth));
       }
     } else {
       rightMeta.push(`Invoice No : #${data.invoice_number}`);
       rightMeta.push(`Date       : ${this.formatInvoiceDate(data.invoice_date, data.invoice_time)}`);
-      rightMeta.push(`Payment    : ${data.payment_mode || "Cash"}`);
+      rightMeta.push(`${isCreditNoteDocument(data) ? "Refund     : " : "Payment    : "}${data.payment_mode || "Cash"}`);
       if (data.place_of_supply) {
         rightMeta.push(`POS        : ${data.place_of_supply}`);
       }
@@ -510,13 +516,13 @@ export class DotMatrixRenderer {
       const hsnRows = calculateHsnSummary(data.lines);
       if (hsnRows.length > 0) {
         if (is50Col) {
-          // 49-50 cols: HSN/SAC(7) Taxable(11) CGST(9) SGST(9) TotTax(9) = 49 cols
-          const hsnHead = `${this.padRight("HSN/SAC", 7)} ${this.padLeft("Taxable(Rs)", 11)} ${this.padLeft("CGST", 9)} ${this.padLeft("SGST", 9)} ${this.padLeft("TotTax", 9)}`;
+          // 49-50 cols: HSN/SAC(8) Taxable(10) CGST(9) SGST(9) TotTax(9) = 49 cols
+          const hsnHead = `${this.padRight("HSN/SAC", 8)} ${this.padLeft("Taxable", 10)} ${this.padLeft("CGST", 9)} ${this.padLeft("SGST", 9)} ${this.padLeft("TotTax", 9)}`;
           footerLines.push(leftMargin + hsnHead);
           footerLines.push(divSingle);
           hsnRows.forEach((h) => {
-            const hCode = this.padRight(h.hsnCode, 7);
-            const tVal = this.padLeft(this.formatAmount(h.taxableValue), 11);
+            const hCode = this.padRight(h.hsnCode, 8);
+            const tVal = this.padLeft(this.formatAmount(h.taxableValue), 10);
             const cgst = this.padLeft(`${h.cgstRate}% ${this.formatAmount(h.cgstAmount)}`, 9);
             const sgst = this.padLeft(`${h.sgstRate}% ${this.formatAmount(h.sgstAmount)}`, 9);
             const totTax = this.padLeft(this.formatAmount(h.totalTax), 9);
@@ -573,13 +579,13 @@ export class DotMatrixRenderer {
 
     this.chargeFooterLines(data, cols, leftMargin, curr, 11).forEach((line) => footerLines.push(line));
     footerLines.push(divDouble);
-    const grandTotalStr = `GRAND TOTAL       : ${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 11);
+    const grandTotalStr = `${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 11);
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
 
     if (data.payments && data.payments.length > 0) {
       for (const p of data.payments) {
-        const pStr = `Paid via ${p.mode}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
+        const pStr = `${isCreditNoteDocument(data) ? "Refunded" : "Paid"} via ${p.mode}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
         footerLines.push(leftMargin + this.padLeft(pStr, cols));
       }
       if (data.change_due && data.change_due > 0) {
@@ -606,7 +612,7 @@ export class DotMatrixRenderer {
       );
     }
 
-    if (options?.showTerms !== false && data.terms_and_conditions) {
+    if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
       const terms = this.wrapText(`Terms: ${data.terms_and_conditions}`, cols);
       terms.forEach((t) => footerLines.push(leftMargin + t));
     }
@@ -713,7 +719,7 @@ export class DotMatrixRenderer {
     const rightMeta: string[] = [];
     rightMeta.push(`Invoice No : #${data.invoice_number}`);
     rightMeta.push(`Date       : ${this.formatInvoiceDate(data.invoice_date, data.invoice_time)}`);
-    rightMeta.push(`Payment    : ${data.payment_mode || "Cash"}`);
+    rightMeta.push(`${isCreditNoteDocument(data) ? "Refund     : " : "Payment    : "}${data.payment_mode || "Cash"}`);
     if (data.place_of_supply) {
       rightMeta.push(`POS        : ${data.place_of_supply}`);
     }
@@ -828,13 +834,13 @@ export class DotMatrixRenderer {
 
     this.chargeFooterLines(data, cols, leftMargin, curr, 11).forEach((line) => footerLines.push(line));
     footerLines.push(divDouble);
-    const grandTotalStr = `GRAND TOTAL       : ${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 11);
+    const grandTotalStr = `${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 11);
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
 
     if (data.payments && data.payments.length > 0) {
       for (const p of data.payments) {
-        const pStr = `Paid via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
+        const pStr = `${isCreditNoteDocument(data) ? "Refunded" : "Paid"} via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
         footerLines.push(leftMargin + this.padLeft(pStr, cols));
       }
       if (data.change_due && data.change_due > 0) {
@@ -867,7 +873,7 @@ export class DotMatrixRenderer {
     }
 
     // Terms
-    if (options?.showTerms !== false && data.terms_and_conditions) {
+    if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
       const terms = this.wrapText(`Terms: ${data.terms_and_conditions}`, cols);
       terms.forEach((t) => footerLines.push(leftMargin + t));
     }
@@ -925,7 +931,7 @@ export class DotMatrixRenderer {
       subHeaders.push(`DL: ${data.drug_license_numbers.join(", ")}`);
     }
     if (subHeaders.length > 0) {
-      headerLines.push(leftMargin + this.center(subHeaders.join(" | "), cols));
+      this.wrapText(subHeaders.join(" | "), cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
 
     headerLines.push(divDouble);
@@ -957,7 +963,7 @@ export class DotMatrixRenderer {
     if (options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name)) {
       const d1 = `Patient  : ${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`.padEnd(42);
       const d2 = `Doctor   : ${data.doctor_name || "-"}`.padEnd(38);
-      const d3 = `Payment : ${data.payment_mode || "Cash"}`.padEnd(40);
+      const d3 = `${isCreditNoteDocument(data) ? "Refund  : " : "Payment : "}${data.payment_mode || "Cash"}`.padEnd(40);
       headerLines.push(leftMargin + d1 + d2 + d3);
     }
 
@@ -979,7 +985,7 @@ export class DotMatrixRenderer {
       const qty = this.padLeft(this.formatQty(item.qty, item.loose_qty), 5);
       const rate = this.padLeft(item.rate.toFixed(2), 10);
       const disc = this.padLeft(this.formatAmount(item.discount_amount || 0), 7);
-      const taxable = this.padLeft(this.formatAmount((item.amount || 0) * (1 - (item.gst_percent || 0) / 100)), 10);
+      const taxable = this.padLeft(this.formatAmount(item.taxable_amount ?? (item.amount || 0) / (1 + (item.gst_percent || 0) / 100)), 10);
       const gst = this.padLeft(`${item.gst_percent}%`, 4);
       const amt = this.padLeft(this.formatAmount(item.amount), 15);
 
@@ -1036,7 +1042,7 @@ export class DotMatrixRenderer {
 
     this.chargeFooterLines(data, cols, leftMargin, curr, 12).forEach((line) => footerLines.push(line));
     footerLines.push(divDouble);
-    const grandTotalStr = `GRAND TOTAL       : ${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 12);
+    const grandTotalStr = `${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 12);
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
 
@@ -1045,7 +1051,7 @@ export class DotMatrixRenderer {
     if (data.upi_vpa) footerLines.push(leftMargin + `UPI ID: ${data.upi_vpa}`);
     if (data.irn) footerLines.push(leftMargin + `IRN: ${data.irn}`);
     if (data.ewb_number) footerLines.push(leftMargin + `EWB: ${data.ewb_number}${data.ewb_valid_until ? ` (valid till ${data.ewb_valid_until})` : ""}`);
-    if (options?.showTerms !== false && data.terms_and_conditions) {
+    if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
       footerLines.push(leftMargin + `Terms: ${data.terms_and_conditions}`);
     }
 
@@ -1096,7 +1102,7 @@ export class DotMatrixRenderer {
       subHeaders.push(`DL: ${data.drug_license_numbers.join(", ")}`);
     }
     if (subHeaders.length > 0) {
-      headerLines.push(leftMargin + this.center(subHeaders.join(" | "), cols));
+      this.wrapText(subHeaders.join(" | "), cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
 
     headerLines.push(divDouble);
@@ -1128,7 +1134,7 @@ export class DotMatrixRenderer {
     if (options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name)) {
       const d1 = `Patient  : ${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`.padEnd(46);
       const d2 = `Doctor   : ${data.doctor_name || "-"}`.padEnd(42);
-      const d3 = `Payment : ${data.payment_mode || "Cash"}`.padEnd(44);
+      const d3 = `${isCreditNoteDocument(data) ? "Refund  : " : "Payment : "}${data.payment_mode || "Cash"}`.padEnd(44);
       headerLines.push(leftMargin + d1 + d2 + d3);
     }
 
@@ -1216,7 +1222,7 @@ export class DotMatrixRenderer {
     }
     this.chargeFooterLines(data, cols, leftMargin, curr, 14).forEach((line) => footerLines.push(line));
     footerLines.push(divDouble);
-    footerLines.push(leftMargin + this.padLeft(`GRAND TOTAL       : ${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 14), cols));
+    footerLines.push(leftMargin + this.padLeft(`${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 14), cols));
     footerLines.push(divDouble);
 
     const words = data.amount_in_words || numberToWordsIndian(data.grand_total);
@@ -1232,12 +1238,13 @@ export class DotMatrixRenderer {
         footerLines.push(leftMargin + l)
       );
     }
-    if (options?.showTerms !== false && data.terms_and_conditions) {
+    if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
       footerLines.push(leftMargin + `Terms: ${data.terms_and_conditions}`);
     }
 
     footerLines.push("");
-    const signBox = `Customer Signature` + " ".repeat(cols - 18 - 30) + `For ${data.store_name.substring(0, 25)}`;
+    const forStore = `For ${data.store_name.substring(0, 40)}`;
+    const signBox = `Customer Signature` + " ".repeat(Math.max(2, cols - 18 - forStore.length)) + forStore;
     footerLines.push(leftMargin + signBox);
     footerLines.push("");
     footerLines.push(leftMargin + " ".repeat(cols - 25) + `Authorised Signatory`);
@@ -1376,7 +1383,7 @@ export class DotMatrixRenderer {
         const desc = l.description.substring(0, descW).padEnd(descW);
         const batch = this.padRight((l.batch_no || "-").substring(0, batchW), batchW);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
-        const qty = this.padLeft(l.qty, 4);
+        const qty = this.padLeft(returnQtyText(l), 4);
         const rate = this.padLeft(l.rate.toFixed(2), rateW);
         const amt = this.padLeft(this.formatAmount(l.amount), amtW);
         itemLines.push(`${leftMargin}${num} ${desc} ${batch} ${exp} ${qty} ${rate} ${amt}`);
@@ -1386,9 +1393,9 @@ export class DotMatrixRenderer {
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
         const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
-        const qty = this.padLeft(l.qty, 5);
+        const qty = this.padLeft(returnQtyText(l), 5);
         const rate = this.padLeft(l.rate.toFixed(2), 10);
-        const taxable = this.padLeft(this.formatAmount(l.amount * (1 - (l.gst_percent || 0)/100)), 11);
+        const taxable = this.padLeft(this.formatAmount(l.amount / (1 + (l.gst_percent || 0) / 100)), 11);
         const gst = this.padLeft(`${l.gst_percent}%`, 5);
         const amt = this.padLeft(this.formatAmount(l.amount), 19);
         itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
@@ -1397,7 +1404,7 @@ export class DotMatrixRenderer {
         const desc = l.description.substring(0, 25).padEnd(25);
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
         const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
-        const qty = this.padLeft(l.qty, 4);
+        const qty = this.padLeft(returnQtyText(l), 4);
         const rate = this.padLeft(l.rate.toFixed(2), 7);
         const gst = this.padLeft(`${l.gst_percent}%`, 4);
         const amt = this.padLeft(this.formatAmount(l.amount), 9);
@@ -1515,7 +1522,7 @@ export class DotMatrixRenderer {
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
         const qty = this.padLeft(l.qty, 5);
         const rate = this.padLeft(l.rate.toFixed(2), 10);
-        const taxable = this.padLeft(this.formatAmount(l.amount * (1 - (l.gst_percent || 0)/100)), 11);
+        const taxable = this.padLeft(this.formatAmount(l.amount / (1 + (l.gst_percent || 0) / 100)), 11);
         const gst = this.padLeft(`${l.gst_percent}%`, 5);
         const amt = this.padLeft(this.formatAmount(l.amount), 19);
         itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
@@ -1848,6 +1855,7 @@ export class DotMatrixRenderer {
               rawLine.includes("TAX INVOICE") ||
               rawLine.includes("QUOTATION") ||
               rawLine.includes("GRAND TOTAL") ||
+              rawLine.includes("CREDIT AMOUNT") ||
               rawLine.includes("Item Description") ||
               rawLine.includes("========================================");
 

@@ -21,6 +21,7 @@ export interface PostValidationCheckSummary {
   itemCount: number;
   totalUnits: number;
   netPayable: number;
+  paymentType?: "cash" | "credit";
   supplierInvoiceTotal?: number;
   difference: number;
   duplicateWarning?: string | null;
@@ -28,6 +29,7 @@ export interface PostValidationCheckSummary {
   nearExpiryBatches: { product_name: string; batch_no: string; expiry_date: string }[];
   negativeMarginItems: { product_name: string; margin: number; purchase_rate: number; selling_rate: number }[];
   missingHsnGstItems: { product_name: string }[];
+  zeroRateItems?: { product_name: string; batch_no: string }[];
   /**
    * CR-C / PUR-007: the extra costs the bill posts, so the operator sees the charges they keyed
    * with Alt+F before committing — the summary is the last stop before the payable is written.
@@ -195,6 +197,21 @@ export const PurchasePostSummaryModal: React.FC<PurchasePostSummaryModalProps> =
             </div>
           )}
 
+          {/* Warnings: lines bought for nothing */}
+          {(checks.zeroRateItems?.length ?? 0) > 0 && (
+            <div className="rounded bg-warn-bg p-3 text-warn border border-warn-line space-y-1">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>Purchase rate is ₹0.00. Check before posting.</span>
+              </div>
+              <ul className="list-disc list-inside text-xs pl-2 font-mono">
+                {checks.zeroRateItems!.map((z, i) => (
+                  <li key={i}>{z.product_name} (batch {z.batch_no || "—"})</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Warnings: Negative Margin Lines */}
           {checks.negativeMarginItems.length > 0 && (
             <div className="rounded bg-danger-bg p-3 text-danger border border-danger-line space-y-1">
@@ -269,7 +286,10 @@ export const PurchasePostSummaryModal: React.FC<PurchasePostSummaryModalProps> =
               • Stock Inward: {checks.totalUnits} smallest units credited to batch inventory and negative stock offset.
             </p>
             <p className="text-ink-2">
-              • Supplier Ledger: Credit entry of {formatINR(checks.netPayable)} posted to {checks.supplierName}.
+              • Supplier Ledger:{" "}
+              {checks.paymentType === "cash"
+                ? `${formatINR(checks.netPayable)} recorded as paid in cash to ${checks.supplierName}. Nothing is owed.`
+                : `Credit entry of ${formatINR(checks.netPayable)} posted to ${checks.supplierName}.`}
             </p>
             <p className="text-ink-2">
               • Master Rates: Product purchase rates (PTR) and trade pricing updated.

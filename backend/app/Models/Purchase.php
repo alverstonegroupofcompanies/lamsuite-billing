@@ -28,6 +28,8 @@ class Purchase extends Model
         'counter_code',
         'invoice_date',
         'expected_delivery_date',
+        'payment_type',
+        'source_order_id',
         'module_key',
         'subtotal',
         'tax_total',

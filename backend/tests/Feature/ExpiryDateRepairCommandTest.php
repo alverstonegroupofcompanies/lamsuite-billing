@@ -35,6 +35,11 @@ class ExpiryDateRepairCommandTest extends TestCase
     {
         parent::setUp();
 
+        // A MySQL DATE column cannot hold the timestamps this repairs.
+        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The damaged rows can only exist in SQLite.');
+        }
+
         $journal = $this->journalPath();
         if (file_exists($journal)) {
             $this->journalBackup = (string) file_get_contents($journal);

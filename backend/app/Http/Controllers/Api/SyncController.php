@@ -1684,9 +1684,10 @@ class SyncController
             }
 
             $lines = $settlement['lines'];
-            $creditPortion = $settlement['credit'];
+            // Wallet spends the credit the balance was holding, so it moves the same way.
+            $owed = $settlement['credit'] + $settlement['wallet'];
 
-            DB::transaction(function () use ($invoice, $lines, $creditPortion, $matchedParty, $settlement) {
+            DB::transaction(function () use ($invoice, $lines, $owed, $matchedParty, $settlement) {
                 $invoice->update([
                     'paid_amount' => $settlement['paid'],
                     'payment_status' => $settlement['payment_status'],
@@ -1696,8 +1697,8 @@ class SyncController
                 $this->writeInvoicePaymentLines($invoice, $lines);
                 $this->redeemGiftCardLines((int) $invoice->store_id, (int) $invoice->id, $lines);
 
-                if ($creditPortion > 0 && $matchedParty) {
-                    $matchedParty->increment('current_balance', $creditPortion);
+                if ($owed > 0 && $matchedParty) {
+                    $matchedParty->increment('current_balance', $owed);
                 }
             });
 
@@ -1815,7 +1816,10 @@ class SyncController
      */
     private function reverseStoredPayments(Invoice $invoice, ?Party $matchedParty): void
     {
-        $previous = $invoice->payments()->get();
+        // Tenders an earlier revision replaced were reversed then.
+        $previous = $invoice->payments()
+            ->where(fn ($q) => $q->where('status', '!=', 'refunded')->orWhereNull('status'))
+            ->get();
         $giftCardService = app(GiftCardService::class);
 
         DB::transaction(function () use ($previous, $giftCardService, $invoice, $matchedParty) {
@@ -1833,7 +1837,7 @@ class SyncController
                     }
                 }
 
-                if (in_array(strtoupper(trim((string) $payment->payment_mode)), ['CREDIT', 'UDHARI'], true) && $matchedParty) {
+                if (in_array(strtoupper(trim((string) $payment->payment_mode)), ['CREDIT', 'UDHARI', 'WALLET'], true) && $matchedParty) {
                     $matchedParty->decrement('current_balance', $amount);
                 }
 
@@ -1932,7 +1936,7 @@ class SyncController
                             'product_id' => $product->id,
                             'batch_no' => $b['batch_no'] ?? 'BAT-01',
                             'mfg_date' => !empty($b['mfg_date']) ? substr($b['mfg_date'], 0, 10) : null,
-                            'expiry_date' => !empty($b['expiry_date']) ? substr($b['expiry_date'], 0, 10) : now()->addYear()->toDateString(),
+                            'expiry_date' => !empty($b['expiry_date']) ? substr($b['expiry_date'], 0, 10) : null,
                             'stock_qty' => $b['stock_qty'] ?? 0,
                             'mrp' => $b['mrp'] ?? $product->mrp,
                             'purchase_rate' => $b['purchase_rate'] ?? $product->ptr,
@@ -2313,6 +2317,7 @@ class SyncController
             'bill_discount' => $pur['bill_discount'] ?? ($purchase->bill_discount ?? 0),
             'place_of_supply' => $placeOfSupply,
             'round_off' => $pur['round_off'] ?? ($purchase->round_off ?? 0),
+            'payment_type' => $pur['payment_type'] ?? ($purchase->payment_type ?? null),
             'grand_total' => $pur['grand_total'] ?? ($purchase->grand_total ?? 0),
             'paid_amount' => $pur['paid_amount'] ?? ($purchase->paid_amount ?? 0),
             'status' => $status,
@@ -2554,6 +2559,9 @@ class SyncController
         if ($isReturn && $against && !$cancelled) {
             app(\App\Services\Trading\InterStoreDocumentService::class)->propagatePurchaseReturn($purchase, $against, optional($request->user())->id);
         }
+
+        app(\App\Services\Purchase\CashPurchaseSettlement::class)->sync($purchase, optional($request->user())->id);
+        app(\App\Services\Purchase\PurchaseOrderReceipt::class)->refresh($purchase->source_order_id);
 
         return $purchase;
     }
@@ -3072,7 +3080,7 @@ class SyncController
                 'adjustment_type' => $qtyDelta >= 0 ? 'increase' : 'decrease',
                 'qty' => abs($qtyDelta),
                 'reason' => ($event['notes'] ?? ($event['event_type'] ?? 'Counter Stock Delta')) . ($isNegative ? ' [RECONCILED NEGATIVE]' : ''),
-                'user_id' => 1,
+                'user_id' => $request->user()?->id,
             ]);
         }
 
@@ -3242,7 +3250,7 @@ class SyncController
                 throw new \InvalidArgumentException('Payment amount must be greater than zero.');
             }
 
-            DB::transaction(function () use ($payment, $storeId, $customerId, $amount, $idempotencyKey) {
+            DB::transaction(function () use ($request, $payment, $storeId, $customerId, $amount, $idempotencyKey) {
                 $customer = Party::where('store_id', $storeId)->find($customerId);
                 if (!$customer) {
                     throw new \InvalidArgumentException('The customer does not exist in this store.');
@@ -3257,7 +3265,7 @@ class SyncController
                     'notes' => $payment['notes'] ?? null,
                     'payment_date' => !empty($payment['payment_date']) ? substr($payment['payment_date'], 0, 10) : now()->toDateString(),
                     'idempotency_key' => is_string($idempotencyKey) && $idempotencyKey !== '' ? $idempotencyKey : null,
-                    'created_by' => 1,
+                    'created_by' => $request->user()?->id,
                 ]);
 
                 // PAY-05: an offline receipt settles documents exactly like a panel

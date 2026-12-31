@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { storeToday } from "../lib/dateTimeUtils";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -50,7 +51,8 @@ import {
   type ProductItem,
   type ProductBatch,
 } from "../lib/masters/productsStore";
-import { billingTenderService, type PaymentTenderLine } from "../lib/billing/billingTenderService";
+import { parseExpiryInput } from "../lib/purchases/purchaseEntryUtils";
+import { billingTenderService, type PaymentTenderLine, cashSuggestions } from "../lib/billing/billingTenderService";
 import {
   printingEngine,
   generateWhatsAppShareUrl,
@@ -99,6 +101,9 @@ import { BillingColumnsModal } from "../components/BillingColumnsModal";
 import { ConversionModal } from "../components/ConversionModal";
 import { PosShortcutHintBar, type PosFocusContext } from "../components/PosShortcutHintBar";
 import { QuickLineEditModal } from "../components/QuickLineEditModal";
+import { AddBatchModal, type NewBatchValues } from "../components/AddBatchModal";
+import { similarBatches } from "../lib/billing/similarBatches";
+import { invalidateMasters, saveBatch } from "../lib/data/serverMasters";
 import { QuickProductBatchEditModal } from "../components/QuickProductBatchEditModal";
 import { ProductPickerModal } from "../components/pos/ProductPickerModal";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
@@ -160,6 +165,7 @@ const GIFT_CARD_TENDER_MODES = new Set([
 ]);
 
 type CartSourceDocument = {
+  module_key?: string | null;
   customer_id?: string | number | null;
   customer_name?: string | null;
   customer_phone?: string | null;
@@ -475,6 +481,12 @@ export const PosBillingPage: React.FC = () => {
   const [posHeaders, setPosHeaders] = useState<HeaderFieldSetting[]>(() => companySettingsService.getHeaderFields());
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [selectedLineForConversion, setSelectedLineForConversion] = useState<PosCartLine | null>(null);
+  const [newBatch, setNewBatch] = useState<{
+    line: PosCartLine;
+    batchNo: string;
+    batches: ProductBatch[];
+    writeKey: string;
+  } | null>(null);
   const [selectedLineForProductBatchEdit, setSelectedLineForProductBatchEdit] = useState<PosCartLine | null>(null);
 
   // Modals & Popups
@@ -623,7 +635,11 @@ export const PosBillingPage: React.FC = () => {
   const handleUpdatePaymentLine = (index: number, updates: Partial<PaymentTenderLine>) => {
     setTenders((prev) => {
       const next = [...prev];
-      const current = next[index] || { mode: "Cash", amount: 0 };
+      let current: PaymentTenderLine = next[index] || { mode: "Cash", amount: 0 };
+      // A reference belongs to the mode it was typed for, so changing the mode drops it.
+      if (updates.mode !== undefined && updates.mode !== current.mode) {
+        current = { id: current.id, mode: current.mode, amount: current.amount, status: current.status };
+      }
       const updatedRef = updates.reference !== undefined ? updates.reference : updates.reference_no !== undefined ? updates.reference_no : current.reference_no;
       const resolvedMode = updates.mode !== undefined ? updates.mode : current.mode;
       const isGiftCard = GIFT_CARD_TENDER_MODES.has((resolvedMode || "").trim().toUpperCase());
@@ -659,11 +675,6 @@ export const PosBillingPage: React.FC = () => {
     setActiveTenderIndex(0);
   };
 
-  const handleAddDenomination = (denom: number, index: number) => {
-    const current = tenders[index]?.amount || 0;
-    handleUpdatePaymentLine(index, { amount: Math.round((current + denom) * 100) / 100 });
-  };
-
   const dropdownRef = useRef<HTMLDivElement>(null);
   const batchListRef = useRef<HTMLDivElement>(null);
   const lastKeyTimeRef = useRef<number>(0);
@@ -697,35 +708,55 @@ export const PosBillingPage: React.FC = () => {
       resolvedPhone
     );
 
+    // Everything is read first and the cart filled in one go: two loads that overlap
+    // (the effect can run twice) must not add each line twice over.
+    const masters = await Promise.all(
+      items.map(async (it) => ({
+        existingProd: await productsStore.getProductById(String(it.product_id)),
+        batches: (await productsStore.getBatchesForProduct(String(it.product_id), false)) as ProductBatch[],
+      }))
+    );
+
     posCartService.clearCart();
 
     if (invoice.bill_discount_percent && Number(invoice.bill_discount_percent) > 0) {
       posCartService.setBillDiscount("percent", Number(invoice.bill_discount_percent));
     } else if (invoice.bill_discount_amount && Number(invoice.bill_discount_amount) > 0) {
       posCartService.setBillDiscount("amount", Number(invoice.bill_discount_amount));
+    } else if (invoice.module_key === "quotation") {
+      // A quotation stores one total; what its lines do not account for was off the whole bill.
+      const onLines = items.reduce((sum, i) => sum + Number(i.discount_amount || 0), 0);
+      const onBill = Math.round((Number(invoice.discount_total || 0) - onLines) * 100) / 100;
+      if (onBill > 0) posCartService.setBillDiscount("amount", onBill);
     } else if (Number(invoice.discount_total) > 0 && !items.some((i) => Number(i.discount_amount) > 0)) {
       posCartService.setBillDiscount("amount", Number(invoice.discount_total));
     }
 
-    for (const it of items) {
+    for (const [index, it] of items.entries()) {
       const prodId = String(it.product_id);
-      const existingProd = await productsStore.getProductById(prodId);
-      const batches: ProductBatch[] = await productsStore.getBatchesForProduct(prodId, false);
-      const matchedBatch = batches.find((b: ProductBatch) => b.batch_no === it.batch_no);
+      const { existingProd, batches } = masters[index];
+      // A quotation or order names no batch: take the one the server would, first to expire with stock.
+      const named = it.batch_no && it.batch_no !== "NO_BATCH";
+      const today = storeToday();
+      const matchedBatch = named
+        ? batches.find((b: ProductBatch) => b.batch_no === it.batch_no)
+        : batches
+            .filter((b: ProductBatch) => Number(b.stock_qty) > 0 && String(b.expiry_date || "9999") >= today)
+            .sort((a, b) => String(a.expiry_date || "9999").localeCompare(String(b.expiry_date || "9999")))[0];
       const batch: ProductBatch = matchedBatch || {
         id: `batch_${prodId}_${it.batch_no || "NO_BATCH"}`,
         product_id: prodId,
         batch_no: it.batch_no || "NO_BATCH",
-        expiry_date: it.expiry_date || "2099-12-31",
+        expiry_date: it.expiry_date || "",
         stock_qty: 100,
-        mrp: Number(it.mrp) || Number(it.unit_price) || 0,
+        mrp: Number(it.mrp) || existingProd?.mrp || Number(it.unit_price) || 0,
         selling_rate: Number(it.unit_price) || 0,
       };
 
       const prodItem: ProductItem = existingProd
         ? {
             ...existingProd,
-            mrp: Number(it.mrp) || existingProd.mrp || Number(it.unit_price) || 0,
+            mrp: Number(it.mrp) || matchedBatch?.mrp || existingProd.mrp || Number(it.unit_price) || 0,
             sel_rate: Number(it.unit_price) || existingProd.sel_rate || 0,
           }
         : {
@@ -923,6 +954,7 @@ export const PosBillingPage: React.FC = () => {
           customer_gstin: customerGstin,
           place_of_supply: selectedCustomer?.place_of_supply || appSettingsState.state_code,
           store_id: activeStore?.id,
+          bill_discount_amount: posCartService.getTotals().bill_discount_amount,
         }
       );
 
@@ -1081,6 +1113,104 @@ export const PosBillingPage: React.FC = () => {
     );
   };
 
+  // Values typed into a line apply to this bill only; the product master is unchanged.
+  const applyLineBatchValue = async (lineId: string, batchUpdates: Partial<ProductBatch>) => {
+    await posCartService.updateLineProductAndBatch(lineId, {}, batchUpdates, false);
+    refreshCartState();
+  };
+
+  const handleLineBatchNo = async (line: PosCartLine, text: string) => {
+    const batchNo = text.toUpperCase();
+    if (batchNo === line.selectedBatch.batch_no.toUpperCase()) return;
+    const batches = await productsStore.getBatchesForProduct(line.product.id, false);
+    const match = batches.find((b) => b.batch_no.toUpperCase() === batchNo);
+    if (match) {
+      if (!isBatchSelectable(match)) {
+        showNotification(`Batch ${batchNo} is expired or not available to bill.`, "error");
+        return;
+      }
+      await posCartService.swapLineProductAndBatch(line.id, line.product, match);
+      refreshCartState();
+    } else if (line.isAdhocBatch) {
+      await applyLineBatchValue(line.id, { batch_no: batchNo });
+    } else {
+      // Renaming a stocked batch would sell one batch's stock under another's number,
+      // so a number the system lacks is added as a batch of its own.
+      setNewBatch({ line, batchNo, batches, writeKey: masterWriteKey("batch") });
+    }
+  };
+
+  const useLineBatch = async (lineId: string, product: ProductItem, batch: ProductBatch) => {
+    if (!isBatchSelectable(batch)) {
+      showNotification(`Batch ${batch.batch_no} is expired or not available to bill.`, "error");
+      return;
+    }
+    await posCartService.swapLineProductAndBatch(lineId, product, batch);
+    refreshCartState();
+    setNewBatch(null);
+  };
+
+  const handleAddBatch = async (values: NewBatchValues) => {
+    if (!newBatch) return;
+    const { line, batches, writeKey } = newBatch;
+    if (batches.some((b) => b.batch_no.toUpperCase() === values.batchNo)) {
+      throw new Error(`${line.product.name} already has batch ${values.batchNo}.`);
+    }
+    const unitsPerPack = line.product.units_per_pack || 1;
+    const saved = await saveBatch(
+      line.product.id,
+      {
+        batch_no: values.batchNo,
+        expiry_date: values.expiryDate,
+        mrp: values.mrp,
+        selling_rate: values.rate,
+        units_per_pack: unitsPerPack,
+        stock_qty: values.packsInHand * unitsPerPack,
+      },
+      { key: writeKey }
+    );
+    invalidateMasters("batch");
+    const fresh = await productsStore.getBatchesForProduct(line.product.id, false);
+    const batch = fresh.find((b) => b.id === String(saved.id));
+    if (!batch) throw new Error("The batch was saved but could not be read back. Pick it from the batch list.");
+
+    // The bill records the line's product MRP, so the line takes the new batch's.
+    await useLineBatch(line.id, { ...line.product, mrp: values.mrp }, batch);
+    if (line.rate_basis === "sel_rate") {
+      posCartService.updateLinePrice(line.id, values.rate, "sel_rate");
+      refreshCartState();
+    }
+    showNotification(`Batch ${values.batchNo} added to ${line.product.name}.`, "success");
+  };
+
+  const handleLineExpiry = async (line: PosCartLine, text: string) => {
+    const expiry = parseExpiryInput(text);
+    if (!expiry.isValid || expiry.isExpired) {
+      showNotification(expiry.isValid ? `Expiry ${expiry.display} is already past.` : "Type the expiry as MM/YY.", "error");
+      return;
+    }
+    await applyLineBatchValue(line.id, { expiry_date: expiry.isoDate });
+  };
+
+  const handleLineMrp = async (lineId: string, mrp: number) => {
+    // The bill records the line's product MRP, so both copies on this line take the value.
+    await posCartService.updateLineProductAndBatch(lineId, { mrp }, { mrp }, false);
+    refreshCartState();
+  };
+
+  const handleLineConversion = async (line: PosCartLine, unitsPerPack: number) => {
+    const hadPacks = (line.product.units_per_pack || 1) > 1;
+    await posCartService.updateLineConversion(
+      line.id,
+      unitsPerPack,
+      line.product.unit_name,
+      line.product.sub_unit_name,
+      false,
+      hadPacks && unitsPerPack > 1 ? line.product.allow_loose_sale : undefined
+    );
+    refreshCartState();
+  };
+
   const handleSaveProductBatchEdit = async (
     lineId: string,
     productUpdates: Partial<ProductItem>,
@@ -1211,7 +1341,8 @@ export const PosBillingPage: React.FC = () => {
       selectedProductForBatch ||
       isShortcutsModalOpen ||
       quickEditModal.isOpen ||
-      selectedLineForConversion
+      selectedLineForConversion ||
+      newBatch
     ) {
       return "modal";
     }
@@ -1232,10 +1363,13 @@ export const PosBillingPage: React.FC = () => {
     isShortcutsModalOpen,
     quickEditModal.isOpen,
     selectedLineForConversion,
+    newBatch,
     focusContext,
     selectedRowIndex,
     lines.length,
   ]);
+
+  const deletedLineRef = useRef<{ line: PosCartLine; index: number; generation: number } | null>(null);
 
   const handleDeleteSelectedLine = (indexToDelete?: number) => {
     const targetIdx = indexToDelete !== undefined ? indexToDelete : selectedRowIndex;
@@ -1244,7 +1378,7 @@ export const PosBillingPage: React.FC = () => {
     const targetLine = lines[targetIdx];
     const { removedLine, index } = posCartService.removeLine(targetLine.id);
     if (removedLine) {
-      setUndoDeleteBuffer({ line: removedLine, index });
+      rememberDeletedLine(removedLine, index);
       refreshCartState();
       const nextIdx = lines.length > 1 ? Math.min(targetIdx, lines.length - 2) : null;
       setSelectedRowIndex(nextIdx);
@@ -1261,14 +1395,22 @@ export const PosBillingPage: React.FC = () => {
   };
 
   const handleUndoDelete = () => {
-    if (!undoDeleteBuffer) return;
-    posCartService.restoreLine(undoDeleteBuffer.line, undoDeleteBuffer.index);
+    // Read from the ref: the notification's Undo button holds an older render's closure.
+    const deleted = deletedLineRef.current;
+    if (!deleted || deleted.generation !== posCartService.getCartGeneration()) return;
+    deletedLineRef.current = null;
+    posCartService.restoreLine(deleted.line, deleted.index);
     refreshCartState();
-    setSelectedRowIndex(undoDeleteBuffer.index);
+    setSelectedRowIndex(deleted.index);
     setFocusContext("grid");
-    setAriaAnnouncement(`Restored ${undoDeleteBuffer.line.product.name} to bill.`);
-    showNotification(`Restored ${undoDeleteBuffer.line.product.name}`, "success");
+    setAriaAnnouncement(`Restored ${deleted.line.product.name} to bill.`);
+    showNotification(`Restored ${deleted.line.product.name}`, "success");
     setUndoDeleteBuffer(null);
+  };
+
+  const rememberDeletedLine = (line: PosCartLine, index: number) => {
+    deletedLineRef.current = { line, index, generation: posCartService.getCartGeneration() };
+    setUndoDeleteBuffer({ line, index });
   };
 
   const handleMoveLine = (direction: "up" | "down") => {
@@ -2173,6 +2315,7 @@ export const PosBillingPage: React.FC = () => {
     isShortcutsModalOpen ||
     quickEditModal.isOpen ||
     Boolean(selectedLineForConversion) ||
+    Boolean(newBatch) ||
     isBillDiscountModalOpen ||
     isRoundOffModalOpen ||
     Boolean(selectedLineForProductBatchEdit) ||
@@ -2542,13 +2685,17 @@ export const PosBillingPage: React.FC = () => {
     }
   }, [selectedSearchIndex, searchResults]);
 
+  const notificationTimer = useRef<number | undefined>(undefined);
   const showNotification = (
     message: string,
     type: "success" | "error" | "info" | "warning" = "success",
     actions?: NotificationAction[]
   ) => {
     setNotification({ message, type, actions });
-    setTimeout(() => setNotification(null), actions && actions.length > 0 ? 8000 : 3000);
+    // A newer message must not be taken down by the older one's clock.
+    window.clearTimeout(notificationTimer.current);
+    const needsReading = type === "error" || type === "warning" || Boolean(actions?.length);
+    notificationTimer.current = window.setTimeout(() => setNotification(null), needsReading ? 8000 : 4000);
   };
 
   const handleBarcodeOrEnter = async (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -2640,7 +2787,7 @@ export const PosBillingPage: React.FC = () => {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
         product_id: product.id,
         batch_no: "NO_BATCH",
-        expiry_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+        expiry_date: "",
         stock_qty: 0,
         mrp: product.mrp,
         selling_rate: product.sel_rate,
@@ -2697,7 +2844,7 @@ export const PosBillingPage: React.FC = () => {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
         product_id: product.id,
         batch_no: "NO_BATCH",
-        expiry_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+        expiry_date: "",
         stock_qty: 0,
         mrp: product.mrp,
         selling_rate: product.sel_rate,
@@ -2887,7 +3034,7 @@ export const PosBillingPage: React.FC = () => {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
         product_id: product.id,
         batch_no: "NO_BATCH",
-        expiry_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+        expiry_date: "",
         stock_qty: 0,
         mrp: product.mrp,
         selling_rate: product.sel_rate,
@@ -3106,8 +3253,14 @@ export const PosBillingPage: React.FC = () => {
     if (justAddedLineId === lineId) {
       setJustAddedLineId(null);
     }
-    posCartService.removeLine(lineId);
+    const { removedLine, index } = posCartService.removeLine(lineId);
     refreshCartState();
+    if (removedLine) {
+      rememberDeletedLine(removedLine, index);
+      showNotification(`Deleted ${removedLine.product.name}`, "info", [
+        { label: "Undo (Ctrl+Z)", onClick: handleUndoDelete },
+      ]);
+    }
   };
 
   /** The carts waiting at this store, as the server holds them. */
@@ -3151,6 +3304,10 @@ export const PosBillingPage: React.FC = () => {
             selectedCustomer,
             sourceQuotation,
             chargeDrafts: posCartService.getChargeDrafts(),
+            billDiscount: posCartService.getBillDiscount(),
+            manualRoundOff: posCartService.getManualRoundOff(),
+            prescriptionMeta: posCartService.getPrescriptionMeta(),
+            salesperson: posCartService.getSalesperson(),
           },
         },
         { key: newCommandKey() }
@@ -3184,6 +3341,11 @@ export const PosBillingPage: React.FC = () => {
     setSourceQuotation((recalled.cart_payload?.sourceQuotation as InvoiceRecord) || null);
     const payloadLines = (recalled.cart_payload.lines as PosCartLine[]) || [];
     for (const line of payloadLines) {
+      // A held line comes back exactly as it was keyed: rate, discount, MRP and pack size.
+      if (line.id) {
+        posCartService.restoreHeldLine(line);
+        continue;
+      }
       const added = posCartService.addProductToCart(line.product, line.selectedBatch, line.qty, line.loose_qty);
       if (line.free_qty || line.free_loose_qty) {
         posCartService.updateLineFreeQuantity(added.line.id, line.free_qty || 0, line.free_loose_qty || 0);
@@ -3191,6 +3353,16 @@ export const PosBillingPage: React.FC = () => {
     }
 
     const payload = recalled.cart_payload || {};
+    const heldDiscount = payload.billDiscount as { type: "percent" | "amount"; value: number } | undefined;
+    if (heldDiscount) posCartService.setBillDiscount(heldDiscount.type, heldDiscount.value);
+    posCartService.setManualRoundOff((payload.manualRoundOff as number | null) ?? null);
+    const heldMeta = (payload.prescriptionMeta || {}) as { doctor_name?: string; patient_name?: string };
+    posCartService.setPrescriptionMeta(heldMeta);
+    setDoctorName(heldMeta.doctor_name || "");
+    setPatientName(heldMeta.patient_name || "");
+    const heldSalesperson = (payload.salesperson || {}) as { id?: string; name?: string };
+    posCartService.setSalesperson(heldSalesperson.id || "", heldSalesperson.name || "");
+    setSalespersonName(heldSalesperson.name || "");
     const recalledName = recalled.customer_name || "Walk-in Customer";
     const recalledPhone = (payload.customerPhone as string) || "";
     const recalledGstin = (payload.customerGstin as string) || "";
@@ -3223,6 +3395,16 @@ export const PosBillingPage: React.FC = () => {
     showNotification(`Recalled bill for ${recalledName}`);
   };
 
+  const tenderTotalRef = useRef(0);
+  useEffect(() => {
+    const previous = tenderTotalRef.current;
+    tenderTotalRef.current = totals.grand_total;
+    if (!isTenderModalOpen || previous === totals.grand_total) return;
+    setTenders((rows) =>
+      rows.length === 1 && rows[0].amount === previous ? [{ ...rows[0], amount: totals.grand_total }] : rows
+    );
+  }, [totals.grand_total, isTenderModalOpen]);
+
   const openTenderModal = () => {
     const currentActiveStore = storeRegistryService.getActiveStore();
     if (currentActiveStore && currentActiveStore.is_active === false) {
@@ -3238,6 +3420,14 @@ export const PosBillingPage: React.FC = () => {
     const currentLines = posCartService.getLines().length > 0 ? posCartService.getLines() : lines;
     if (currentLines.length === 0) {
       showNotification("Cannot open checkout: Cart is empty. Please add products first.", "error");
+      return;
+    }
+
+    const noQuantity = currentLines.find(
+      (l) => !((l.qty || 0) + (l.loose_qty || 0) + (l.free_qty || 0) + (l.free_loose_qty || 0) > 0)
+    );
+    if (noQuantity) {
+      showNotification(`Enter a quantity for ${noQuantity.product.name}, or delete that line.`, "error");
       return;
     }
 
@@ -3274,7 +3464,6 @@ export const PosBillingPage: React.FC = () => {
         return;
       }
 
-      const primaryPaymentMode = tenders[0]?.mode || editingInvoice.payment_mode || "Cash";
       const grant = invoiceApprovalService.getGrant(editingInvoice.id);
       if (!grant) {
         showNotification(
@@ -3288,7 +3477,7 @@ export const PosBillingPage: React.FC = () => {
         customerName,
         customerPhone,
         customerGstin,
-        paymentMode: primaryPaymentMode,
+        // No payment mode: this screen has no tender picker, so the bill keeps its own.
         reason: editReason || "Invoice revised from POS screen",
         operatorUser: "Counter 01",
         // The income-ledger rows as revised on this screen; an empty list means the
@@ -3304,7 +3493,15 @@ export const PosBillingPage: React.FC = () => {
 
       if (res.success) {
         // Trigger revised print
-        const printData = preparePrintData(cartSnapshot);
+        // Unchanged total: the store keeps the bill's tenders. Otherwise it files one,
+        // in the bill's first mode, for the new total.
+        const total = posCartService.getTotals().grand_total;
+        const open = (editingInvoice.payments ?? []).filter((t) => t.status !== "refunded");
+        const keptTenders: PaymentTenderLine[] =
+          open.length > 0 && Math.abs(total - Number(editingInvoice.grand_total)) <= 0.05
+            ? open.map((t, i) => ({ id: `kept_${i}`, mode: t.payment_mode, amount: Number(t.amount), status: "received" }))
+            : [{ id: "kept_0", mode: open[0]?.payment_mode || editingInvoice.payment_mode || "Cash", amount: total, status: "received" }];
+        const printData = preparePrintData(cartSnapshot, undefined, editingInvoice.invoice_number, keptTenders);
         printData.invoice_number = `${editingInvoice.invoice_number} (Revised)`;
 
         const appSettings = companySettingsService.getSettings();
@@ -3390,20 +3587,23 @@ export const PosBillingPage: React.FC = () => {
   const preparePrintData = (
     linesSource?: PosCartLine[],
     totalsSource?: InvoiceTotals,
-    documentNumber?: string
+    documentNumber?: string,
+    // A revision prints the tender the bill keeps, not whatever checkout last held.
+    billTenders: PaymentTenderLine[] = tenders
   ): InvoicePrintData => {
     const activeLines = linesSource || (posCartService.getLines().length > 0 ? posCartService.getLines() : lines);
     const activeTotals = totalsSource || (posCartService.getLines().length > 0 ? posCartService.getTotals() : totals);
 
     const settings = companySettingsService.getSettings();
-    const tenderCalcSnapshot = billingTenderService.calculateTenderBalance(activeTotals.grand_total, tenders);
+    const tenderCalcSnapshot = billingTenderService.calculateTenderBalance(activeTotals.grand_total, billTenders);
 
     const storeHeader = companySettingsService.getStorePrintHeader();
 
     return {
       // The counter issues the number at save; until then this is the preview.
       invoice_number: documentNumber || invoiceNumber,
-      invoice_date: new Date().toISOString().slice(0, 10),
+      // The store's date: the UTC one is still yesterday until 5:30 am in India.
+      invoice_date: storeToday(settings),
       store_name: storeHeader.store_name,
       store_address: storeHeader.store_address,
       store_phone: storeHeader.store_phone,
@@ -3427,7 +3627,7 @@ export const PosBillingPage: React.FC = () => {
       customer_address: selectedCustomer?.address || undefined,
       doctor_name: doctorName || undefined,
       patient_name: patientName || undefined,
-      payment_mode: tenders.length > 1 ? "Split" : (tenders[0]?.mode || "Cash"),
+      payment_mode: billTenders.length > 1 ? "Split" : (billTenders[0]?.mode || "Cash"),
       payment_status: tenderCalcSnapshot.creditAmount >= activeTotals.grand_total - 0.01
         ? "Unpaid"
         : tenderCalcSnapshot.creditAmount > 0.001
@@ -3435,7 +3635,7 @@ export const PosBillingPage: React.FC = () => {
         : "Paid",
       // PAY-02: a ₹500 note on a ₹210 bill prints as ₹210 received and ₹290
       // change returned — the payment lines always sum to what the bill kept.
-      payments: billingTenderService.settleTenders(activeTotals.grand_total, tenders).lines.map((t) => ({
+      payments: billingTenderService.settleTenders(activeTotals.grand_total, billTenders).lines.map((t) => ({
         mode: t.mode,
         amount: t.amount,
         reference_no: settings.payments?.printShowReferences
@@ -3459,10 +3659,15 @@ export const PosBillingPage: React.FC = () => {
         ptr: l.product.ptr,
         pts: l.product.pts,
         gst_percent: l.product.gst_percent,
+        ...(l.calculated.igst_amount > 0 ? { igst_amount: l.calculated.igst_amount } : {}),
         amount: l.calculated.total_amount,
       })),
       subtotal: activeTotals.taxable_subtotal,
       tax_total: activeTotals.total_tax,
+      // Without the split the printer halves the tax into CGST and SGST, inter-state or not.
+      cgst_total: activeTotals.cgst_total,
+      sgst_total: activeTotals.sgst_total,
+      igst_total: activeTotals.igst_total,
       round_off: activeTotals.round_off,
       grand_total: activeTotals.grand_total,
       // EXP-02: the income ledgers this bill charged, as the engine priced them — the grand
@@ -3667,12 +3872,9 @@ export const PosBillingPage: React.FC = () => {
 
       if (effectiveTenders.length === 0) {
         effectiveTenders = [{ id: `pay_${Date.now()}_0`, mode: "Cash", amount: totalsSnapshot.grand_total, status: "received" }];
-      } else {
-        const tenderCheck = billingTenderService.calculateTenderBalance(totalsSnapshot.grand_total, effectiveTenders);
-        if (effectiveTenders.length === 1 && tenderCheck.balanceDue > 0 && effectiveTenders[0].mode === "Cash") {
-          effectiveTenders = [{ ...effectiveTenders[0], amount: totalsSnapshot.grand_total }];
-        }
       }
+      // A short amount is left short: validation below refuses it, because saving
+      // it as paid would record money the counter never received.
       setTenders(effectiveTenders);
 
       // Validate payment lines
@@ -3881,9 +4083,9 @@ export const PosBillingPage: React.FC = () => {
         setCustomerGstin("");
         setSelectedCustomer(null);
         posCartService.setCustomer("", "Walk-in Customer", "", "", "");
-        setTimeout(() => {
-          searchInputRef.current?.focus();
-        }, 50);
+        setPatientName("");
+        setDoctorName("");
+        setTimeout(handleFocusSearch, 50);
       }
     } catch (err) {
       if (err instanceof ApprovalRequiredError) {
@@ -3916,7 +4118,7 @@ export const PosBillingPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
+          className={`fixed bottom-32 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
               ? "bg-ink text-accent-ink border-ok"
               : notification.type === "info"
@@ -4410,6 +4612,9 @@ export const PosBillingPage: React.FC = () => {
             .filter((c: ColumnSetting) => c.visible !== false)
             .sort((a: ColumnSetting, b: ColumnSetting) => (a.order || 0) - (b.order || 0));
 
+          // Quantity is drawn as three columns, so full-width rows span two more.
+          const gridColSpan = visibleCols.length + (visibleCols.some((c) => c.id === "qty") ? 2 : 0);
+
           const renderInlineEntryRow = () => (
             <PosGridRow
               idx={lines.length}
@@ -4509,6 +4714,22 @@ export const PosBillingPage: React.FC = () => {
                 <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
                   <tr>
                     {visibleCols.map((col: ColumnSetting) => {
+                      if (col.id === "qty") {
+                        return (
+                          <React.Fragment key="qty">
+                            {([["Pack", 104], ["Conv.", 52], ["Loose", 104]] as const).map(([label, width]) => (
+                              <th
+                                key={label}
+                                style={{ width: `${width}px` }}
+                                scope="col"
+                                className="h-8 px-1 text-center text-xs font-medium text-ink-2 whitespace-nowrap"
+                              >
+                                {label}
+                              </th>
+                            ))}
+                          </React.Fragment>
+                        );
+                      }
                       let alignClass = "text-left";
                       if (["idx", "qty", "gst", "discount", "hsn", "free_qty", "actions"].includes(col.id)) {
                         alignClass = "text-center";
@@ -4535,7 +4756,7 @@ export const PosBillingPage: React.FC = () => {
                   {lines.length === 0 ? (
                     productEntryStyle === "search_bar" ? (
                       <tr>
-                        <td colSpan={visibleCols.length} className="py-16 text-center text-ink-2">
+                        <td colSpan={gridColSpan} className="py-16 text-center text-ink-2">
                           <Barcode className="mx-auto h-8 w-8 text-ink-3 mb-2" />
                           <p className="font-semibold text-sm text-ink">Billing cart is empty</p>
                           <p className="text-xs text-ink-2 mt-0.5">Scan a barcode or type a product name to begin billing</p>
@@ -4543,7 +4764,7 @@ export const PosBillingPage: React.FC = () => {
                       </tr>
                     ) : entryRowPosition === "bottom" ? (
                       <tr>
-                        <td colSpan={visibleCols.length} className="py-12 text-center text-ink-2">
+                        <td colSpan={gridColSpan} className="py-12 text-center text-ink-2">
                           <Barcode className="mx-auto h-7 w-7 text-ink-3 mb-1.5" />
                           <p className="font-medium text-xs text-ink-2">Enter products in the row below or scan barcode</p>
                         </td>
@@ -4581,6 +4802,11 @@ export const PosBillingPage: React.FC = () => {
                           setSelectedRowIndex(idx);
                           setSelectedLineForProductBatchEdit(line);
                         }}
+                        onBatchNoCommit={(text) => void handleLineBatchNo(line, text)}
+                        // A stocked batch's expiry is the server's: it records its own, not a typed one.
+                        onExpiryCommit={line.isAdhocBatch ? (text) => void handleLineExpiry(line, text) : undefined}
+                        onConversionCommit={(upp) => void handleLineConversion(line, upp)}
+                        onMrpCommit={(mrp) => void handleLineMrp(line.id, mrp)}
                         onChangeProduct={() => {
                           setSelectedRowIndex(idx);
                           setProductPickerLineId(line.id);
@@ -5043,7 +5269,7 @@ export const PosBillingPage: React.FC = () => {
                         id: `batch_adhoc_${selectedProductForBatch.id}_${Date.now()}`,
                         product_id: selectedProductForBatch.id,
                         batch_no: "NO_BATCH",
-                        expiry_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+                        expiry_date: "",
                         stock_qty: 0,
                         mrp: selectedProductForBatch.mrp,
                         selling_rate: selectedProductForBatch.sel_rate,
@@ -5339,7 +5565,7 @@ export const PosBillingPage: React.FC = () => {
                         className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-subtle text-ink font-medium cursor-pointer"
                         title="Split bill 50/50 between Cash and UPI (Hotkey: H)"
                       >
-                        Split 50/50 <span className="text-ink-3 font-mono">[H]</span>
+                        Split 50/50 <span className="text-ink-3 font-mono">[Alt+H]</span>
                       </button>
                       <button
                         type="button"
@@ -5347,7 +5573,7 @@ export const PosBillingPage: React.FC = () => {
                         className="px-2 py-0.5 rounded border border-line bg-surface hover:bg-surface-subtle text-ink font-medium cursor-pointer"
                         title="Fill remaining balance into current line (Hotkey: F)"
                       >
-                        Fill Remainder <span className="text-ink-3 font-mono">[F]</span>
+                        Fill Remainder <span className="text-ink-3 font-mono">[Alt+F]</span>
                       </button>
                       <button
                         type="button"
@@ -5385,7 +5611,7 @@ export const PosBillingPage: React.FC = () => {
                           <div className="truncate">{mode}</div>
                           {shortcutKey && (
                             <div className={`text-xs font-mono ${tenders[activeTenderIndex]?.mode === mode ? "text-accent-ink" : "text-ink-3"}`}>
-                              [{shortcutKey}]
+                              Alt+{shortcutKey}
                             </div>
                           )}
                         </button>
@@ -5394,34 +5620,29 @@ export const PosBillingPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Cash Quick Denominations */}
-                {(appSettings.payments?.enableQuickDenominations ?? true) && tenders[activeTenderIndex]?.mode === "Cash" && (
-                  <div className="flex items-center gap-2 rounded border border-line-soft bg-surface-subtle p-2">
-                    <span className="shrink-0 text-xs text-ink-2">Cash Denominations:</span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[100, 200, 500, 2000].map((denom) => (
-                        <button
-                          key={denom}
-                          type="button"
-                          onClick={() => handleAddDenomination(denom, activeTenderIndex)}
-                          className="ui-focus h-6 rounded border border-line bg-surface px-2 text-xs font-medium tabular text-ink hover:bg-surface-hover"
-                        >
-                          +₹{denom}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rem = billingTenderService.calculateRemainderForLine(totals.grand_total, tenders, activeTenderIndex);
-                          handleUpdatePaymentLine(activeTenderIndex, { amount: rem });
-                        }}
-                        className="px-2 py-0.5 rounded bg-surface text-ink text-xs font-semibold hover:bg-surface-hover transition-colors cursor-pointer border border-line"
-                      >
-                        Exact Amount
-                      </button>
+                {/* Cash received: each button is the whole amount handed over, so change is right. */}
+                {(appSettings.payments?.enableQuickDenominations ?? true) && tenders[activeTenderIndex]?.mode === "Cash" && (() => {
+                  const due = billingTenderService.calculateRemainderForLine(totals.grand_total, tenders, activeTenderIndex);
+                  if (due <= 0) return null;
+                  return (
+                    <div className="flex items-center gap-2 rounded border border-line-soft bg-surface-subtle p-2">
+                      <span className="shrink-0 text-xs text-ink-2">Cash received:</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {cashSuggestions(due).map((amount, i) => (
+                          <button
+                            key={amount}
+                            type="button"
+                            disabled={isFinalizing}
+                            onClick={() => handleUpdatePaymentLine(activeTenderIndex, { amount })}
+                            className="ui-focus h-6 rounded border border-line bg-surface px-2 text-xs font-medium tabular text-ink hover:bg-surface-hover"
+                          >
+                            {i === 0 ? `Exact ₹${amount}` : `₹${amount}`}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* 3. Payment Lines List */}
                 <div className="space-y-2">
@@ -5885,13 +6106,9 @@ export const PosBillingPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Modal Footer (Sized cleanly on 1 line at >= 1366px screen width) */}
-              <div className="border-t border-line-soft bg-surface-subtle px-5 py-2.5 flex items-center justify-between gap-3 shrink-0">
-                <div className="hidden items-center gap-3 text-xs text-ink-2 xl:flex">
-                  <span className="inline-flex items-center gap-1"><Kbd keys="Esc" /> cancel</span>
-                  <span className="inline-flex items-center gap-1"><Kbd keys="Ctrl+S" /> save</span>
-                  <span className="inline-flex items-center gap-1"><Kbd keys="F12" /> save and print</span>
-                </div>
+              {/* Modal Footer. The buttons name their own keys; a second key legend pushed
+                  "Save & Print" past the edge of the dialog. */}
+              <div className="border-t border-line-soft bg-surface-subtle px-5 py-2.5 flex items-center justify-end gap-3 shrink-0">
                 <div className="flex items-center gap-2 ml-auto">
                   <button
                     type="button"
@@ -6224,6 +6441,21 @@ export const PosBillingPage: React.FC = () => {
         onClose={() => setSelectedLineForConversion(null)}
         onSave={handleSaveLineConversion}
       />
+
+      {newBatch && (
+        <AddBatchModal
+          line={newBatch.line}
+          typedBatchNo={newBatch.batchNo}
+          suggestions={similarBatches(newBatch.batchNo, newBatch.batches)}
+          requireStock={
+            appSettingsState.inventory?.allowSellingOutOfStock === "never" ||
+            (counterSessionService.state().document?.sell_beyond_stock as { allowed?: boolean } | undefined)?.allowed === false
+          }
+          onUseBatch={(batch) => void useLineBatch(newBatch.line.id, newBatch.line.product, batch)}
+          onSave={handleAddBatch}
+          onClose={() => setNewBatch(null)}
+        />
+      )}
 
       {/* Quick Product & Batch Editor (Alt+E) Modal */}
       <QuickProductBatchEditModal

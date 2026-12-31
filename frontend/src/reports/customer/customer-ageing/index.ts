@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -95,7 +96,7 @@ export const customerAgeingColumns: ReportColumn<CustomerAgeingRow>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 
 export const customerAgeingFilters: ReportFilterDef[] = [
   {

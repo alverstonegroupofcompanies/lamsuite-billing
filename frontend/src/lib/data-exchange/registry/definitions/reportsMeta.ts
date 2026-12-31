@@ -1,3 +1,4 @@
+import { storeToday } from "../../../dateTimeUtils";
 import type { EntityDefinition } from "../types";
 import { reportRegistry } from "../../../../reports/registry";
 import { ReportRunner } from "../../../../reports/engine/ReportRunner";
@@ -49,8 +50,8 @@ export const reportsExportDefinition: EntityDefinition = {
     const result = await runner.executeReport(reportMod, {
       filters: {
         dateRange: {
-          from: filters?.from_date || new Date().toISOString().slice(0, 10),
-          to: filters?.to_date || new Date().toISOString().slice(0, 10),
+          from: filters?.from_date || storeToday(),
+          to: filters?.to_date || storeToday(),
         },
       },
     });

@@ -74,7 +74,7 @@ export function ConnectionIndicator({ store = connectionStore }: Props) {
       ) : (
         <Wifi className="h-4 w-4 shrink-0" aria-hidden="true" />
       )}
-      <span className={`whitespace-nowrap ${tone === "offline" ? "text-danger" : tone === "slow" ? "text-warn" : "text-ink-2"}`}>{label}</span>
+      <span className={`whitespace-nowrap ${tone === "online" ? "compact-hide " : ""}${tone === "offline" ? "text-danger" : tone === "slow" ? "text-warn" : "text-ink-2"}`}>{label}</span>
       {detail && <span className="hidden text-xs tabular text-ink-3 2xl:inline">{detail}</span>}
     </span>
   );

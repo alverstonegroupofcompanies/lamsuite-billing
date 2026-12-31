@@ -325,6 +325,7 @@ export interface ServerBillLine {
   free_qty: number;
   free_loose_qty: number;
   units_per_pack: number;
+  rate_basis?: string;
   unit_price: number;
   mrp: number | null;
   discount_percent: number;
@@ -377,6 +378,7 @@ function asLine(row: Record<string, unknown>, invoiceId: string): ServerBillLine
     free_qty: num("free_qty"),
     free_loose_qty: num("free_loose_qty"),
     units_per_pack: num("units_per_pack") || 1,
+    rate_basis: text("rate_basis"),
     unit_price: num("unit_price"),
     mrp: row.mrp === null || row.mrp === undefined ? null : num("mrp"),
     discount_percent: num("discount_percent"),

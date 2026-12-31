@@ -1,3 +1,4 @@
+import { storeToday } from "../../lib/dateTimeUtils";
 import React, { useState, useEffect } from "react";
 import { formatINR } from "../ui/format";
 import { X, Plus, Trash2, CheckCircle, FileText, Building2, ShoppingBag } from "lucide-react";
@@ -23,7 +24,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
 
   const [suppliers, setSuppliers] = useState<SupplierMaster[]>([]);
   const [supplierId, setSupplierId] = useState("");
-  const [poDate, setPoDate] = useState(new Date().toISOString().slice(0, 10));
+  const [poDate, setPoDate] = useState(storeToday());
   const [expectedDate, setExpectedDate] = useState("");
   const [notes, setNotes] = useState("");
   const [allProducts, setAllProducts] = useState<ProductItem[]>([]);

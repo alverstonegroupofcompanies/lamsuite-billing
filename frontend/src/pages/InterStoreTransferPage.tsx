@@ -1,3 +1,4 @@
+import { storeToday } from "../lib/dateTimeUtils";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { formatINR } from "../components/ui/format";
 import {
@@ -62,7 +63,7 @@ export const InterStoreTransferPage: React.FC = () => {
   // Transfer Metadata
   const [transferId, setTransferId] = useState<string | null>(null);
   const [transferNo, setTransferNo] = useState<string>("");
-  const [transferDate, setTransferDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [transferDate, setTransferDate] = useState<string>(storeToday());
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState<string>("");
   const [rateBasis, setRateBasis] = useState<TransferRateBasis>("sel_rate");
   const [notes, setNotes] = useState<string>("");
@@ -120,7 +121,7 @@ export const InterStoreTransferPage: React.FC = () => {
 
   const showNotification = (message: string, type: "success" | "error" | "info" | "warning" = "success") => {
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3500);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   // Load initial data
@@ -845,7 +846,7 @@ export const InterStoreTransferPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
+          className={`fixed bottom-32 right-4 z-50 flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             notification.type === "success"
               ? "bg-accent-soft text-accent border border-accent"
               : notification.type === "error"

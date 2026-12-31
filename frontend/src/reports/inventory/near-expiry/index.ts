@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -129,7 +130,7 @@ export const nearExpiryReport: ReportModule<any, NearExpiryRow> = {
   filters: nearExpiryFilters,
   columns: nearExpiryColumns,
   runQuery: async (params) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storeToday();
     return runServerReport<NearExpiryRow>(
       "near-expiry",
       { ...params, filters: { startDate: today, endDate: today, ...params.filters } },

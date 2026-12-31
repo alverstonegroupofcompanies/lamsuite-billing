@@ -1,3 +1,4 @@
+import { localDate } from "../../utils/localDate";
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, Eye, RefreshCw, Search } from "lucide-react";
 import { api } from "../../services/api";
@@ -219,7 +220,7 @@ export const PurchaseChargesPanel: React.FC = () => {
         export: "true",
       });
       downloadCsv(
-        `purchase-charges-${new Date().toISOString().slice(0, 10)}.csv`,
+        `purchase-charges-${localDate()}.csv`,
         CSV_COLUMNS.map((c) => c.key),
         (res.data || []).map((row) => CSV_COLUMNS.map((c) => c.value(row)))
       );

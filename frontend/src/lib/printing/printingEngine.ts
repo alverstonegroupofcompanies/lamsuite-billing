@@ -1,3 +1,4 @@
+import { storeToday } from "../dateTimeUtils";
 import { getIpcBridge, isTauri, invokeCommand } from "../ipc/ipcBridge";
 import {
   printerManagerService,
@@ -332,6 +333,11 @@ export function numberToWordsIndian(amount: number): string {
   return `Indian ${result} Only`;
 }
 
+/** A credit note gives money back, so it carries no amount to pay and no sale terms. */
+export function isCreditNoteDocument(data: { document_title?: string }): boolean {
+  return data.document_title === "CREDIT NOTE";
+}
+
 export function calculateHsnSummary(lines: InvoicePrintData["lines"]): HsnSummaryRow[] {
   const map = new Map<string, HsnSummaryRow>();
   for (const l of lines) {
@@ -347,12 +353,17 @@ export function calculateHsnSummary(lines: InvoicePrintData["lines"]): HsnSummar
     const isInterState = l.igst_amount !== undefined && l.igst_amount > 0;
     const halfRate = isInterState ? 0 : gstRate / 2;
 
+    // When the taxable value was worked back from the line total, split exactly the tax left
+    // over, so CGST + SGST cannot come to a paisa more than the bill charged.
+    const includedTax = l.taxable_amount === undefined && cessRate === 0 && gstRate > 0
+      ? round2(lineTotal - lineTaxable)
+      : undefined;
     const lineCgst = l.cgst_amount !== undefined
       ? l.cgst_amount
-      : (isInterState ? 0 : round2(lineTaxable * (halfRate / 100)));
+      : (isInterState ? 0 : round2(includedTax !== undefined ? includedTax / 2 : lineTaxable * (halfRate / 100)));
     const lineSgst = l.sgst_amount !== undefined
       ? l.sgst_amount
-      : (isInterState ? 0 : round2(lineTaxable * (halfRate / 100)));
+      : (isInterState ? 0 : round2(includedTax !== undefined ? includedTax - lineCgst : lineTaxable * (halfRate / 100)));
     const lineIgst = l.igst_amount !== undefined
       ? l.igst_amount
       : (isInterState ? round2(lineTaxable * (gstRate / 100)) : 0);
@@ -612,7 +623,8 @@ export function generateWhatsAppShareUrl(phone: string, data: InvoicePrintData):
   const cleanPhone = phone.replace(/\D/g, "");
   const targetPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
 
-  const text = `*Invoice #${data.invoice_number}* from *${data.store_name}*\n` +
+  const docName = isCreditNoteDocument(data) ? "Credit Note" : "Invoice";
+  const text = `*${docName} #${data.invoice_number}* from *${data.store_name}*\n` +
     `Date: ${data.invoice_date}\n` +
     `Total: ₹${data.grand_total.toFixed(2)}\n\n` +
     `Thank you for your business!`;
@@ -620,10 +632,26 @@ export function generateWhatsAppShareUrl(phone: string, data: InvoicePrintData):
   return `https://wa.me/${targetPhone}?text=${encodeURIComponent(text)}`;
 }
 
+/** A5 is A4 at this scale: 148mm over 210mm. */
+const A5_SCALE = 148 / 210;
+
+/** Lays each finished A4 page onto an A5 one, so an A5 printer does not crop it. */
+function scalePdfPagesToA5(doc: jsPDF): void {
+  const internal = doc.internal as any;
+  for (let p = 1; p <= doc.getNumberOfPages(); p++) {
+    const box = internal.getPageInfo(p).pageContext.mediaBox;
+    internal.pages[p].unshift(`q ${A5_SCALE.toFixed(5)} 0 0 ${A5_SCALE.toFixed(5)} 0 0 cm`);
+    internal.pages[p].push("Q");
+    box.topRightX *= A5_SCALE;
+    box.topRightY *= A5_SCALE;
+  }
+}
+
 /** Generate a mailto link with invoice summary */
 export function generateEmailShareUrl(email: string, data: InvoicePrintData): string {
-  const subject = `Invoice #${data.invoice_number} from ${data.store_name}`;
-  const body = `Dear Customer,\n\nPlease find the details for your bill #${data.invoice_number} dated ${data.invoice_date}.\n` +
+  const creditNote = isCreditNoteDocument(data);
+  const subject = `${creditNote ? "Credit Note" : "Invoice"} #${data.invoice_number} from ${data.store_name}`;
+  const body = `Dear Customer,\n\nPlease find the details for your ${creditNote ? "credit note" : "bill"} #${data.invoice_number} dated ${data.invoice_date}.\n` +
     `Total Amount: ₹${data.grand_total.toFixed(2)}\n\n` +
     `Thank you for shopping with ${data.store_name}.`;
 
@@ -1027,6 +1055,7 @@ export class PrintingEngine {
    */
   generateInvoiceHtml(data: InvoicePrintData, options?: PrintRenderOptions): string {
     const paperSize = options?.paperSize || "a4";
+    const isCreditNote = isCreditNoteDocument(data);
     if (paperSize === "thermal_80mm" || paperSize === "thermal_58mm") {
       return this.generateThermalInvoiceHtml(data, paperSize === "thermal_58mm" ? 58 : 80, options);
     }
@@ -1056,7 +1085,7 @@ export class PrintingEngine {
 
     const isInterState = (data.igst_total !== undefined && data.igst_total > 0) || hsnRows.some((r) => r.igstAmount > 0);
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : hsnRows.reduce((sum, r) => sum + r.cessAmount, 0);
 
@@ -1187,13 +1216,13 @@ export class PrintingEngine {
                 <div class="total-line"><span>Total Tax:</span><span style="font-weight: 600;">₹ ${data.tax_total.toFixed(2)}</span></div>
                 ${data.round_off ? `<div class="total-line"><span>Round Off:</span><span style="font-weight: 600;">${data.round_off > 0 ? "+" : ""}₹ ${data.round_off.toFixed(2)}</span></div>` : ""}
                 ${invoiceChargeTotalLines(printChargeRows(data))}
-                <div class="grand-total-line"><span>Grand Total:</span><span>₹ ${data.grand_total.toFixed(2)}</span></div>
+                <div class="grand-total-line"><span>${isCreditNote ? "Credit Amount" : "Grand Total"}:</span><span>₹ ${data.grand_total.toFixed(2)}</span></div>
                 ${invoiceChargeMemoLines(printChargeRows(data))}
                 ${data.payments && data.payments.length > 0 ? `
                 <div style="border-top: 1px dashed #cbd5e1; margin-top: 5px; padding-top: 4px; font-size: 8.5px;">
                   ${data.payments.map((p) => `
                     <div style="display: flex; justify-content: space-between; color: #475569; margin-bottom: 1.5px;">
-                      <span>Paid via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}:</span>
+                      <span>${isCreditNote ? "Refunded" : "Paid"} via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}:</span>
                       <span style="font-weight: 600;">₹ ${Number(p.amount).toFixed(2)}</span>
                     </div>
                   `).join("")}
@@ -1217,12 +1246,14 @@ export class PrintingEngine {
             <!-- Bottom-Left: Terms -->
             <div class="footer-cell">
               <div class="terms-card">
+                ${isCreditNote ? "" : `
                 <div>
                   <div class="terms-title">Terms & Conditions:</div>
                   <div>1. Goods once sold will not be returned without original cash memo.</div>
                   <div>2. Refrigerated medicines are strictly non-returnable.</div>
                   <div>3. ${data.jurisdiction_note || "Subject to local jurisdiction."}</div>
                 </div>
+                `}
                 <div class="terms-brand">${data.footer_note || (data.document_title ? `Computer Generated ${data.document_title} • LamSuite POS` : "Computer Generated Tax Invoice • LamSuite POS")}</div>
               </div>
             </div>
@@ -1311,7 +1342,7 @@ export class PrintingEngine {
           <div class="meta-col" style="text-align: right;">
             <div style="font-size: 12px; font-weight: 800; color: #1d4ed8;">#${data.invoice_number}</div>
             <div>Date: ${data.invoice_date}${data.invoice_time ? ` ${data.invoice_time}` : ""}</div>
-            <div>Payment Mode: <strong>${data.payment_mode || "Cash"}</strong> (${data.payment_status || "Paid"})</div>
+            <div>${isCreditNote ? "Refund Mode" : "Payment Mode"}: <strong>${data.payment_mode || "Cash"}</strong>${isCreditNote ? "" : ` (${data.payment_status || "Paid"})`}</div>
             <div>Place of Supply: ${documentPlaceOfSupply(data.place_of_supply, data.customer_gstin, data.store_gstin || companySettingsService.getSettings().state_code)}</div>
           </div>
         </div>
@@ -1538,6 +1569,11 @@ export class PrintingEngine {
       color: #64748b;
     }
     .page-num { font-weight: 700; color: #334155; }
+    ${paperSize === "a5" ? `
+    @page { size: A5 portrait; margin: 0; }
+    .a4-sheet { zoom: ${A5_SCALE}; }
+    @media print { .a4-sheet { width: 210mm !important; } }
+    ` : ""}
   </style>
 </head>
 <body>
@@ -1577,9 +1613,11 @@ export class PrintingEngine {
     const upiUri = upiVpa ? generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number) : "";
     const qrSvg = upiUri ? generateQrCodeSvg(upiUri, is58 ? 85 : 100) : "";
 
+    // A credit note gives money back: it owes nothing and carries none of the sale's terms.
+    const isCreditNote = isCreditNoteDocument(data);
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
 
@@ -1676,7 +1714,7 @@ export class PrintingEngine {
     ${data.customer_gstin ? `<div class="flex-between"><span>Cust GSTIN:</span><span>${data.customer_gstin}</span></div>` : ""}
     ${showClinical && data.patient_name ? `<div class="flex-between"><span>Patient:</span><span>${data.patient_name}</span></div>` : ""}
     ${showClinical && data.doctor_name ? `<div class="flex-between"><span>Doctor:</span><span>${data.doctor_name}</span></div>` : ""}
-    <div class="flex-between"><span>Pay Mode:</span><span class="bold">${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})</span></div>
+    <div class="flex-between"><span>${isCreditNote ? "Refund Mode" : "Pay Mode"}:</span><span class="bold">${data.payment_mode || "Cash"}${isCreditNote ? "" : ` (${data.payment_status || "Paid"})`}</span></div>
 
     <div class="divider"></div>
     <div style="font-weight: 700; font-size: ${is58 ? "9px" : "10px"}; text-transform: uppercase; margin-bottom: 4px;">Items (${data.lines.length})</div>
@@ -1697,7 +1735,7 @@ export class PrintingEngine {
     
     <div class="double-divider"></div>
     <div class="flex-between bold" style="font-size: ${is58 ? "13px" : "15px"};">
-      <span>NET PAYABLE:</span>
+      <span>${isCreditNote ? "CREDIT AMOUNT:" : "NET PAYABLE:"}</span>
       <span>₹${data.grand_total.toFixed(2)}</span>
     </div>
     <div class="double-divider"></div>
@@ -1706,7 +1744,7 @@ export class PrintingEngine {
     <div style="font-size: ${is58 ? "8.5px" : "9.5px"}; margin: 4px 0;">
       ${data.payments.map((p) => `
         <div class="flex-between">
-          <span>Paid ${p.mode}${p.reference_no ? ` (${p.reference_no})` : ""}:</span>
+          <span>${isCreditNote ? "Refunded" : "Paid"} ${p.mode}${p.reference_no ? ` (${p.reference_no})` : ""}:</span>
           <span class="bold">₹${Number(p.amount).toFixed(2)}</span>
         </div>
       `).join("")}
@@ -1744,7 +1782,7 @@ export class PrintingEngine {
     <div class="divider"></div>
     ` : ""}
 
-    ${showTerms ? `
+    ${showTerms && !isCreditNote ? `
     <div class="center" style="font-size: 8px; color: #475569; margin-top: 6px;">
       <div>${data.terms_and_conditions || "Medicines strictly non-returnable without cash memo."}</div>
       <div style="margin-top: 3px;">${data.jurisdiction_note || "Subject to local jurisdiction."}</div>
@@ -1763,6 +1801,7 @@ export class PrintingEngine {
    * Generates Half A4 (A5 Landscape) Tax Invoice HTML
    */
   generateHalfA4InvoiceHtml(data: InvoicePrintData, options?: PrintRenderOptions): string {
+    const isCreditNote = isCreditNoteDocument(data);
     const amountWords = data.amount_in_words || numberToWordsIndian(data.grand_total);
     const activeStoreType = data.store_type || companySettingsService.getSettings()?.store_type;
     const isPharmacy = isClinicalSupported(activeStoreType);
@@ -1778,7 +1817,7 @@ export class PrintingEngine {
 
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
 
@@ -1844,7 +1883,7 @@ export class PrintingEngine {
 
   <div class="meta-bar">
     <div><strong>Customer:</strong> ${data.customer_name || "Walk-in"} ${data.customer_phone ? `(${data.customer_phone})` : ""}${data.customer_address ? `<br/>${data.customer_address}` : ""}${data.customer_gstin ? `<br/>GSTIN: ${data.customer_gstin}` : ""}</div>
-    <div>Pay Mode: <strong>${data.payment_mode || "Cash"}</strong> (${data.payment_status || "Paid"})</div>
+    <div>${isCreditNote ? "Refund Mode" : "Pay Mode"}: <strong>${data.payment_mode || "Cash"}</strong>${isCreditNote ? "" : ` (${data.payment_status || "Paid"})`}</div>
   </div>
 
   <table class="data-table">
@@ -1870,7 +1909,7 @@ export class PrintingEngine {
       ${showQr && qrSvg ? `<div>${qrSvg}</div>` : ""}
       <div style="font-size: 8px; color: #64748b;">
         <div><strong>Words:</strong> ${amountWords}</div>
-        <div style="margin-top: 3px;">${data.terms_and_conditions || "Goods once sold cannot be returned without cash memo."}</div>
+        ${isCreditNote ? "" : `<div style="margin-top: 3px;">${data.terms_and_conditions || "Goods once sold cannot be returned without cash memo."}</div>`}
       </div>
     </div>
 
@@ -1880,7 +1919,7 @@ export class PrintingEngine {
       ${printChargeRows(data).filter(chargeInPayable).map((row) => `<div style="display: flex; justify-content: space-between;"><span>${chargeName(row)}:</span><span>₹${chargeTotalOf(row).toFixed(2)}</span></div>`).join("")}
       ${data.round_off ? `<div style="display: flex; justify-content: space-between;"><span>Round Off:</span><span>${data.round_off > 0 ? "+" : ""}₹${data.round_off.toFixed(2)}</span></div>` : ""}
       <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; border-top: 1.5px solid #0f172a; margin-top: 3px; padding-top: 3px; color: #1d4ed8;">
-        <span>Grand Total:</span><span>₹${data.grand_total.toFixed(2)}</span>
+        <span>${isCreditNote ? "Credit Amount" : "Grand Total"}:</span><span>₹${data.grand_total.toFixed(2)}</span>
       </div>
     </div>
   </div>
@@ -1899,6 +1938,8 @@ export class PrintingEngine {
    * using embedded Roboto font with full Unicode ₹ support, repeating headers, and totals summary.
    */
   generateInvoicePdf(data: InvoicePrintData, options?: PrintRenderOptions): Uint8Array {
+    if (options?.paperSize === "half_a4") return this.generateHalfA4InvoicePdf(data, options);
+
     const doc = new jsPDF({
       orientation: "portrait",
       unit: "mm",
@@ -1912,6 +1953,7 @@ export class PrintingEngine {
     doc.addFont("Roboto-Bold.ttf", "Roboto", "bold");
     doc.setFont("Roboto", "normal");
 
+    const isCreditNote = isCreditNoteDocument(data);
     const pageWidth = 210;
     const marginX = 12;
     const contentWidth = pageWidth - marginX * 2; // 186mm
@@ -1989,7 +2031,7 @@ export class PrintingEngine {
       const patientInfo = `Patient: ${data.patient_name}${data.patient_age ? ` (${data.patient_age} yrs)` : ""}${data.patient_gender ? ` / ${data.patient_gender}` : ""}`;
       doc.text(patientInfo, leftX, metaBoxY + 12.5);
     } else {
-      doc.text("Category: Retail Sale", leftX, metaBoxY + 12.5);
+      doc.text(`Category: ${isCreditNote ? "Sales Return" : "Retail Sale"}`, leftX, metaBoxY + 12.5);
     }
 
     if (data.doctor_name) {
@@ -2006,7 +2048,10 @@ export class PrintingEngine {
     doc.setFont("Roboto", "normal");
     doc.setTextColor(71, 85, 105);
     doc.text(`Date: ${data.invoice_date}${data.invoice_time ? ` ${data.invoice_time}` : ""}`, rightColX, metaBoxY + 8.5);
-    doc.text(`Payment: ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})`, rightColX, metaBoxY + 12.5);
+    const payLine = isCreditNote
+      ? `Refund Mode: ${data.payment_mode || "Cash"}`
+      : `Payment: ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})`;
+    doc.text(payLine, rightColX, metaBoxY + 12.5);
     doc.text(`Place of Supply: ${documentPlaceOfSupply(data.place_of_supply, data.customer_gstin, data.store_gstin || companySettingsService.getSettings().state_code)}`, rightColX, metaBoxY + 16.5);
 
     // Items Table using jspdf-autotable
@@ -2286,7 +2331,7 @@ export class PrintingEngine {
     doc.setTextColor(71, 85, 105);
 
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const rightValX = colRightX + colRightWidth - 4;
 
@@ -2327,7 +2372,7 @@ export class PrintingEngine {
     doc.setFont("Roboto", "bold");
     doc.setFontSize(9);
     doc.setTextColor(29, 78, 216); // blue-700
-    doc.text("Grand Total:", colRightX + 3, totalsY + 3.5);
+    doc.text(isCreditNote ? "Credit Amount:" : "Grand Total:", colRightX + 3, totalsY + 3.5);
     doc.text(`₹ ${data.grand_total.toFixed(2)}`, rightValX, totalsY + 3.5, { align: "right" });
 
     // Grid Row 2 (Y: row1Y + row1Height + 3mm, Height: 24mm)
@@ -2340,17 +2385,19 @@ export class PrintingEngine {
     doc.setDrawColor(226, 232, 240);
     doc.rect(colLeftX, row2Y, colLeftWidth, row2Height, "S");
 
-    doc.setFont("Roboto", "bold");
-    doc.setFontSize(7);
-    doc.setTextColor(71, 85, 105);
-    doc.text("TERMS & CONDITIONS:", colLeftX + 3, row2Y + 4.5);
+    if (!isCreditNote) {
+      doc.setFont("Roboto", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(71, 85, 105);
+      doc.text("TERMS & CONDITIONS:", colLeftX + 3, row2Y + 4.5);
 
-    doc.setFont("Roboto", "normal");
-    doc.setFontSize(6.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text("1. Goods once sold will not be returned without original cash memo.", colLeftX + 3, row2Y + 8.5, { maxWidth: colLeftWidth - 6 });
-    doc.text("2. Refrigerated medicines are strictly non-returnable.", colLeftX + 3, row2Y + 12.5, { maxWidth: colLeftWidth - 6 });
-    doc.text(`3. ${data.jurisdiction_note || "Subject to local jurisdiction."}`, colLeftX + 3, row2Y + 16.5, { maxWidth: colLeftWidth - 6 });
+      doc.setFont("Roboto", "normal");
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text("1. Goods once sold will not be returned without original cash memo.", colLeftX + 3, row2Y + 8.5, { maxWidth: colLeftWidth - 6 });
+      doc.text("2. Refrigerated medicines are strictly non-returnable.", colLeftX + 3, row2Y + 12.5, { maxWidth: colLeftWidth - 6 });
+      doc.text(`3. ${data.jurisdiction_note || "Subject to local jurisdiction."}`, colLeftX + 3, row2Y + 16.5, { maxWidth: colLeftWidth - 6 });
+    }
 
     doc.setFontSize(6);
     doc.setTextColor(148, 163, 184);
@@ -2388,6 +2435,161 @@ export class PrintingEngine {
         292,
         { align: "center" }
       );
+    }
+
+    if (options?.paperSize === "a5") scalePdfPagesToA5(doc);
+
+    return new Uint8Array(doc.output("arraybuffer"));
+  }
+
+  /**
+   * The PDF a Half-A4 print sends: the generateHalfA4InvoiceHtml layout on a 210 x 148mm page.
+   */
+  generateHalfA4InvoicePdf(data: InvoicePrintData, options?: PrintRenderOptions): Uint8Array {
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a5" });
+    doc.addFileToVFS("Roboto-Regular.ttf", ROBOTO_REGULAR_BASE64);
+    doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
+    doc.addFileToVFS("Roboto-Bold.ttf", ROBOTO_BOLD_BASE64);
+    doc.addFont("Roboto-Bold.ttf", "Roboto", "bold");
+
+    const isCreditNote = isCreditNoteDocument(data);
+    const left = 6;
+    const right = 204;
+    const bottom = 142;
+    const text = (value: string, x: number, y: number, size: number, bold = false, align: "left" | "right" = "left") => {
+      doc.setFont("Roboto", bold ? "bold" : "normal");
+      doc.setFontSize(size);
+      doc.text(value, x, y, { align });
+    };
+    /** Wrapped text; returns the y below it. */
+    const block = (value: string, x: number, y: number, width: number, size: number, bold = false) => {
+      doc.setFont("Roboto", bold ? "bold" : "normal");
+      doc.setFontSize(size);
+      const rows = doc.splitTextToSize(value, width) as string[];
+      doc.text(rows, x, y);
+      return y + rows.length * size * 0.42;
+    };
+
+    doc.setTextColor(15, 23, 42);
+    let leftY = block(data.store_name, left, 9, 130, 12, true);
+    leftY = block(`${data.store_address || ""}${data.store_phone ? ` • Tel: ${data.store_phone}` : ""}`, left, leftY, 130, 7);
+    if (data.store_gstin) leftY = block(`GSTIN: ${data.store_gstin}`, left, leftY, 130, 7, true);
+    if (options?.showDrugLicenses !== false && data.drug_license_numbers?.length) {
+      leftY = block(`DL: ${data.drug_license_numbers.join(", ")}`, left, leftY, 130, 7, true);
+    }
+
+    let rightY = 9;
+    text(data.document_title || "TAX INVOICE", right, rightY, 10, true, "right");
+    if (options?.copyMarker) text(`[ ${options.copyMarker} ]`, right, (rightY += 3.5), 7, false, "right");
+    else if (options?.isDuplicate) text("[ DUPLICATE COPY ]", right, (rightY += 3.5), 7, false, "right");
+    text(`#${data.invoice_number}`, right, (rightY += 4), 8.5, true, "right");
+    text(`Date: ${data.invoice_date}`, right, (rightY += 3.5), 7, false, "right");
+
+    let y = Math.max(leftY, rightY + 1.5);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.4);
+    doc.line(left, y, right, y);
+
+    y += 4;
+    const payLine = isCreditNote
+      ? `Refund Mode: ${data.payment_mode || "Cash"}`
+      : `Pay Mode: ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})`;
+    text(payLine, right, y, 7.5, false, "right");
+    y = block(`Customer: ${data.customer_name || "Walk-in"}${data.customer_phone ? ` (${data.customer_phone})` : ""}`, left, y, 130, 7.5, true);
+    if (data.customer_address) y = block(data.customer_address, left, y, 130, 7);
+    if (data.customer_gstin) y = block(`GSTIN: ${data.customer_gstin}`, left, y, 130, 7);
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left, right: 210 - right, top: 8, bottom: 148 - bottom },
+      head: [["#", "Item Description", "Batch", "Exp", "Qty", "Rate (₹)", "GST%", "Total (₹)"]],
+      body: data.lines.map((l, i) => [
+        String(i + 1),
+        l.description,
+        l.batch_no || "-",
+        formatExpiryDisplay(l.expiry_date),
+        `${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}`,
+        `₹${l.rate.toFixed(2)}`,
+        `${l.gst_percent}%`,
+        `₹${l.amount.toFixed(2)}`,
+      ]),
+      theme: "grid",
+      showHead: "everyPage",
+      styles: { font: "Roboto", fontSize: 7, textColor: [30, 41, 59], cellPadding: 1.2 },
+      headStyles: { font: "Roboto", fontStyle: "bold", fillColor: [241, 245, 249], textColor: [15, 23, 42] },
+      columnStyles: {
+        0: { cellWidth: 8, halign: "center" },
+        2: { cellWidth: 22, halign: "center" },
+        3: { cellWidth: 16, halign: "center" },
+        4: { cellWidth: 18, halign: "right" },
+        5: { cellWidth: 20, halign: "right" },
+        6: { cellWidth: 14, halign: "right" },
+        7: { cellWidth: 24, halign: "right", fontStyle: "bold" },
+      },
+      // autoTable applies columnStyles to the body only, so line the headings up with them.
+      didParseCell: (cell) => {
+        if (cell.section === "head") {
+          cell.cell.styles.halign = (["center", "left", "center", "center", "right", "right", "right", "right"] as const)[cell.column.index];
+        }
+      },
+    });
+
+    const totals: [string, string][] = [
+      ["Taxable:", `₹${data.subtotal.toFixed(2)}`],
+      ["GST Total:", `₹${data.tax_total.toFixed(2)}`],
+      ...printChargeRows(data)
+        .filter(chargeInPayable)
+        .map((row): [string, string] => [`${chargeName(row)}:`, `₹${chargeTotalOf(row).toFixed(2)}`]),
+      ...(data.round_off
+        ? ([["Round Off:", `${data.round_off > 0 ? "+" : ""}₹${data.round_off.toFixed(2)}`]] as [string, string][])
+        : []),
+    ];
+    const activeUpi = companySettingsService.getActiveUpi();
+    const upiVpa = data.hide_payment_qr ? "" : data.upi_vpa || activeUpi?.vpa || "";
+    const showQr = Boolean(upiVpa) && options?.showUpiQr !== false;
+    const footerHeight = Math.max(totals.length * 3.8 + 11, showQr ? 22 : 12) + (data.irn ? 6 : 0) + (data.ewb_number ? 4 : 0);
+
+    let footY = (doc as any).lastAutoTable.finalY + 3;
+    if (footY + footerHeight > bottom) {
+      doc.addPage("a5", "landscape");
+      footY = 10;
+    }
+
+    doc.setTextColor(71, 85, 105);
+    if (showQr) {
+      drawQrCodeJsPdf(doc, generateUpiPaymentString(upiVpa, data.store_name, data.grand_total, data.invoice_number), left, footY, 20);
+    }
+    const wordsX = showQr ? left + 23 : left;
+    let wordsY = block(`Words: ${data.amount_in_words || numberToWordsIndian(data.grand_total)}`, wordsX, footY + 3, 125 - wordsX, 7);
+    if (!isCreditNote) {
+      wordsY = block(data.terms_and_conditions || "Goods once sold cannot be returned without cash memo.", wordsX, wordsY + 1, 125 - wordsX, 7);
+    }
+
+    doc.setTextColor(30, 41, 59);
+    const boxX = 130;
+    let totalY = footY + 3.5;
+    for (const [label, value] of totals) {
+      text(label, boxX + 2, totalY, 7.5);
+      text(value, right - 2, totalY, 7.5, false, "right");
+      totalY += 3.8;
+    }
+    doc.setDrawColor(15, 23, 42);
+    doc.line(boxX + 2, totalY - 1.8, right - 2, totalY - 1.8);
+    doc.setTextColor(29, 78, 216);
+    text(isCreditNote ? "Credit Amount:" : "Grand Total:", boxX + 2, totalY + 2.5, 10, true);
+    text(`₹${data.grand_total.toFixed(2)}`, right - 2, totalY + 2.5, 10, true, "right");
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.3);
+    doc.rect(boxX, footY, right - boxX, totalY + 5 - footY, "S");
+
+    let irnY = Math.max(totalY + 9, wordsY + 2, showQr ? footY + 24 : 0);
+    doc.setTextColor(51, 65, 85);
+    if (data.irn) {
+      const ack = `${data.irn_ack_no ? ` | Ack: ${data.irn_ack_no}` : ""}${data.irn_ack_date ? ` (${data.irn_ack_date})` : ""}`;
+      irnY = block(`IRN: ${data.irn}${ack}`, left, irnY, right - left, 6.5);
+    }
+    if (data.ewb_number) {
+      block(`E-Way Bill: ${data.ewb_number}${data.ewb_valid_until ? ` | Valid till ${data.ewb_valid_until}` : ""}`, left, irnY, right - left, 6.5);
     }
 
     return new Uint8Array(doc.output("arraybuffer"));
@@ -2619,7 +2821,7 @@ export class PrintingEngine {
   generateCreditNoteA4Html(data: CreditNotePrintData): string {
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
     const amountWords = data.amount_in_words || numberToWordsIndian(data.grand_total);
@@ -2649,7 +2851,7 @@ export class PrintingEngine {
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.hsn_code || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-family: monospace;">${it.batch_no || "-"}</td>
             <td style="padding: 4px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${formatExpiryDisplay(it.expiry_date)}</td>
-            <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-weight: 700;">${it.qty}</td>
+            <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-weight: 700;">${returnQtyText(it)}</td>
             <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; font-variant-numeric: tabular-nums;">₹ ${it.rate.toFixed(2)}</td>
             <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">${it.gst_percent}%</td>
             <td style="padding: 4px 6px; text-align: right; border-bottom: 1px solid #e2e8f0; font-weight: 700; font-variant-numeric: tabular-nums;">₹ ${it.amount.toFixed(2)}</td>
@@ -2747,8 +2949,8 @@ export class PrintingEngine {
 
             <div class="totals-card">
               <div class="total-line"><span>Taxable Reversal:</span><span style="font-weight: 600;">₹ ${data.subtotal.toFixed(2)}</span></div>
-              <div class="total-line"><span>Central GST (CGST):</span><span style="font-weight: 600;">₹ ${cgstTotal.toFixed(2)}</span></div>
-              <div class="total-line"><span>State GST (SGST):</span><span style="font-weight: 600;">₹ ${sgstTotal.toFixed(2)}</span></div>
+              ${igstTotal > 0 ? `<div class="total-line"><span>Integrated GST (IGST):</span><span style="font-weight: 600;">₹ ${igstTotal.toFixed(2)}</span></div>` : `<div class="total-line"><span>Central GST (CGST):</span><span style="font-weight: 600;">₹ ${cgstTotal.toFixed(2)}</span></div>
+              <div class="total-line"><span>State GST (SGST):</span><span style="font-weight: 600;">₹ ${sgstTotal.toFixed(2)}</span></div>`}
               <div class="total-line"><span>Total GST Reversal:</span><span style="font-weight: 600;">₹ ${data.tax_total.toFixed(2)}</span></div>
               ${data.round_off ? `<div class="total-line"><span>Round Off:</span><span style="font-weight: 600;">${data.round_off > 0 ? "+" : ""}₹ ${data.round_off.toFixed(2)}</span></div>` : ""}
               <div class="grand-total-line"><span>Total Refund:</span><span>₹ ${data.grand_total.toFixed(2)}</span></div>
@@ -2850,7 +3052,7 @@ export class PrintingEngine {
 
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
 
@@ -2861,7 +3063,7 @@ export class PrintingEngine {
           <div style="margin-bottom: 4px; border-bottom: 1px dotted #cbd5e1; padding-bottom: 3px;">
             <div style="font-weight: 700; word-break: break-word;">${i + 1}. ${l.description}</div>
             <div style="display: flex; justify-content: space-between; font-size: 9px; color: #334155; margin-top: 1px;">
-              <span>${l.qty} × ${curr}${l.rate.toFixed(2)}${l.gst_percent ? ` (${l.gst_percent}%)` : ""}</span>
+              <span>${returnQtyText(l)} × ${curr}${l.rate.toFixed(2)}${l.gst_percent ? ` (${l.gst_percent}%)` : ""}</span>
               <span style="font-weight: 700; color: #000; font-variant-numeric: tabular-nums;">${curr}${l.amount.toFixed(2)}</span>
             </div>
             ${(l.batch_no || l.expiry_date) ? `<div style="font-size: 8px; color: #64748b;">${l.batch_no ? `B: ${l.batch_no}` : ""}${l.batch_no && l.expiry_date ? " " : ""}${l.expiry_date ? `Exp: ${formatExpiryDisplay(l.expiry_date)}` : ""}</div>` : ""}
@@ -2876,7 +3078,7 @@ export class PrintingEngine {
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 9.5px; color: #475569; margin-top: 1px;">
             <span>${l.batch_no ? `B: ${l.batch_no}` : ""}${l.expiry_date ? ` | Exp: ${formatExpiryDisplay(l.expiry_date)}` : ""}${l.hsn_code ? ` | HSN: ${l.hsn_code}` : ""}${l.reason ? ` | ${l.reason}` : ""}</span>
-            <span style="font-variant-numeric: tabular-nums;">${l.qty} @ ${curr}${l.rate.toFixed(2)}${l.gst_percent ? ` (${l.gst_percent}%)` : ""}</span>
+            <span style="font-variant-numeric: tabular-nums;">${returnQtyText(l)} @ ${curr}${l.rate.toFixed(2)}${l.gst_percent ? ` (${l.gst_percent}%)` : ""}</span>
           </div>
         </div>`;
       })
@@ -2957,8 +3159,10 @@ export class PrintingEngine {
     <div class="divider"></div>
 
     <div class="flex-between"><span>Taxable Reversal:</span><span>${curr}${data.subtotal.toFixed(2)}</span></div>
+    ${igstTotal > 0 ? `
+    <div class="flex-between"><span>IGST Reversal:</span><span>${curr}${igstTotal.toFixed(2)}</span></div>` : `
     <div class="flex-between"><span>CGST Reversal:</span><span>${curr}${cgstTotal.toFixed(2)}</span></div>
-    <div class="flex-between"><span>SGST Reversal:</span><span>${curr}${sgstTotal.toFixed(2)}</span></div>
+    <div class="flex-between"><span>SGST Reversal:</span><span>${curr}${sgstTotal.toFixed(2)}</span></div>`}
     ${data.round_off ? `<div class="flex-between"><span>Round Off:</span><span>${data.round_off > 0 ? "+" : ""}${curr}${data.round_off.toFixed(2)}</span></div>` : ""}
     
     <div class="double-divider"></div>
@@ -3002,7 +3206,7 @@ export class PrintingEngine {
 
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
 
@@ -3108,8 +3312,10 @@ export class PrintingEngine {
     <div class="divider"></div>
 
     <div class="flex-between"><span>Taxable Reversal:</span><span>${curr}${data.subtotal.toFixed(2)}</span></div>
+    ${igstTotal > 0 ? `
+    <div class="flex-between"><span>IGST Reversal:</span><span>${curr}${igstTotal.toFixed(2)}</span></div>` : `
     <div class="flex-between"><span>CGST Reversal:</span><span>${curr}${cgstTotal.toFixed(2)}</span></div>
-    <div class="flex-between"><span>SGST Reversal:</span><span>${curr}${sgstTotal.toFixed(2)}</span></div>
+    <div class="flex-between"><span>SGST Reversal:</span><span>${curr}${sgstTotal.toFixed(2)}</span></div>`}
     ${data.round_off ? `<div class="flex-between"><span>Round Off:</span><span>${data.round_off > 0 ? "+" : ""}${curr}${data.round_off.toFixed(2)}</span></div>` : ""}
     
     <div class="double-divider"></div>
@@ -3202,7 +3408,7 @@ export class PrintingEngine {
       l.hsn_code || "-",
       l.batch_no || "-",
       formatExpiryDisplay(l.expiry_date),
-      String(l.qty),
+      returnQtyText(l),
       `₹ ${l.rate.toFixed(2)}`,
       `${l.gst_percent}%`,
       `₹ ${l.amount.toFixed(2)}`,
@@ -3294,7 +3500,7 @@ export class PrintingEngine {
   generateDebitNoteA4Html(data: DebitNotePrintData): string {
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
-    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total / 2);
+    const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
     const igstTotal = data.igst_total !== undefined ? data.igst_total : (isInterState ? data.tax_total : 0);
     const cessTotal = data.cess_total !== undefined ? data.cess_total : 0;
     const amountWords = data.amount_in_words || numberToWordsIndian(data.grand_total);
@@ -3421,8 +3627,10 @@ export class PrintingEngine {
 
             <div class="totals-card">
               <div class="total-line"><span>Taxable Purchase Value:</span><span style="font-weight: 600;">₹ ${data.subtotal.toFixed(2)}</span></div>
+              ${igstTotal > 0 ? `
+              <div class="total-line"><span>IGST Reversal:</span><span style="font-weight: 600;">₹ ${igstTotal.toFixed(2)}</span></div>` : `
               <div class="total-line"><span>CGST Reversal:</span><span style="font-weight: 600;">₹ ${cgstTotal.toFixed(2)}</span></div>
-              <div class="total-line"><span>SGST Reversal:</span><span style="font-weight: 600;">₹ ${sgstTotal.toFixed(2)}</span></div>
+              <div class="total-line"><span>SGST Reversal:</span><span style="font-weight: 600;">₹ ${sgstTotal.toFixed(2)}</span></div>`}
               <div class="total-line"><span>Total Input GST Reversed:</span><span style="font-weight: 600;">₹ ${data.tax_total.toFixed(2)}</span></div>
               ${data.round_off ? `<div class="total-line"><span>Round Off:</span><span style="font-weight: 600;">${data.round_off > 0 ? "+" : ""}₹ ${data.round_off.toFixed(2)}</span></div>` : ""}
               <div class="grand-total-line"><span>Total Debit Amount:</span><span>₹ ${data.grand_total.toFixed(2)}</span></div>
@@ -3713,7 +3921,7 @@ export class PrintingEngine {
           </div>
           <div style="text-align: right;">
             <div style="font-weight: 800; color: #1e3a8a;">GRN #${data.purchase_number || data.id}</div>
-            <div>Date: ${data.purchase_date || data.bill_date || new Date().toISOString().split("T")[0]}</div>
+            <div>Date: ${data.purchase_date || data.bill_date || storeToday()}</div>
             <div>Payment Status: <strong>${data.payment_status || "Credit"}</strong></div>
           </div>
         </div>
@@ -4107,7 +4315,11 @@ export class PrintingEngine {
     if (data.customer_phone) pushStr(`Mob   : ${data.customer_phone}\n`);
     if (data.customer_address) pushStr(`Addr  : ${data.customer_address}\n`);
     if (data.customer_gstin) pushStr(`GSTIN : ${data.customer_gstin}\n`);
-    pushStr(`Pay   : ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})\n`);
+    pushStr(
+      isCreditNoteDocument(data)
+        ? `Refund: ${data.payment_mode || "Cash"}\n`
+        : `Pay   : ${data.payment_mode || "Cash"} (${data.payment_status || "Paid"})\n`
+    );
     pushStr(`${divider}\n`);
 
     // Items Header
@@ -4131,7 +4343,8 @@ export class PrintingEngine {
     }
 
     pushStr(`${divider}\n`);
-    const totalLabel = "Grand Total:".padEnd(maxCols - 14);
+    const isCreditNote = isCreditNoteDocument(data);
+    const totalLabel = (isCreditNote ? "Credit Amount:" : "Grand Total:").padEnd(maxCols - 14);
     const totalVal = `Rs.${data.grand_total.toFixed(2)}`.padStart(14);
     bytes.push(0x1B, 0x21, 0x20); // Bold / large total
     pushStr(`${totalLabel}${totalVal}\n`);
@@ -4140,7 +4353,7 @@ export class PrintingEngine {
     pushStr(`${divider}\n`);
     bytes.push(0x1B, 0x61, 0x01); // Center
     pushStr(`Thank you for your visit!\n`);
-    if (data.terms_and_conditions) {
+    if (data.terms_and_conditions && !isCreditNote) {
       pushStr(`${data.terms_and_conditions.substring(0, maxCols)}\n`);
     }
 
@@ -4198,7 +4411,8 @@ export class PrintingEngine {
       case "tax_invoice":
       case "invoice":
       case "bill":
-        return this.generateInvoicePdf(data as InvoicePrintData);
+        // A4 and A5 keep their own column set; the half page follows the preview's options.
+        return this.generateInvoicePdf(data as InvoicePrintData, options?.paperSize === "half_a4" ? options : { paperSize: options?.paperSize });
 
       case "sales_return":
       case "credit_note":
@@ -4210,12 +4424,19 @@ export class PrintingEngine {
         return this.generateDebitNotePdf(data as DebitNotePrintData);
 
       default:
-        return this.generateInvoicePdf(data as InvoicePrintData);
+        // A4 and A5 keep their own column set; the half page follows the preview's options.
+        return this.generateInvoicePdf(data as InvoicePrintData, options?.paperSize === "half_a4" ? options : { paperSize: options?.paperSize });
     }
   }
 }
 
+/** "2", or "2+5L" when loose tablets came back with the packs. */
+export function returnQtyText(l: { qty: number; loose_qty?: number }): string {
+  return l.loose_qty ? `${l.qty}+${l.loose_qty}L` : String(l.qty);
+}
+
 export interface ReturnLinePrintItem {
+  loose_qty?: number;
   description: string;
   hsn_code?: string;
   batch_no?: string;

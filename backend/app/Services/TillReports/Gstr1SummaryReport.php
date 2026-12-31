@@ -64,6 +64,9 @@ class Gstr1SummaryReport extends ArrayTillReport
                 continue;
             }
 
+            // A credit note takes tax back, so its row subtracts from the totals.
+            $signed = fn (float $value) => round($isNote ? -abs($value) : $value, 2);
+
             foreach ($this->byRate($inv) as $rate => $v) {
                 $rows[] = [
                     'section_table' => $section,
@@ -73,11 +76,11 @@ class Gstr1SummaryReport extends ArrayTillReport
                     'recipient_name' => (string) ($inv->customer_name ?: 'Counter Customer'),
                     'place_of_supply' => (string) ($inv->place_of_supply ?: $storeState),
                     'rate' => (float) $rate,
-                    'taxable_value' => round($v['taxable'], 2),
-                    'cgst' => round($v['cgst'], 2),
-                    'sgst' => round($v['sgst'], 2),
-                    'igst' => round($v['igst'], 2),
-                    'total_invoice_value' => round((float) $inv->grand_total, 2),
+                    'taxable_value' => $signed($v['taxable']),
+                    'cgst' => $signed($v['cgst']),
+                    'sgst' => $signed($v['sgst']),
+                    'igst' => $signed($v['igst']),
+                    'total_invoice_value' => $signed((float) $inv->grand_total),
                 ];
             }
         }

@@ -1,3 +1,4 @@
+import { storeToday } from "../../lib/dateTimeUtils";
 import type {
   ReportModule,
   ReportQueryParams,
@@ -52,7 +53,7 @@ export class ReportRunner {
     visibleColumnIds?: string[],
     filterLabel?: string
   ): Promise<void> {
-    const filename = `${module.id}_${filterLabel || new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `${module.id}_${filterLabel || storeToday()}.csv`;
     exportEngine.exportReport(filename, module.columns, rows, visibleColumnIds);
   }
 

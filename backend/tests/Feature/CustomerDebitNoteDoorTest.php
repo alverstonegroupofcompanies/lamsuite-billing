@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CompanySetting;
 use App\Models\CustomerDebitNote;
 use App\Models\Invoice;
 use App\Models\Party;
@@ -59,6 +60,17 @@ class CustomerDebitNoteDoorTest extends TestCase
             'payment_mode' => 'Cash',
             'status' => 'issued',
         ]);
+
+        // The payload below prices GST on top of the rate.
+        $this->priceWithTax('exclusive');
+    }
+
+    private function priceWithTax(string $mode): void
+    {
+        CompanySetting::updateOrCreate(
+            ['store_id' => $this->store->id, 'key' => 'billing'],
+            ['value' => ['tax_mode' => $mode]]
+        );
     }
 
     private function till()
@@ -129,6 +141,57 @@ class CustomerDebitNoteDoorTest extends TestCase
             ->assertJsonPath('status', 'saved')
             ->assertJsonPath('document.table', 'customer_debit_notes')
             ->assertJsonPath('document.id', (int) $note['id']);
+    }
+
+    public function test_loose_tablets_and_the_bill_line_details_survive_registration(): void
+    {
+        $payload = $this->payload();
+        $line = &$payload['lines'][0];
+        // Two strips of 15 and 5 loose tablets at 30 a strip, 12% included.
+        $this->priceWithTax('inclusive');
+        $line['customer_qty'] = 2;
+        $line['customer_loose_qty'] = 5;
+        $line['units_per_pack'] = 15;
+        $line['customer_unit_price'] = 30;
+        $line['customer_gst_percent'] = 12;
+        $line['allocations'][0] = array_merge($line['allocations'][0], [
+            'return_qty' => 2,
+            'return_loose_qty' => 5,
+            'units_per_pack' => 15,
+            'sold_qty' => 2,
+            'sold_loose_qty' => 5,
+            'unit_price' => 30,
+            'total_amount' => 70,
+        ]);
+
+        $note = $this->till()->postJson('/api/customer-debit-notes', $payload)
+            ->assertCreated()
+            ->json('debit_note');
+
+        $filed = $note['lines'][0];
+        $this->assertSame('full', $filed['allocation_status']);
+        $this->assertSame(70.0, (float) $filed['customer_line_total']);
+        $this->assertSame(5.0, (float) $filed['customer_loose_qty']);
+        $alloc = $filed['allocations'][0];
+        $this->assertSame(15, (int) ($alloc['units_per_pack'] ?? 0));
+        $this->assertSame(5.0, (float) $alloc['return_loose_qty']);
+        $this->assertSame('p1', $alloc['product_id'] ?? null);
+        $this->assertSame('PAR-01', $alloc['batch_no'] ?? null);
+    }
+
+    public function test_a_line_of_loose_tablets_alone_can_be_registered(): void
+    {
+        $payload = $this->payload();
+        $payload['lines'][0]['customer_qty'] = 0;
+        $payload['lines'][0]['customer_loose_qty'] = 5;
+        $payload['lines'][0]['units_per_pack'] = 15;
+        $payload['lines'][0]['allocations'][0]['return_qty'] = 0;
+        $payload['lines'][0]['allocations'][0]['return_loose_qty'] = 5;
+        $payload['lines'][0]['allocations'][0]['units_per_pack'] = 15;
+
+        $this->till()->postJson('/api/customer-debit-notes', $payload)
+            ->assertCreated()
+            ->assertJsonPath('debit_note.lines.0.allocation_status', 'full');
     }
 
     public function test_one_note_answers_by_itself_so_the_till_need_not_page_the_register(): void
@@ -338,6 +401,12 @@ class CustomerDebitNoteDoorTest extends TestCase
 
         // A state label is longer than a code, and the server's own answer must fit
         // the column it writes it to.
+        CompanySetting::create([
+            'store_id' => $karnataka->id,
+            'key' => 'billing',
+            'value' => ['tax_mode' => 'exclusive'],
+        ]);
+
         $response = $this->withHeaders(['X-Store-Id' => (string) $karnataka->id])
             ->postJson('/api/customer-debit-notes', $this->payload([
                 'external_id' => 'cdn_till_ka',

@@ -277,4 +277,19 @@ class TillPartyLedgerTest extends TestCase
         $this->assertSame([], array_values(array_filter($mine->json('rows'), fn ($r) => $r['doc_number'] === 'INV-LEAK')));
         $this->assertSame(500.0, (float) $mine->json('closing_balance'));
     }
+
+    public function test_an_older_on_account_note_is_not_shown_as_money_refunded(): void
+    {
+        // Earlier releases filed these with paid_amount equal to the total.
+        foreach (['Credit Adjust' => 'SRN-OLD-1', 'Store Credit' => 'SRN-OLD-2'] as $mode => $number) {
+            $this->bill($number, now()->toDateString(), 100, [
+                'module_key' => 'credit_note', 'paid_amount' => 100, 'payment_mode' => $mode,
+            ]);
+        }
+
+        $rows = $this->ledger((string) $this->city->id)->assertOk()->json('rows');
+
+        $this->assertSame([], array_values(array_filter($rows, fn ($r) => $r['type'] === 'REFUND')));
+        $this->assertEquals(300.0, (float) end($rows)['running_balance']);
+    }
 }

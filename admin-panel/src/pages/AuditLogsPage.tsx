@@ -1,3 +1,4 @@
+import { localDate } from "../utils/localDate";
 import React, { useState, useEffect, useCallback } from "react";
 import {
   ShieldCheck,
@@ -138,7 +139,7 @@ export const AuditLogsPage: React.FC = () => {
       link.setAttribute("href", url);
       link.setAttribute(
         "download",
-        `audit_trail_${new Date().toISOString().slice(0, 10)}.csv`
+        `audit_trail_${localDate()}.csv`
       );
       document.body.appendChild(link);
       link.click();

@@ -183,7 +183,9 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
     if (batch.mrp) onFieldChange?.("mrp", batch.mrp);
     if (batch.purchase_rate) onFieldChange?.("purchase_rate", batch.purchase_rate);
     if (batch.selling_rate) onFieldChange?.("selling_rate", batch.selling_rate);
-    if (batch.units_per_pack && batch.units_per_pack >= 1) {
+    // A batch saying 1 is one that never had a pack size of its own, or had it lost: it must not
+    // turn ten strips into ten tablets. A real different pack is set from the unit cell.
+    if (batch.units_per_pack && batch.units_per_pack > 1) {
       onFieldChange?.("units_per_pack", batch.units_per_pack);
     }
   };
@@ -267,7 +269,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             }}
           >
             {isDraft && (!line || !line.product_name) ? (
-              <div className="relative flex items-center">
+              <div className="relative flex min-w-[17rem] items-center">
                 <Search className="absolute left-2.5 h-3.5 w-3.5 text-ink-3 pointer-events-none" />
                 <input
                   ref={searchInputRef}
@@ -471,6 +473,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 onChange={applyBatchSelection}
                 onEnter={onCellEditSave}
                 autoFocus
+                autoOpen
                 required={batchRequired}
                 placeholder={batchRequired ? "Batch..." : "Batch (optional)"}
                 className="min-w-[130px]"

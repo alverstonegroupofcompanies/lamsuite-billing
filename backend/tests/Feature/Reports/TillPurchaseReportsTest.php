@@ -118,9 +118,9 @@ class TillPurchaseReportsTest extends ReportTestCase
 
         $this->assertSame('Cipla Dist', $row['supplier_name']);
         $this->assertSame('9811111111', $row['phone']);
-        $this->assertEquals(500.0, $row['days_0_to_30'], 'bill A: 1,120 - 620 paid');
+        $this->assertEquals(276.0, $row['days_0_to_30'], 'bill A: 1,120 - 620 paid - 224 sent back');
         $this->assertEquals(100.0, $row['days_91_plus'], 'the August bill');
-        $this->assertEquals(600.0, $row['total_payable']);
+        $this->assertEquals(376.0, $row['total_payable'], 'the same figure the ledger closes on');
         $this->assertSame(2, $row['bill_count']);
     }
 

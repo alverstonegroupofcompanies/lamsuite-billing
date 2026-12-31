@@ -118,12 +118,13 @@ class AdminPurchaseChargeController
     private function summary(?int $storeId, Request $request): array
     {
         $totals = $this->filtered($request, $storeId)
-            ->selectRaw(
+            // select, not selectRaw: the row columns cannot ride beside the sums on MySQL.
+            ->select(\Illuminate\Support\Facades\DB::raw(
                 'COUNT(*) as row_count,
                  COALESCE(SUM(ROUND(ABS(purchase_charges.amount), 2)), 0) as charge_amount_total,
                  COALESCE(SUM(CASE WHEN purchase_charges.in_payable = 1 THEN ROUND(purchase_charges.total_amount, 2) ELSE 0 END), 0) as in_payable_total,
                  COALESCE(SUM(CASE WHEN purchase_charges.in_payable = 1 THEN 0 ELSE ROUND(purchase_charges.total_amount, 2) END), 0) as outside_payable_total'
-            )
+            ))
             ->first();
 
         return [

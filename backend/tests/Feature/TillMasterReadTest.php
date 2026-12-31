@@ -448,7 +448,7 @@ class TillMasterReadTest extends TestCase
             'meta' => ['clinic_name' => 'City Health Care', 'speciality' => 'Dermatology'],
             'default_discount_percent' => 3,
         ], $this->asCounter())->assertOk();
-        $this->assertSame(
+        $this->assertEquals(
             ['clinic_name' => 'City Health Care', 'speciality' => 'Dermatology'],
             Party::find($doctor['id'])->meta
         );

@@ -1,3 +1,4 @@
+import { toStoreDateString, addDaysToDateString, storeToday } from "../dateTimeUtils";
 import { productsStore, resolveBatchUnitsPerPack, type ProductBatch, type ProductItem } from "../masters/productsStore";
 import { storeService, type BranchStore } from "../masters/storeService";
 import { round2 } from "../billing/billingCalculations";
@@ -322,10 +323,8 @@ export class InterStoreTransferService {
     const remainingStock = round2(availTotal - financials.transfer_total_qty);
 
     // Expiry check
-    const todayStr = referenceDate.toISOString().slice(0, 10);
-    const nearCutoffStr = new Date(referenceDate.getTime() + 60 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
+    const todayStr = toStoreDateString(referenceDate);
+    const nearCutoffStr = addDaysToDateString(todayStr, 60);
 
     const isExpired = Boolean(batch.expiry_date && batch.expiry_date < todayStr);
     const isNearExpiry = Boolean(!isExpired && batch.expiry_date && batch.expiry_date <= nearCutoffStr);
@@ -480,7 +479,7 @@ export class InterStoreTransferService {
     const transferRecord: InterStoreTransfer = {
       id: transferId,
       transfer_no: transferNo,
-      transfer_date: input.transfer_date || new Date().toISOString().slice(0, 10),
+      transfer_date: input.transfer_date || storeToday(),
       expected_delivery_date: input.expected_delivery_date,
       source_store_id: sourceStore.id,
       source_store_name: sourceStore.name,
@@ -1141,8 +1140,8 @@ export class InterStoreTransferService {
    * a challan value.
    */
   private transferFromServerRow(row: Record<string, unknown>): InterStoreTransfer {
-    const fromStore = (row.fromStore ?? {}) as Record<string, unknown>;
-    const toStore = (row.toStore ?? {}) as Record<string, unknown>;
+    const fromStore = (row.from_store ?? row.fromStore ?? {}) as Record<string, unknown>;
+    const toStore = (row.to_store ?? row.toStore ?? {}) as Record<string, unknown>;
     const items = Array.isArray(row.items) ? (row.items as Array<Record<string, unknown>>) : [];
     const createdAt = row.created_at ? Date.parse(String(row.created_at)) || 0 : 0;
     const receivedAt = row.received_at ? Date.parse(String(row.received_at)) || 0 : 0;
@@ -1237,7 +1236,7 @@ export class InterStoreTransferService {
     return {
       id,
       transfer_no: "",
-      transfer_date: new Date(now).toISOString().slice(0, 10),
+      transfer_date: toStoreDateString(now),
       source_store_id: "",
       source_store_name: "",
       source_store_gstin: "",

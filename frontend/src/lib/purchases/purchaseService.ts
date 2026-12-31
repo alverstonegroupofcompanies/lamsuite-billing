@@ -119,6 +119,8 @@ export interface PurchaseDocumentInput {
   bill_discount?: number;
   notes?: string;
   po_id?: string;
+  /** A cash bill is paid as it is filed; a credit bill is owed to the supplier. */
+  payment_type?: "cash" | "credit";
   /** IST-011/013: files this bill as the conversion of a sent inter-store invoice. */
   inter_store_document_id?: number;
   /** IST-010: why the total differs from the sales invoice beyond the pair's tolerance. */
@@ -130,6 +132,7 @@ export interface PurchaseDocumentInput {
 
 export interface PurchaseDocumentRecord {
   id: string;
+  payment_type?: "cash" | "credit";
   purchase_number: string;
   module_key: string;
   supplier_id: string;
@@ -492,6 +495,8 @@ export class PurchaseService {
       supplier_invoice_no: doc.supplier_invoice_no,
       invoice_date: doc.purchase_date,
       due_date: doc.due_date,
+      payment_type: doc.payment_type,
+      po_id: doc.po_id,
       place_of_supply: doc.place_of_supply,
       is_interstate: doc.is_interstate ? 1 : 0,
       is_rcm: doc.is_rcm ? 1 : 0,
@@ -656,6 +661,7 @@ export class PurchaseService {
       id: String(row.external_id || row.id),
       purchase_number: String(row.document_number || row.invoice_number || `PUR-${row.id}`),
       module_key: row.module_key || "purchase",
+      payment_type: row.payment_type || undefined,
       supplier_id: String(row.supplier_id ?? ""),
       supplier_name: row.supplier_name || "Supplier",
       supplier_gstin: row.supplier_gstin || undefined,

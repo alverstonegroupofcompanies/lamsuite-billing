@@ -50,9 +50,22 @@ export interface InvoiceAllocation {
   batch_no: string;
   expiry_date?: string;
   sold_qty: number;
+  /** Units in one of the bill line\'s packs; quantities here are counted in those packs. */
+  units_per_pack?: number;
   already_returned_qty: number;
   remaining_returnable_qty: number;
   return_qty: number;
+  /** Tablets on top of the whole packs in each quantity above. */
+  sold_loose_qty?: number;
+  already_returned_loose_qty?: number;
+  remaining_returnable_loose_qty?: number;
+  return_loose_qty?: number;
+  /** How the bill priced the line, so a changed quantity is priced the same way. */
+  rate_basis?: string;
+  is_tax_inclusive?: boolean;
+  is_inter_state?: boolean;
+  place_of_supply?: string;
+  cess_percent?: number;
   unit_price: number; // rate from original invoice
   discount_percent: number;
   discount_amount: number;
@@ -78,6 +91,8 @@ export interface DebitNoteLineInput {
   batch_no?: string;
   expiry_date?: string;
   customer_qty: number;
+  customer_loose_qty?: number;
+  units_per_pack?: number;
   customer_unit_price: number;
   customer_gst_percent: number;
   customer_line_total?: number;
@@ -97,11 +112,14 @@ export interface DebitNoteLine {
   batch_no?: string;
   expiry_date?: string;
   customer_qty: number;
+  customer_loose_qty?: number;
+  units_per_pack?: number;
   customer_unit_price: number;
   customer_gst_percent: number;
   customer_line_total: number;
   allocations: InvoiceAllocation[];
   allocated_qty: number;
+  allocated_loose_qty?: number;
   allocation_status: AllocationStatus;
   our_line_total: number;
   line_variance: number;
@@ -202,6 +220,7 @@ export interface CreditNoteItem {
   batch_no: string;
   expiry_date?: string;
   return_qty: number;
+  loose_qty?: number;
   unit_price: number;
   discount_percent: number;
   discount_amount: number;
@@ -269,8 +288,14 @@ export interface AutoSuggestCandidate {
   batch_no: string;
   expiry_date?: string;
   sold_qty: number;
+  /** Units in one of the bill line\'s packs; quantities here are counted in those packs. */
+  units_per_pack?: number;
   already_returned_qty: number;
   remaining_returnable_qty: number;
+  sold_loose_qty?: number;
+  already_returned_loose_qty?: number;
+  remaining_returnable_loose_qty?: number;
+  rate_basis?: string;
   unit_price: number;
   discount_percent: number;
   gst_percent: number;
@@ -339,6 +364,41 @@ export function checkSec34TimeLimit(invoiceDateStr: string, creditNoteDateStr: s
     warning = `Invoice date ${invoiceDateStr} crosses Section 34 GST deadline (${deadlineStr}). GST credit reversal may not be allowed on portal.`;
   }
   return { isExpired, deadlineDate: deadlineStr, warning };
+}
+
+const baseUnitsOf = (qty?: number, loose?: number, unitsPerPack?: number) =>
+  (Number(qty) || 0) * Math.max(1, Number(unitsPerPack) || 1) + (Number(loose) || 0);
+
+/** A count of tablets as whole packs and what is left over. */
+export function splitUnits(units: number, unitsPerPack?: number): { qty: number; loose: number } {
+  const upp = Math.max(1, Number(unitsPerPack) || 1);
+  const qty = Math.floor(units / upp);
+  return { qty, loose: Math.round((units - qty * upp) * 100) / 100 };
+}
+
+/** "2", or "2 + 5 loose". */
+export function formatPackQty(qty?: number, loose?: number): string {
+  return Number(loose) > 0 ? `${Number(qty) || 0} + ${loose} loose` : String(Number(qty) || 0);
+}
+
+export function isLineTaxInclusive(line: {
+  qty: number;
+  loose_qty?: number;
+  units_per_pack?: number;
+  rate_basis?: string;
+  unit_price: number;
+  discount_percent?: number;
+  gst_percent?: number;
+  total_amount: number;
+}): boolean {
+  const upp = Math.max(1, Number(line.units_per_pack) || 1);
+  const priced =
+    line.rate_basis === "loose_rate"
+      ? baseUnitsOf(line.qty, line.loose_qty, upp)
+      : (Number(line.qty) || 0) + (Number(line.loose_qty) || 0) / upp;
+  const gross = priced * line.unit_price * (1 - (line.discount_percent || 0) / 100);
+  const gst = line.gst_percent || 0;
+  return gst > 0 && gross > 0 && line.total_amount < gross * (1 + gst / 200);
 }
 
 export class CustomerDebitNoteService {
@@ -426,19 +486,24 @@ export class CustomerDebitNoteService {
    * same as one raised here. A store that will not answer throws — the screen must not price a note
    * off a guess.
    */
-  async getAlreadyReturnedQtyForInvoiceLine(invoiceNumber: string, productId: string, batchNo: string): Promise<number> {
+  async getAlreadyReturnedQtyForInvoiceLine(
+    invoiceNumber: string,
+    productId: string,
+    batchNo: string,
+    unitsPerPack = 1
+  ): Promise<number> {
     if (!invoiceNumber) return 0;
     let totalReturned = 0;
 
     for (const note of await salesReturnService.getReturnsForInvoice(invoiceNumber)) {
       for (const item of note.lines) {
         if (item.product_id === productId && (!batchNo || item.batch_no === batchNo)) {
-          totalReturned += Number(item.return_qty) || 0;
+          totalReturned += baseUnitsOf(item.return_qty, item.loose_qty, item.units_per_pack);
         }
       }
     }
 
-    return totalReturned;
+    return totalReturned / Math.max(1, unitsPerPack);
   }
 
   /**
@@ -465,16 +530,23 @@ export class CustomerDebitNoteService {
         for (const line of note.lines) {
           if (String(line.product_id) !== String(productId)) continue;
           const key = line.batch_no || "";
-          returnedByBatch.set(key, (returnedByBatch.get(key) ?? 0) + (Number(line.return_qty) || 0));
+          returnedByBatch.set(
+            key,
+            (returnedByBatch.get(key) ?? 0) + baseUnitsOf(line.return_qty, line.loose_qty, line.units_per_pack)
+          );
         }
       }
 
       for (const item of invItems) {
         const itemBatch = item.batch_no || "";
-        const returnedForBatch = returnedByBatch.get(itemBatch) ?? 0;
-        const remainingReturnable = Math.max(0, item.qty - returnedForBatch);
+        // Notes and the bill may count in different units (tablets against strips).
+        const unitsPerPack = Math.max(1, item.units_per_pack || 1);
+        const returnedUnits = returnedByBatch.get(itemBatch) ?? 0;
+        const remainingUnits = Math.max(0, baseUnitsOf(item.qty, item.loose_qty, unitsPerPack) - returnedUnits);
+        const returned = splitUnits(returnedUnits, unitsPerPack);
+        const remaining = splitUnits(remainingUnits, unitsPerPack);
 
-        if (remainingReturnable > 0) {
+        if (remainingUnits > 0) {
           const sec34 = checkSec34TimeLimit(inv.invoice_date);
           const isInterState = inv.tax_type === "inter_state" || (inv.igst_total !== undefined && inv.igst_total > 0) || (item.igst_amount > 0);
           candidates.push({
@@ -488,15 +560,22 @@ export class CustomerDebitNoteService {
             batch_no: itemBatch,
             expiry_date: item.expiry_date ?? undefined,
             sold_qty: item.qty,
-            already_returned_qty: returnedForBatch,
-            remaining_returnable_qty: remainingReturnable,
+            units_per_pack: unitsPerPack,
+            sold_loose_qty: item.loose_qty || 0,
+            already_returned_qty: returned.qty,
+            already_returned_loose_qty: returned.loose,
+            remaining_returnable_qty: remaining.qty,
+            remaining_returnable_loose_qty: remaining.loose,
+            rate_basis: item.rate_basis || undefined,
             unit_price: item.unit_price,
             discount_percent: item.discount_percent || 0,
             gst_percent: item.gst_percent || 0,
             cess_percent: item.cess_percent || 0,
             place_of_supply: inv.place_of_supply,
             is_inter_state: isInterState,
-            is_tax_inclusive: false,
+            // The bill does not say how it was priced, its own line does: a total that stayed at
+            // quantity x rate had the GST inside it.
+            is_tax_inclusive: isLineTaxInclusive(item),
             sec_34_warning: sec34.warning,
           });
         }
@@ -517,7 +596,8 @@ export class CustomerDebitNoteService {
     customerId: string,
     productId: string,
     batchNo: string | undefined,
-    customerQty: number
+    customerQty: number,
+    customerLooseQty = 0
   ): Promise<InvoiceAllocation[]> {
     const candidates = await this.findReturnableCandidates(customerId, productId, batchNo);
     if (candidates.length === 0) return [];
@@ -535,22 +615,35 @@ export class CustomerDebitNoteService {
       ...nonBatchMatches.map((c) => ({ candidate: c, method: "fifo" as const })),
     ];
 
-    let remainingNeeded = customerQty;
+    let neededPacks = customerQty;
+    let neededLoose = customerLooseQty;
     const allocations: InvoiceAllocation[] = [];
 
     for (const { candidate, method } of sortedCandidates) {
-      if (remainingNeeded <= 0) break;
+      const upp = Math.max(1, candidate.units_per_pack || 1);
+      // The customer's packs are counted in this bill's pack size.
+      const needed = neededPacks * upp + neededLoose;
+      if (needed <= 0) break;
 
-      const returnQty = Math.min(remainingNeeded, candidate.remaining_returnable_qty);
-      if (returnQty <= 0) continue;
+      const available = baseUnitsOf(candidate.remaining_returnable_qty, candidate.remaining_returnable_loose_qty, upp);
+      const taken = Math.min(needed, available);
+      if (taken <= 0) continue;
 
-      const alloc = this.calculateAllocationValues(candidate, returnQty, "restock", "customer_return");
+      const { qty, loose } = splitUnits(taken, upp);
+      const alloc = this.calculateAllocationValues(candidate, qty, "restock", "customer_return", loose);
       alloc.is_auto_suggested = true;
       alloc.suggestion_method = method;
       alloc.sec_34_warning = candidate.sec_34_warning;
 
       allocations.push(alloc);
-      remainingNeeded -= returnQty;
+      const packsUsed = Math.min(qty, neededPacks);
+      neededPacks -= packsUsed;
+      neededLoose -= taken - packsUsed * upp;
+      // Loose tablets taken out of a pack that was still wanted leave the rest of it wanted.
+      while (neededLoose < 0 && neededPacks > 0) {
+        neededPacks -= 1;
+        neededLoose += upp;
+      }
     }
 
     return allocations;
@@ -571,8 +664,13 @@ export class CustomerDebitNoteService {
       batch_no: string;
       expiry_date?: string;
       sold_qty: number;
+      units_per_pack?: number;
       already_returned_qty: number;
       remaining_returnable_qty: number;
+      sold_loose_qty?: number;
+      already_returned_loose_qty?: number;
+      remaining_returnable_loose_qty?: number;
+      rate_basis?: string;
       unit_price: number;
       discount_percent: number;
       gst_percent: number;
@@ -584,7 +682,8 @@ export class CustomerDebitNoteService {
     },
     returnQty: number,
     condition: ReturnCondition = "restock",
-    reason: ReturnReason = "customer_return"
+    reason: ReturnReason = "customer_return",
+    returnLooseQty = 0
   ): InvoiceAllocation {
     const isTaxInclusive = candidate.is_tax_inclusive || false;
     const storeState = candidate.store_state_code || companySettingsService.getSettings().state_code || "32";
@@ -601,6 +700,11 @@ export class CustomerDebitNoteService {
           product_id: candidate.product_id,
           product_name: candidate.product_name,
           qty: returnQty,
+          loose_qty: returnLooseQty,
+          units_per_pack: candidate.units_per_pack,
+          ...(candidate.rate_basis === "loose_rate"
+            ? { rate_basis: "loose_rate" as const, is_tax_inclusive: isTaxInclusive }
+            : {}),
           unit_price: candidate.unit_price,
           discount_percent: candidate.discount_percent || 0,
           gst_percent: candidate.gst_percent || 0,
@@ -623,9 +727,19 @@ export class CustomerDebitNoteService {
       batch_no: candidate.batch_no,
       expiry_date: candidate.expiry_date,
       sold_qty: candidate.sold_qty,
+      units_per_pack: candidate.units_per_pack,
       already_returned_qty: candidate.already_returned_qty,
       remaining_returnable_qty: candidate.remaining_returnable_qty,
       return_qty: returnQty,
+      sold_loose_qty: candidate.sold_loose_qty || 0,
+      already_returned_loose_qty: candidate.already_returned_loose_qty || 0,
+      remaining_returnable_loose_qty: candidate.remaining_returnable_loose_qty || 0,
+      return_loose_qty: returnLooseQty,
+      rate_basis: candidate.rate_basis,
+      is_tax_inclusive: isTaxInclusive,
+      is_inter_state: candidate.is_inter_state,
+      place_of_supply: candidate.place_of_supply,
+      cess_percent: candidate.cess_percent,
       unit_price: candidate.unit_price,
       discount_percent: candidate.discount_percent,
       discount_amount: lineRes.line_discount,
@@ -642,37 +756,81 @@ export class CustomerDebitNoteService {
   }
 
   /**
+   * The same allocation for a different quantity, held to what the bill line still has to give.
+   */
+  repriceAllocation(alloc: InvoiceAllocation, qty: number, looseQty: number): InvoiceAllocation {
+    const upp = Math.max(1, alloc.units_per_pack || 1);
+    const limit = baseUnitsOf(alloc.remaining_returnable_qty, alloc.remaining_returnable_loose_qty, upp);
+    let packs = Math.max(0, Math.floor(qty) || 0);
+    let loose = Math.max(0, Math.floor(looseQty) || 0);
+    if (packs * upp + loose > limit) ({ qty: packs, loose } = splitUnits(limit, upp));
+
+    // Allocations filed before the pricing was recorded show it in their own total.
+    const inclusive =
+      alloc.is_tax_inclusive ??
+      isLineTaxInclusive({
+        ...alloc,
+        qty: alloc.return_qty,
+        loose_qty: alloc.return_loose_qty,
+      });
+    const priced = this.calculateAllocationValues(
+      { ...alloc, is_tax_inclusive: inclusive },
+      packs,
+      alloc.condition,
+      alloc.reason,
+      loose
+    );
+
+    return {
+      ...priced,
+      id: alloc.id,
+      status: alloc.status,
+      is_auto_suggested: alloc.is_auto_suggested,
+      suggestion_method: alloc.suggestion_method,
+      sec_34_warning: alloc.sec_34_warning,
+    };
+  }
+
+  /**
    * Helper to build and compute DebitNoteLine totals, status, and variance
    */
   processLineTotals(input: DebitNoteLineInput, index: number): DebitNoteLine {
     const customerQty = Number(input.customer_qty) || 0;
     const customerUnitPrice = Number(input.customer_unit_price) || 0;
     const customerGst = Number(input.customer_gst_percent) || 0;
+    const customerLooseQty = Number(input.customer_loose_qty) || 0;
+    const unitsPerPack = Math.max(1, input.units_per_pack || input.allocations?.[0]?.units_per_pack || 1);
 
     let customerLineTotal = input.customer_line_total;
     if (customerLineTotal === undefined || customerLineTotal === null) {
-      const custTaxable = round2(customerQty * customerUnitPrice);
-      const custTax = round2((custTaxable * customerGst) / 100);
+      const custTaxable = round2((customerQty + customerLooseQty / unitsPerPack) * customerUnitPrice);
+      // A store whose rates include GST has it inside the customer's rate already.
+      const custTax =
+        companySettingsService.getSettings().tax_mode === "inclusive" ? 0 : round2((custTaxable * customerGst) / 100);
       customerLineTotal = round2(custTaxable + custTax);
     }
 
     const allocations = input.allocations || [];
     let allocatedQty = 0;
+    let allocatedLooseQty = 0;
+    let allocatedUnits = 0;
     let ourLineTotal = 0;
 
     for (const alloc of allocations) {
       allocatedQty += alloc.return_qty;
+      allocatedLooseQty += alloc.return_loose_qty || 0;
+      allocatedUnits += baseUnitsOf(alloc.return_qty, alloc.return_loose_qty, alloc.units_per_pack || unitsPerPack);
       ourLineTotal = round2(ourLineTotal + alloc.total_amount);
     }
 
     let allocationStatus: AllocationStatus = "unallocated";
     if (allocations.length === 0) {
       allocationStatus = "unmatched";
-    } else if (allocatedQty === customerQty) {
+    } else if (allocatedUnits === customerQty * unitsPerPack + customerLooseQty) {
       allocationStatus = "full";
-    } else if (allocatedQty > customerQty) {
+    } else if (allocatedUnits > customerQty * unitsPerPack + customerLooseQty) {
       allocationStatus = "over";
-    } else if (allocatedQty > 0) {
+    } else if (allocatedUnits > 0) {
       allocationStatus = "partial";
     }
 
@@ -687,11 +845,14 @@ export class CustomerDebitNoteService {
       batch_no: input.batch_no,
       expiry_date: input.expiry_date,
       customer_qty: customerQty,
+      customer_loose_qty: customerLooseQty,
+      units_per_pack: unitsPerPack,
       customer_unit_price: customerUnitPrice,
       customer_gst_percent: customerGst,
       customer_line_total: customerLineTotal,
       allocations,
       allocated_qty: allocatedQty,
+      allocated_loose_qty: allocatedLooseQty,
       allocation_status: allocationStatus,
       our_line_total: ourLineTotal,
       line_variance: lineVariance,
@@ -903,7 +1064,7 @@ export class CustomerDebitNoteService {
     // Collect all approved allocations
     const approvedAllocations: InvoiceAllocation[] = [];
     for (const line of dn.lines) {
-      if (line.line_status === "approved" || (!line.line_status && line.allocated_qty > 0)) {
+      if (line.line_status === "approved" || (!line.line_status && (line.allocated_qty > 0 || (line.allocated_loose_qty || 0) > 0))) {
         for (const alloc of line.allocations) {
           if (alloc.status === "approved" || !alloc.status) {
             approvedAllocations.push(alloc);
@@ -922,12 +1083,15 @@ export class CustomerDebitNoteService {
       const alreadyReturned = await this.getAlreadyReturnedQtyForInvoiceLine(
         alloc.invoice_number,
         alloc.product_id,
-        alloc.batch_no
+        alloc.batch_no,
+        alloc.units_per_pack
       );
-      const available = alloc.sold_qty - alreadyReturned;
-      if (alloc.return_qty > available) {
+      const upp = Math.max(1, alloc.units_per_pack || 1);
+      const available = Math.round(baseUnitsOf(alloc.sold_qty, alloc.sold_loose_qty, upp) - alreadyReturned * upp);
+      if (baseUnitsOf(alloc.return_qty, alloc.return_loose_qty, upp) > available) {
+        const left = splitUnits(Math.max(0, available), upp);
         throw new Error(
-          `Cannot return ${alloc.return_qty} of ${alloc.product_name} on Invoice ${alloc.invoice_number}. Only ${available} available.`
+          `Cannot return ${formatPackQty(alloc.return_qty, alloc.return_loose_qty)} of ${alloc.product_name} on Invoice ${alloc.invoice_number}. Only ${formatPackQty(left.qty, left.loose)} available.`
         );
       }
     }
@@ -976,6 +1140,8 @@ export class CustomerDebitNoteService {
           expiry_date: alloc.expiry_date,
           sold_qty: alloc.sold_qty,
           return_qty: alloc.return_qty,
+          loose_qty: alloc.return_loose_qty || 0,
+          units_per_pack: alloc.units_per_pack || 1,
           unit_price: alloc.unit_price,
           discount_percent: alloc.discount_percent,
           gst_percent: alloc.gst_percent,
@@ -1003,6 +1169,7 @@ export class CustomerDebitNoteService {
           batch_no: line.batch_no ?? alloc.batch_no,
           expiry_date: line.expiry_date ?? alloc.expiry_date,
           return_qty: Number(line.return_qty ?? alloc.return_qty),
+          loose_qty: Number(line.loose_qty ?? alloc.return_loose_qty ?? 0),
           unit_price: Number(line.unit_price ?? alloc.unit_price),
           discount_percent: Number(line.discount_percent ?? alloc.discount_percent),
           discount_amount: Number(line.discount_amount ?? alloc.discount_amount),

@@ -217,7 +217,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm">Connection &amp; Write Health</h3>
+                <h3 className="font-bold text-sm text-white">Connection &amp; Write Health</h3>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                     data.sync_health.status === "healthy"

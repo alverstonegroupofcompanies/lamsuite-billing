@@ -355,4 +355,17 @@ class CounterShiftOpenCloseTest extends TestCase
         $this->assertEqualsWithDelta(500.00, (float) $res->json('server_tally.opening_float'), 0.01);
         $this->assertEqualsWithDelta(700.00, (float) $res->json('server_tally.expected_cash'), 0.01);
     }
+
+    public function test_the_server_tally_counts_cash_put_in_and_dropped(): void
+    {
+        $this->open(500.00)->assertStatus(200);
+        $this->sell(100.00, 'Cash');
+        CounterShift::where('counter_id', $this->counter->id)->latest('id')->firstOrFail()
+            ->update(['cash_in' => 40, 'cash_drops' => 100]);
+
+        $res = $this->close(['closing_cash_actual' => 540.00]);
+
+        $this->assertEqualsWithDelta(540.00, (float) $res->assertOk()->json('expected_cash'), 0.01);
+        $this->assertEqualsWithDelta(540.00, (float) $res->json('server_tally.expected_cash'), 0.01);
+    }
 }

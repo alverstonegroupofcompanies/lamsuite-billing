@@ -250,7 +250,7 @@ class DeviceSession extends Model
 
         if (empty($userRole) && !empty($userId)) {
             $user = User::find($userId);
-            $userRole = $user?->role ?: ($user?->is_admin ? 'Admin' : 'Cashier');
+            $userRole = $user?->role ?: 'Cashier';
         }
 
         $effectiveIp = self::normalizeIpv4($deviceIpv4 ?: $ipAddress);

@@ -1,3 +1,4 @@
+import { storeToday } from "../../lib/dateTimeUtils";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Button } from "../ui/Button";
 import { Kbd } from "../ui/Kbd";
@@ -189,8 +190,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   // Supplier & Header Meta
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierMaster | null>(null);
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [purchaseDate, setPurchaseDate] = useState(storeToday());
+  const [receivedDate, setReceivedDate] = useState(storeToday());
   const [purchaseType, setPurchaseType] = useState<"cash" | "credit">("credit");
   const [dueDate, setDueDate] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("32-Kerala");
@@ -402,7 +403,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
   const showNotification = (message: string, type: "success" | "error" | "info" = "info") => {
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3500);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   const loadInitialData = async () => {
@@ -415,6 +416,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           setSupplierInvoiceNo(existing.document.supplier_invoice_no);
           setPurchaseDate(existing.document.purchase_date);
           setDueDate(existing.document.due_date || "");
+          setPurchaseType(existing.document.payment_type === "cash" ? "cash" : "credit");
           setPlaceOfSupply(existing.document.place_of_supply || "32-Kerala");
           setIsInterstate(Boolean(existing.document.is_interstate));
           setRemarks(existing.document.notes || "");
@@ -949,7 +951,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                     mrp: b.mrp != null ? Number(b.mrp) : prev.mrp,
                     purchase_rate: b.purchase_rate != null ? Number(b.purchase_rate) : prev.purchase_rate,
                     selling_rate: b.selling_rate != null ? Number(b.selling_rate) : prev.selling_rate,
-                    units_per_pack: b.units_per_pack != null ? Number(b.units_per_pack) : prev.units_per_pack,
+                    units_per_pack: Number(b.units_per_pack) > 1 ? Number(b.units_per_pack) : prev.units_per_pack,
                   }
                 : prev
             );
@@ -1613,6 +1615,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       itemCount: allLinesToPost.length,
       totalUnits: computedTotals.totalUnits,
       netPayable: computedTotals.grandTotal,
+      paymentType: purchaseType,
       supplierInvoiceTotal: supplierInvoiceTotal !== "" ? Number(supplierInvoiceTotal) : undefined,
       difference: diff,
       duplicateWarning: duplicateWarning || undefined,
@@ -1620,6 +1623,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       nearExpiryBatches,
       negativeMarginItems,
       missingHsnGstItems,
+      zeroRateItems: allLinesToPost
+        .filter((l) => !(Number(l.purchase_rate) > 0) && (l.pack_qty || 0) + (l.loose_qty || 0) > 0)
+        .map((l) => ({ product_name: l.product_name, batch_no: l.batch_no })),
       charges: computedTotals.charges.map((charge) => ({
         head_name: charge.head_name,
         amount: charge.amount,
@@ -1661,6 +1667,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         bill_discount: billDiscountValue,
         notes: remarks.trim() || undefined,
         po_id: poGrnLink || undefined,
+        payment_type: purchaseType,
         ...(interStoreSeed
           ? {
               inter_store_document_id: interStoreSeed.documentId,
@@ -1738,6 +1745,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         bill_discount: billDiscountValue,
         charges: draftsToInputs(chargeRows, placeOfSupply),
         notes: remarks,
+        po_id: poGrnLink || undefined,
+        payment_type: purchaseType,
       };
 
       await purchaseDraftService.saveDraft({ document: docInput });
@@ -1753,6 +1762,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       if (draft.payload.supplier_invoice_no) setSupplierInvoiceNo(draft.payload.supplier_invoice_no);
       if (draft.payload.purchase_date) setPurchaseDate(draft.payload.purchase_date);
       if (draft.payload.due_date) setDueDate(draft.payload.due_date);
+      setPurchaseType(draft.payload.payment_type === "cash" ? "cash" : "credit");
+      setPoGrnLink(draft.payload.po_id || "");
       if (draft.payload.lines && draft.payload.lines.length > 0) {
         setLines(draft.payload.lines);
       }
@@ -1771,6 +1782,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
   const resetToNewBill = () => {
     setEditingDoc(null);
     setSelectedSupplier(null);
+    setPoGrnLink("");
+    setPurchaseType("credit");
     setSupplierInvoiceNo("");
     setLines([]);
     setDraftLine(null);
@@ -1799,7 +1812,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-[9999] flex items-center gap-2 rounded p-3 text-xs font-semibold shadow-dialog border ${
+          className={`fixed bottom-32 right-4 z-[9999] flex items-center gap-2 rounded p-3 text-xs font-semibold shadow-dialog border ${
             notification.type === "success"
               ? "bg-surface text-ok border-ok-line"
               : notification.type === "error"
@@ -2666,7 +2679,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             mrp: existing.mrp ?? l.mrp,
             purchase_rate: existing.purchase_rate ?? l.purchase_rate,
             selling_rate: existing.selling_rate ?? l.selling_rate,
-            units_per_pack: existing.units_per_pack ?? l.units_per_pack,
+            units_per_pack: Number(existing.units_per_pack) > 1 ? Number(existing.units_per_pack) : l.units_per_pack,
             scheme_rule: existing.scheme_rule ?? l.scheme_rule,
             mrp_includes_tax: existing.mrp_includes_tax ?? l.mrp_includes_tax,
             rack_location: existing.rack_location ?? l.rack_location,

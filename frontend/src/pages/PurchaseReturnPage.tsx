@@ -173,7 +173,7 @@ export const PurchaseReturnPage: React.FC = () => {
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 6000);
   };
 
   // ── Form helpers ──────────────────────────────────────────────────────────────
@@ -437,7 +437,7 @@ export const PurchaseReturnPage: React.FC = () => {
       {/* Toast */}
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
+          className={`fixed bottom-32 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             toast.type === "success"
               ? "bg-accent-soft text-accent border border-accent"
               : "bg-danger-bg text-danger border border-danger-line"

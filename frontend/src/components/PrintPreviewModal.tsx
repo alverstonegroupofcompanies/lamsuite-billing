@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { storeToday } from "../lib/dateTimeUtils";
 import {
   Printer,
   FileDown,
@@ -815,6 +816,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           orientation,
           isDuplicate,
           columns: customColumns,
+          copyMarker: copyMarker === "None" ? undefined : copyMarker,
+          showUpiQr,
+          showDrugLicenses,
         });
       }
 
@@ -870,7 +874,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       const storeHdr = companySettingsService.getStorePrintHeader();
       const testData: InvoicePrintData = {
         invoice_number: "TEST-PAGE-01",
-        invoice_date: new Date().toISOString().split("T")[0],
+        invoice_date: storeToday(companySettingsService.getSettings()),
         invoice_time: new Date().toLocaleTimeString(),
         store_name: storeHdr.store_name,
         store_address: storeHdr.store_address,
@@ -1026,6 +1030,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           orientation,
           isDuplicate,
           columns: customColumns,
+          // Only the half page reads these; its saved PDF matches the print.
+          ...(paperSize === "half_a4"
+            ? { copyMarker: copyMarker === "None" ? undefined : copyMarker, showUpiQr, showDrugLicenses }
+            : {}),
         });
         if (res.success && res.file_path) {
           setSavedFilePath(res.file_path);

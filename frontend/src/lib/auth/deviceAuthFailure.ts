@@ -9,6 +9,8 @@
  * is locked once, and a 500 is never mistaken for one.
  */
 
+import { prefs } from "../prefs";
+
 export interface DeviceAuthFailureBody {
   success?: boolean;
   error?: string;
@@ -77,29 +79,17 @@ export function deviceAuthErrorFrom(status: number, body: unknown): DeviceAuthEr
   );
 }
 
-const SESSION_EXPIRED_KEY = "lamsuite_session_expired_notice";
+const SESSION_EXPIRED_NOTICE = "session_expired_notice";
 
 export function setSessionExpiredNotice(message = "Counter session expired, sign in again"): void {
-  try {
-    if (typeof sessionStorage !== "undefined") {
-      sessionStorage.setItem(SESSION_EXPIRED_KEY, message);
-    }
-  } catch {
-    // ignore storage errors
-  }
+  prefs.set(SESSION_EXPIRED_NOTICE, message);
 }
 
+/** The notice is read once, by the screen that asks for the sign-in. */
 export function consumeSessionExpiredNotice(): string {
-  try {
-    if (typeof sessionStorage !== "undefined") {
-      const msg = sessionStorage.getItem(SESSION_EXPIRED_KEY) || "";
-      if (msg) sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-      return msg;
-    }
-  } catch {
-    // ignore
-  }
-  return "";
+  const message = prefs.get(SESSION_EXPIRED_NOTICE) || "";
+  if (message) prefs.remove(SESSION_EXPIRED_NOTICE);
+  return message;
 }
 
 /**

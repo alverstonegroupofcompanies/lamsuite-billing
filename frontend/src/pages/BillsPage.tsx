@@ -26,6 +26,7 @@ import {
   Check,
   Send,
 } from "lucide-react";
+import { creditNotePrintRate } from "../lib/billing/creditNoteRate";
 import {
   invoiceManagementService,
   type InvoiceRecord,
@@ -129,6 +130,13 @@ const resolveInitialBillsPeriod = (): BillsPeriod => {
   return resolveBillsPeriod(pinned, configured);
 };
 
+/** What a bill still owes. A credit note or quotation owes nothing. */
+const amountOwed = (bill: { module_key?: string; grand_total?: number; paid_amount?: number }) => {
+  if (["quotation", "credit_note", "sales_return"].includes(bill.module_key ?? "")) return 0;
+  const owed = Math.round((Number(bill.grand_total) - Number(bill.paid_amount)) * 100) / 100;
+  return owed > 0.01 ? owed : 0;
+};
+
 export const BillsPage: React.FC = () => {
   const navigate = useNavigate();
 
@@ -203,7 +211,7 @@ export const BillsPage: React.FC = () => {
     actions?: NotificationAction[]
   ) => {
     setNotification({ message, type, actions });
-    setTimeout(() => setNotification(null), actions && actions.length > 0 ? 8000 : 3500);
+    setTimeout(() => setNotification(null), actions && actions.length > 0 ? 8000 : 6000);
   };
 
   const [isRefreshingServer, setIsRefreshingServer] = useState(false);
@@ -527,10 +535,15 @@ export const BillsPage: React.FC = () => {
 
   const buildPrintData = (invoice: InvoiceRecord, items: InvoiceItemRecord[]): InvoicePrintData => {
     const header = companySettingsService.getStorePrintHeader();
+    const isCreditNote = ["credit_note", "sales_return"].includes(invoice.module_key ?? "");
+    // The stored split decides CGST/SGST against IGST. A bill filed without one is left to the printer.
+    const hasSplit =
+      Number(invoice.cgst_total || 0) + Number(invoice.sgst_total || 0) + Number(invoice.igst_total || 0) > 0;
     return {
       invoice_number: invoice.invoice_number + (invoice.is_revised ? " (Revised)" : ""),
       invoice_date: invoice.invoice_date,
-      document_title: invoice.module_key === "quotation" ? "QUOTATION" : "TAX INVOICE",
+      document_title:
+        invoice.module_key === "quotation" ? "QUOTATION" : isCreditNote ? "CREDIT NOTE" : "TAX INVOICE",
       store_name: header.store_name,
       store_address: header.store_address,
       store_phone: header.store_phone,
@@ -556,12 +569,21 @@ export const BillsPage: React.FC = () => {
         loose_qty: it.loose_qty,
         free_qty: (it as any).free_qty || 0,
         free_loose_qty: (it as any).free_loose_qty || 0,
-        rate: it.unit_price,
+        rate: isCreditNote ? creditNotePrintRate(it) : it.unit_price,
         gst_percent: it.gst_percent,
+        ...(Number(it.igst_amount) > 0 ? { igst_amount: Number(it.igst_amount) } : {}),
         amount: it.total_amount,
       })),
-      subtotal: invoice.subtotal,
+      // `subtotal` can be the tax-inclusive gross; the printed line above the tax is the pre-tax figure.
+      subtotal: Number(invoice.taxable_subtotal) > 0 ? Number(invoice.taxable_subtotal) : invoice.subtotal,
       tax_total: invoice.tax_total,
+      ...(hasSplit
+        ? {
+            cgst_total: Number(invoice.cgst_total || 0),
+            sgst_total: Number(invoice.sgst_total || 0),
+            igst_total: Number(invoice.igst_total || 0),
+          }
+        : {}),
       round_off: invoice.round_off,
       grand_total: invoice.grand_total,
       payments: invoice.payments?.map((p) => ({
@@ -570,7 +592,9 @@ export const BillsPage: React.FC = () => {
         reference: p.reference_no,
         status: p.status,
       })),
-      upi_vpa: header.upi_vpa,
+      upi_vpa: isCreditNote ? undefined : header.upi_vpa,
+      // Nothing is owed on a credit note, so it must not ask the customer to pay.
+      ...(isCreditNote ? { hide_payment_qr: true } : {}),
       terms_and_conditions: header.terms_and_conditions,
       jurisdiction_note: header.jurisdiction_note,
       irn: invoice.irn || undefined,
@@ -785,7 +809,8 @@ export const BillsPage: React.FC = () => {
   // a retry answers 200 with the same document and is shown as "already sent".
   const handleOpenSendToStore = async () => {
     if (!selectedInvoice) return;
-    if (selectedInvoice.module_key === "quotation" || selectedInvoice.status === "cancelled") return;
+    if (["quotation", "credit_note", "sales_return"].includes(selectedInvoice.module_key ?? "")) return;
+    if (selectedInvoice.status === "cancelled") return;
     if (isLoadingSendTargets || isSendingToStore) return;
     setIsLoadingSendTargets(true);
     try {
@@ -876,7 +901,7 @@ export const BillsPage: React.FC = () => {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
+          className={`fixed bottom-32 right-4 z-50 flex flex-col gap-2 rounded-xl p-3.5 text-xs font-semibold shadow-2xl transition-colors max-w-lg border ${
             notification.type === "success"
               ? "bg-ink text-accent-ink border-ok"
               : "bg-danger text-accent-ink border-danger"
@@ -1277,6 +1302,10 @@ export const BillsPage: React.FC = () => {
                           <span className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger border border-danger-line">
                             Cancelled
                           </span>
+                        ) : amountOwed(inv) > 0 ? (
+                          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-semibold text-warn border border-warn-line">
+                            {Number(inv.paid_amount) > 0 ? "Part paid" : "Unpaid"}
+                          </span>
                         ) : (
                           <span className="rounded-full bg-ok-bg px-2 py-0.5 text-xs font-semibold text-ok border border-ok-line">
                             Issued
@@ -1367,7 +1396,11 @@ export const BillsPage: React.FC = () => {
                 <div>
                   <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
                     <span className="font-mono">
-                      {selectedInvoice.module_key === "quotation" ? "Quotation" : "Tax Invoice"}: {selectedInvoice.invoice_number}
+                      {selectedInvoice.module_key === "quotation"
+                        ? "Quotation"
+                        : ["credit_note", "sales_return"].includes(selectedInvoice.module_key ?? "")
+                          ? "Credit Note"
+                          : "Tax Invoice"}: {selectedInvoice.invoice_number}
                     </span>
                     {selectedInvoice.status === "cancelled" ? (
                       <span className="rounded-full bg-danger-bg border border-danger-line px-2 py-0.5 text-xs font-semibold text-danger">
@@ -1567,12 +1600,12 @@ export const BillsPage: React.FC = () => {
                                   className={`inline-block px-1.5 py-0.5 rounded text-xs font-semibold  ${
                                     p.status === "refunded"
                                       ? "bg-danger-bg text-danger"
-                                      : p.status === "pending_clearance"
+                                      : p.status === "pending_clearance" || p.payment_mode === "Credit"
                                       ? "bg-warn-bg text-warn"
                                       : "bg-ok-bg text-ok"
                                   }`}
                                 >
-                                  {p.status || "received"}
+                                  {p.payment_mode === "Credit" && p.status !== "refunded" ? "to collect" : p.status || "received"}
                                 </span>
                               </td>
                               <td className="px-3 py-1.5 text-ink-2">
@@ -1779,41 +1812,45 @@ export const BillsPage: React.FC = () => {
                   ) : null
                 ) : selectedInvoice.status !== "cancelled" ? (
                   <>
-                    {selectedInvoice.inter_store_status ? (
-                      <span
-                        data-testid="inter-store-sent-note"
-                        className="rounded border border-accent bg-accent-soft px-2 py-1 text-xs font-semibold text-accent"
+                    {["credit_note", "sales_return"].includes(selectedInvoice.module_key ?? "") ? null : (
+                      <>
+                      {selectedInvoice.inter_store_status ? (
+                        <span
+                          data-testid="inter-store-sent-note"
+                          className="rounded border border-accent bg-accent-soft px-2 py-1 text-xs font-semibold text-accent"
+                        >
+                          Sent to {selectedInvoice.inter_store_to_store || "linked store"} · {selectedInvoice.inter_store_status.replace(/_/g, " ")}
+                        </span>
+                      ) : null}
+                      <button
+                        onClick={() => void handleOpenSendToStore()}
+                        disabled={isLoadingSendTargets || !counterSessionService.allowsInterStore("send")}
+                        className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors disabled:opacity-50"
+                        title={`Send this bill to a linked buyer store (${shortcutLabel("sendToStore", "bills")})`}
                       >
-                        Sent to {selectedInvoice.inter_store_to_store || "linked store"} · {selectedInvoice.inter_store_status.replace(/_/g, " ")}
-                      </span>
-                    ) : null}
-                    <button
-                      onClick={() => void handleOpenSendToStore()}
-                      disabled={isLoadingSendTargets || !counterSessionService.allowsInterStore("send")}
-                      className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors disabled:opacity-50"
-                      title={`Send this bill to a linked buyer store (${shortcutLabel("sendToStore", "bills")})`}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>{isLoadingSendTargets ? "Loading stores..." : "Send to Store"}</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setIsDetailModalOpen(false);
-                        navigate(`/returns/sales?invoiceId=${selectedInvoice.id}`);
-                      }}
-                      className="flex items-center gap-1 rounded bg-surface border border-warn-line px-3 py-1.5 text-xs font-semibold text-warn hover:bg-warn-bg cursor-pointer transition-colors"
-                      title="Issue credit note / process customer return"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Return / Credit Note</span>
-                    </button>
-                    <button
-                      onClick={() => openApprovalDialog("edit")}
-                      className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
-                    >
-                      <Edit className="h-3.5 w-3.5" />
-                      <span>Edit Bill</span>
-                    </button>
+                        <Send className="h-3.5 w-3.5" />
+                        <span>{isLoadingSendTargets ? "Loading stores..." : "Send to Store"}</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsDetailModalOpen(false);
+                          navigate(`/returns/sales?invoiceId=${selectedInvoice.id}`);
+                        }}
+                        className="flex items-center gap-1 rounded bg-surface border border-warn-line px-3 py-1.5 text-xs font-semibold text-warn hover:bg-warn-bg cursor-pointer transition-colors"
+                        title="Issue credit note / process customer return"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Return / Credit Note</span>
+                      </button>
+                      <button
+                        onClick={() => openApprovalDialog("edit")}
+                        className="flex items-center gap-1 rounded border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover cursor-pointer transition-colors"
+                      >
+                        <Edit className="h-3.5 w-3.5" />
+                        <span>Edit Bill</span>
+                      </button>
+                      </>
+                    )}
                     <button
                       onClick={() => openApprovalDialog("cancel")}
                       className="flex items-center gap-1 rounded bg-danger-bg border border-danger-line px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger hover:text-accent-ink cursor-pointer transition-colors"

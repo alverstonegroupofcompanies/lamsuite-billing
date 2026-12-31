@@ -147,23 +147,27 @@ class AdminAuthController
             ?: ($request->header('Sec-CH-UA-Platform') ? trim($request->header('Sec-CH-UA-Platform'), '"') . ' (Admin)' : 'Admin Console');
 
         $publicIp = DeviceSession::resolvePublicIp($request, $request->input('public_ip'));
-        $targetStoreId = $request->input('store_id') ?: ($user->store_id ?: 1);
+        // A session belongs to a store that exists; a fresh install may have none yet.
+        $targetStoreId = \App\Models\Store::whereKey($request->input('store_id'))->value('id')
+            ?: ($user->store_id ?: \App\Models\Store::orderBy('id')->value('id'));
 
-        DeviceSession::recordLogin(
-            $targetStoreId,
-            $deviceUuid,
-            $deviceName,
-            null,
-            'Admin Console',
-            'ADM',
-            $user->id,
-            $request->ip(),
-            null,
-            $request->userAgent(),
-            $request->input('app_version'),
-            $user->role ?: 'Store Owner',
-            $publicIp
-        );
+        if ($targetStoreId) {
+            DeviceSession::recordLogin(
+                $targetStoreId,
+                $deviceUuid,
+                $deviceName,
+                null,
+                'Admin Console',
+                'ADM',
+                $user->id,
+                $request->ip(),
+                null,
+                $request->userAgent(),
+                $request->input('app_version'),
+                $user->role ?: 'Store Owner',
+                $publicIp
+            );
+        }
 
         AuditLog::log('login', 'User', (string)$user->id, null, ['ip' => $request->ip()], $user->store_id, $user->id);
 

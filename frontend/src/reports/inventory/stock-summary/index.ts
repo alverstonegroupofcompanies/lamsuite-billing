@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -161,7 +162,7 @@ export const stockSummaryReport: ReportModule<any, StockSummaryRow> = {
   filters: stockSummaryFilters,
   columns: stockSummaryColumns,
   runQuery: async (params) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storeToday();
     return runServerReport<StockSummaryRow>(
       "stock-summary",
       { ...params, filters: { startDate: today, endDate: today, ...params.filters } },

@@ -1,3 +1,4 @@
+import { storeToday, addDaysToDateString } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -101,8 +102,8 @@ export const fastMovingStockColumns: ReportColumn<FastMovingStockRow>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
-const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const today = storeToday();
+const thirtyDaysAgo = addDaysToDateString(storeToday(), -30);
 
 export const fastMovingStockFilters: ReportFilterDef[] = [
   {

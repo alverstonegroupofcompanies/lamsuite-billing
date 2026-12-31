@@ -43,7 +43,7 @@ class DeviceSessionController
         }
 
         $query = DeviceSession::with([
-            'user:id,name,username,role,is_admin',
+            'user:id,name,username,role',
             'counter:id,counter_name,counter_code,location_name',
             'store:id,name,code',
         ]);
@@ -99,7 +99,7 @@ class DeviceSessionController
 
         $devices = $sessions->map(function (DeviceSession $s) use ($currentDeviceUuid, $minRequiredVersion, $latestVersion, $callerPublicIp) {
             $status = $s->computeStatus();
-            $userRole = $s->user_role ?: ($s->user?->role ?: ($s->user?->is_admin ? 'Admin' : 'Cashier'));
+            $userRole = $s->user_role ?: ($s->user?->role ?: 'Cashier');
             $appVer = $s->app_version;
             $isOutOfDate = $appVer ? version_compare($appVer, $minRequiredVersion, '<') : false;
 

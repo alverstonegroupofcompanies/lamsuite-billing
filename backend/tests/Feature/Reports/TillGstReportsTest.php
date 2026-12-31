@@ -52,7 +52,7 @@ class TillGstReportsTest extends ReportTestCase
         $this->assertContains(['INV/2627/000001', 'Table 4: B2B Invoices', 18, 100], $keyed, 'own-rate charge joins its rate');
         $this->assertContains(['INV/2627/000002', 'Table 5: B2C Large', 12, 107142.86], $keyed);
         $this->assertContains(['INV/2627/000003', 'Table 7: B2C Small', 12, 100], $keyed, 'header-only bill at its implied rate');
-        $this->assertContains(['SRN/2627/000001', 'Table 9: Credit/Debit Notes', 12, 50], $keyed);
+        $this->assertContains(['SRN/2627/000001', 'Table 9: Credit/Debit Notes', 12, -50], $keyed, 'a note takes its tax back off the totals');
 
         $this->assertSame(['INV/2627/000002'], array_values(array_unique(
             $this->column($this->report('gstr1-summary', ['section' => 'b2c_large']), 'document_number')

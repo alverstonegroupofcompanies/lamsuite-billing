@@ -23,6 +23,7 @@ export interface QuotationLineInput {
 }
 
 export interface QuotationOptions {
+  bill_discount_amount?: number;
   customer_id?: string;
   customer_name?: string;
   customer_phone?: string;
@@ -41,7 +42,7 @@ export class PosSalesReturnService {
     _quotationNumber: string | undefined,
     customerName: string = "Walk-in Customer",
     lines: QuotationLineInput[] = [],
-    _defaultTaxMode: string = "exclusive",
+    taxMode: string = "exclusive",
     options: QuotationOptions = {}
   ): Promise<{ success: boolean; quotationId: string; quotationNumber: string }> {
     if (lines.length === 0) {
@@ -58,6 +59,8 @@ export class PosSalesReturnService {
       place_of_supply: options.place_of_supply,
       invoice_date: storeToday(),
       status: "issued",
+      tax_mode: taxMode === "inclusive" ? "inclusive" : "exclusive",
+      bill_discount_amount: options.bill_discount_amount || 0,
       items: lines.map((line) => ({
         product_id: line.product_id,
         product_name: line.product_name,

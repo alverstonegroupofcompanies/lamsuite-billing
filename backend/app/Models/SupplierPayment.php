@@ -23,6 +23,7 @@ class SupplierPayment extends Model
         'notes',
         'payment_date',
         'created_by',
+        'settles_purchase_id',
     ];
 
     protected $casts = [

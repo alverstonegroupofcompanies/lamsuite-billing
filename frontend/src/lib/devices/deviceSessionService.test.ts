@@ -478,7 +478,32 @@ describe("deviceSessionService - Centralized Logged-In Device Tracking (Item 2)"
     expect(lockSpy).toHaveBeenCalledWith(true);
   });
 
-  it("18. heartbeat 401 DEVICE_AUTH_FAILED asks the till to revalidate the claim", async () => {
+  it("18. heartbeat 401 DEVICE_AUTH_FAILED naming a revoked token asks the till to revalidate the claim", async () => {
+    vi.spyOn(storeDeviceService, "getDeviceProfile").mockResolvedValueOnce({
+      device_uuid: "uuid-test-123",
+      store_id: "4",
+    } as any);
+    vi.spyOn(global, "fetch").mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        success: false,
+        error: "DEVICE_AUTH_FAILED",
+        code: "counter_token_revoked",
+        message: "Device token is unrecognized or expired.",
+      }),
+    } as Response);
+    const validateSpy = vi
+      .spyOn(storeDeviceService, "validateDeviceSession")
+      .mockResolvedValue({ valid: false, locked: true, reason: "Device token is unrecognized or expired." });
+
+    const ok = await deviceSessionService.sendHeartbeat();
+
+    expect(ok).toBe(false);
+    expect(validateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("18b. a background heartbeat with an unexplained 401 never logs the counter out", async () => {
     vi.spyOn(storeDeviceService, "getDeviceProfile").mockResolvedValueOnce({
       device_uuid: "uuid-test-123",
       store_id: "4",
@@ -499,7 +524,7 @@ describe("deviceSessionService - Centralized Logged-In Device Tracking (Item 2)"
     const ok = await deviceSessionService.sendHeartbeat();
 
     expect(ok).toBe(false);
-    expect(validateSpy).toHaveBeenCalledTimes(1);
+    expect(validateSpy).not.toHaveBeenCalled();
   });
 
   it("19. heartbeat 5xx is a server fault, not a revocation", async () => {

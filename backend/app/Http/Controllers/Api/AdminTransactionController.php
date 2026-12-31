@@ -361,6 +361,10 @@ class AdminTransactionController
             }
 
             $rate = (float) ($originalItem->unit_price ?? $item['rate'] ?? $item['unit_price'] ?? $product->sel_rate ?? 0);
+            // The bill's price is per pack (per unit on a loose-rate line); the note's quantity
+            // may be counted in another size, so the price is restated in the note's own.
+            $perBaseUnit = $rate / ($originalItem->rate_basis === 'loose_rate' ? 1 : max(1, (int) $originalItem->units_per_pack));
+            $rate = round($perBaseUnit * $unitsPerPack, 2);
             $gstPercent = (float) ($originalItem->gst_percent ?? $item['gst_percent'] ?? $product->gst_percent ?? 0);
 
             // Credit the share of the line that was really charged — its taxable
@@ -446,7 +450,52 @@ class AdminTransactionController
             $totals['total'] = round($totals['total'] - $row['total_amount'], 2);
         }
 
-        $result = DB::transaction(function () use ($store, $original, $validated, $resolved, $totals, $pharmacist, $restrictedItems, $chargeLines, $chargeRows, $externalId) {
+        // A refund is either money handed back or credit held for a customer. Money can only go
+        // back as far as money came in on the bill; credit needs somebody to hold it.
+        $refunded = (float) Invoice::where('store_id', $store->id)
+            ->whereIn('module_key', ['credit_note', 'sales_return'])
+            ->where('original_invoice_id', $original->id)
+            ->where('status', '!=', 'cancelled')
+            ->sum('paid_amount');
+        // Wallet is store credit: what it paid goes back as credit, never as money.
+        $fromWallet = (float) $original->payments()
+            ->where('payment_mode', 'Wallet')
+            ->where(fn ($q) => $q->where('status', '!=', 'refunded')->orWhereNull('status'))
+            ->sum('amount');
+        $refundable = max(0.0, round((float) $original->paid_amount - $fromWallet - $refunded, 2));
+        // Asked nothing, the note takes the form the money on the bill allows.
+        $refundMode = $validated['refund_mode']
+            ?? ($totals['total'] <= $refundable + 0.01 ? 'Cash' : 'Credit Adjust');
+        $onAccount = in_array(
+            str_replace(' ', '_', strtolower(trim($refundMode))),
+            ['credit', 'credit_adjust', 'store_credit'],
+            true
+        );
+        $customer = $original->customer_id ? \App\Models\Party::find($original->customer_id) : null;
+        if ($onAccount) {
+            $name = strtolower((string) ($customer->name ?? ''));
+            $registered = $customer && !str_contains($name, 'walk-in') && !str_contains($name, 'walk in');
+            // A bill still owed can be reduced whoever owes it (a walk-in bill never is); credit
+            // left over on a paid bill needs an account to sit on.
+            $stillOwed = (float) $original->grand_total - (float) $original->paid_amount > 0.01;
+            if (!$registered && !$stillOwed) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'REFUND_NEEDS_CUSTOMER',
+                    'message' => "{$refundMode} needs a registered customer on the bill. Refund a walk-in bill by Cash, UPI or Card.",
+                ], 422);
+            }
+        } else {
+            if ($totals['total'] > $refundable + 0.01) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'REFUND_EXCEEDS_PAID',
+                    'message' => 'Only ₹' . number_format($refundable, 2) . ' paid on this bill is left to refund. Use Credit Adjust to take the return off what the customer owes.',
+                ], 422);
+            }
+        }
+
+        $result = DB::transaction(function () use ($store, $original, $validated, $resolved, $totals, $pharmacist, $restrictedItems, $chargeLines, $chargeRows, $externalId, $onAccount, $refundMode, $customer) {
             // DOC-001: the credit note's own number comes from the store's sales_return
             // series, drawn in this transaction so a rollback consumes nothing.
             $allocation = app(\App\Services\DocumentNumbering\NumberAllocator::class)->reserve(
@@ -484,8 +533,8 @@ class AdminTransactionController
                 'cess_total' => $totals['cess'],
                 'round_off' => 0,
                 'grand_total' => $totals['total'],
-                'paid_amount' => $validated['refund_amount'] ?? $totals['total'],
-                'payment_mode' => $validated['refund_mode'] ?? 'Cash',
+                'paid_amount' => $onAccount ? 0 : $totals['total'],
+                'payment_mode' => $refundMode,
                 'status' => 'issued',
                 'counter_code' => $original->counter_code,
                 'store_state_code' => $store->state_code ?: '32',
@@ -541,6 +590,24 @@ class AdminTransactionController
                     $batch->increment('stock_qty', $line['base_units']);
                 }
                 $line['product']->increment('current_stock', $line['base_units']);
+
+                \App\Models\StockLedgerEntry::create([
+                    'store_id' => $store->id,
+                    'product_id' => $line['product']->id,
+                    'batch_id' => $batch?->id,
+                    'counter_id' => $original->counter_id,
+                    'counter_code' => $original->counter_code,
+                    'location_name' => $original->location_name,
+                    'event_type' => 'SALES_RETURN',
+                    'qty_delta' => $line['base_units'],
+                    'reference_type' => 'CREDIT_NOTE',
+                    'reference_id' => (string) $invoice->id,
+                    'balance_after' => $batch ? $batch->stock_qty : $line['product']->current_stock,
+                ]);
+            }
+
+            if ($onAccount) {
+                $customer?->decrement('current_balance', $totals['total']);
             }
 
             if ($chargeLines !== []) {
@@ -858,7 +925,7 @@ class AdminTransactionController
             'customer_name' => 'nullable|string|max:190',
             'customer_phone' => 'nullable|string|max:30',
             'customer_gstin' => 'nullable|string|max:20',
-            'place_of_supply' => 'nullable|string|max:10',
+            'place_of_supply' => 'nullable|string|max:60',
             'invoice_date' => 'required|date',
             'valid_until' => 'nullable|date',
             'status' => 'nullable|in:draft,issued',
@@ -866,7 +933,8 @@ class AdminTransactionController
             'items.*.product_id' => 'nullable',
             'items.*.product_name' => 'required|string|max:190',
             'items.*.hsn_code' => 'nullable|string|max:20',
-            'items.*.qty' => 'required|numeric|min:0.01',
+            // A line sold only in loose units has no whole packs.
+            'items.*.qty' => 'required|numeric|min:' . ($quotation ? '0' : '0.01'),
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.discount_percent' => 'nullable|numeric|min:0|max:100',
             'items.*.discount_amount' => 'nullable|numeric|min:0',
@@ -883,8 +951,19 @@ class AdminTransactionController
 
         $this->assertStoreAccess($request, $storeId);
 
+        $writer = app(\App\Services\Quotations\QuotationWriter::class);
+
+        // An edit keeps what the panel's form does not show: how the rates treat GST, the
+        // discounts, and each line's product, batch and loose units.
+        if ($quotation) {
+            $quotation->loadMissing('items');
+            $validated['tax_mode'] = $writer->storedTaxMode($quotation);
+            $validated['bill_discount_amount'] = $writer->storedBillDiscount($quotation);
+            $validated['items'] = $this->keepUnshownLineFields($validated['items'], $quotation);
+        }
+
         try {
-            $target = app(\App\Services\Quotations\QuotationWriter::class)->save(
+            $target = $writer->save(
                 $validated,
                 $storeId,
                 Store::find($storeId),
@@ -900,6 +979,32 @@ class AdminTransactionController
             'message' => $quotation ? 'Quotation updated.' : 'Quotation created.',
             'quotation' => $target->fresh()->load('items', 'customer:id,name,phone,gstin'),
         ], $quotation ? 200 : 201);
+    }
+
+    private function keepUnshownLineFields(array $items, Invoice $quotation): array
+    {
+        $old = $quotation->items->values()->all();
+
+        foreach ($items as &$item) {
+            foreach ($old as $key => $line) {
+                if ($line->product_name !== $item['product_name']) {
+                    continue;
+                }
+                unset($old[$key]);
+
+                $item['product_id'] = $item['product_id'] ?? $line->product_id;
+                $item['batch_no'] = $line->batch_no;
+                $item['expiry_date'] = $line->expiry_date ? Carbon::parse($line->expiry_date)->toDateString() : null;
+                $item['loose_qty'] = (float) $line->loose_qty;
+                $item['units_per_pack'] = (int) $line->units_per_pack;
+                $item['discount_percent'] = (float) $line->discount_percent;
+                // A percentage is worked out again on the new figures; a rupee discount stays.
+                $item['discount_amount'] = (float) $line->discount_percent > 0 ? 0 : (float) $line->discount_amount;
+                break;
+            }
+        }
+
+        return $items;
     }
 
     /**
@@ -942,29 +1047,27 @@ class AdminTransactionController
 
         DB::beginTransaction();
         try {
-            // 2. Restore stock for each invoice line item
+            // 2. Restore stock: what was sold less what its returns already brought back, by
+            // the same count the till's cancel uses.
+            $units = app(\App\Services\Sales\InvoiceCancellationService::class)->unitsToRestore($invoice);
             foreach ($invoice->items as $item) {
-                if ($item->product_id) {
-                    $prod = Product::find($item->product_id);
-                    if ($prod) {
-                        $prod->increment('current_stock', $item->qty);
-                    }
+                $qty = $units[(int) $item->id] ?? 0.0;
+                if (abs($qty) < 0.0001) {
+                    continue;
+                }
 
-                    if ($item->batch_no) {
-                        ProductBatch::where('product_id', $item->product_id)
-                            ->where('batch_no', $item->batch_no)
-                            ->increment('stock_qty', $item->qty);
-                    }
+                Product::find($item->product_id)?->increment('current_stock', $qty);
+
+                if ($item->batch_no) {
+                    ProductBatch::where('store_id', $invoice->store_id)
+                        ->where('product_id', $item->product_id)
+                        ->where('batch_no', $item->batch_no)
+                        ->increment('stock_qty', $qty);
                 }
             }
 
-            // 3. Update customer ledger if customer is linked
-            if ($invoice->customer_id) {
-                $customer = Party::find($invoice->customer_id);
-                if ($customer) {
-                    $customer->decrement('current_balance', $invoice->grand_total);
-                }
-            }
+            // 3. Update customer ledger if customer is linked, by the till's own rule.
+            app(\App\Services\Sales\InvoiceCancellationService::class)->reverseCustomerBalance($invoice);
 
             // PAY-05: a receipt that settled this bill is free again.
             app(PaymentAllocationService::class)->releaseForDocument(
@@ -1627,6 +1730,7 @@ class AdminTransactionController
                 'grand_total' => $order->grand_total,
                 'paid_amount' => 0,
                 'status' => 'received',
+                'source_order_id' => $order->id,
                 'notes' => $validated['notes'] ?? "Goods receipt against {$order->invoice_number}",
             ]);
 
@@ -1644,6 +1748,9 @@ class AdminTransactionController
                     'batch_no' => $item->batch_no ?? '',
                     'expiry_date' => $item->expiry_date,
                     'qty' => $qty,
+                    'pack_qty' => $qty,
+                    // An order counts packs; the shelf counts what is inside them.
+                    'units_per_pack' => max(1, (int) (Product::find($item->product_id)?->units_per_pack ?: 1)),
                     'received_qty' => $qty,
                     'purchase_rate' => $item->purchase_rate,
                     'mrp' => $item->mrp,

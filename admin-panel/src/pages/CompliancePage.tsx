@@ -1,3 +1,4 @@
+import { localDate } from "../utils/localDate";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck,
@@ -438,7 +439,7 @@ export const CompliancePage: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const link = window.document.createElement("a");
       link.href = url;
-      link.download = `compliance_pending_${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = `compliance_pending_${localDate()}.json`;
       link.click();
       URL.revokeObjectURL(url);
       setNotice(`Exported ${payload.count} pending invoice(s)`);

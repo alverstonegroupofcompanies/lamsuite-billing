@@ -168,7 +168,9 @@ class StockBackfillCommandTest extends TestCase
         $product = $this->product(['name' => 'Billed Phantom']);
         $batch = $this->phantomBatch($product);
         // The test transaction is rolled back, so a deferred invoice FK is never checked.
-        \Illuminate\Support\Facades\DB::statement('PRAGMA defer_foreign_keys = ON');
+        \Illuminate\Support\Facades\DB::statement(\Illuminate\Support\Facades\DB::getDriverName() === 'sqlite'
+            ? 'PRAGMA defer_foreign_keys = ON'
+            : 'SET FOREIGN_KEY_CHECKS = 0');
         \Illuminate\Support\Facades\DB::table('invoice_items')->insert($this->invoiceItemRow($product, $batch->batch_no));
 
         $this->artisanOutput('stock:prune-phantom-batches', ['--apply' => true]);

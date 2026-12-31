@@ -1,3 +1,4 @@
+import { storeToday } from "../lib/dateTimeUtils";
 import React, { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -69,7 +70,7 @@ export const ImportExportHubPage: React.FC = () => {
   const handleExportGstr1 = async () => {
     setIsExportingGst(true);
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = storeToday();
       const startOfMonth = `${today.slice(0, 7)}-01`;
       await gstStatutoryExporter.exportGstr1(startOfMonth, today, "excel");
     } catch (err: any) {
@@ -82,7 +83,7 @@ export const ImportExportHubPage: React.FC = () => {
   const handleExportPurchaseRegister = async () => {
     setIsExportingGst(true);
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = storeToday();
       const startOfMonth = `${today.slice(0, 7)}-01`;
       await gstStatutoryExporter.exportPurchaseRegister(startOfMonth, today, "excel");
     } catch (err: any) {
@@ -151,7 +152,7 @@ export const ImportExportHubPage: React.FC = () => {
       </div>
 
       {/* Statutory GST Quick Actions Banner */}
-      <div className="mt-5 p-4 rounded-2xl text-accent-ink shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="mt-5 p-4 rounded-2xl bg-accent text-accent-ink shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded text-xs font-medium bg-accent-soft text-accent ">
@@ -178,7 +179,7 @@ export const ImportExportHubPage: React.FC = () => {
             disabled={isExportingGst}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-accent-ink text-xs font-semibold border border-white/20 transition-colors"
           >
-            <FileCheck className="h-4 w-4 text-accent" />
+            <FileCheck className="h-4 w-4" />
             <span>Purchase Register</span>
           </button>
         </div>

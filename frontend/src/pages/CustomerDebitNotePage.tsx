@@ -1,3 +1,4 @@
+import { storeToday } from "../lib/dateTimeUtils";
 import React, { useState, useEffect, useRef } from "react";
 import { formatINR } from "../components/ui/format";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -14,6 +15,7 @@ import {
   type LineStatus,
   type CreditNoteRecord,
   checkSec34TimeLimit,
+  formatPackQty,
 } from "../lib/billing/customerDebitNoteService";
 import { partiesStore, type Customer } from "../lib/masters/partiesStore";
 import { productsStore, type ProductItem } from "../lib/masters/productsStore";
@@ -66,8 +68,8 @@ export const CustomerDebitNotePage: React.FC = () => {
 
   // Form Fields
   const [debitNoteNumber, setDebitNoteNumber] = useState("");
-  const [debitNoteDate, setDebitNoteDate] = useState(new Date().toISOString().slice(0, 10));
-  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [debitNoteDate, setDebitNoteDate] = useState(storeToday());
+  const [receivedDate, setReceivedDate] = useState(storeToday());
   const [customerId, setCustomerId] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
   const [customersList, setCustomersList] = useState<Customer[]>([]);
@@ -85,6 +87,8 @@ export const CustomerDebitNotePage: React.FC = () => {
       batch_no?: string;
       expiry_date?: string;
       customer_qty: number;
+      customer_loose_qty?: number;
+      units_per_pack?: number;
       customer_unit_price: number;
       customer_gst_percent: number;
       customer_line_total: number;
@@ -141,7 +145,7 @@ export const CustomerDebitNotePage: React.FC = () => {
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 6000);
   };
 
   const loadData = async () => {
@@ -173,8 +177,8 @@ export const CustomerDebitNotePage: React.FC = () => {
   const openNewForm = () => {
     setSelectedDn(null);
     setDebitNoteNumber("");
-    setDebitNoteDate(new Date().toISOString().slice(0, 10));
-    setReceivedDate(new Date().toISOString().slice(0, 10));
+    setDebitNoteDate(storeToday());
+    setReceivedDate(storeToday());
     setCustomerId("");
     setCustomerSearch("");
     setCustomerDnAmount("");
@@ -205,6 +209,8 @@ export const CustomerDebitNotePage: React.FC = () => {
         batch_no: l.batch_no,
         expiry_date: l.expiry_date,
         customer_qty: l.customer_qty,
+        customer_loose_qty: l.customer_loose_qty || 0,
+        units_per_pack: l.units_per_pack || l.allocations?.[0]?.units_per_pack || 1,
         customer_unit_price: l.customer_unit_price,
         customer_gst_percent: l.customer_gst_percent,
         customer_line_total: l.customer_line_total,
@@ -223,13 +229,17 @@ export const CustomerDebitNotePage: React.FC = () => {
     const gst = prod.gst_percent || 12;
     const defaultQty = 1;
     const taxable = defaultQty * defaultUnitPrice;
-    const total = taxable + (taxable * gst) / 100;
+    // A store that prices with GST included has it inside the rate already.
+    const inclusive = companySettingsService.getSettings().tax_mode === "inclusive";
+    const total = inclusive ? taxable : taxable + (taxable * gst) / 100;
 
     const newLine = {
       product_id: prod.id,
       product_name: prod.name,
       hsn_code: prod.hsn_sac_code || "",
       customer_qty: defaultQty,
+      customer_loose_qty: 0,
+      units_per_pack: prod.units_per_pack || 1,
       customer_unit_price: defaultUnitPrice,
       customer_gst_percent: gst,
       customer_line_total: Math.round(total * 100) / 100,
@@ -246,18 +256,20 @@ export const CustomerDebitNotePage: React.FC = () => {
     }
   };
 
-  const triggerAutoSuggest = async (lineIdx: number, prodId: string, batch?: string, qty?: number) => {
+  const triggerAutoSuggest = async (lineIdx: number, prodId: string, batch?: string, qty?: number, loose?: number) => {
     if (!customerId) {
       showToast("Please select a customer first to auto-match invoices", "error");
       return;
     }
-    const targetQty = qty !== undefined ? qty : formLines[lineIdx]?.customer_qty || 1;
+    const targetQty = qty !== undefined ? qty : formLines[lineIdx]?.customer_qty || 0;
+    const targetLoose = loose ?? formLines[lineIdx]?.customer_loose_qty ?? 0;
     try {
       const suggestions = await customerDebitNoteService.autoSuggestAllocationsForLine(
         customerId,
         prodId,
         batch,
-        targetQty
+        targetQty,
+        targetLoose
       );
 
       setFormLines((prev) => {
@@ -281,6 +293,38 @@ export const CustomerDebitNotePage: React.FC = () => {
     }
   };
 
+  const setCustomerQty = (idx: number, qty: number, loose: number) => {
+    setFormLines((prev) =>
+      prev.map((line, i) => {
+        if (i !== idx) return line;
+        const taxable = (qty + loose / Math.max(1, line.units_per_pack || 1)) * line.customer_unit_price;
+        const tax =
+          companySettingsService.getSettings().tax_mode === "inclusive" ? 0 : (taxable * line.customer_gst_percent) / 100;
+        return {
+          ...line,
+          customer_qty: qty,
+          customer_loose_qty: loose,
+          customer_line_total: Math.round((taxable + tax) * 100) / 100,
+        };
+      })
+    );
+  };
+
+  const setAllocationQty = (aIdx: number, qty: number, loose: number) => {
+    setFormLines((prev) =>
+      prev.map((line, i) =>
+        i !== activeLineIndex
+          ? line
+          : {
+              ...line,
+              allocations: line.allocations.map((a, j) =>
+                j === aIdx ? customerDebitNoteService.repriceAllocation(a, qty, loose) : a
+              ),
+            }
+      )
+    );
+  };
+
   const handleSaveDebitNote = async () => {
     if (!debitNoteNumber.trim()) {
       showToast("Please enter Customer Debit Note Number", "error");
@@ -292,6 +336,12 @@ export const CustomerDebitNotePage: React.FC = () => {
     }
     if (formLines.length === 0) {
       showToast("Please add at least one product line", "error");
+      return;
+    }
+
+    const empty = formLines.find((l) => !l.customer_qty && !l.customer_loose_qty);
+    if (empty) {
+      showToast(`Enter a quantity for ${empty.product_name}`, "error");
       return;
     }
 
@@ -335,7 +385,7 @@ export const CustomerDebitNotePage: React.FC = () => {
     try {
       const res = await customerDebitNoteService.issueCreditNotes(selectedDn.id, {
         creditNoteOption,
-        creditNoteDate: new Date().toISOString().slice(0, 10),
+        creditNoteDate: storeToday(),
       });
 
       showToast(
@@ -377,12 +427,14 @@ export const CustomerDebitNotePage: React.FC = () => {
         batch_no: l.batch_no,
         expiry_date: l.expiry_date,
         qty: l.return_qty,
+        loose_qty: l.loose_qty,
         rate: l.unit_price,
         gst_percent: l.gst_percent,
         amount: l.total_amount,
         reason: l.reason,
       })),
-      subtotal: cn.subtotal,
+      // A tax-inclusive note stores the gross as its subtotal; the paper prints the value before tax.
+      subtotal: Math.round((cn.grand_total - cn.tax_total - (cn.round_off || 0)) * 100) / 100,
       tax_total: cn.tax_total,
       cgst_total: cn.cgst_total,
       sgst_total: cn.sgst_total,
@@ -431,7 +483,7 @@ export const CustomerDebitNotePage: React.FC = () => {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
+          className={`fixed bottom-32 right-4 z-[60] flex items-center gap-2 rounded px-4 py-3 text-xs font-semibold shadow-dialog transition-colors ${
             toast.type === "success"
               ? "bg-accent-soft text-accent border border-accent"
               : "bg-danger-bg text-danger border border-danger-line"
@@ -779,7 +831,13 @@ export const CustomerDebitNotePage: React.FC = () => {
                   ) : (
                     formLines.map((line, idx) => {
                       const isActive = activeLineIndex === idx;
+                      const packSize = Math.max(1, line.units_per_pack || 1);
                       const allocatedQty = line.allocations.reduce((s, a) => s + a.return_qty, 0);
+                      const allocatedLoose = line.allocations.reduce((s, a) => s + (a.return_loose_qty || 0), 0);
+                      const allocatedUnits = line.allocations.reduce(
+                        (s, a) => s + a.return_qty * (a.units_per_pack || packSize) + (a.return_loose_qty || 0),
+                        0
+                      );
                       const lineOurTotal = line.allocations.reduce((s, a) => s + a.total_amount, 0);
                       const varAmt = Math.round((line.customer_line_total - lineOurTotal) * 100) / 100;
 
@@ -797,17 +855,17 @@ export const CustomerDebitNotePage: React.FC = () => {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-semibold text-ink truncate">{line.product_name}</span>
-                                {allocatedQty === line.customer_qty ? (
+                                {allocatedUnits === line.customer_qty * packSize + (line.customer_loose_qty || 0) ? (
                                   <span className="px-1.5 py-0.2 rounded-full text-xs font-semibold bg-accent-soft text-accent">
-                                    Full ({allocatedQty})
+                                    Full ({formatPackQty(allocatedQty, allocatedLoose)})
                                   </span>
-                                ) : allocatedQty === 0 ? (
+                                ) : allocatedUnits === 0 ? (
                                   <span className="px-1.5 py-0.2 rounded-full text-xs font-semibold bg-canvas text-ink-2">
                                     Unmatched
                                   </span>
                                 ) : (
                                   <span className="px-1.5 py-0.2 rounded-full text-xs font-semibold bg-warn-bg text-warn">
-                                    Part ({allocatedQty}/{line.customer_qty})
+                                    Part ({formatPackQty(allocatedQty, allocatedLoose)} of {formatPackQty(line.customer_qty, line.customer_loose_qty)})
                                   </span>
                                 )}
                               </div>
@@ -817,21 +875,31 @@ export const CustomerDebitNotePage: React.FC = () => {
                                   Qty:{" "}
                                   <input
                                     type="number"
-                                    min={1}
+                                    min={0}
+                                    aria-label="Quantity on the debit note"
                                     value={line.customer_qty}
                                     onClick={(e) => e.stopPropagation()}
-                                    onChange={(e) => {
-                                      const val = Math.max(1, parseInt(e.target.value) || 1);
-                                      setFormLines((prev) => {
-                                        const u = [...prev];
-                                        u[idx].customer_qty = val;
-                                        const tax = (val * u[idx].customer_unit_price * u[idx].customer_gst_percent) / 100;
-                                        u[idx].customer_line_total = Math.round((val * u[idx].customer_unit_price + tax) * 100) / 100;
-                                        return u;
-                                      });
-                                    }}
+                                    onChange={(e) =>
+                                      setCustomerQty(idx, Math.max(0, parseInt(e.target.value) || 0), line.customer_loose_qty || 0)
+                                    }
                                     className="w-12 px-1 py-0.2 border border-line rounded font-semibold text-center bg-surface text-ink"
                                   />
+                                  {packSize > 1 && (
+                                    <>
+                                      {" "}Loose:{" "}
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        aria-label="Loose quantity on the debit note"
+                                        value={line.customer_loose_qty || 0}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) =>
+                                          setCustomerQty(idx, line.customer_qty, Math.max(0, parseInt(e.target.value) || 0))
+                                        }
+                                        className="w-12 px-1 py-0.2 border border-line rounded font-semibold text-center bg-surface text-ink"
+                                      />
+                                    </>
+                                  )}
                                 </span>
                                 <span>Rate: ₹{line.customer_unit_price}</span>
                                 <span>GST: {line.customer_gst_percent}%</span>
@@ -854,7 +922,7 @@ export const CustomerDebitNotePage: React.FC = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                triggerAutoSuggest(idx, line.product_id, line.batch_no, line.customer_qty);
+                                triggerAutoSuggest(idx, line.product_id, line.batch_no, line.customer_qty, line.customer_loose_qty);
                               }}
                               className="px-2 py-0.5 rounded text-xs font-semibold bg-accent-soft text-accent hover:bg-accent-soft border border-accent flex items-center gap-1 transition-colors"
                             >
@@ -891,9 +959,12 @@ export const CustomerDebitNotePage: React.FC = () => {
                   </span>
                   {activeLine && (
                     <span className="text-xs text-ink-3">
-                      Req: <strong>{activeLine.customer_qty}</strong> | Matched:{" "}
+                      Req: <strong>{formatPackQty(activeLine.customer_qty, activeLine.customer_loose_qty)}</strong> | Matched:{" "}
                       <strong className="text-accent">
-                        {activeLine.allocations.reduce((s, a) => s + a.return_qty, 0)}
+                        {formatPackQty(
+                          activeLine.allocations.reduce((s, a) => s + a.return_qty, 0),
+                          activeLine.allocations.reduce((s, a) => s + (a.return_loose_qty || 0), 0)
+                        )}
                       </strong>
                     </span>
                   )}
@@ -918,7 +989,8 @@ export const CustomerDebitNotePage: React.FC = () => {
                             activeLineIndex,
                             activeLine.product_id,
                             activeLine.batch_no,
-                            activeLine.customer_qty
+                            activeLine.customer_qty,
+                            activeLine.customer_loose_qty
                           )
                         }
                         className="px-3 py-1.5 rounded bg-accent text-accent-ink text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-accent-hover transition-colors shadow-xs"
@@ -964,7 +1036,11 @@ export const CustomerDebitNotePage: React.FC = () => {
                                 {formatINR(alloc.total_amount)}
                               </div>
                               <div className="text-xs text-ink-2 font-mono tabular-nums">
-                                Rate: ₹{alloc.unit_price} + {alloc.gst_percent}% GST
+                                Rate: ₹{alloc.unit_price} · GST {alloc.gst_percent}%{" "}
+                                {(alloc.is_tax_inclusive ??
+                                alloc.total_amount <= alloc.return_qty * alloc.unit_price + 0.01)
+                                  ? "included"
+                                  : "extra"}
                               </div>
                             </div>
                           </div>
@@ -979,35 +1055,31 @@ export const CustomerDebitNotePage: React.FC = () => {
                           <div className="grid grid-cols-3 gap-2 pt-1 border-t border-line-soft text-xs">
                             <div>
                               <label className="block font-semibold text-ink-2">
-                                Qty (Max: {alloc.remaining_returnable_qty})
+                                Qty (Max: {formatPackQty(alloc.remaining_returnable_qty, alloc.remaining_returnable_loose_qty)})
                               </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={alloc.remaining_returnable_qty}
-                                value={alloc.return_qty}
-                                onChange={(e) => {
-                                  const val = Math.min(
-                                    alloc.remaining_returnable_qty,
-                                    Math.max(1, parseInt(e.target.value) || 1)
-                                  );
-                                  setFormLines((prev) => {
-                                    const u = [...prev];
-                                    const cur = u[activeLineIndex].allocations[aIdx];
-                                    const gross = val * cur.unit_price;
-                                    const disc = (gross * (cur.discount_percent || 0)) / 100;
-                                    const taxb = gross - disc;
-                                    const tax = (taxb * cur.gst_percent) / 100;
-                                    cur.return_qty = val;
-                                    cur.taxable_amount = Math.round(taxb * 100) / 100;
-                                    cur.cgst_amount = Math.round((tax / 2) * 100) / 100;
-                                    cur.sgst_amount = Math.round((tax / 2) * 100) / 100;
-                                    cur.total_amount = Math.round((taxb + tax) * 100) / 100;
-                                    return u;
-                                  });
-                                }}
-                                className="w-full rounded border border-line px-1.5 py-0.5 font-semibold text-center"
-                              />
+                              <div className="flex gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  aria-label="Packs to take from this bill"
+                                  value={alloc.return_qty}
+                                  onChange={(e) =>
+                                    setAllocationQty(aIdx, parseInt(e.target.value) || 0, alloc.return_loose_qty || 0)
+                                  }
+                                  className="w-full min-w-0 rounded border border-line px-1.5 py-0.5 font-semibold text-center"
+                                />
+                                {(alloc.units_per_pack || 1) > 1 && (
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    aria-label="Loose tablets to take from this bill"
+                                    title="Loose"
+                                    value={alloc.return_loose_qty || 0}
+                                    onChange={(e) => setAllocationQty(aIdx, alloc.return_qty, parseInt(e.target.value) || 0)}
+                                    className="w-full min-w-0 rounded border border-line px-1.5 py-0.5 font-semibold text-center"
+                                  />
+                                )}
+                              </div>
                             </div>
 
                             <div>
@@ -1418,7 +1490,7 @@ export const CustomerDebitNotePage: React.FC = () => {
                         <td className="px-3 py-2 font-medium text-ink">{item.product_name}</td>
                         <td className="px-3 py-2 font-mono text-ink-2">{item.batch_no || "-"}</td>
                         <td className="px-3 py-2 text-ink-2 font-mono tabular-nums">{item.expiry_date || "-"}</td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-ink">{item.qty}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-ink">{formatPackQty(item.qty, item.loose_qty)}</td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">{formatINR(Number(item.unit_price))}</td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">{item.gst_percent}%</td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">{formatINR((Number(item.cgst_amount || 0) + Number(item.sgst_amount || 0) + Number(item.igst_amount || 0)))}</td>

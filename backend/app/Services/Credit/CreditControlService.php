@@ -440,8 +440,14 @@ class CreditControlService
             ->whereNotNull('customer_id')
             ->where(fn ($q) => $q->where('status', '!=', 'cancelled')->orWhereNull('status'))
             ->groupBy('customer_id')
-            ->selectRaw('customer_id, SUM(MAX(0, ABS(COALESCE(grand_total, 0)) - ABS(COALESCE(paid_amount, 0)))) as total_cn')
+            ->selectRaw('customer_id, SUM(CASE WHEN ABS(COALESCE(grand_total, 0)) > ABS(COALESCE(paid_amount, 0)) THEN ABS(COALESCE(grand_total, 0)) - ABS(COALESCE(paid_amount, 0)) ELSE 0 END) as total_cn')
             ->pluck('total_cn', 'customer_id');
+
+        $walletAgg = $this->walletSpends($store->id)
+            ->whereNotNull('wi.customer_id')
+            ->groupBy('wi.customer_id')
+            ->selectRaw('wi.customer_id, SUM(ip.amount) as total')
+            ->pluck('total', 'customer_id');
 
         // 4. Active date overrides per customer in one query
         $activeOverrides = DB::table('credit_overrides')
@@ -461,7 +467,7 @@ class CreditControlService
             ->orderBy('id')
             ->select(['id', 'grace_days', 'never_block', 'credit_hold', 'credit_status'])
             ->chunkById(500, function ($rows) use (
-                &$counts, &$toUpdate, $invoiceAggs, $paymentsAgg, $allocAgg, $creditNotesAgg,
+                &$counts, &$toUpdate, $invoiceAggs, $paymentsAgg, $allocAgg, $creditNotesAgg, $walletAgg,
                 $activeOverrides, $enabled, $defaultGrace, $minOverdue, $blockAfterGrace,
                 $enforcementActive, $tz, $todayStr
             ) {
@@ -475,7 +481,7 @@ class CreditControlService
                         $agg = $invoiceAggs[$p->id];
                         $gross = round((float) $agg->gross_overdue, 2);
                         $unallocPay = max(0.0, (float) ($paymentsAgg[$p->id] ?? 0) - (float) ($allocAgg[$p->id] ?? 0));
-                        $cn = (float) ($creditNotesAgg[$p->id] ?? 0);
+                        $cn = max(0.0, (float) ($creditNotesAgg[$p->id] ?? 0) - (float) ($walletAgg[$p->id] ?? 0));
                         $netOverdue = round(max(0.0, $gross - $unallocPay - $cn), 2);
 
                         if ($netOverdue > $minOverdue + self::EPSILON && $agg->oldest_due_date) {
@@ -608,7 +614,20 @@ class CreditControlService
         ];
     }
 
-    public function unallocatedCreditForCustomer(int $storeId, int $customerId): float
+    /** Store credit already spent through Wallet on live bills, per customer. */
+    private function walletSpends(int $storeId, ?int $ignoreInvoiceId = null)
+    {
+        return DB::table('invoice_payments as ip')
+            ->join('invoices as wi', 'wi.id', '=', 'ip.invoice_id')
+            ->where('wi.store_id', $storeId)
+            ->where('ip.payment_mode', 'Wallet')
+            // A tender a revised bill superseded is not spent a second time.
+            ->where(fn ($q) => $q->where('ip.status', '!=', 'refunded')->orWhereNull('ip.status'))
+            ->where(fn ($q) => $q->where('wi.status', '!=', 'cancelled')->orWhereNull('wi.status'))
+            ->when($ignoreInvoiceId, fn ($q) => $q->where('wi.id', '!=', $ignoreInvoiceId));
+    }
+
+    public function unallocatedCreditForCustomer(int $storeId, int $customerId, ?int $ignoreInvoiceId = null): float
     {
         $totalPaid = (float) DB::table('customer_payments')
             ->where('store_id', $storeId)
@@ -629,10 +648,14 @@ class CreditControlService
             ->where('customer_id', $customerId)
             ->whereIn('module_key', self::RETURN_MODULE_KEYS)
             ->where(fn ($q) => $q->where('status', '!=', 'cancelled')->orWhereNull('status'))
-            ->selectRaw('COALESCE(SUM(MAX(0, ABS(COALESCE(grand_total, 0)) - ABS(COALESCE(paid_amount, 0)))), 0) as total')
+            ->selectRaw('COALESCE(SUM(CASE WHEN ABS(COALESCE(grand_total, 0)) > ABS(COALESCE(paid_amount, 0)) THEN ABS(COALESCE(grand_total, 0)) - ABS(COALESCE(paid_amount, 0)) ELSE 0 END), 0) as total')
             ->value('total');
 
-        return round($unallocatedPayments + $creditNotes, 2);
+        $spent = (float) $this->walletSpends($storeId, $ignoreInvoiceId)
+            ->where('wi.customer_id', $customerId)
+            ->sum('ip.amount');
+
+        return round(max(0.0, $unallocatedPayments + $creditNotes - $spent), 2);
     }
 
     public function activeDateOverride(int $storeId, int $customerId, string $todayStr): ?array

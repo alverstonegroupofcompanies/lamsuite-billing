@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportColumn, ReportFilterDef, ReportModule } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 import {
@@ -13,7 +14,7 @@ import {
  * twins PUR-012 writes for them, so an edited bill cannot lose or double its own freight.
  */
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 const startOfMonth = `${today.slice(0, 7)}-01`;
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");

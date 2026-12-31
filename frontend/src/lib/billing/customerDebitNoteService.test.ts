@@ -617,6 +617,67 @@ describe("the party's bills come off the store's book", () => {
     ]);
   });
 
+  it("matches loose tablets, and prices them as their share of a strip", async () => {
+    server.add(
+      billRow({
+        id: 400,
+        external_id: "inv_loose",
+        invoice_number: "INV-150",
+        invoice_date: "2026-06-20",
+        customer_id: PARTY.id,
+        customer_name: PARTY.name,
+        grand_total: 70,
+        items: [
+          billLine({
+            id: 940,
+            product_id: "prod_loose",
+            batch_no: "LS01",
+            qty: 2,
+            loose_qty: 5,
+            units_per_pack: 15,
+            unit_price: 30,
+            gst_percent: 12,
+            taxable_amount: 62.5,
+            cgst_amount: 3.75,
+            sgst_amount: 3.75,
+            total_amount: 70,
+          }),
+        ],
+      }),
+    );
+    const match = (packs: number, loose: number) =>
+      customerDebitNoteService.autoSuggestAllocationsForLine("cust_medicare_b2b", "prod_loose", "LS01", packs, loose);
+
+    const [all] = await match(2, 5);
+    expect([all.return_qty, all.return_loose_qty, all.total_amount, all.is_tax_inclusive]).toEqual([2, 5, 70, true]);
+
+    // Loose tablets alone come out of the strips and the odd ones together.
+    const [some] = await match(0, 20);
+    expect([some.return_qty, some.return_loose_qty, some.total_amount]).toEqual([1, 5, 40]);
+
+    const repriced = customerDebitNoteService.repriceAllocation(all, 0, 3);
+    expect([repriced.return_qty, repriced.return_loose_qty, repriced.total_amount]).toEqual([0, 3, 6]);
+    // No more than the bill line still has.
+    const capped = customerDebitNoteService.repriceAllocation(all, 9, 9);
+    expect([capped.return_qty, capped.return_loose_qty]).toEqual([2, 5]);
+
+    const line = customerDebitNoteService.processLineTotals(
+      {
+        product_id: "prod_loose",
+        product_name: "Loose",
+        customer_qty: 0,
+        customer_loose_qty: 3,
+        units_per_pack: 15,
+        customer_unit_price: 30,
+        customer_gst_percent: 12,
+        allocations: [repriced],
+      },
+      0,
+    );
+    // The store's rates include GST, so it is not added to the customer's side again.
+    expect([line.allocation_status, line.customer_line_total, line.our_line_total]).toEqual(["full", 6, 6]);
+  });
+
   it("counts what the store already gave back, whoever raised it", async () => {
     // A note filed at another counter is invisible to this till and plain visible to the store.
     server.add(

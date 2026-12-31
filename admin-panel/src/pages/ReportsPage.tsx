@@ -1,3 +1,4 @@
+import { localDate } from "../utils/localDate";
 import React, { useEffect, useState } from "react";
 import { api } from "../services/api";
 import { formatINR, formatIndianNumber, formatDate } from "../utils/formatters";
@@ -188,9 +189,9 @@ export const ReportsPage: React.FC = () => {
   >("sales");
 
   const [startDate, setStartDate] = useState(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split("T")[0]
+    localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   );
-  const [endDate, setEndDate] = useState(new Date().toISOString().split("T")[0]);
+  const [endDate, setEndDate] = useState(localDate());
 
   const [salesReport, setSalesReport] = useState<any>(null);
   const [consolidatedReport, setConsolidatedReport] = useState<any>(null);

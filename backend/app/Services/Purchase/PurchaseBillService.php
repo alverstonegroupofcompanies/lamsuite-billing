@@ -180,6 +180,9 @@ class PurchaseBillService
                 'grand_total' => $grandTotal,
                 'paid_amount' => 0,
                 'status' => 'received',
+                'payment_type' => $validated['payment_type'] ?? null,
+                'source_order_id' => app(PurchaseOrderReceipt::class)
+                    ->find((int) $storeId, $validated['po_id'] ?? null)?->id,
                 'expected_delivery_date' => $validated['due_date'] ?? null,
                 'notes' => $validated['notes'] ?? null,
             ]);
@@ -262,6 +265,9 @@ class PurchaseBillService
 
             // The bill's identity in the book, for the unique index and the supplier ledger.
             $posting->stampBillKey($purchase);
+
+            app(CashPurchaseSettlement::class)->sync($purchase, $userId);
+            app(PurchaseOrderReceipt::class)->refresh($purchase->source_order_id);
 
             AuditLog::log(
                 'purchase_posted',

@@ -42,14 +42,14 @@ class AdminPriceListController
 
         if ($withItems) {
             $payload['items'] = $list->items()
-                ->with('product:id,name,hsn_code,gst_percent,mrp,sel_rate,current_stock,is_active')
+                ->with('product:id,name,hsn_sac_code,gst_percent,mrp,sel_rate,current_stock,is_active')
                 ->orderBy('id')
                 ->get()
                 ->map(fn (PriceListItem $item) => [
                     'id' => $item->id,
                     'product_id' => $item->product_id,
                     'product_name' => $item->product?->name,
-                    'hsn_code' => $item->product?->hsn_code,
+                    'hsn_code' => $item->product?->hsn_sac_code,
                     'gst_percent' => $item->product ? (float) $item->product->gst_percent : null,
                     'mrp' => $item->product ? (float) $item->product->mrp : null,
                     'base_rate' => $item->product ? (float) $item->product->sel_rate : null,
@@ -328,12 +328,12 @@ class AdminPriceListController
                 $q->where(function ($sub) use ($search) {
                     $sub->where('name', 'like', '%' . $search . '%')
                         ->orWhere('barcode', 'like', '%' . $search . '%')
-                        ->orWhere('hsn_code', 'like', '%' . $search . '%');
+                        ->orWhere('hsn_sac_code', 'like', '%' . $search . '%');
                 });
             })
             ->orderBy('name')
             ->limit(min(500, max(1, (int) $request->query('limit', 200))))
-            ->get(['id', 'name', 'barcode', 'hsn_code', 'gst_percent', 'mrp', 'sel_rate', 'current_stock', 'is_active']);
+            ->get(['id', 'name', 'barcode', 'hsn_sac_code as hsn_code', 'gst_percent', 'mrp', 'sel_rate', 'current_stock', 'is_active']);
 
         return response()->json(['success' => true, 'products' => $products]);
     }

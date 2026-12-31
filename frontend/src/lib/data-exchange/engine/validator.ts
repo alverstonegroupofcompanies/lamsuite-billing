@@ -1,3 +1,4 @@
+import { storeToday } from "../../dateTimeUtils";
 import type {
   EntityDefinition,
   RowValidationError,
@@ -221,7 +222,7 @@ export class DataValidator {
 
             // Warning if expiry date is in the past
             if (key.includes("expiry") || key.includes("exp")) {
-              const todayIso = new Date().toISOString().slice(0, 10);
+              const todayIso = storeToday();
               if (parsedDate.isoDate < todayIso) {
                 warnings.push({
                   rowNumber,

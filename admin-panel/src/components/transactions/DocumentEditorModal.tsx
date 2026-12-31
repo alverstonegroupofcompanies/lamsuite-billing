@@ -19,6 +19,10 @@ interface EditableLine {
   qty: string;
   rate: string;
   gst_percent: string;
+  loose?: number;
+  unitsPerPack?: number;
+  discountPercent?: number;
+  discountAmount?: number;
 }
 
 interface DocumentEditorModalProps {
@@ -75,6 +79,10 @@ export const DocumentEditorModal: React.FC<DocumentEditorModalProps> = ({
           qty: String(item.qty ?? item.ordered_qty ?? 1),
           rate: String(item.purchase_rate ?? item.unit_price ?? ""),
           gst_percent: String(item.gst_percent ?? 0),
+          loose: Number(item.loose_qty || 0),
+          unitsPerPack: Math.max(1, Number(item.units_per_pack) || 1),
+          discountPercent: Number(item.discount_percent || 0),
+          discountAmount: Number(item.discount_amount || 0),
         }))
       : [blankLine(), blankLine()]
   );
@@ -109,23 +117,56 @@ export const DocumentEditorModal: React.FC<DocumentEditorModalProps> = ({
     };
   }, [storeId, isQuotation]);
 
+  // A till quotation's rates may already hold the GST; its saved totals say which, and the
+  // server keeps that when it is edited, so the preview must not add the tax a second time.
+  const ratesIncludeTax = useMemo(() => {
+    if (!isQuotation || !Array.isArray(doc?.items) || !(Number(doc?.tax_total) > 0)) return false;
+    const net =
+      doc.items.reduce(
+        (sum: number, item: any) =>
+          sum +
+          (Number(item.qty || 0) + Number(item.loose_qty || 0) / Math.max(1, Number(item.units_per_pack) || 1)) *
+            Number(item.unit_price || 0),
+        0
+      ) - Number(doc.discount_total || 0);
+    const total = Number(doc.subtotal || 0) + Number(doc.tax_total);
+    return Math.abs(total - net) < Math.abs(total - (net + Number(doc.tax_total)));
+  }, [doc, isQuotation]);
+
+  // Discounts given at the till are kept by the server on an edit, so the preview takes them
+  // off too: each line's own, then the rest of the saved total spread over the whole bill.
+  const billDiscount = useMemo(() => {
+    const onLines = (doc?.items || []).reduce((sum: number, i: any) => sum + Number(i.discount_amount || 0), 0);
+    return isQuotation ? Math.max(0, Number(doc?.discount_total || 0) - onLines) : 0;
+  }, [doc, isQuotation]);
+
   const totals = useMemo(() => {
+    const nets = lines.map((line) => {
+      // Loose pieces are charged as their share of the pack, as the server prices them.
+      const packs = (Number(line.qty) || 0) + (line.loose || 0) / (line.unitsPerPack || 1);
+      const gross = packs * (Number(line.rate) || 0);
+      const off = line.discountPercent ? (gross * line.discountPercent) / 100 : line.discountAmount || 0;
+      return Math.max(0, gross - off);
+    });
+    const netTotal = nets.reduce((sum, net) => sum + net, 0);
+    const kept = netTotal > 0 ? Math.max(0, netTotal - billDiscount) / netTotal : 0;
     let taxable = 0;
     let tax = 0;
-    for (const line of lines) {
-      const qty = Number(line.qty) || 0;
-      const rate = Number(line.rate) || 0;
+    const amounts = lines.map((line, i) => {
       const gst = Number(line.gst_percent) || 0;
-      const lineTaxable = qty * rate;
-      taxable += lineTaxable;
-      tax += (lineTaxable * gst) / 100;
-    }
+      const value = nets[i] * kept;
+      const lineTax = ratesIncludeTax ? value - (value * 100) / (100 + gst) : (value * gst) / 100;
+      taxable += ratesIncludeTax ? value - lineTax : value;
+      tax += lineTax;
+      return ratesIncludeTax ? value : value + lineTax;
+    });
     return {
+      amounts,
       taxable: Math.round(taxable * 100) / 100,
       tax: Math.round(tax * 100) / 100,
       grand: Math.round((taxable + tax) * 100) / 100,
     };
-  }, [lines]);
+  }, [lines, ratesIncludeTax, billDiscount]);
 
   const updateLine = (index: number, patch: Partial<EditableLine>) => {
     setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
@@ -145,7 +186,7 @@ export const DocumentEditorModal: React.FC<DocumentEditorModalProps> = ({
     setError("");
 
     const cleanLines = lines
-      .filter((line) => line.product_name.trim() && Number(line.qty) > 0)
+      .filter((line) => line.product_name.trim() && (Number(line.qty) > 0 || (isQuotation && Number(line.loose) > 0)))
       .map((line) => ({
         product_name: line.product_name.trim(),
         hsn_code: line.hsn_code.trim() || undefined,
@@ -344,10 +385,7 @@ export const DocumentEditorModal: React.FC<DocumentEditorModalProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {lines.map((line, index) => {
-                  const amount =
-                    (Number(line.qty) || 0) *
-                    (Number(line.rate) || 0) *
-                    (1 + (Number(line.gst_percent) || 0) / 100);
+                  const amount = totals.amounts[index];
                   return (
                     <tr key={index}>
                       <td className="px-2 py-1.5">

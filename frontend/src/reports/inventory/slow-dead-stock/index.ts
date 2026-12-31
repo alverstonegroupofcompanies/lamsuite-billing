@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -133,7 +134,7 @@ export const slowDeadStockReport: ReportModule<any, SlowDeadStockRow> = {
   filters: slowDeadStockFilters,
   columns: slowDeadStockColumns,
   runQuery: async (params) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storeToday();
     return runServerReport<SlowDeadStockRow>(
       "slow-dead-stock",
       { ...params, filters: { startDate: today, endDate: today, ...params.filters } },

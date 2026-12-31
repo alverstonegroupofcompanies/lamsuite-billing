@@ -280,7 +280,13 @@ export const TopNav: React.FC<TopNavProps> = ({ enabledMenus, className }) => {
       setMeasuring(true);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    // A new screen size changes every item's width without always changing the bar's.
+    const remeasure = () => setMeasuring(true);
+    window.addEventListener("lamsuite-display-size-changed", remeasure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("lamsuite-display-size-changed", remeasure);
+    };
   }, [allItems]);
 
   const items = useMemo<NavItemConfig[]>(() => {

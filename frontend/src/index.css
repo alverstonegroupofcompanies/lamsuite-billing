@@ -245,15 +245,15 @@
    1. Dynamic Font Sizing (Small, Standard, Large)
    ========================================= */
 html[data-font-size="sm"] {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-text, 1));
 }
 
 html[data-font-size="base"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-text, 1));
 }
 
 html[data-font-size="lg"] {
-  font-size: 15.5px;
+  font-size: calc(15.5px * var(--ui-text, 1));
 }
 
 /* =========================================
@@ -293,4 +293,13 @@ html[data-density="comfortable"] table td {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--ink-3);
+}
+
+/* Compact screen sizes (Options menu / Settings): optional top-bar labels give way to the menu. */
+html[data-compact] .compact-hide {
+  display: none;
+}
+
+html[data-compact] .compact-narrow {
+  max-width: 170px;
 }

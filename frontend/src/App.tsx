@@ -8,6 +8,7 @@ import { UncertainSavesPanel } from "./components/UncertainSavesPanel";
 import { StoreSetupPage } from "./pages/StoreSetupPage";
 import { companySettingsService } from "./lib/settings/companySettingsService";
 import { initWorkspaceSettings, applyWorkspaceSettings } from "./lib/settings/workspaceThemeService";
+import { applyDisplaySize } from "./lib/settings/displayScaleService";
 import { storeDeviceService } from "./lib/auth/storeDeviceService";
 import { staffAuthService } from "./lib/auth/staffAuthService";
 import { counterSessionService } from "./lib/auth/counterSessionService";
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     initWorkspaceSettings();
+    applyDisplaySize();
 
     // Check Windows 7 / 8.1 runtime prerequisites
     const { isLegacy } = windows7PrereqService.detectLegacyWindows();

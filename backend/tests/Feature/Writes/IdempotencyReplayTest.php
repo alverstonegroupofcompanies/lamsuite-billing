@@ -55,7 +55,8 @@ class IdempotencyReplayTest extends TestCase
         $second = $this->push('key-abc');
         $second->assertStatus(200);
 
-        $this->assertSame($first->json(), $second->json());
+        // MySQL reorders the keys of a stored JSON body.
+        $this->assertEquals($first->json(), $second->json());
         $this->assertSame(1, Product::where('store_id', $this->store->id)->count());
         $this->assertSame(1, SyncIdempotencyKey::where('store_id', $this->store->id)->count());
     }

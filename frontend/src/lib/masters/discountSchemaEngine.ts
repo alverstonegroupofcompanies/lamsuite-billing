@@ -1,3 +1,4 @@
+import { storeToday } from "../dateTimeUtils";
 import {
   createLookup,
   deleteLookup,
@@ -169,7 +170,7 @@ export class DiscountSchemaEngine {
   evaluateLineDiscount(
     line: CartLineItem,
     schemas: DiscountSchema[],
-    currentDateYmd: string = new Date().toISOString().slice(0, 10)
+    currentDateYmd: string = storeToday()
   ): { discountPercent: number; discountAmount: number; appliedSchemaId?: string } {
     // If the cashier manually altered the discount, auto-schemas MUST NOT overwrite it
     if (line.discountManual) {

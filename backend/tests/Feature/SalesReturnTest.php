@@ -491,4 +491,137 @@ class SalesReturnTest extends TestCase
         $this->assertSame(160.0, (float) $creditNote->taxable_subtotal);
         $this->assertSame(21.6, (float) $creditNote->tax_total);
     }
+
+    private function credit(float $paid = 0): \App\Models\Party
+    {
+        $customer = \App\Models\Party::create([
+            'store_id' => $this->store->id, 'type' => 'customer', 'name' => 'Ravi', 'current_balance' => 500,
+        ]);
+        $this->invoice->update(['customer_id' => $customer->id, 'customer_name' => 'Ravi', 'paid_amount' => $paid]);
+
+        return $customer;
+    }
+
+    public function test_cash_is_not_refunded_on_a_bill_nobody_paid(): void
+    {
+        $this->credit();
+
+        $this->postReturn(['refund_mode' => 'Cash'])->assertStatus(422)->assertJsonPath('error', 'REFUND_EXCEEDS_PAID');
+        $this->assertSame(0, Invoice::where('module_key', 'credit_note')->count());
+    }
+
+    public function test_credit_adjust_takes_the_return_off_what_the_customer_owes(): void
+    {
+        $customer = $this->credit();
+
+        $this->postReturn(['refund_mode' => 'Credit Adjust'])->assertStatus(201);
+
+        $note = Invoice::where('module_key', 'credit_note')->firstOrFail();
+        $this->assertSame(0.0, (float) $note->paid_amount);
+        $this->assertEquals(500 - (float) $note->grand_total, (float) $customer->fresh()->current_balance);
+    }
+
+    public function test_store_credit_needs_a_named_customer(): void
+    {
+        $this->postReturn(['refund_mode' => 'Store Credit'])
+            ->assertStatus(422)->assertJsonPath('error', 'REFUND_NEEDS_CUSTOMER');
+    }
+
+    public function test_a_return_writes_a_stock_ledger_line(): void
+    {
+        $this->postReturn()->assertStatus(201);
+
+        $entry = \App\Models\StockLedgerEntry::where('event_type', 'SALES_RETURN')->firstOrFail();
+        $this->assertEquals(12.0, (float) $entry->qty_delta);
+        $this->assertEquals(12.0, (float) $entry->balance_after);
+    }
+
+    public function test_wallet_takes_a_registered_customer_with_enough_in_it(): void
+    {
+        $tenders = app(\App\Services\Payments\TenderSettlementService::class);
+        $pay = fn (?\App\Models\Party $who, float $amount) => $tenders->settle(
+            $amount, [['mode' => 'Wallet', 'amount' => $amount]], null, null, $who, $this->store->id
+        );
+        $refused = function (callable $call): string {
+            try {
+                $call();
+            } catch (\DomainException $e) {
+                return $e->getMessage();
+            }
+
+            return '';
+        };
+
+        $this->assertStringContainsString('registered customer', $refused(fn () => $pay(null, 10)));
+
+        $customer = $this->credit();
+        $this->assertStringContainsString('in the wallet', $refused(fn () => $pay($customer, 10)));
+
+        $this->postReturn(['refund_mode' => 'Store Credit'])->assertStatus(201);
+        $this->assertSame('paid', $pay($customer, 10)['payment_status']);
+    }
+
+    public function test_the_tax_audit_reads_hsn_from_the_product_and_accepts_real_rates(): void
+    {
+        $res = $this->actingAs($this->user, 'sanctum')->withHeader('X-Store-Id', (string) $this->store->id)
+            ->getJson('/api/reports/tax-reconciliation?start_date=' . now()->toDateString() . '&end_date=' . now()->toDateString())
+            ->assertOk();
+
+        $this->assertStringNotContainsString('MISSING_HSN', $res->getContent());
+        $this->assertStringNotContainsString('INVALID_GST_RATE', $res->getContent());
+    }
+
+    public function test_a_tablet_return_is_priced_per_tablet_not_per_strip(): void
+    {
+        // 15 tablets sold as one strip for 90; the till counts the return in tablets.
+        $invoice = $this->createInclusiveInvoice();
+
+        $this->postReturn([
+            'original_invoice_id' => $invoice->id,
+            'original_invoice_number' => $invoice->invoice_number,
+            'items' => [[
+                'product_id' => $this->product->id,
+                'batch_no' => 'B1',
+                'qty' => 5,
+                'units_per_pack' => 1,
+            ]],
+        ])->assertSuccessful();
+
+        $line = InvoiceItem::latest('id')->first();
+        $this->assertSame(6.0, (float) $line->unit_price);
+        $this->assertSame(30.0, (float) $line->total_amount);
+    }
+
+    public function test_the_panel_cancelling_an_on_account_note_puts_the_debt_back(): void
+    {
+        $customer = $this->credit();
+        $this->postReturn(['refund_mode' => 'Credit Adjust'])->assertStatus(201);
+        $note = Invoice::where('module_key', 'credit_note')->firstOrFail();
+        $admin = User::create([
+            'store_id' => $this->store->id, 'name' => 'Admin', 'email' => 'admin@ret.in',
+            'password' => bcrypt('secret-pass'), 'role' => 'super_admin', 'is_active' => true,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->withHeader('X-Store-Id', (string) $this->store->id)
+            ->postJson("/api/admin/invoices/{$note->id}/cancel", ['reason' => 'Raised in error'])
+            ->assertOk();
+
+        $this->assertEquals(500.0, (float) $customer->fresh()->current_balance);
+    }
+
+    public function test_money_paid_from_the_wallet_goes_back_as_credit_not_cash(): void
+    {
+        $customer = $this->credit(paid: 336);
+        \App\Models\InvoicePayment::create([
+            'store_id' => $this->store->id, 'invoice_id' => $this->invoice->id,
+            'payment_mode' => 'Wallet', 'amount' => 336, 'status' => 'received',
+        ]);
+
+        $this->postReturn(['refund_mode' => 'Cash'])->assertStatus(422)->assertJsonPath('error', 'REFUND_EXCEEDS_PAID');
+
+        $this->postReturn()->assertStatus(201)->assertJsonPath('invoice.payment_mode', 'Credit Adjust');
+        $note = Invoice::where('module_key', 'credit_note')->firstOrFail();
+        $this->assertEquals(500 - (float) $note->grand_total, (float) $customer->fresh()->current_balance);
+    }
 }

@@ -1,3 +1,4 @@
+import { storeToday } from "../../dateTimeUtils";
 import React, { useState, useEffect } from "react";
 import {
   X,
@@ -83,7 +84,7 @@ export const ExportDialogModal: React.FC<ExportDialogModalProps> = ({
       });
 
       const res = await universalExporter.exportData({
-        fileName: `${entityDef.id}_export_${new Date().toISOString().slice(0, 10)}`,
+        fileName: `${entityDef.id}_export_${storeToday()}`,
         format,
         title: `${entityDef.label} Export`,
         columns: cols,

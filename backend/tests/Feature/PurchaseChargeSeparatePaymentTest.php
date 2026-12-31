@@ -231,14 +231,14 @@ class PurchaseChargeSeparatePaymentTest extends TestCase
     public function test_no_master_party_record_is_needed(): void
     {
         $before = MasterLookup::where('store_id', $this->store->id)
-            ->where('category', 'purchase_charge_head')->count();
+            ->where('type', 'purchase_charge_head')->count();
 
         $purchase = $this->postBill([
             $this->freightCharge(['head_code' => 'FREIGHT', 'paid_separately' => true, 'paid_to_label' => 'Highway Haulage']),
         ]);
 
         $this->assertSame($before, MasterLookup::where('store_id', $this->store->id)
-            ->where('category', 'purchase_charge_head')->count());
+            ->where('type', 'purchase_charge_head')->count());
         $this->assertSame('Highway Haulage', PurchaseCharge::where('purchase_id', $purchase->id)->value('paid_to_label'));
     }
 }

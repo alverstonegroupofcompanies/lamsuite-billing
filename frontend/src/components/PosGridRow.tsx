@@ -1,7 +1,8 @@
-import React, { useState, useRef, useEffect } from "react";
+import React from "react";
 import { formatINR } from "./ui/format";
 import { Trash2, X, Check, Pencil, AlertTriangle } from "lucide-react";
 import { SmartQtyInput } from "./SmartQtyInput";
+import { InlineCell } from "./InlineCell";
 import { formatExpiryDisplay, calculateDerivedLooseRate } from "../lib/billing/unitConversion";
 import type { PosCartLine } from "../lib/billing/posCartService";
 import type { ColumnSetting } from "../lib/settings/companySettingsService";
@@ -41,6 +42,11 @@ export interface PosGridRowProps {
   onRateChange?: (newPrice: number, basis: PosRateBasis) => void;
   onDiscountClick?: () => void;
   onEditProductBatch?: () => void;
+  /** Values typed straight into the line. */
+  onBatchNoCommit?: (text: string) => void;
+  onExpiryCommit?: (text: string) => void;
+  onConversionCommit?: (unitsPerPack: number) => void;
+  onMrpCommit?: (mrp: number) => void;
   /** Opens the product picker for this line. Omitted where there is no line to change. */
   onChangeProduct?: () => void;
   /** Opens the batch picker for this line. Falls back to the Alt+E editor when unset. */
@@ -73,6 +79,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   onRateChange,
   onDiscountClick,
   onEditProductBatch,
+  onBatchNoCommit,
+  onExpiryCommit,
+  onConversionCommit,
+  onMrpCommit,
   onChangeProduct,
   onChangeBatch,
   onEditConversion,
@@ -81,24 +91,6 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   onRemoveLine,
 }) => {
   const isWarningRow = Boolean(line && (line.selectedBatch?.stock_qty || 0) <= 0);
-
-  // Inline rate editing state
-  const [isEditingRate, setIsEditingRate] = useState(false);
-  const [rateText, setRateText] = useState(line ? line.unit_price.toFixed(2) : "");
-  const rateInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (line) {
-      setRateText(line.unit_price.toFixed(2));
-    }
-  }, [line?.unit_price]);
-
-  useEffect(() => {
-    if (isEditingRate) {
-      rateInputRef.current?.focus();
-      rateInputRef.current?.select();
-    }
-  }, [isEditingRate]);
 
   // Derived values for MRP & Rate
   const rawBatchMrp = Number(line?.selectedBatch?.mrp ?? line?.product?.mrp ?? 0);
@@ -197,28 +189,6 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         <span className="font-semibold">{line.product.name}</span>
                       )}
 
-                      {/* Pack conversion chip */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEditConversion?.();
-                        }}
-                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium transition-colors cursor-pointer ${
-                          line.product.units_per_pack > 1
-                            ? "border-accent-soft bg-accent-soft text-accent hover:opacity-90"
-                            : "border-line bg-canvas text-ink-2 hover:bg-surface"
-                        }`}
-                        title="Click or press Ctrl+E to adjust packaging & unit conversion"
-                      >
-                        <span>
-                          {line.product.units_per_pack > 1
-                            ? `1 ${line.product.unit_name || "pack"} = ${line.product.units_per_pack} ${line.product.sub_unit_name || "pcs"}`
-                            : (line.product.unit_name || "pc")}
-                        </span>
-                        <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
-                      </button>
-
                       {/* Alt+E Edit button */}
                       <button
                         type="button"
@@ -301,25 +271,47 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "batch_no":
             return (
-              <td
-                key="batch_no"
-                className="px-2 py-1.5 font-mono text-xs text-ink-2"
-                onClick={(e) => {
-                  if (line) {
-                    e.stopPropagation();
-                    (onChangeBatch ?? onEditProductBatch)?.();
-                  }
-                }}
-              >
+              <td key="batch_no" className="px-2 py-1.5 font-mono text-xs text-ink-2">
                 {line ? (
-                  <button
-                    type="button"
-                    className="hover:underline hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer"
-                    title="Click to change this line's batch"
-                  >
-                    <span>{line.selectedBatch.batch_no}</span>
-                    <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {onBatchNoCommit ? (
+                      <>
+                        <InlineCell
+                          label="Batch number"
+                          className="w-24 uppercase"
+                          value={line.selectedBatch.batch_no}
+                          onFocus={onSelectRow}
+                          onCommit={(text) => onBatchNoCommit?.(text)}
+                        />
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            (onChangeBatch ?? onEditProductBatch)?.();
+                          }}
+                          className="ui-focus rounded p-0.5 text-ink-3 hover:text-accent cursor-pointer"
+                          title="Pick from this product's batches"
+                          aria-label="Pick from this product's batches"
+                        >
+                          <Pencil aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                      </>
+                    ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        (onChangeBatch ?? onEditProductBatch)?.();
+                      }}
+                      className="ui-focus font-semibold flex items-center gap-1.5 hover:underline hover:text-accent cursor-pointer"
+                      title="Click to change this line's batch"
+                    >
+                      <span>{line.selectedBatch.batch_no}</span>
+                      <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
+                    </button>
+                    )}
+                  </div>
                 ) : (
                   <span className="opacity-40">-</span>
                 )}
@@ -328,25 +320,47 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
           case "expiry_date":
             return (
-              <td
-                key="expiry_date"
-                className="px-2 py-1.5 font-mono text-xs text-ink-2"
-                onClick={(e) => {
-                  if (line) {
-                    e.stopPropagation();
-                    (onChangeBatch ?? onEditProductBatch)?.();
-                  }
-                }}
-              >
+              <td key="expiry_date" className="px-2 py-1.5 font-mono text-xs text-ink-2">
                 {line ? (
-                  <button
-                    type="button"
-                    className="hover:underline hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer"
-                    title="Click to change this line's batch"
-                  >
-                    <span>{formatExpiryDisplay(line.selectedBatch.expiry_date)}</span>
-                    <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {onExpiryCommit ? (
+                      <>
+                        <InlineCell
+                          label="Expiry (MM/YY)"
+                          className="w-16"
+                          value={formatExpiryDisplay(line.selectedBatch.expiry_date)}
+                          onFocus={onSelectRow}
+                          onCommit={(text) => onExpiryCommit?.(text)}
+                        />
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            (onChangeBatch ?? onEditProductBatch)?.();
+                          }}
+                          className="ui-focus rounded p-0.5 text-ink-3 hover:text-accent cursor-pointer"
+                          title="Pick from this product's batches"
+                          aria-label="Pick from this product's batches"
+                        >
+                          <Pencil aria-hidden="true" className="h-3 w-3" />
+                        </button>
+                      </>
+                    ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        (onChangeBatch ?? onEditProductBatch)?.();
+                      }}
+                      className="ui-focus font-semibold flex items-center gap-1.5 hover:underline hover:text-accent cursor-pointer"
+                      title="Click to change this line's batch"
+                    >
+                      <span>{formatExpiryDisplay(line.selectedBatch.expiry_date)}</span>
+                      <Pencil aria-hidden="true" className="h-3 w-3 text-ink-3" />
+                    </button>
+                    )}
+                  </div>
                 ) : (
                   <span className="opacity-40">-</span>
                 )}
@@ -354,26 +368,58 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             );
 
           case "qty":
-            return (
-              <td key="qty" className="px-2 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
-                {line ? (
-                  <SmartQtyInput
-                    inputId={isDraft ? "qty-input-draft" : `qty-input-${line.id}`}
-                    packs={line.qty}
-                    loose={line.loose_qty || 0}
-                    unitsPerPack={line.product.units_per_pack || 1}
-                    packName={line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")}
-                    looseName={line.product.sub_unit_name || (line.product.units_per_pack > 1 ? "tabl" : "pc")}
-                    allowLoose={line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1)}
-                    autoFocusPackOnMount={isDraft}
-                    onFocusInput={onSelectRow}
-                    onEnter={isDraft ? onCommitDraft : onQtyEnter}
-                    onChange={(newPacks, newLoose) => onQtyChange?.(newPacks, newLoose)}
+            // Three columns: Pack | Conv. (pieces per pack) | Loose.
+            return line ? (
+              <SmartQtyInput
+                key="qty"
+                asCells
+                conversionCell={
+                  onConversionCommit ? (
+                  <InlineCell
+                    label="Pieces per pack"
+                    className="w-12 text-center"
+                    inputMode="numeric"
+                    value={String(unitsPerPack)}
+                    onFocus={onSelectRow}
+                    onCommit={(text) => {
+                      const next = Number(text);
+                      if (Number.isInteger(next) && next >= 1) onConversionCommit?.(next);
+                    }}
                   />
-                ) : (
-                  <span className="opacity-40">-</span>
-                )}
-              </td>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditConversion?.();
+                      }}
+                      className="ui-focus rounded px-2 py-0.5 font-medium tabular text-ink-2 hover:text-accent"
+                      aria-label={`Conversion: ${unitsPerPack} per pack`}
+                    >
+                      {unitsPerPack}
+                    </button>
+                  )
+                }
+                inputId={isDraft ? "qty-input-draft" : `qty-input-${line.id}`}
+                packs={line.qty}
+                loose={line.loose_qty || 0}
+                unitsPerPack={line.product.units_per_pack || 1}
+                packName={line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")}
+                looseName={line.product.sub_unit_name || (line.product.units_per_pack > 1 ? "tabl" : "pc")}
+                allowLoose={line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1)}
+                autoFocusPackOnMount={isDraft}
+                onFocusInput={onSelectRow}
+                onEnter={isDraft ? onCommitDraft : onQtyEnter}
+                onChange={(newPacks, newLoose) => onQtyChange?.(newPacks, newLoose)}
+              />
+            ) : (
+              <React.Fragment key="qty">
+                {["pack", "conv", "loose"].map((part) => (
+                  <td key={part} className="px-1 py-1.5 text-center">
+                    <span className="opacity-40">-</span>
+                  </td>
+                ))}
+              </React.Fragment>
             );
 
           case "mrp":
@@ -381,8 +427,24 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
               <td key="mrp" className="px-2 py-1.5 text-right font-mono text-ink-2">
                 {line ? (
                   <div className="flex flex-col items-end">
-                    <span>
-                      {formatINR(applicableMrp)}
+                    <span className="inline-flex items-center">
+                      {onMrpCommit ? (
+                      <InlineCell
+                        label="MRP"
+                        className="w-20 text-right"
+                        inputMode="decimal"
+                        value={applicableMrp.toFixed(2)}
+                        onFocus={onSelectRow}
+                        onCommit={(text) => {
+                          const next = Number(text);
+                          if (!Number.isFinite(next) || next < 0) return;
+                          // The batch keeps MRP per pack, also on a line billed loose.
+                          onMrpCommit?.(isLoose && unitsPerPack > 1 ? Number((next * unitsPerPack).toFixed(2)) : next);
+                        }}
+                      />
+                      ) : (
+                        formatINR(applicableMrp)
+                      )}
                       <span className="text-xs text-ink-2 ml-0.5 font-normal">/{unitLabel}</span>
                     </span>
                     {isRateAboveMrp && (
@@ -402,59 +464,22 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
               <td key="rate" className="px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
                 {line ? (
                   <div className="flex flex-col items-end">
-                    {isEditingRate ? (
-                      <input
-                        ref={rateInputRef}
-                        type="text"
+                    <span className="inline-flex items-center">
+                      <InlineCell
+                        label="Selling rate"
+                        className="w-20 text-right"
                         inputMode="decimal"
-                        value={rateText}
-                        onChange={(e) => setRateText(e.target.value)}
-                        onBlur={() => {
-                          setIsEditingRate(false);
-                          const num = parseFloat(rateText);
-                          if (!isNaN(num) && num >= 0 && onRateChange) {
-                            onRateChange(num, line.rate_basis);
-                          }
+                        stepper
+                        value={line.unit_price.toFixed(2)}
+                        onFocus={onSelectRow}
+                        onEnter={isDraft ? onCommitDraft : undefined}
+                        onCommit={(text) => {
+                          const next = Number(text);
+                          if (Number.isFinite(next) && next >= 0) onRateChange?.(next, line.rate_basis);
                         }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            setIsEditingRate(false);
-                            const num = parseFloat(rateText);
-                            if (!isNaN(num) && num >= 0 && onRateChange) {
-                              onRateChange(num, line.rate_basis);
-                            }
-                            if (isDraft) onCommitDraft?.();
-                          } else if (e.key === "Escape") {
-                            e.preventDefault();
-                            setIsEditingRate(false);
-                            setRateText(line.unit_price.toFixed(2));
-                          } else if (e.key === "ArrowUp") {
-                            e.preventDefault();
-                            const next = (parseFloat(rateText) || 0) + 1;
-                            setRateText(next.toFixed(2));
-                            onRateChange?.(next, line.rate_basis);
-                          } else if (e.key === "ArrowDown") {
-                            e.preventDefault();
-                            const next = Math.max(0, (parseFloat(rateText) || 0) - 1);
-                            setRateText(next.toFixed(2));
-                            onRateChange?.(next, line.rate_basis);
-                          }
-                        }}
-                        className="w-20 text-right rounded border border-accent bg-surface px-1.5 py-0.5 text-xs font-mono font-semibold text-ink outline-none ring-2 ring-accent"
                       />
-                    ) : (
-                      <span
-                        onClick={() => setIsEditingRate(true)}
-                        className="font-mono font-medium text-ink cursor-pointer hover:underline hover:text-accent"
-                        title="Click to edit selling rate"
-                      >
-                        {formatINR(line.unit_price)}
-                        <span className="text-xs text-ink-2 ml-0.5 font-normal">
-                          /{unitLabel}
-                        </span>
-                      </span>
-                    )}
+                      <span className="text-xs text-ink-2 ml-0.5 font-normal">/{unitLabel}</span>
+                    </span>
 
                     {isRateAboveMrp && (
                       <span

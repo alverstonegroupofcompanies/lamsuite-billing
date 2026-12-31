@@ -40,7 +40,13 @@ class CustomerLedgerReport extends ArrayTillReport
             ->where('document_type', PaymentAllocation::DOCUMENT_INVOICE)
             ->groupBy('document_id')->selectRaw('document_id, SUM(amount) as total');
 
+        // Wallet spends credit a note already gave, so it is no new receipt.
+        $walletPaid = DB::table('invoice_payments')->where('payment_mode', 'Wallet')
+            ->where(fn ($q) => $q->where('status', '!=', 'refunded')->orWhereNull('status'))
+            ->groupBy('invoice_id')->selectRaw('invoice_id, SUM(amount) as total');
+
         $docs = DB::table('invoices as i')
+            ->leftJoinSub($walletPaid, 'wp', 'wp.invoice_id', '=', 'i.id')
             ->leftJoinSub($allocated, 'al', 'al.document_id', '=', 'i.id')
             ->where('i.store_id', $storeId)
             ->whereIn('i.module_key', array_merge(['invoice'], ReportSql::RETURN_KEYS))
@@ -50,7 +56,7 @@ class CustomerLedgerReport extends ArrayTillReport
             ->when($customer, fn ($q) => $q->where('i.customer_id', $customer))
             ->when($name, fn ($q) => $q->where('i.customer_name', 'like', '%' . $name . '%'))
             ->get(['i.id', 'i.customer_id', 'i.customer_name', 'i.customer_phone', 'i.invoice_date', 'i.module_key',
-                'i.invoice_number', 'i.grand_total', 'i.paid_amount', 'i.payment_mode', 'al.total as allocated']);
+                'i.invoice_number', 'i.grand_total', 'i.paid_amount', 'i.payment_mode', 'al.total as allocated', 'wp.total as wallet']);
 
         $out = [];
         foreach ($docs as $d) {
@@ -62,7 +68,15 @@ class CustomerLedgerReport extends ArrayTillReport
             $out[] = $this->entry($key, $date, $d, $isNote ? 'CREDIT NOTE' : 'INVOICE', (string) $d->invoice_number,
                 $isNote ? 0 : $grand, $isNote ? $grand : 0, $d->payment_mode, null, [0, (int) $d->id]);
 
-            $paidAtBill = round((float) $d->paid_amount - (float) ($d->allocated ?? 0), 2);
+            $paidAtBill = round((float) $d->paid_amount - (float) ($d->allocated ?? 0) - (float) ($d->wallet ?? 0), 2);
+            // Earlier releases filed an on-account note with paid_amount equal to its
+            // total, though no money left the counter.
+            $onAccount = in_array(str_replace(' ', '_', strtolower(trim((string) $d->payment_mode))),
+                ['credit', 'credit_adjust', 'store_credit'], true);
+            if ($isNote && !$onAccount && (float) $d->paid_amount > 0.005) {
+                $out[] = $this->entry($key, $date, $d, 'REFUND', (string) $d->invoice_number,
+                    round((float) $d->paid_amount, 2), 0, $d->payment_mode, 'Refunded on the note', [1, (int) $d->id]);
+            }
             if (!$isNote && $paidAtBill > 0.005) {
                 $out[] = $this->entry($key, $date, $d, 'PAYMENT', 'RCPT-' . $d->invoice_number, 0, $paidAtBill,
                     $d->payment_mode, 'Paid on the bill', [1, (int) $d->id]);

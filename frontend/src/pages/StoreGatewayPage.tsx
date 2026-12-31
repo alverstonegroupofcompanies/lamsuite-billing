@@ -450,7 +450,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
                 type="button"
                 onClick={handleConfirmDisconnect}
                 disabled={confirmPhrase.trim().toUpperCase() !== "DISCONNECT"}
-                className="px-3.5 py-1.5 rounded bg-danger-bg text-accent-ink hover:opacity-90 font-semibold disabled:opacity-40"
+                className="px-3.5 py-1.5 rounded bg-danger text-accent-ink hover:opacity-90 font-semibold disabled:opacity-40"
               >
                 Disconnect Store
               </button>

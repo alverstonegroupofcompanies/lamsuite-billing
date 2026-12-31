@@ -1,3 +1,4 @@
+import { storeToday } from "../lib/dateTimeUtils";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatINR } from "./ui/format";
 import { AlertCircle, CheckCircle, FileSpreadsheet, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
@@ -39,7 +40,7 @@ const WIDTHS: Record<StockAdjustmentColumn, string> = {
   adjustment_qty: "w-[110px] text-right",
   reason: "min-w-[140px]",
   unit_cost: "w-[104px] text-right",
-  notes: "min-w-[180px]",
+  notes: "min-w-[120px]",
 };
 
 const emptyRow = (mode: "adjustment" | "physical_count"): StockAdjustmentRow => ({
@@ -48,7 +49,7 @@ const emptyRow = (mode: "adjustment" | "physical_count"): StockAdjustmentRow => 
   reason: mode === "physical_count" ? "Physical Count" : "Other",
 });
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => storeToday();
 
 /**
  * Keyboard-first, multi-line stock adjustment document. A document posts one
@@ -68,6 +69,8 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
   const bump = () => setTick((t) => t + 1);
 
   const [notes, setNotes] = useState("");
+  // The text of the number being typed: "-" or "1." is not a number yet and must survive.
+  const [numberDraft, setNumberDraft] = useState<{ cell: string; text: string } | null>(null);
   const [documentDate, setDocumentDate] = useState(today());
   const [errors, setErrors] = useState<string[]>([]);
   const [lineErrors, setLineErrors] = useState<Record<number, string[]>>({});
@@ -214,15 +217,24 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
     return (
       <input
         data-cell-edit={`${rowIndex}-${column}`}
-        type={numeric ? "number" : "text"}
-        step={numeric ? "any" : undefined}
-        value={value as string | number}
+        type="text"
+        inputMode={numeric ? "decimal" : undefined}
+        value={numberDraft?.cell === `${rowIndex}-${column}` ? numberDraft.text : (value as string | number)}
+        onFocus={() => setNumberDraft(null)}
         onChange={(event) => {
           const raw = event.target.value;
-          engine.setCellValue(numeric ? (raw === "" ? null : Number(raw)) : raw);
+          if (numeric) {
+            if (!/^-?\d*\.?\d*$/.test(raw)) return;
+            setNumberDraft({ cell: `${rowIndex}-${column}`, text: raw });
+            const typed = Number(raw);
+            engine.setCellValue(raw === "" || Number.isNaN(typed) ? null : typed);
+          } else {
+            engine.setCellValue(raw);
+          }
           bump();
         }}
         onBlur={() => {
+          setNumberDraft(null);
           engine.commitEdit();
           bump();
         }}
@@ -355,7 +367,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
       <div
         ref={containerRef}
         onKeyDown={handleKeyDown}
-        className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded border border-line bg-surface shadow-dialog"
+        className="flex max-h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded border border-line bg-surface shadow-dialog"
       >
         <div className="flex items-center justify-between border-b border-line bg-canvas px-5 py-3.5">
           <div>
@@ -500,6 +512,14 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
                           </button>
                         </td>
                       </tr>
+                      {!rowErrors && !policy.allow_negative_stock &&
+                        Number(row.system_qty) + Number(row.adjustment_qty || 0) < 0 && (
+                          <tr>
+                            <td colSpan={engine.columns.length + 2} className="bg-warn-bg px-3 pb-1.5 text-xs text-warn">
+                              Only {row.system_qty} in stock. This line cannot be posted.
+                            </td>
+                          </tr>
+                        )}
                       {rowErrors && (
                         <tr>
                           <td colSpan={engine.columns.length + 2} className="bg-danger-bg px-3 pb-1.5 text-xs text-danger">
@@ -571,7 +591,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
               type="button"
               onClick={() => void handlePost()}
               disabled={isSubmitting || engine.rows.length === 0}
-              className="flex items-center gap-1.5 rounded bg-warn-bg px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 disabled:opacity-50"
             >
               <CheckCircle className="h-3.5 w-3.5" />
               <span>{isSubmitting ? "Posting…" : "Post Adjustment"}</span>

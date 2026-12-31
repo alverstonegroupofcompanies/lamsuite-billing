@@ -22,6 +22,10 @@ class StoreScopeMigrationCommandTest extends TestCase
     {
         parent::setUp();
 
+        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The legacy corruption is planted by dropping SQLite guards.');
+        }
+
         $this->storeA = Store::create(['name' => 'Store A', 'code' => 'SA', 'state_code' => '32', 'is_active' => true]);
         $this->storeB = Store::create(['name' => 'Store B', 'code' => 'SB', 'state_code' => '32', 'is_active' => true]);
 

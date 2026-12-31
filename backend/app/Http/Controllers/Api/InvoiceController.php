@@ -330,7 +330,7 @@ class InvoiceController
             'charges.*.cess_percent' => 'nullable|numeric|min:0|max:100',
             'charges.*.spread_method' => 'nullable|in:value,quantity,weight',
             'charges.*.include_in_assessable' => 'nullable|boolean',
-            'charges.*.place_of_supply' => 'nullable|string|max:10',
+            'charges.*.place_of_supply' => 'nullable|string|max:60',
             'charges.*.sac_code' => 'nullable|string|max:20',
             // APR-003..010: the grant that settles what the profile deferred.
             'approval_token' => 'nullable|string|max:128',
@@ -676,7 +676,8 @@ class InvoiceController
                             'store_id' => $storeId,
                             'product_id' => $product->id,
                             'batch_no' => $item['batch_no'] ?? 'BATCH-01',
-                            'expiry_date' => $item['expiry_date'] ?? now()->addYear()->toDateString(),
+                            // An unknown expiry stays unknown; it is printed on the bill.
+                            'expiry_date' => $item['expiry_date'] ?? null,
                             'stock_qty' => 0,
                             'mrp' => $product->mrp ?? $item['unit_price'],
                             'selling_rate' => $item['unit_price'],
@@ -1074,8 +1075,10 @@ class InvoiceController
                 }
 
                 // If Credit portion exists, update party current_balance
-                if ($creditPortion > 0 && $party) {
-                    $party->increment('current_balance', $creditPortion);
+                // Wallet spends the credit the balance was holding, so it moves the same way.
+                $owed = $creditPortion + $settlement['wallet'];
+                if ($owed > 0 && $party) {
+                    $party->increment('current_balance', $owed);
                 }
 
                 // AUD-02: a sale that leaves a shelf negative or gives away most of the

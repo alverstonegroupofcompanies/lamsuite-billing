@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 3.3.16 — 2026-12-31
+
+### Billing screen
+
+- Quantity is three columns: Pack, Conv. and Loose. Batch, expiry, MRP, rate and pack size can be typed straight into the line, and a batch number the store does not have opens "Add batch".
+- Cash buttons show the amount received, so the change is right. A short cash amount is no longer saved as paid.
+- A deleted line can be undone, a held bill comes back as it was keyed, and messages no longer cover the top of the screen.
+- Settings has a screen size choice for 720p and Windows 7 displays.
+- Editing a bill keeps how it was paid: a credit bill no longer turns into cash, and lines are not loaded twice.
+
+### Money and stock
+
+- A cash purchase is filed as paid. Purchase orders count what has been received, and cancelling gives it back.
+- Cancelling a bill or credit note restores stock and the customer balance once, from the till and the admin panel.
+- Returns refund only what was paid; wallet money goes back as credit.
+- Edited and synced Wallet bills move the balance correctly.
+- Debit notes can allocate loose tablets, and GST is no longer added twice on tax-inclusive stores.
+- Tax, ledger, ageing and shift reports are corrected, and dates use the store's day.
+
+### Printing
+
+- Credit notes print as credit notes on thermal, A4, A5, half-page and dot matrix, without a payment request.
+
+### Server and admin panel
+
+- Admin sign-in and offline customer receipts no longer assume a store or user numbered 1.
+- The panel's quotation editor keeps tax mode, discounts and loose quantities.
+
+### Upgrading
+
+- Deploy the server before updating tills. Three database migrations run with this release.
+
 ## 3.3.15 — 2026-12-30
 
 ### Purchases from another store: choose the sell rate

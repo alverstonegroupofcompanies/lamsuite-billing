@@ -12,7 +12,8 @@ const spacingKeys = [
   56, 60, 64, 72, 80, 96,
 ];
 const spacing = { 0: "0px", px: "1px" };
-for (const key of spacingKeys) spacing[String(key)] = `${key * 4}px`;
+// --ui-space is the machine's screen size setting (lib/settings/displayScaleService).
+for (const key of spacingKeys) spacing[String(key)] = `calc(${key * 4}px * var(--ui-space, 1))`;
 
 // Five text sizes: 12 / 13 / 14 / 16 / 28 px at the standard 14 px root.
 // In rem so the Small / Standard / Large text setting still scales them.

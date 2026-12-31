@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { storeToday } from "../lib/dateTimeUtils";
 import { PrinterTearOffSetting } from "../components/TearOffLengthInput";
 import { TabBar, tabPanelProps } from "../components/ui/TabBar";
 import { Link } from "react-router-dom";
@@ -85,6 +86,7 @@ import { partiesStore } from "../lib/masters/partiesStore";
 import { GST_STATE_NAMES, stateCodeOf } from "../lib/gst/stateCodes";
 
 import { applyWorkspaceSettings } from "../lib/settings/workspaceThemeService";
+import { DISPLAY_SIZE_OPTIONS, getDisplaySize, setDisplaySize, type DisplaySize } from "../lib/settings/displayScaleService";
 import { autoUpdateService, type UpdateInfo } from "../lib/settings/autoUpdateService";
 import { APP_FULL_VERSION } from "../config/version";
 import { UpdateNotificationModal } from "../components/UpdateNotificationModal";
@@ -94,6 +96,7 @@ import { storeRegistryService } from "../lib/auth/storeRegistryService";
 import { StaffManagementPanel } from "../components/settings/StaffManagementPanel";
 
 export const SettingsPage: React.FC = () => {
+  const [displaySize, setDisplaySizeState] = useState<DisplaySize>(getDisplaySize);
   const [activeTab, setActiveTab] = useState<
     "general" | "billing" | "sequences" | "printing" | "columns" | "security" | "integrations" | "sync_devices" | "tools" | "updates"
   >("general");
@@ -304,7 +307,7 @@ export const SettingsPage: React.FC = () => {
 
   const showNotification = (message: string, type: "success" | "error" = "success") => {
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3500);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   const loadData = async () => {
@@ -337,6 +340,11 @@ export const SettingsPage: React.FC = () => {
 
   const handleSaveAllSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    // The server keeps the old number when it is sent an empty one, so say so instead of "saved".
+    if (!settings.phone?.trim()) {
+      showNotification("Store phone number is required. Nothing was saved.", "error");
+      return;
+    }
     try {
       const licenses = drugLicenseInput
         .split(",")
@@ -397,7 +405,7 @@ export const SettingsPage: React.FC = () => {
     try {
       const testInvoice = {
         invoice_number: "TEST-0001",
-        invoice_date: new Date().toISOString().slice(0, 10),
+        invoice_date: storeToday(companySettingsService.getSettings()),
         store_name: settings.store_name,
         store_phone: settings.phone,
         store_address: settings.address,
@@ -444,7 +452,7 @@ export const SettingsPage: React.FC = () => {
       {/* Toast Alert */}
       {notification && (
         <div
-          className={`fixed right-6 top-16 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
+          className={`fixed bottom-32 right-4 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
             notification.type === "success"
               ? "border-ok-line bg-ok-bg text-ok"
               : "border-danger-line bg-danger-bg text-danger"
@@ -617,6 +625,27 @@ export const SettingsPage: React.FC = () => {
                       <option value="lg">Large (16px)</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="mt-4">
+                  <label htmlFor="display-size" className="block text-xs font-semibold text-ink-2">Screen Size (this computer)</label>
+                  <p className="text-xs text-ink-3 mb-1">
+                    Choose a compact size if menus or columns do not fit, for example on a 720p screen. Applies at once.
+                  </p>
+                  <select
+                    id="display-size"
+                    value={displaySize}
+                    onChange={(e) => {
+                      const next = e.target.value as DisplaySize;
+                      setDisplaySizeState(next);
+                      setDisplaySize(next);
+                    }}
+                    className="w-full max-w-sm rounded border border-line bg-surface p-2 text-xs text-ink focus:border-accent focus:outline-none cursor-pointer"
+                  >
+                    {DISPLAY_SIZE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="mt-4">

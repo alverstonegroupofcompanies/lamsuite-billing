@@ -32,7 +32,7 @@ import {
   type InvoiceChargeDraft,
   type ResolvedInvoiceCharge,
 } from "./invoiceCharges";
-import { storeToday, toStoreDateString, getStoreTimezone } from "../dateTimeUtils";
+import { storeToday } from "../dateTimeUtils";
 
 export interface PosCartLine {
   id: string;
@@ -79,6 +79,7 @@ export class PosCartService {
   private salespersonName = "";
   private billDiscount: { type: "percent" | "amount"; value: number } = { type: "amount", value: 0 };
   private manualRoundOff: number | null = null;
+  private cartGeneration = 0;
   private companyTaxMode: CompanyTaxMode = "inclusive";
   private storeState: string = "32";
   private gstType: "regular" | "composition" | "no_tax" = "regular";
@@ -382,7 +383,7 @@ export class PosCartService {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
         product_id: product.id,
         batch_no: "NO_BATCH",
-        expiry_date: toStoreDateString(new Date(Date.now() + 365 * 86400000), getStoreTimezone(companySettingsService.getSettings())),
+        expiry_date: "",
         stock_qty: 0,
         mrp: product.mrp,
         selling_rate: product.sel_rate,
@@ -488,7 +489,7 @@ export class PosCartService {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
         product_id: product.id,
         batch_no: "NO_BATCH",
-        expiry_date: toStoreDateString(new Date(Date.now() + 365 * 86400000), getStoreTimezone(companySettingsService.getSettings())),
+        expiry_date: "",
         stock_qty: 0,
         mrp: product.mrp,
         selling_rate: product.sel_rate,
@@ -785,6 +786,19 @@ export class PosCartService {
     return { index: -1 };
   }
 
+  /** Puts a held line back as it was keyed; only its figures are worked out again. */
+  restoreHeldLine(line: PosCartLine): void {
+    const restored = { ...line };
+    restored.calculated = this.calculateLine(restored);
+    this.refreshStockStatus(restored);
+    this.lines.push(restored);
+  }
+
+  /** Changes whenever the cart is emptied, so an undo cannot reach into the next bill. */
+  getCartGeneration(): number {
+    return this.cartGeneration;
+  }
+
   restoreLine(line: PosCartLine, targetIndex?: number): void {
     if (targetIndex !== undefined && targetIndex >= 0 && targetIndex <= this.lines.length) {
       this.lines.splice(targetIndex, 0, line);
@@ -913,6 +927,7 @@ export class PosCartService {
   }
 
   clearCart() {
+    this.cartGeneration += 1;
     this.lines = [];
     this.customerId = "";
     this.customerName = "Walk-in Customer";

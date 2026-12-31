@@ -10,11 +10,13 @@ import {
   Minimize,
   MoreHorizontal,
   Search,
+  Monitor,
 } from "lucide-react";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { uncertainSavesStore } from "../lib/data/uncertainSavesStore";
 import { CommandPalette } from "./CommandPalette";
 import { TopNav } from "./TopNav";
+import { DISPLAY_SIZE_OPTIONS, getDisplaySize, setDisplaySize, type DisplaySize } from "../lib/settings/displayScaleService";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { counterLockingService } from "../lib/auth/counterLockingService";
 import { LockOverlay } from "./LockOverlay";
@@ -58,6 +60,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
   const [isStoreSwitcherOpen, setIsStoreSwitcherOpen] = useState(false);
   const [activeStore, setActiveStore] = useState<RegisteredStoreRecord | null>(storeRegistryService.getActiveStore());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [displaySize, setDisplaySizeState] = useState<DisplaySize>(getDisplaySize);
   const [isStoreDisabled, setIsStoreDisabled] = useState(false);
   const [counter, setCounter] = useState<CounterSessionState>(() => counterSessionService.state());
   const [enabledMenus, setEnabledMenus] = useState<string[]>([
@@ -229,6 +232,14 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
     };
   }, []);
 
+  // The store profile is held in memory only, so every start has to fetch it
+  // again or bills print as "Retail Store" with no address or GSTIN.
+  useEffect(() => {
+    void companySettingsService
+      .syncSettingsWithServer(storeRegistryService.getActiveStore()?.id?.toString())
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     companySettingsService.loadSettings().then((cfg) => {
       if (cfg) {
@@ -347,12 +358,12 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           onClick={() => setIsStoreSwitcherOpen(true)}
           aria-keyshortcuts="Control+Alt+S"
           title={`Active store: ${activeStore?.name || "Main Store"} (Store ID: ${activeStore?.id || "1"}, Code: ${storeCode}). Press Ctrl+Alt+S to switch.`}
-          className="ui-focus flex h-8 min-w-0 max-w-[220px] shrink-0 items-center gap-2 rounded border border-line bg-surface-subtle px-2 text-sm hover:bg-surface-hover"
+          className="ui-focus flex h-8 min-w-0 max-w-[220px] compact-narrow shrink-0 items-center gap-2 rounded border border-line bg-surface-subtle px-2 text-sm hover:bg-surface-hover"
         >
           <img src="/app-icon.png" alt="" className="h-5 w-5 shrink-0 rounded" />
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: storeColorHex }} />
           <span className="truncate font-medium text-ink">{storeName}</span>
-          <span className="hidden shrink-0 text-xs text-ink-3 xl:inline">{storeCode}</span>
+          <span className="compact-hide hidden shrink-0 text-xs text-ink-3 xl:inline">{storeCode}</span>
           <span className="sr-only">Switch store</span>
         </button>
 
@@ -370,7 +381,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
           >
             <Search aria-hidden="true" className="h-4 w-4" />
             <span className="hidden 2xl:inline">{t("layout.jump")}</span>
-            <span className="hidden xl:inline-flex"><Kbd keys="Ctrl+K" /></span>
+            <span className="compact-hide hidden xl:inline-flex"><Kbd keys="Ctrl+K" /></span>
           </button>
           <ConnectionIndicator />
           {/* The counter is the identity here — no person signs in at the till. */}
@@ -412,6 +423,15 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
                 icon: Languages,
                 onSelect: toggleLocale,
               },
+              ...DISPLAY_SIZE_OPTIONS.map((option) => ({
+                id: `screen-size-${option.value}`,
+                label: `${option.value === displaySize ? "✓ " : ""}Screen size: ${option.label.split(" (")[0]}`,
+                icon: Monitor,
+                onSelect: () => {
+                  setDisplaySizeState(option.value);
+                  setDisplaySize(option.value);
+                },
+              })),
               {
                 id: "about",
                 label: t("layout.about", { version: APP_FULL_VERSION }),

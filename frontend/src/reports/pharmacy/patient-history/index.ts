@@ -1,3 +1,4 @@
+import { storeToday } from "../../../lib/dateTimeUtils";
 import type { ReportModule, ReportColumn, ReportFilterDef } from "../../types";
 import { runServerReport } from "../../../lib/data/serverTillReports";
 
@@ -106,7 +107,7 @@ export const patientHistoryColumns: ReportColumn<PatientHistoryRow>[] = [
   },
 ];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = storeToday();
 const startOfMonth = `${today.slice(0, 7)}-01`;
 
 export const patientHistoryFilters: ReportFilterDef[] = [

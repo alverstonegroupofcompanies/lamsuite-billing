@@ -1,3 +1,4 @@
+import { localDate } from "../../utils/localDate";
 import React, { useEffect, useMemo, useState } from "react";
 import { api, downloadFile } from "../../services/api";
 import { formatINR } from "../../utils/formatters";
@@ -127,7 +128,7 @@ const normalizeRow = (row: any) => ({
     : ["true", "yes", "1", "y"].includes(String(row.itc_eligible).toLowerCase()),
 });
 
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const currentMonth = () => localDate().slice(0, 7);
 
 export const Gstr2bPanel: React.FC = () => {
   const { hasPermission } = useAuth();

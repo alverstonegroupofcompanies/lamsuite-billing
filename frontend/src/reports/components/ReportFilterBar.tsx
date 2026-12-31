@@ -1,3 +1,4 @@
+import { storeToday, addDaysToDateString } from "../../lib/dateTimeUtils";
 import React from "react";
 import { Calendar, Filter, RefreshCw } from "lucide-react";
 import type { ReportFilterDef } from "../types";
@@ -18,31 +19,21 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
   isLoading = false,
 }) => {
   const handleDatePreset = (preset: "today" | "yesterday" | "this_week" | "this_month" | "last_month") => {
-    const now = new Date();
-    const format = (d: Date) => d.toISOString().slice(0, 10);
-    const todayStr = format(now);
+    const todayStr = storeToday();
 
     let start = todayStr;
     let end = todayStr;
 
     if (preset === "yesterday") {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      start = format(y);
-      end = format(y);
+      start = addDaysToDateString(todayStr, -1);
+      end = start;
     } else if (preset === "this_week") {
-      const d = new Date(now);
-      const day = d.getDay();
-      const diff = day === 0 ? 6 : day - 1; // monday as start
-      d.setDate(d.getDate() - diff);
-      start = format(d);
-      end = todayStr;
+      const day = new Date(`${todayStr}T00:00:00Z`).getUTCDay();
+      start = addDaysToDateString(todayStr, -(day === 0 ? 6 : day - 1)); // monday as start
     } else if (preset === "this_month") {
       start = `${todayStr.slice(0, 7)}-01`;
-      end = todayStr;
     } else if (preset === "last_month") {
-      const prevMonthLastDay = new Date(now.getFullYear(), now.getMonth(), 0);
-      end = format(prevMonthLastDay);
+      end = addDaysToDateString(`${todayStr.slice(0, 7)}-01`, -1);
       start = `${end.slice(0, 7)}-01`;
     }
 
@@ -57,8 +48,8 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({
         {filterDefs.map((def) => {
           if (def.type === "date-range") {
             const range = values[def.id] || values.date_range || {
-              startDate: values.startDate || new Date().toISOString().slice(0, 10),
-              endDate: values.endDate || new Date().toISOString().slice(0, 10),
+              startDate: values.startDate || storeToday(),
+              endDate: values.endDate || storeToday(),
             };
 
             return (

@@ -1,3 +1,4 @@
+import { localDate } from "../utils/localDate";
 import React, { useEffect, useState, useMemo } from "react";
 import { Product, Party, ProductBatch, MasterLookup } from "../types";
 import { api, ApiError } from "../services/api";
@@ -729,7 +730,7 @@ export const MastersPage: React.FC = () => {
       setEditingBatch({
         product_id: products[0]?.id || undefined,
         batch_no: "",
-        expiry_date: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        expiry_date: localDate(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)),
         stock_qty: 0,
         mrp: 0,
         purchase_rate: 0,

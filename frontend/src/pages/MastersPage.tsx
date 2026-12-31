@@ -1227,7 +1227,7 @@ export const MastersPage: React.FC = () => {
       {/* Toast Alert */}
       {notification && (
         <div
-          className={`fixed right-6 top-16 z-[100] flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
+          className={`fixed bottom-32 right-4 z-[100] flex items-center gap-2 rounded-lg border px-4 py-2.5 shadow-lg text-sm transition-colors ${
             notification.type === "success"
               ? "border-ok-line bg-ok-bg text-ok"
               : "border-danger-line bg-danger-bg text-danger"

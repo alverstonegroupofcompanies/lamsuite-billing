@@ -23,7 +23,7 @@ export function CreditControlPage() {
     setLoading(true);
     try {
       const res = await api.get('/admin/credit-control/dashboard');
-      setDashboard(res.data);
+      setDashboard(res);
     } finally {
       setLoading(false);
     }
@@ -31,8 +31,8 @@ export function CreditControlPage() {
 
   const loadSettings = async () => {
     const res = await api.get('/admin/credit-control/settings');
-    setSettings(res.data.settings);
-    setVersions(res.data.versions || []);
+    setSettings(res.settings);
+    setVersions(res.versions || []);
   };
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export function CreditControlPage() {
 
   const handlePreview = async () => {
     const res = await api.post('/admin/credit-control/settings/preview', settings);
-    setPreview(res.data.counts);
+    setPreview(res.counts);
   };
 
   const handleSaveSettings = async () => {
@@ -53,12 +53,12 @@ export function CreditControlPage() {
         ...settings,
         reason: 'Updated from Admin Panel',
       });
-      setSettings(res.data.settings ?? settings);
+      setSettings(res.settings ?? settings);
       setPreview(null);
       setMessage('Credit control settings saved.');
       await loadDashboard();
     } catch (err: any) {
-      setMessage(err?.response?.data?.error || 'Failed to save settings.');
+      setMessage(err?.message || 'Failed to save settings.');
     } finally {
       setSaving(false);
     }
@@ -66,7 +66,7 @@ export function CreditControlPage() {
 
   const openCustomerProfile = async (customerId: number) => {
     const res = await api.get(`/admin/credit-control/customers/${customerId}`);
-    setSelectedCustomer(res.data);
+    setSelectedCustomer(res);
   };
 
   const toggleHold = async (customerId: number, isHold: boolean) => {

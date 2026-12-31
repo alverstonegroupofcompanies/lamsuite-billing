@@ -21,6 +21,13 @@ interface SmartQtyInputProps {
   onFocusInput?: () => void;
   onBlurInput?: () => void;
   className?: string;
+  /**
+   * Render as three table cells (Pack, Conv., Loose) instead of one combined
+   * control. The parent must be a <tr>.
+   */
+  asCells?: boolean;
+  /** Content of the Conv. cell; only used with `asCells`. */
+  conversionCell?: React.ReactNode;
 }
 
 export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
@@ -38,6 +45,8 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
   onFocusInput,
   onBlurInput,
   className = "",
+  asCells = false,
+  conversionCell,
 }) => {
   const upp = Math.max(1, Number(unitsPerPack) || 1);
   const isLooseAllowed = allowLoose && upp > 1;
@@ -285,9 +294,11 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
     onChange(norm.packs, norm.loose);
   };
 
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+
   // --- Non-loose single unit view ---
   if (!isLooseAllowed) {
-    return (
+    const singleControl = (
       <div className={`flex flex-col items-center select-none ${className}`}>
         <div className="inline-flex items-center rounded-lg border border-line bg-surface shadow-2xs overflow-hidden focus-within:ring-2 focus-within:ring-accent focus-within:border-accent transition-colors">
           <button
@@ -372,6 +383,99 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           </span>
         )}
       </div>
+    );
+    if (!asCells) return singleControl;
+    return (
+      <>
+        <td className="px-1 py-1.5 text-center" onClick={stop}>{singleControl}</td>
+        <td className="px-1 py-1.5 text-center" onClick={stop}>{conversionCell}</td>
+        <td className="px-1 py-1.5 text-center text-ink-3">—</td>
+      </>
+    );
+  }
+
+  const stepButton = "px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-20 transition-colors";
+  const boxClass = `inline-flex items-center rounded border overflow-hidden ${
+    showNormalizedHighlight
+      ? "border-warn-line ring-2 ring-warn bg-warn-bg"
+      : "border-line bg-surface focus-within:border-accent focus-within:ring-2 focus-within:ring-accent"
+  }`;
+
+  if (asCells) {
+    const field = (kind: "pack" | "loose") => {
+      const isPack = kind === "pack";
+      const name = isPack ? packName : looseName;
+      const value = isPack ? packs : loose;
+      const step = isPack ? handlePackChange : handleLooseChange;
+      return (
+        <div className="flex flex-col items-center select-none">
+          <div className={boxClass}>
+            <button
+              type="button"
+              tabIndex={-1}
+              disabled={disabled || (packs <= 0 && loose <= 0)}
+              onClick={() => step(Math.max(0, value - 1))}
+              className={stepButton}
+              title={`Decrease ${name}`}
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <input
+              ref={isPack ? packInputRef : looseInputRef}
+              id={inputId ? `${inputId}-${kind}` : undefined}
+              type="text"
+              inputMode="numeric"
+              disabled={disabled}
+              value={isPack ? packText : looseText}
+              placeholder="0"
+              aria-label={isPack ? "Pack quantity" : "Loose quantity"}
+              onChange={isPack ? onPackInputChange : onLooseInputChange}
+              onKeyDown={isPack ? onPackKeyDown : onLooseKeyDown}
+              onFocus={(e) => {
+                setIsFocused(true);
+                if (onFocusInput) onFocusInput();
+                e.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (isPack) onPackBlur();
+                else onLooseBlur();
+                if (onBlurInput) onBlurInput();
+              }}
+              className="w-8 text-center font-semibold text-ink text-sm py-0.5 outline-none bg-transparent"
+              title={
+                isPack
+                  ? `Enter ${packName} count (type '+' or '2+5' to enter loose)`
+                  : `Enter loose ${looseName} count. Total: ${totalBaseUnits} ${looseName}`
+              }
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              disabled={disabled}
+              onClick={() => step(value + 1)}
+              className={stepButton}
+              title={`Increase ${name}`}
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+          <span className="mt-0.5 text-xs text-ink-3 lowercase">{name}</span>
+        </div>
+      );
+    };
+    return (
+      <>
+        <td className="px-1 py-1.5 text-center" onClick={stop}>
+          {field("pack")}
+          {errorText && (
+            <span role="alert" className="block text-xs font-semibold text-danger">
+              {errorText}
+            </span>
+          )}
+        </td>
+        <td className="px-1 py-1.5 text-center" onClick={stop}>{conversionCell}</td>
+        <td className="px-1 py-1.5 text-center" onClick={stop}>{field("loose")}</td>
+      </>
     );
   }
 
