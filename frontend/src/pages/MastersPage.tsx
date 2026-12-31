@@ -2320,19 +2320,22 @@ export const MastersPage: React.FC = () => {
                       </span>
                     </p>
                   )}
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className={`grid gap-3 ${(prodForm.units_per_pack || 1) > 1 ? "grid-cols-4" : "grid-cols-3"}`}>
                     {(
                       [
                         ["batchNo", "Batch number", "e.g. AB123"],
                         ["expiry", "Expiry (MM/YY)", "MM/YY"],
                         ["packs", "Packs in stock", "0"],
+                        ...((prodForm.units_per_pack || 1) > 1
+                          ? ([["loose", `Loose ${prodForm.sub_unit_name?.trim() || "units"}`, "0"]] as const)
+                          : []),
                       ] as const
                     ).map(([key, label, placeholder]) => (
                       <label key={key} className="block text-xs font-semibold text-ink-2">
                         {label}
                         <input
                           type="text"
-                          inputMode={key === "packs" ? "decimal" : "text"}
+                          inputMode={key === "packs" ? "decimal" : key === "loose" ? "numeric" : "text"}
                           value={openingBatch[key]}
                           placeholder={placeholder}
                           onChange={(e) => setOpeningBatch({ ...openingBatch, [key]: e.target.value })}

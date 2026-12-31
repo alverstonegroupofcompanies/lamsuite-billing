@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 3.3.18 — 2026-12-31
+
+- When adding a batch from the product form, on the till and in the admin panel, stock can be entered as full packs plus loose units.
+
 ## 3.3.17 — 2026-12-31
 
 ### Till

@@ -79,7 +79,7 @@ export const MastersPage: React.FC = () => {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [copyModalProducts, setCopyModalProducts] = useState<Product[]>([]);
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
-  const [initialBatchData, setInitialBatchData] = useState<{ batch_no: string; expiry_date: string; stock_qty: number }>({
+  const [initialBatchData, setInitialBatchData] = useState<{ batch_no: string; expiry_date: string; stock_qty: number; loose_qty?: number }>({
     batch_no: "",
     expiry_date: "",
     stock_qty: 0,
@@ -350,17 +350,24 @@ export const MastersPage: React.FC = () => {
     // Checked before anything is saved, so a typing slip does not leave half the entry done.
     const batchNo = initialBatchData.batch_no.trim().toUpperCase();
     const packs = Number(initialBatchData.stock_qty) || 0;
-    const wantsBatch = Boolean(batchNo || initialBatchData.expiry_date || packs);
-    if (wantsBatch && (!batchNo || !initialBatchData.expiry_date || packs <= 0)) {
-      showToast("A batch needs a batch number, an expiry date and the packs in stock.", "error");
+    const unitsPerPack = Number(editingProduct.units_per_pack) || 1;
+    // Ignored for a single-unit pack, where the field is not on screen.
+    const loose = unitsPerPack > 1 ? Number(initialBatchData.loose_qty) || 0 : 0;
+    // Stock is counted in single units on the server.
+    const units = Math.round(packs * unitsPerPack) + loose;
+    const wantsBatch = Boolean(batchNo || initialBatchData.expiry_date || packs || loose);
+    if (wantsBatch && (!batchNo || !initialBatchData.expiry_date || units <= 0 || packs < 0)) {
+      showToast("A batch needs a batch number, an expiry date and the stock on hand.", "error");
       return;
     }
-    const unitsPerPack = Number(editingProduct.units_per_pack) || 1;
+    if (loose < 0 || !Number.isInteger(loose)) {
+      showToast("Loose stock must be a whole number.", "error");
+      return;
+    }
     const batch = {
       batch_no: batchNo,
       expiry_date: initialBatchData.expiry_date,
-      // Stock is counted in single units on the server.
-      stock_qty: Math.round(packs * unitsPerPack),
+      stock_qty: units,
       units_per_pack: unitsPerPack,
     };
 
@@ -1948,7 +1955,7 @@ export const MastersPage: React.FC = () => {
                   <p className="text-[10px] text-slate-500">
                     Fill all three to add stock now. MRP and rates are taken from above.
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={`grid gap-2 ${(Number(editingProduct.units_per_pack) || 1) > 1 ? "grid-cols-4" : "grid-cols-3"}`}>
                     <div>
                       <label className="block text-[10px] text-slate-500 mb-0.5">Batch No</label>
                       <input
@@ -1976,6 +1983,17 @@ export const MastersPage: React.FC = () => {
                         className="w-full px-2 py-1 font-mono rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800"
                       />
                     </div>
+                    {(Number(editingProduct.units_per_pack) || 1) > 1 && (
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Loose units</label>
+                        <input
+                          type="number"
+                          value={initialBatchData.loose_qty || ""}
+                          onChange={(e) => setInitialBatchData({ ...initialBatchData, loose_qty: Number(e.target.value) })}
+                          className="w-full px-2 py-1 font-mono rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 

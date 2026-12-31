@@ -84,6 +84,24 @@ describe("MastersPage — opening stock (STK-01 / PRD-01)", () => {
     expect(body.initial_batch).toEqual({ batch_no: "OPEN-9", expiry_date: "2028-06-30", stock_qty: 250, units_per_pack: 10 });
   });
 
+  it("adds loose units to the full packs, only for a pack of more than one", async () => {
+    await openCreateProduct();
+    expect(screen.queryByText("Loose units")).toBeNull();
+
+    await userEvent.type(fieldFor("Product / Brand Item Name *"), "Ibuprofen 400mg");
+    await userEvent.clear(fieldFor("Units Per Pack"));
+    await userEvent.type(fieldFor("Units Per Pack"), "10");
+    await userEvent.type(fieldFor("Batch No"), "open-9");
+    await userEvent.type(fieldFor("Expiry Date"), "2028-06-30");
+    await userEvent.type(fieldFor("Packs in stock"), "2");
+    await userEvent.type(fieldFor("Loose units"), "7");
+    await userEvent.click(screen.getByRole("button", { name: /^Save Product$/ }));
+
+    const post = () => fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    await waitFor(() => expect(post()).toBeTruthy());
+    expect(JSON.parse(String((post()![1] as RequestInit).body)).initial_batch.stock_qty).toBe(27);
+  });
+
   it("adds a batch to a product being edited", async () => {
     const product = { id: 7, name: "Dolo 650", mrp: 33.6, sel_rate: 30, ptr: 22, units_per_pack: 15, gst_percent: 12, is_active: true };
     fetchMock.mockImplementation(async () =>
