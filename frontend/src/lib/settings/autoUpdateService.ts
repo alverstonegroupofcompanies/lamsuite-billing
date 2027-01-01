@@ -86,6 +86,19 @@ interface NativeUpdateCheck {
   manifest?: { version: string; date?: string | null; body?: string };
 }
 
+/**
+ * The package a person should download by hand for this machine. Only Windows
+ * builds are offered; a 32-bit till must never be handed the 64-bit installer.
+ */
+export function pickPackageUrl(
+  platforms: Record<string, { url?: string }> | undefined,
+  userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : ""
+): string | null {
+  const is32Bit = /Windows/.test(userAgent) && !/Win64|x64/.test(userAgent);
+  const url = platforms?.[is32Bit ? "windows-i686" : "windows-x86_64"]?.url;
+  return url && /^https?:\/\//i.test(url) ? url : null;
+}
+
 /** Windows 7 can only run the legacy build, whatever channel was saved. */
 export function isWindows7(): boolean {
   return windows7PrereqService.detectLegacyWindows().osName === "Windows 7 SP1";
@@ -394,6 +407,22 @@ class AutoUpdateService {
       responseTimeMs: 0,
       attempts,
     };
+  }
+
+  /** The published package for this channel, for downloading without the updater. */
+  public async getManualDownload(): Promise<{ url: string; version: string }> {
+    const probe = await this.probeUpdateFeed(this.getConfig().channel, 1);
+    if (probe.status === 204) {
+      throw new Error("No updates published by this server");
+    }
+    if (probe.error || !probe.data) {
+      throw new Error(classifyUpdaterError(probe.error, probe.url, probe.status).readableMessage);
+    }
+    const url = pickPackageUrl(probe.data.platforms);
+    if (!url) {
+      throw new Error("This server has no package for this computer");
+    }
+    return { url, version: String(probe.data.version || "").replace(/^v/, "") };
   }
 
   /**

@@ -23,6 +23,7 @@ import {
   type UpdateInfo,
   type UpdateSettingsConfig,
 } from "../../lib/settings/autoUpdateService";
+import { platform } from "../../lib/platform";
 
 interface SoftwareUpdatesTabProps {
   onFoundUpdate: (info: UpdateInfo) => void;
@@ -39,6 +40,7 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
   const [lastDiagnostic, setLastDiagnostic] = useState<UpdateCheckDiagnostic | null>(null);
   const [showDetails, setShowDetails] = useState<boolean>(false);
   const [copiedDiag, setCopiedDiag] = useState<boolean>(false);
+  const [isFetchingPackage, setIsFetchingPackage] = useState<boolean>(false);
   const currentVersion = autoUpdateService.getCurrentVersion();
   const primaryEndpoint = autoUpdateService.getPrimaryEndpoint(config.channel);
 
@@ -78,6 +80,24 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
       showNotification(`Update check failed: ${msg}`, "error");
     } finally {
       setIsChecking(false);
+    }
+  };
+
+  const handleManualDownload = async () => {
+    setIsFetchingPackage(true);
+    try {
+      const { url, version } = await autoUpdateService.getManualDownload();
+      if (!(await platform().window.openExternal(url))) {
+        throw new Error(`Could not open the browser. Download from ${url}`);
+      }
+      showNotification(
+        `Downloading version ${version}. Open the downloaded zip and run the setup file inside it.`,
+        "success"
+      );
+    } catch (err: any) {
+      showNotification(`Download failed: ${err?.message || "Server unreachable"}`, "error");
+    } finally {
+      setIsFetchingPackage(false);
     }
   };
 
@@ -155,6 +175,15 @@ export const SoftwareUpdatesTab: React.FC<SoftwareUpdatesTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualDownload}
+              disabled={isFetchingPackage}
+              className="flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50 transition shadow-xs cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{isFetchingPackage ? "Preparing..." : "Download Manually"}</span>
+            </button>
             <button
               onClick={handleCheckNow}
               disabled={isChecking}

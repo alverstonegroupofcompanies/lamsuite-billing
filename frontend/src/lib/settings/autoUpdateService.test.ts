@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { autoUpdateService, classifyUpdaterError, resolveUpdateEndpoints } from "./autoUpdateService";
+import { autoUpdateService, classifyUpdaterError, resolveUpdateEndpoints, pickPackageUrl } from "./autoUpdateService";
 import { registerMockHandler, resetMockHandlers } from "../ipc/ipcBridge";
 import { APP_VERSION } from "../../config/version";
 
@@ -303,5 +303,22 @@ describe("Windows 7 update channel", () => {
 
     expect(autoUpdateService.saveConfig({ channel: "stable" }).channel).toBe("legacy_win7");
     expect(autoUpdateService.getPrimaryEndpoint()).toMatch(/\/latest-legacy-win7\.json$/);
+  });
+});
+
+describe("manual download package", () => {
+  const platforms = {
+    "windows-x86_64": { url: "https://example.test/x64.zip" },
+    "windows-i686": { url: "https://example.test/x86.zip" },
+  };
+
+  it("matches the machine's architecture", () => {
+    expect(pickPackageUrl(platforms, "Mozilla/5.0 (Windows NT 6.1; Win64; x64)")).toBe(platforms["windows-x86_64"].url);
+    expect(pickPackageUrl(platforms, "Mozilla/5.0 (Windows NT 6.1)")).toBe(platforms["windows-i686"].url);
+  });
+
+  it("offers nothing rather than a wrong or unsafe package", () => {
+    expect(pickPackageUrl({ "windows-x86_64": platforms["windows-x86_64"] }, "Mozilla/5.0 (Windows NT 6.1)")).toBeNull();
+    expect(pickPackageUrl({ "windows-x86_64": { url: "file:///tmp/x.zip" } }, "")).toBeNull();
   });
 });
