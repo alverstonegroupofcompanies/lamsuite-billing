@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.3.20 — 2027-01-01
+
+- "Add batch" has Purchase rate and Margin boxes. The rate is filled from the product, or worked out from the default margin, and typing either one updates the other.
+- Editing a batch now saves its expiry date, manufacturing date and batch number. A number already used by the product, or on a bill or purchase, cannot be taken or changed. The server must be updated for this.
+- Stock quantity, GST and HSN are read-only on the batch forms; change stock with a stock adjustment, and GST and HSN on the product.
+- "Set as Paper Default" in the print window now saves the print settings on that computer.
+
 ## 3.3.19 — 2027-01-01
 
 - A default margin can be set for each store, in the till under Settings → Billing and in the admin panel. A new batch fills its purchase rate from it, and either the margin or the rate can be overridden. The server must be updated before the margin saves.
