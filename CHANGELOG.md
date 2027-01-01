@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.3.19 — 2027-01-01
+
+- A default margin can be set for each store, in the till under Settings → Billing and in the admin panel. A new batch fills its purchase rate from it, and either the margin or the rate can be overridden. The server must be updated before the margin saves.
+- Dot matrix printing has a reworked layout, and the print preview follows it.
+- A quantity can be typed ahead of the product name in the billing search box: "3*dolo" is 3 packs, "4L*dolo" is 4 loose, and "2+4*dolo" is 2 packs and 4 loose.
+- Settings → Software Updates has a "Download Manually" button for when the built-in updater cannot connect or install.
+
 ## 3.3.18 — 2026-12-31
 
 - When adding a batch from the product form, on the till and in the admin panel, stock can be entered as full packs plus loose units.
