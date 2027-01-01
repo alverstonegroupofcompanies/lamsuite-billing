@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\ProductBatch;
 use App\Models\AuditLog;
 use App\Models\Product;
 use App\Services\Catalog\BarcodeRegistryService;
@@ -143,6 +144,9 @@ class ProductController
         $oldStatus = strtolower((string) ($batch->status ?? 'active'));
 
         $validated = $request->validate([
+            'batch_no' => 'sometimes|required|string|max:50',
+            'mfg_date' => 'sometimes|nullable|date',
+            'expiry_date' => 'sometimes|required|date',
             'units_per_pack' => 'sometimes|nullable|integer|min:1',
             'mrp' => 'sometimes|numeric|min:0',
             'purchase_rate' => 'sometimes|nullable|numeric|min:0',
@@ -157,6 +161,10 @@ class ProductController
             'rack_location' => 'sometimes|nullable|string|max:50',
             'shelf_location' => 'sometimes|nullable|string|max:50',
         ]);
+
+        if (isset($validated['batch_no']) && strcasecmp($validated['batch_no'], (string) $batch->batch_no) !== 0) {
+            $this->assertBatchCanBeRenamed($product, $batch, $validated['batch_no']);
+        }
 
         if (!empty($validated['barcode'])) {
             $this->barcodes->assertUniqueInStore((int) $product->store_id, [$validated['barcode']], null, (int) $batch->id);
@@ -187,6 +195,26 @@ class ProductController
         $this->mastersChanged->notify((int) $product->store_id, 'product', (string) $product->id, 'batch_updated');
 
         return response()->json($batch);
+    }
+
+    /** Bills and purchases name their batch by number, so a used number stays. */
+    private function assertBatchCanBeRenamed(Product $product, ProductBatch $batch, string $batchNo): void
+    {
+        $error = null;
+        if ($product->batches()->whereKeyNot($batch->id)->where('batch_no', $batchNo)->exists()) {
+            $error = "This product already has batch {$batchNo}.";
+        } else {
+            foreach (['invoice_items', 'purchase_items'] as $table) {
+                if (DB::table($table)->where('product_id', $product->id)->where('batch_no', $batch->batch_no)->exists()) {
+                    $error = 'This batch is already on a bill or purchase, so its number cannot be changed.';
+                    break;
+                }
+            }
+        }
+
+        if ($error !== null) {
+            throw ValidationException::withMessages(['batch_no' => [$error]]);
+        }
     }
 
     public function attachBarcode(Request $request, string $id): JsonResponse

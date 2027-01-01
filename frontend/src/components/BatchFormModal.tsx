@@ -839,7 +839,9 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     min="0"
                     value={stockQty}
                     onChange={(e) => setStockQty(e.target.value)}
-                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
+                    readOnly={Boolean(editingBatch)}
+                    title={editingBatch ? "Change quantity with a stock adjustment" : undefined}
+                    className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono read-only:bg-canvas read-only:text-ink-2"
                   />
                 </div>
                 <div>
@@ -895,7 +897,9 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 step="0.01"
                 value={gstPercent}
                 onChange={(e) => setGstPercent(e.target.value)}
-                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
+                readOnly={mode === "masters"}
+                title={mode === "masters" ? "Set on the product" : undefined}
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono read-only:bg-canvas read-only:text-ink-2"
               />
             </div>
             <div>
@@ -904,7 +908,9 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 type="text"
                 value={hsnCode}
                 onChange={(e) => setHsnCode(e.target.value)}
-                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono"
+                readOnly={mode === "masters"}
+                title={mode === "masters" ? "Set on the product" : undefined}
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono read-only:bg-canvas read-only:text-ink-2"
               />
             </div>
             <div>

@@ -41,7 +41,7 @@ import { useRenderWindow } from "../components/ui/useRenderWindow";
 import { useProductPages } from "../lib/masters/useProductPages";
 import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
-import { EMPTY_OPENING_BATCH, readOpeningBatch } from "../lib/masters/openingBatch";
+import { EMPTY_OPENING_BATCH, openingBatchRate, readOpeningBatch } from "../lib/masters/openingBatch";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import {
@@ -462,6 +462,14 @@ export const MastersPage: React.FC = () => {
     );
   });
 
+  const openingBatchPricing = () => {
+    const settings = companySettingsService.getSettings();
+    return {
+      defaultMargin: Number(settings.default_margin_percent) || 0,
+      mrpIncludesTax: settings.default_mrp_includes_tax ?? settings.tax_mode !== "exclusive",
+    };
+  };
+
   // Save Product
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,7 +484,7 @@ export const MastersPage: React.FC = () => {
 
     // Checked before anything is saved, so a typing slip does not leave half the entry done.
     const batchEntry = counterSessionService.allowsMaster("add_batch")
-      ? readOpeningBatch(openingBatch, prodForm, productBatches.map((b) => b.batch_no))
+      ? readOpeningBatch(openingBatch, prodForm, productBatches.map((b) => b.batch_no), openingBatchPricing())
       : null;
     if (batchEntry && "error" in batchEntry) {
       showNotification(batchEntry.error, "error");
@@ -884,7 +892,16 @@ export const MastersPage: React.FC = () => {
       const reply = await saveBatch(data.product_id, payload, { key: masterWriteKey("batch") });
       batch.id = String(reply.id);
     } else {
-      await updateBatch(data.product_id, editingBatch.id, payload, { key: masterWriteKey("batch") });
+      // Quantity is not edited here (it moves through stock adjustments), so a
+      // stale figure from this screen must not be sent back over later sales.
+      const { stock_qty: _stock, ...changes } = payload;
+      batch.stock_qty = editingBatch.stock_qty;
+      await updateBatch(
+        data.product_id,
+        editingBatch.id,
+        { ...changes, mfg_date: data.mfg_date ?? null },
+        { key: masterWriteKey("batch") }
+      );
     }
 
     await productsStore.upsertBatch(batch);
@@ -2320,7 +2337,7 @@ export const MastersPage: React.FC = () => {
                       </span>
                     </p>
                   )}
-                  <div className={`grid gap-3 ${(prodForm.units_per_pack || 1) > 1 ? "grid-cols-4" : "grid-cols-3"}`}>
+                  <div className="grid grid-cols-3 gap-3">
                     {(
                       [
                         ["batchNo", "Batch number", "e.g. AB123"],
@@ -2343,9 +2360,35 @@ export const MastersPage: React.FC = () => {
                         />
                       </label>
                     ))}
+                    {(
+                      [
+                        ["purchaseRate", "Purchase rate (₹)", "rate"],
+                        ["margin", "Margin (%)", "margin"],
+                      ] as const
+                    ).map(([key, label, shown]) => (
+                      <label key={key} className="block text-xs font-semibold text-ink-2">
+                        {label}
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={openingBatchRate(openingBatch, prodForm, openingBatchPricing())[shown]}
+                          onChange={(e) =>
+                            setOpeningBatch({
+                              ...openingBatch,
+                              // One drives the other: typing either lets go of what was typed in the other.
+                              purchaseRate: key === "purchaseRate" ? e.target.value : null,
+                              // Clearing the margin hands the rate back to the product's cost or default.
+                              margin: key === "margin" && e.target.value !== "" ? e.target.value : null,
+                            })
+                          }
+                          className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono tabular-nums text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                        />
+                      </label>
+                    ))}
                   </div>
                   <p className="mt-2 text-xs text-ink-2">
-                    MRP and rates are taken from above. This adds stock now, so do not enter the same packs again as a
+                    MRP and selling rate are taken from above. This adds stock now, so do not enter the same packs again as a
                     purchase.
                   </p>
                 </fieldset>

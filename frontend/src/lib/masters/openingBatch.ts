@@ -1,5 +1,5 @@
 import { formatExpiryDisplay } from "../billing/unitConversion";
-import { parseExpiryInput } from "../purchases/purchaseEntryUtils";
+import { calculateLineMargin, parseExpiryInput, purchaseRateFromMargin } from "../purchases/purchaseEntryUtils";
 
 /** The batch typed into the product form: what is printed on the pack, and how much is on the shelf. */
 export interface OpeningBatchInput {
@@ -8,15 +8,25 @@ export interface OpeningBatchInput {
   packs: string;
   /** Single units outside a full pack; only asked for when a pack holds more than one. */
   loose: string;
+  /** Null until typed: the rate then follows the product's cost, or the margin. */
+  purchaseRate: string | null;
+  /** Null until typed. A typed margin works out the purchase rate. */
+  margin: string | null;
 }
 
-export const EMPTY_OPENING_BATCH: OpeningBatchInput = { batchNo: "", expiry: "", packs: "", loose: "" };
+export const EMPTY_OPENING_BATCH: OpeningBatchInput = { batchNo: "", expiry: "", packs: "", loose: "", purchaseRate: null, margin: null };
 
 export interface OpeningBatchProduct {
   mrp?: number;
   sel_rate?: number;
   ptr?: number;
   units_per_pack?: number;
+  gst_percent?: number;
+}
+
+export interface OpeningBatchPricing {
+  defaultMargin?: number;
+  mrpIncludesTax?: boolean;
 }
 
 export interface OpeningBatchPayload {
@@ -29,11 +39,42 @@ export interface OpeningBatchPayload {
   purchase_rate?: number;
 }
 
+/**
+ * What the purchase rate and margin boxes show, and the rate that is saved. A typed
+ * rate wins, then a typed margin, then the product's own cost, then the store's margin.
+ */
+export function openingBatchRate(
+  input: OpeningBatchInput,
+  product: OpeningBatchProduct,
+  { defaultMargin = 0, mrpIncludesTax = true }: OpeningBatchPricing = {},
+): { rate: string; margin: string } {
+  const selling = Number(product.sel_rate) || Number(product.mrp) || 0;
+  const gst = Number(product.gst_percent) || 0;
+  const ptr = Number(product.ptr) || 0;
+  const margin =
+    input.purchaseRate !== null
+      ? null
+      : input.margin ?? (ptr > 0 || !(defaultMargin > 0) ? null : String(defaultMargin));
+
+  if (margin !== null) {
+    const rate = margin.trim() ? purchaseRateFromMargin(selling, Number(margin), gst, mrpIncludesTax) : null;
+    return { rate: rate === null ? "" : String(rate), margin };
+  }
+
+  const rate = input.purchaseRate ?? (ptr > 0 ? String(ptr) : "");
+  const derived =
+    Number(rate) > 0 && selling > 0
+      ? String(calculateLineMargin(Number(rate), selling, gst, mrpIncludesTax).marginPercent)
+      : "";
+  return { rate, margin: derived };
+}
+
 /** Null when the section was left alone; an error when it was only half filled. */
 export function readOpeningBatch(
   input: OpeningBatchInput,
   product: OpeningBatchProduct,
   existingBatchNos: string[] = [],
+  pricing: OpeningBatchPricing = {},
 ): { payload: OpeningBatchPayload } | { error: string } | null {
   const batchNo = input.batchNo.trim().toUpperCase();
   const unitsPerPack = Number(product.units_per_pack) || 1;
@@ -57,7 +98,12 @@ export function readOpeningBatch(
   const mrp = Number(product.mrp) || 0;
   if (!(mrp > 0)) return { error: "Type the MRP before adding a batch." };
 
-  const ptr = Number(product.ptr) || 0;
+  if (input.purchaseRate === null && input.margin && !(Number(input.margin) >= 0 && Number(input.margin) < 100)) {
+    return { error: "Margin must be 0 or more and below 100%." };
+  }
+  const rate = Number(openingBatchRate(input, product, pricing).rate) || 0;
+  if (rate < 0) return { error: "Purchase rate cannot be negative." };
+
   return {
     payload: {
       batch_no: batchNo,
@@ -66,7 +112,7 @@ export function readOpeningBatch(
       units_per_pack: unitsPerPack,
       mrp,
       selling_rate: Number(product.sel_rate) || mrp,
-      ...(ptr > 0 ? { purchase_rate: ptr } : {}),
+      ...(rate > 0 ? { purchase_rate: rate } : {}),
     },
   };
 }

@@ -348,4 +348,29 @@ class BatchPackSizeTest extends TestCase
         $this->assertSame('BOX', $resolve->json('unit_name'));
         $this->assertSame($this->tablets->id, $resolve->json('product.id'));
     }
+
+    public function test_batch_edit_saves_expiry_and_number_but_not_over_a_used_one(): void
+    {
+        $batch = $this->tablets->batches()->create([
+            'store_id' => $this->tablets->store_id,
+            'batch_no' => 'EXP1',
+            'expiry_date' => '2028-01-31',
+            'stock_qty' => 10,
+        ]);
+        $this->tablets->batches()->create([
+            'store_id' => $this->tablets->store_id,
+            'batch_no' => 'TAKEN',
+            'expiry_date' => '2028-01-31',
+            'stock_qty' => 10,
+        ]);
+        $url = "/api/products/{$this->tablets->id}/batches/{$batch->id}";
+
+        $this->putJson($url, ['batch_no' => 'EXP2', 'expiry_date' => '2029-03-31', 'mfg_date' => '2026-04-01'])
+            ->assertOk()
+            ->assertJsonPath('batch_no', 'EXP2')
+            ->assertJsonPath('expiry_date', '2029-03-31');
+        $this->assertSame('2026-04-01', $batch->fresh()->mfg_date->format('Y-m-d'));
+
+        $this->putJson($url, ['batch_no' => 'TAKEN'])->assertStatus(422);
+    }
 }
