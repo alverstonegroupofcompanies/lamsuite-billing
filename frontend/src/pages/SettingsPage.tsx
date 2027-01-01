@@ -849,6 +849,26 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
+              <div className="max-w-xs">
+                <label htmlFor="default_margin_percent" className="block text-xs font-semibold uppercase text-ink-2">
+                  Default Margin (%)
+                </label>
+                <input
+                  id="default_margin_percent"
+                  type="number"
+                  step="any"
+                  min="0"
+                  max="99.99"
+                  value={settings.default_margin_percent || ""}
+                  onChange={(e) => setSettings({ ...settings, default_margin_percent: Number(e.target.value) || 0 })}
+                  placeholder="Off"
+                  className="mt-1 w-full rounded border border-line p-2 text-xs focus:border-accent focus:outline-none"
+                />
+                <p className="mt-1 text-xs text-ink-3">
+                  Fills a new batch's purchase rate from its selling rate (before GST). Can be changed on each batch.
+                </p>
+              </div>
+
               <div className="flex items-center gap-2 pt-1 pb-1">
                 <input
                   type="checkbox"

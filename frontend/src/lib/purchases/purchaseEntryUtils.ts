@@ -174,6 +174,21 @@ export function calculateLineMargin(
 }
 
 /**
+ * The purchase rate that leaves `marginPercent` on the ex-GST selling rate: the inverse of
+ * calculateLineMargin. Null when there is nothing to work from.
+ */
+export function purchaseRateFromMargin(
+  sellingRate: number,
+  marginPercent: number,
+  taxPercent = 0,
+  sellTaxInclusive = true
+): number | null {
+  if (!(sellingRate > 0) || !(marginPercent >= 0 && marginPercent < 100)) return null;
+  const taxMultiplier = sellTaxInclusive ? 1 + Math.max(0, taxPercent || 0) / 100 : 1;
+  return Math.round((sellingRate / taxMultiplier) * (1 - marginPercent / 100) * 100) / 100;
+}
+
+/**
  * Validates an HSN/SAC code. Statutory GST rules use 4, 6 or 8 digits.
  */
 export function isValidHsn(hsn: string | null | undefined): boolean {

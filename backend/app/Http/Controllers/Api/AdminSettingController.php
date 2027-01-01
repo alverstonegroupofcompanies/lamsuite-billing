@@ -325,6 +325,8 @@ class AdminSettingController
             'purchase_header_fields' => $purchaseHeaderFields,
             'active_purchase_preset' => $activePurchasePreset,
             'saved_purchase_presets' => $savedPurchasePresets,
+            // Margin on the ex-GST selling rate that batch screens cost from; 0 is off.
+            'default_margin_percent' => (float) ($settings['default_margin_percent']->value ?? 0),
             'enable_pts' => (bool)$enablePts,
             'enable_ptss' => (bool)$enablePtss,
             'freight_is_taxable' => (bool)$freightIsTaxable,
@@ -388,6 +390,21 @@ class AdminSettingController
             ], 409);
         }
         unset($input['settings_version']);
+
+        // A margin of 100% or more would cost the goods at nothing or less.
+        // Checked before anything saves; an empty box switches the default off.
+        if (array_key_exists('default_margin_percent', $input)) {
+            $margin = $input['default_margin_percent'];
+            $margin = $margin === null || $margin === '' ? 0 : $margin;
+            if (!is_numeric($margin) || (float) $margin < 0 || (float) $margin >= 100) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'DEFAULT_MARGIN_OUT_OF_BOUNDS',
+                    'message' => 'Default margin must be 0 or more and below 100%.',
+                ], 422);
+            }
+            $input['default_margin_percent'] = round((float) $margin, 2);
+        }
 
         // SET-03: document numbering belongs to the counter's own series
         // (CNT-014), never to a device's settings document. A paired till may
@@ -627,7 +644,7 @@ class AdminSettingController
             'invoice_columns', 'header_fields', 'active_billing_preset', 'saved_billing_presets',
             'purchase_columns', 'purchase_header_fields', 'active_purchase_preset', 'saved_purchase_presets',
             'enable_pts', 'enable_ptss', 'freight_is_taxable', 'batch_required',
-            'salesperson_on_bill', 'enabled_menu_items',
+            'salesperson_on_bill', 'enabled_menu_items', 'default_margin_percent',
         ];
 
         foreach ($sections as $key) {

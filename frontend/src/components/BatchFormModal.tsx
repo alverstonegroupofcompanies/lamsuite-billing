@@ -9,7 +9,7 @@ import {
   formatExpiryDisplay,
 } from "../lib/masters/productsStore";
 import { companySettingsService } from "../lib/settings/companySettingsService";
-import { calculateLineMargin, parseExpiryInput } from "../lib/purchases/purchaseEntryUtils";
+import { calculateLineMargin, parseExpiryInput, purchaseRateFromMargin } from "../lib/purchases/purchaseEntryUtils";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import type { PurchaseLineItemInput } from "../lib/purchases/purchaseService";
 
@@ -108,6 +108,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
   const showPts = Boolean(settings.enable_pts);
   const showPtss = Boolean(settings.enable_ptss);
   const allowPastExpiry = Boolean(settings.allow_expired_purchase);
+  const defaultMargin = Number(settings.default_margin_percent) || 0;
   const defaultMrpInclTax =
     settings.default_mrp_includes_tax ?? settings.tax_mode !== "exclusive";
 
@@ -146,6 +147,8 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
   const [pts, setPts] = useState("");
   const [ptss, setPtss] = useState("");
   const [sellingRate, setSellingRate] = useState("");
+  /** Margin driving the purchase rate; null when the rate is typed or already saved. */
+  const [marginDraft, setMarginDraft] = useState<string | null>(null);
   const [packQty, setPackQty] = useState("1");
   const [freeQty, setFreeQty] = useState("0");
   const [stockQty, setStockQty] = useState("0");
@@ -205,6 +208,12 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
           product?.sel_rate ??
           ""
       )
+    );
+    // A saved cost is left as it was; only a batch without one takes the store's margin.
+    setMarginDraft(
+      mode === "masters" && defaultMargin > 0 && !(Number(editingBatch?.purchase_rate) > 0)
+        ? String(defaultMargin)
+        : null
     );
     setPackQty(String(initialLine?.pack_qty ?? 1));
     setFreeQty(String(initialLine?.free_qty ?? 0));
@@ -307,8 +316,13 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
 
   if (!isOpen) return null;
 
-  const numPurchaseRate = Number(purchaseRate) || 0;
   const numSellingRate = Number(sellingRate) || 0;
+  const autoRate =
+    marginDraft === null || marginDraft.trim() === ""
+      ? null
+      : purchaseRateFromMargin(numSellingRate, Number(marginDraft), Number(gstPercent) || 0, mrpIncludesTax);
+  const purchaseRateValue = marginDraft === null ? purchaseRate : autoRate === null ? "" : String(autoRate);
+  const numPurchaseRate = Number(purchaseRateValue) || 0;
   const numPackQty = Math.max(0, Number(packQty) || 0);
   const numFreeQty = Math.max(0, Number(freeQty) || 0);
   const effectivePurchaseRate =
@@ -355,6 +369,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
     }
     if (parsedExp.isExpired && !allowPastExpiry) {
       setError("Expiry date cannot be in the past.");
+      return;
+    }
+
+    if (marginDraft && !(Number(marginDraft) >= 0 && Number(marginDraft) < 100)) {
+      setError("Margin must be 0 or more and below 100%.");
       return;
     }
 
@@ -603,7 +622,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
+          <div className={`grid gap-3 ${mode === "masters" ? "grid-cols-5" : "grid-cols-4"}`}>
             <div>
               <label htmlFor="batch-modal-mrp" className="font-semibold text-ink block mb-1">
                 MRP (₹) *
@@ -638,8 +657,11 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 step="0.01"
                 min="0"
                 required
-                value={purchaseRate}
-                onChange={(e) => setPurchaseRate(e.target.value)}
+                value={purchaseRateValue}
+                onChange={(e) => {
+                  setMarginDraft(null);
+                  setPurchaseRate(e.target.value);
+                }}
                 className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
@@ -658,6 +680,38 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
             </div>
+            {mode === "masters" && (
+              <div>
+                <label htmlFor="batch-modal-margin" className="font-semibold text-ink block mb-1">
+                  Margin (%)
+                </label>
+                <input
+                  id="batch-modal-margin"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={
+                    marginDraft ??
+                    (numPurchaseRate > 0 && numSellingRate > 0 ? String(margin.marginPercent) : "")
+                  }
+                  onChange={(e) => {
+                    // Clearing the box keeps the rate it had worked out.
+                    if (e.target.value === "") setPurchaseRate(purchaseRateValue);
+                    setMarginDraft(e.target.value === "" ? null : e.target.value);
+                  }}
+                  className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+                />
+                {defaultMargin > 0 && marginDraft !== String(defaultMargin) && (
+                  <button
+                    type="button"
+                    onClick={() => setMarginDraft(String(defaultMargin))}
+                    className="mt-1 text-xs text-accent hover:underline"
+                  >
+                    Use default {defaultMargin}%
+                  </button>
+                )}
+              </div>
+            )}
             <div>
               <label htmlFor="batch-modal-scheme" className="font-semibold text-ink block mb-1">
                 Scheme (e.g. 10+1)

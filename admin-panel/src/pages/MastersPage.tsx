@@ -39,6 +39,7 @@ import {
   ShieldAlert,
   Copy as CopyIcon,
 } from "lucide-react";
+import { marginFromPurchaseRate, purchaseRateFromMargin } from "../utils/margin";
 
 export type MasterTab =
   | "products"
@@ -93,6 +94,9 @@ export const MastersPage: React.FC = () => {
   const [batchExpiringOnly, setBatchExpiringOnly] = useState(false);
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [editingBatch, setEditingBatch] = useState<Partial<ProductBatch> | null>(null);
+  const [defaultMargin, setDefaultMargin] = useState(0);
+  // Margin driving the purchase rate; null when the rate is typed or already saved.
+  const [marginDraft, setMarginDraft] = useState<string | null>(null);
 
   // 3. Parties state
   const [partyType, setPartyType] = useState<"customer" | "supplier" | "doctor" | "patient">("customer");
@@ -260,6 +264,7 @@ export const MastersPage: React.FC = () => {
           current_page: number;
           last_page: number;
           total: number;
+          default_margin_percent?: number;
         }>("/admin/batches", {
           search,
           expiring: batchExpiringOnly ? "true" : undefined,
@@ -267,6 +272,7 @@ export const MastersPage: React.FC = () => {
           per_page: 50,
         });
         setBatches(res.data || []);
+        setDefaultMargin(Number(res.default_margin_percent) || 0);
         setBatchPage(res.current_page || 1);
         setBatchTotalPages(res.last_page || 1);
         setBatchTotalCount(res.total || 0);
@@ -434,13 +440,41 @@ export const MastersPage: React.FC = () => {
   // ----------------------------------------------------
   // Batch CRUD
   // ----------------------------------------------------
+  // A saved cost is left as it was; only a batch without one takes the store's margin.
+  useEffect(() => {
+    setMarginDraft(
+      isBatchModalOpen && defaultMargin > 0 && !(Number(editingBatch?.purchase_rate) > 0)
+        ? String(defaultMargin)
+        : null
+    );
+  }, [isBatchModalOpen, editingBatch?.id]);
+
+  const batchGst = Number(
+    editingBatch?.product?.gst_percent ??
+      products.find((p) => p.id === editingBatch?.product_id)?.gst_percent ??
+      0
+  );
+  const batchTaxInclusive = Boolean(
+    editingBatch?.mrp_includes_tax ?? activeStore?.tax_mode !== "exclusive"
+  );
+  const batchSellingRate = Number(editingBatch?.selling_rate) || 0;
+  const autoPurchaseRate =
+    marginDraft === null || marginDraft.trim() === ""
+      ? null
+      : purchaseRateFromMargin(batchSellingRate, Number(marginDraft), batchGst, batchTaxInclusive);
+  const batchPurchaseRate = autoPurchaseRate ?? Number(editingBatch?.purchase_rate ?? 0);
+  const shownMargin =
+    marginDraft ??
+    marginFromPurchaseRate(batchSellingRate, batchPurchaseRate, batchGst, batchTaxInclusive) ??
+    "";
   const handleSaveBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingBatch || !activeStore) return;
 
+    const batch = { ...editingBatch, purchase_rate: batchPurchaseRate };
     try {
       if (editingBatch.id) {
-        await api.put(`/admin/batches/${editingBatch.id}`, editingBatch);
+        await api.put(`/admin/batches/${editingBatch.id}`, batch);
         showToast(`Batch "${editingBatch.batch_no}" updated successfully.`);
       } else {
         if (!editingBatch.product_id) {
@@ -448,7 +482,7 @@ export const MastersPage: React.FC = () => {
           return;
         }
         await api.post(`/admin/products/${editingBatch.product_id}/batches`, {
-          ...editingBatch,
+          ...batch,
           store_id: activeStore.id,
         });
         showToast(`Batch "${editingBatch.batch_no}" created successfully.`);
@@ -2150,14 +2184,49 @@ export const MastersPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label htmlFor="batch-margin" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Margin (%)
+                  </label>
+                  <input
+                    id="batch-margin"
+                    type="number"
+                    step="any"
+                    min="0"
+                    max={marginDraft === null ? undefined : 99.99}
+                    value={shownMargin}
+                    onChange={(e) => {
+                      // Clearing the box keeps the rate it had worked out.
+                      if (e.target.value === "") {
+                        setEditingBatch({ ...editingBatch, purchase_rate: batchPurchaseRate });
+                      }
+                      setMarginDraft(e.target.value === "" ? null : e.target.value);
+                    }}
+                    className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  {defaultMargin > 0 && marginDraft !== String(defaultMargin) && (
+                    <button
+                      type="button"
+                      onClick={() => setMarginDraft(String(defaultMargin))}
+                      className="mt-1 text-brand-600 hover:underline"
+                    >
+                      Use default {defaultMargin}%
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="batch-purchase-rate" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Purchase Rate (₹)
                   </label>
                   <input
+                    id="batch-purchase-rate"
                     type="number"
                     step="0.01"
-                    value={editingBatch.purchase_rate ?? 0}
-                    onChange={(e) => setEditingBatch({ ...editingBatch, purchase_rate: Number(e.target.value) })}
+                    value={batchPurchaseRate}
+                    onChange={(e) => {
+                      setMarginDraft(null);
+                      setEditingBatch({ ...editingBatch, purchase_rate: Number(e.target.value) });
+                    }}
                     className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>

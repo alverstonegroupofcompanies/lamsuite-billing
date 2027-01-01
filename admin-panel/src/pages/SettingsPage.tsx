@@ -327,6 +327,7 @@ export const SettingsPage: React.FC = () => {
         security: settingsData.security,
         inventory: settingsData.inventory,
         batch_required: Boolean(settingsData.batch_required),
+        default_margin_percent: Number(settingsData.default_margin_percent) || 0,
         salesperson_on_bill: settingsData.salesperson_on_bill,
         timezone: settingsData.timezone,
       });
@@ -838,6 +839,28 @@ export const SettingsPage: React.FC = () => {
                   />
                   <span>Require batch &amp; expiry (pharmacy)</span>
                 </label>
+                <div>
+                  <label
+                    htmlFor="default-margin"
+                    className="block font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
+                    Default margin (%)
+                  </label>
+                  <input
+                    id="default-margin"
+                    type="number"
+                    step="any"
+                    min="0"
+                    max="99.99"
+                    placeholder="Off"
+                    value={settingsData.default_margin_percent || ""}
+                    onChange={(e) => setSettingsData({ ...settingsData, default_margin_percent: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <p className="mt-1 text-slate-500">
+                    Fills a new batch's purchase rate from its selling rate (before GST).
+                  </p>
+                </div>
                 <div className="md:col-span-2">
                   <label
                     htmlFor="salesperson-on-bill"

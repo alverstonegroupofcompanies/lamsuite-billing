@@ -83,6 +83,7 @@ export interface ProductBatch {
   mrp: number;
   purchase_rate: number;
   selling_rate: number;
+  mrp_includes_tax?: boolean;
   rack_location?: string;
   shelf_location?: string;
   is_expired?: boolean;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\CompanySetting;
 use App\Models\AuditLog;
 use App\Models\MasterLookup;
 use App\Models\Party;
@@ -274,7 +275,7 @@ class AdminMasterController
     public function batches(Request $request): JsonResponse
     {
         $storeId = $request->get('active_store_id');
-        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code,unit_id'])
+        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code,unit_id,gst_percent'])
             ->when($storeId, fn($q) => $q->where('store_id', $storeId));
 
         if ($productId = $request->query('product_id')) {
@@ -303,7 +304,15 @@ class AdminMasterController
         $query->orderBy($sortBy, $sortDir);
 
         $perPage = (int) $request->query('per_page', 50);
-        return response()->json($query->paginate($perPage));
+        // The batch form needs the store's default margin, and a user with
+        // masters rights may not be allowed to read the settings.
+        $margin = $storeId
+            ? CompanySetting::where('store_id', $storeId)->where('key', 'default_margin_percent')->first()?->value
+            : null;
+
+        return response()->json($query->paginate($perPage)->toArray() + [
+            'default_margin_percent' => (float) ($margin ?? 0),
+        ]);
     }
 
     /**

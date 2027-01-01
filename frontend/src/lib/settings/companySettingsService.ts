@@ -414,6 +414,8 @@ export interface CompanySettings {
   near_expiry_warning_days?: number;
   allow_expired_purchase?: boolean;
   default_mrp_includes_tax?: boolean;
+  /** Margin on the ex-GST selling rate that the batch form costs a purchase rate from; 0 is off. */
+  default_margin_percent?: number;
   /** GAP-01 / SPR-006: does a bill have to name the person who sold it. */
   salesperson_on_bill?: "off" | "optional" | "required";
   purchase_columns?: ColumnSetting[];
@@ -886,6 +888,7 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   near_expiry_warning_days: 90,
   allow_expired_purchase: false,
   default_mrp_includes_tax: true,
+  default_margin_percent: 0,
   salesperson_on_bill: "required",
   purchase_columns: [...DEFAULT_PURCHASE_COLUMNS],
   purchase_header_fields: [...DEFAULT_PURCHASE_HEADER_FIELDS],
@@ -1739,6 +1742,7 @@ export class CompanySettingsService {
       enable_ptss: payload.enable_ptss !== undefined ? Boolean(payload.enable_ptss) : this.currentSettings.enable_ptss,
       freight_is_taxable: payload.freight_is_taxable !== undefined ? Boolean(payload.freight_is_taxable) : this.currentSettings.freight_is_taxable,
       batch_required: payload.batch_required !== undefined ? Boolean(payload.batch_required) : this.currentSettings.batch_required,
+      default_margin_percent: payload.default_margin_percent !== undefined ? Number(payload.default_margin_percent) || 0 : this.currentSettings.default_margin_percent,
       salesperson_on_bill: payload.salesperson_on_bill !== undefined ? payload.salesperson_on_bill : this.currentSettings.salesperson_on_bill,
       enabled_menu_items: Array.isArray(payload.enabled_menu_items) && payload.enabled_menu_items.length > 0
         ? payload.enabled_menu_items
