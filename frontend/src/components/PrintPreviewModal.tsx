@@ -222,14 +222,15 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
         setSystemPrinters(printers);
 
         // Determine effective paper format
-        const effectivePaper: PaperSize = initialFormat || (settings.printing.paperSize as PaperSize) || "a4";
+        let effectivePaper: PaperSize = initialFormat || (settings.printing.paperSize as PaperSize) || "a4";
         setPaperSize(effectivePaper);
 
         // Load document-specific last used settings
         const lastDocSettings = await printerManagerService.getLastUsedDocSettings(docType);
         if (mounted && lastDocSettings) {
           if (lastDocSettings.paperSize && !initialFormat) {
-            setPaperSize(lastDocSettings.paperSize);
+            effectivePaper = lastDocSettings.paperSize;
+            setPaperSize(effectivePaper);
           }
           if (lastDocSettings.columns && lastDocSettings.columns.length > 0) {
             setCustomColumns(lastDocSettings.columns);
@@ -250,8 +251,10 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           setSelectedPrinterName(defaultOrLastPrinter);
           const prof = await printerManagerService.getProfileForPrinter(defaultOrLastPrinter);
           setPrinterProfile(prof);
-          setSilentPrint(prof.silentPrint);
-          setCurrencySymbolFormat(prof.currencySymbolFormat);
+          // What was saved on this computer wins over the printer profile.
+          setSilentPrint(lastDocSettings?.silentPrint ?? prof.silentPrint);
+          setCurrencySymbolFormat(lastDocSettings?.currencySymbolFormat ?? prof.currencySymbolFormat);
+          setUseSystemDialog(lastDocSettings?.useSystemDialog ?? false);
         }
 
         // Fetch last printed record for duplicate badge & audit info
@@ -302,22 +305,29 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     await printerManagerService.setLastUsedPrinter(docType, paperSize, printerName);
   };
 
+  // Everything this computer remembers about printing this kind of document
+  const currentDocSettings = (columns: PrintColumnConfig[] = customColumns) => ({
+    paperSize,
+    copies,
+    orientation,
+    currencySymbolFormat,
+    silentPrint,
+    useSystemDialog,
+    showHsnSummary,
+    showUpiQr,
+    showDoctorPatient,
+    showDrugLicenses,
+    showTerms,
+    columns,
+    customWidth: customPaperWidth,
+    printerName: selectedPrinterName,
+  });
+
   // Column Customization Actions
   const handleToggleColumnVisibility = (colId: string) => {
     setCustomColumns((prev) => {
       const updated = prev.map((c) => (c.id === colId ? { ...c, visible: c.visible === false } : c));
-      printerManagerService.setLastUsedDocSettings(docType, {
-        paperSize,
-        copies,
-        orientation,
-        showHsnSummary,
-        showUpiQr,
-        showDoctorPatient,
-        showDrugLicenses,
-        showTerms,
-        columns: updated,
-        printerName: selectedPrinterName,
-      });
+      printerManagerService.setLastUsedDocSettings(docType, currentDocSettings(updated));
       return updated;
     });
   };
@@ -325,18 +335,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const handleRenameColumn = (colId: string, newLabel: string) => {
     setCustomColumns((prev) => {
       const updated = prev.map((c) => (c.id === colId ? { ...c, label: newLabel } : c));
-      printerManagerService.setLastUsedDocSettings(docType, {
-        paperSize,
-        copies,
-        orientation,
-        showHsnSummary,
-        showUpiQr,
-        showDoctorPatient,
-        showDrugLicenses,
-        showTerms,
-        columns: updated,
-        printerName: selectedPrinterName,
-      });
+      printerManagerService.setLastUsedDocSettings(docType, currentDocSettings(updated));
       return updated;
     });
   };
@@ -350,18 +349,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       list[index] = list[targetIndex];
       list[targetIndex] = temp;
       const reordered = list.map((c, i) => ({ ...c, order: i + 1 }));
-      printerManagerService.setLastUsedDocSettings(docType, {
-        paperSize,
-        copies,
-        orientation,
-        showHsnSummary,
-        showUpiQr,
-        showDoctorPatient,
-        showDrugLicenses,
-        showTerms,
-        columns: reordered,
-        printerName: selectedPrinterName,
-      });
+      printerManagerService.setLastUsedDocSettings(docType, currentDocSettings(reordered));
       return reordered;
     });
   };
@@ -385,18 +373,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           printDrugLicenses: showDrugLicenses,
         },
       });
-      printerManagerService.setLastUsedDocSettings(docType, {
-        paperSize,
-        copies,
-        orientation,
-        showHsnSummary,
-        showUpiQr,
-        showDoctorPatient,
-        showDrugLicenses,
-        showTerms,
-        columns: customColumns,
-        printerName: selectedPrinterName,
-      });
+      printerManagerService.setLastUsedDocSettings(docType, currentDocSettings());
       setStatusMessage({ text: "Saved as store-wide default layout!", type: "success" });
     } catch (err) {
       setStatusMessage({
@@ -950,11 +927,13 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     }
   };
 
-  // Set Current Printer as Default for Paper Size
+  // Save paper, printer, copies and options as this computer's default
   const handleSetAsDefault = async () => {
     if (!selectedPrinterName) return;
     await printerManagerService.setDefaultPrinterForPaperSize(paperSize, selectedPrinterName);
-    setStatusMessage({ text: `'${selectedPrinterName}' set as default for ${paperSize.toUpperCase()}`, type: "success" });
+    await printerManagerService.setLastUsedPrinter(docType, paperSize, selectedPrinterName);
+    await printerManagerService.setLastUsedDocSettings(docType, currentDocSettings());
+    setStatusMessage({ text: "Print settings saved as default on this computer", type: "success" });
   };
 
   if (!isOpen) return null;

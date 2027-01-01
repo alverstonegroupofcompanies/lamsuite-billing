@@ -800,6 +800,9 @@ export class PrinterManagerService {
     showDoctorPatient?: boolean;
     showDrugLicenses?: boolean;
     showTerms?: boolean;
+    currencySymbolFormat?: "rupee_symbol" | "rs_text";
+    silentPrint?: boolean;
+    useSystemDialog?: boolean;
     columns?: any[];
     printerName?: string;
     linesPerPage?: number;
