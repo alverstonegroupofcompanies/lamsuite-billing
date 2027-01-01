@@ -635,6 +635,33 @@ export function generateWhatsAppShareUrl(phone: string, data: InvoicePrintData):
 /** A5 is A4 at this scale: 148mm over 210mm. */
 const A5_SCALE = 148 / 210;
 
+/** Shrinks an A4 sheet layout onto A5 paper. Empty for every other size. */
+function a5SheetCss(paperSize?: string): string {
+  return paperSize === "a5"
+    ? `
+    @page { size: A5 portrait; margin: 0; }
+    .a4-sheet { zoom: ${A5_SCALE}; }
+    @media print { .a4-sheet { width: 210mm !important; } }
+    `
+    : "";
+}
+
+/**
+ * For the on-screen preview only: drops the backdrop a sheet or continuous form paints around
+ * itself, so the paper sits straight on the preview canvas. Printed output is untouched, as are
+ * documents whose body is the paper (receipts, half A4, labels, reports).
+ */
+export function withPreviewBackdropRemoved(html: string): string {
+  if (!html.includes('class="a4-sheet') && !html.includes('class="paper-card')) return html;
+  return html.replace(
+    "</head>",
+    `<style>@media screen { html, body { background: transparent !important; } body { padding: ${PREVIEW_GUTTER_PX}px !important; min-height: 0 !important; } }</style></head>`
+  );
+}
+
+/** Room left around the paper for its shadow. */
+const PREVIEW_GUTTER_PX = 8;
+
 /** Lays each finished A4 page onto an A5 one, so an A5 printer does not crop it. */
 function scalePdfPagesToA5(doc: jsPDF): void {
   const internal = doc.internal as any;
@@ -1569,11 +1596,7 @@ export class PrintingEngine {
       color: #64748b;
     }
     .page-num { font-weight: 700; color: #334155; }
-    ${paperSize === "a5" ? `
-    @page { size: A5 portrait; margin: 0; }
-    .a4-sheet { zoom: ${A5_SCALE}; }
-    @media print { .a4-sheet { width: 210mm !important; } }
-    ` : ""}
+    ${a5SheetCss(paperSize)}
   </style>
 </head>
 <body>
@@ -2818,7 +2841,7 @@ export class PrintingEngine {
   /**
    * Generates Statutory A4 Credit Note HTML for Sales Returns
    */
-  generateCreditNoteA4Html(data: CreditNotePrintData): string {
+  generateCreditNoteA4Html(data: CreditNotePrintData, options?: PrintRenderOptions): string {
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
     const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
@@ -3019,6 +3042,7 @@ export class PrintingEngine {
     .spacer-fill { flex-grow: 1; min-height: 6px; }
     .page-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 8px; font-size: 8.5px; color: #64748b; }
     .page-num { font-weight: 700; color: #334155; }
+    ${a5SheetCss(options?.paperSize)}
   </style>
 </head>
 <body>
@@ -3347,7 +3371,7 @@ export class PrintingEngine {
   /**
    * Generates vector PDF for Credit Notes using embedded Roboto font
    */
-  generateCreditNotePdf(data: CreditNotePrintData): Uint8Array {
+  generateCreditNotePdf(data: CreditNotePrintData, options?: PrintRenderOptions): Uint8Array {
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     doc.addFileToVFS("Roboto-Regular.ttf", ROBOTO_REGULAR_BASE64);
     doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
@@ -3491,13 +3515,14 @@ export class PrintingEngine {
     doc.text(`For ${data.store_name}`, marginX + signW - 3, rowY + 18, { align: "right" });
     doc.text("Authorised Signatory / Pharmacist", marginX + signW - 3, rowY + 26, { align: "right" });
 
+    if (options?.paperSize === "a5") scalePdfPagesToA5(doc);
     return new Uint8Array(doc.output("arraybuffer"));
   }
 
   /**
    * Generates Statutory A4 Debit Note HTML for Purchase Returns
    */
-  generateDebitNoteA4Html(data: DebitNotePrintData): string {
+  generateDebitNoteA4Html(data: DebitNotePrintData, options?: PrintRenderOptions): string {
     const isInterState = data.igst_total !== undefined && data.igst_total > 0;
     const cgstTotal = data.cgst_total !== undefined ? data.cgst_total : round2(data.tax_total / 2);
     const sgstTotal = data.sgst_total !== undefined ? data.sgst_total : round2(data.tax_total - round2(data.tax_total / 2));
@@ -3699,6 +3724,7 @@ export class PrintingEngine {
     .spacer-fill { flex-grow: 1; min-height: 6px; }
     .page-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 8px; font-size: 8.5px; color: #64748b; }
     .page-num { font-weight: 700; color: #334155; }
+    ${a5SheetCss(options?.paperSize)}
   </style>
 </head>
 <body>
@@ -3720,7 +3746,7 @@ export class PrintingEngine {
   /**
    * Generates vector PDF for Debit Notes using embedded Roboto font
    */
-  generateDebitNotePdf(data: DebitNotePrintData): Uint8Array {
+  generateDebitNotePdf(data: DebitNotePrintData, options?: PrintRenderOptions): Uint8Array {
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     doc.addFileToVFS("Roboto-Regular.ttf", ROBOTO_REGULAR_BASE64);
     doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
@@ -3864,6 +3890,7 @@ export class PrintingEngine {
     doc.text(`For ${data.store_name}`, marginX + signW - 3, rowY + 18, { align: "right" });
     doc.text("Authorised Signatory", marginX + signW - 3, rowY + 26, { align: "right" });
 
+    if (options?.paperSize === "a5") scalePdfPagesToA5(doc);
     return new Uint8Array(doc.output("arraybuffer"));
   }
 
@@ -4025,6 +4052,7 @@ export class PrintingEngine {
     .spacer-fill { flex-grow: 1; min-height: 6px; }
     .page-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 8px; font-size: 8.5px; color: #64748b; }
     .page-num { font-weight: 700; color: #334155; }
+    ${a5SheetCss(options?.paperSize)}
   </style>
 </head>
 <body>
@@ -4210,7 +4238,7 @@ export class PrintingEngine {
             options
           );
         } else {
-          html = this.generateCreditNoteA4Html(data as CreditNotePrintData);
+          html = this.generateCreditNoteA4Html(data as CreditNotePrintData, options);
         }
         break;
 
@@ -4223,7 +4251,7 @@ export class PrintingEngine {
             options
           );
         } else {
-          html = this.generateDebitNoteA4Html(data as DebitNotePrintData);
+          html = this.generateDebitNoteA4Html(data as DebitNotePrintData, options);
         }
         break;
 
@@ -4417,11 +4445,11 @@ export class PrintingEngine {
       case "sales_return":
       case "credit_note":
       case "customer_debit_note":
-        return this.generateCreditNotePdf(data as CreditNotePrintData);
+        return this.generateCreditNotePdf(data as CreditNotePrintData, options);
 
       case "purchase_return":
       case "debit_note":
-        return this.generateDebitNotePdf(data as DebitNotePrintData);
+        return this.generateDebitNotePdf(data as DebitNotePrintData, options);
 
       default:
         // A4 and A5 keep their own column set; the half page follows the preview's options.

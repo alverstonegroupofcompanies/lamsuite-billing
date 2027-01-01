@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   printingEngine,
+  withPreviewBackdropRemoved,
   PrintRenderOptions,
   InvoicePrintData,
   CreditNotePrintData,
@@ -53,9 +54,6 @@ import {
   PaperSize,
   PrintJobRecord,
   isDotMatrixPaper,
-  getDotMatrixColumns,
-  deriveDotMatrixColumns,
-  getPaperWidthFromSize,
   getPaperWidthInches,
   getPrinterCarriageColumns,
   getPrinterMaxCarriageWidthInches,
@@ -63,10 +61,25 @@ import {
   calculateHorizontalCenteringOffset,
 } from "../lib/printing/printerManagerService";
 import { isTauri } from "../lib/ipc/ipcBridge";
-import { dotMatrixRenderer, DotMatrixOptions } from "../lib/printing/dotMatrixRenderer";
+import { dotMatrixRenderer, dotMatrixPreviewWidthPx } from "../lib/printing/dotMatrixRenderer";
+import { buildDotMatrixDocument, dotMatrixColumnsFor } from "../lib/printing/dotMatrixDocument";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { isClinicalSupported } from "../lib/settings/storeTypePresets";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
+
+const PAPER_LABELS: Record<string, string> = {
+  a4: "A4 (210×297mm)",
+  a5: "A5 (148×210mm)",
+  half_a4: "Half-A4 (V-Cut)",
+  thermal_80mm: "Thermal 80mm",
+  thermal_58mm: "Thermal 58mm",
+  dot_matrix_6in: 'Dot Matrix 6" Paper',
+  dot_matrix_10in: 'Dot Matrix 10" Paper',
+  dot_matrix_12in: 'Dot Matrix 12" Paper',
+  dot_matrix_15in: 'Dot Matrix 15" Paper',
+  dot_matrix_custom: "Custom Continuous Size",
+};
+const PAPER_CHOICES = Object.keys(PAPER_LABELS);
 
 export interface PrintPreviewModalProps {
   isOpen: boolean;
@@ -188,6 +201,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: "info" | "success" | "error" } | null>(null);
   const [savedFilePath, setSavedFilePath] = useState<string | null>(null);
   const [iframeHeight, setIframeHeight] = useState<string>("1150px");
+  const canvasRef = useRef<HTMLDivElement>(null);
   const [previewPageCount, setPreviewPageCount] = useState<number>(1);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -438,61 +452,42 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const centeringOffset = useMemo(() => {
     const isDot = isDotMatrixPaper(paperSize);
     if (!isDot) return 0;
-    const cols = getDotMatrixColumns(paperSize);
+    const cols = dotMatrixColumnsFor(paperSize, customPaperWidth);
     if (printerProfile?.dotMatrixAutoCenter === false) return 0;
     return calculateHorizontalCenteringOffset(printerCarriageCols, cols, { paperSize });
-  }, [paperSize, printerProfile, printerCarriageCols]);
+  }, [paperSize, printerProfile, printerCarriageCols, customPaperWidth]);
 
   const carriageWidthCheck = useMemo(() => {
     return isPaperWiderThanPrinter(paperSize, selectedPrinterInfo, printerProfile, customPaperWidth);
   }, [paperSize, selectedPrinterInfo, printerProfile, customPaperWidth]);
+
+  // Preview, hex dump, printer and PDF all take their dot matrix text from here.
+  const buildDotMatrix = () =>
+    buildDotMatrixDocument(docType, data, paperSize, {
+      profile: printerProfile,
+      printerCarriageColumns: printerCarriageCols,
+      customWidthInches: customPaperWidth,
+      isDuplicate,
+      copyMarker,
+      showHsnSummary,
+      showDoctorPatient,
+      showDrugLicenses,
+      showTerms,
+    });
+
+  // Character columns the preview has to show: the paper, or a wider carriage it sits in.
+  const previewCols = isDotMatrixPaper(paperSize)
+    ? Math.max(printerCarriageCols, dotMatrixColumnsFor(paperSize, customPaperWidth))
+    : 0;
 
   // Build Rendered HTML
   const renderedHtml = useMemo(() => {
     if (!isOpen || !data) return "";
     const isDot = isDotMatrixPaper(paperSize);
     if (isDot) {
-      const cols = deriveDotMatrixColumns(paperSize, printerProfile?.dotMatrixPitch || "10cpi", { customWidthInches: customPaperWidth });
-      const paperWidth = getPaperWidthFromSize(paperSize, customPaperWidth);
-      const dotOpts: DotMatrixOptions = {
-        columns: cols,
-        printerCarriageColumns: printerCarriageCols,
-        autoCenterPaper: printerProfile?.dotMatrixAutoCenter ?? true,
-        paperWidth,
-        linesPerPage: printerProfile?.linesPerPage ?? 66,
-        commandSet: printerProfile?.dotMatrixCommandSet || "esc_p",
-        endOfJobAction: printerProfile?.endOfJobAction || "stop_immediately",
-        feedLinesForTearOff: printerProfile?.feedLinesForTearOff ?? 0,
-        cpi: printerProfile?.dotMatrixPitch || "10cpi",
-        doubleStrikeCarbon: printerProfile?.doubleStrikeCarbon || false,
-        prePrintedStationery: printerProfile?.prePrintedStationery || false,
-        leftMarginSpaces: printerProfile?.leftMarginSpaces || 0,
-        topMarginLines: printerProfile?.topMarginLines || 0,
-        isDuplicate,
-        copyMarker: copyMarker === "None" ? undefined : copyMarker,
-        showHsnSummary,
-        showDoctorPatient,
-        showDrugLicenses,
-        showTerms,
-        currencyPrefix: "Rs.",
-      };
-      let rawText = "";
-      switch (docType) {
-        case "sales_return":
-        case "credit_note":
-        case "customer_debit_note":
-          rawText = dotMatrixRenderer.renderCreditNote(data as CreditNotePrintData, dotOpts);
-          break;
-        case "purchase_return":
-        case "debit_note":
-          rawText = dotMatrixRenderer.renderDebitNote(data as DebitNotePrintData, dotOpts);
-          break;
-        default:
-          rawText = dotMatrixRenderer.renderInvoice(data as InvoicePrintData, dotOpts);
-          break;
-      }
-      return dotMatrixRenderer.generateMonospaceHtmlPreview(rawText, {
-        columns: cols,
+      const { text, options: dotOpts } = buildDotMatrix();
+      return dotMatrixRenderer.generateMonospaceHtmlPreview(text, {
+        columns: dotOpts.columns,
         printerCarriageColumns: printerCarriageCols,
         autoCenterPaper: printerProfile?.dotMatrixAutoCenter ?? true,
         paperWidth: dotOpts.paperWidth,
@@ -549,59 +544,21 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     showPageBreaks,
     customColumns,
     customPaperWidth,
+    printerCarriageCols,
   ]);
 
   // Compute Raw Spooler Hex Dump for Dot-Matrix inspection & audit
   const currentDotMatrixHexDump = useMemo(() => {
-    if (!isOpen || !data) return "";
-    const isDot = isDotMatrixPaper(paperSize);
-    if (!isDot) return "";
-    const cols = deriveDotMatrixColumns(paperSize, printerProfile?.dotMatrixPitch || "10cpi", { customWidthInches: customPaperWidth });
-    const paperWidth = getPaperWidthFromSize(paperSize, customPaperWidth);
-    const dotOpts: DotMatrixOptions = {
-      columns: cols,
-      printerCarriageColumns: printerCarriageCols,
-      autoCenterPaper: printerProfile?.dotMatrixAutoCenter ?? true,
-      paperWidth,
-      linesPerPage: printerProfile?.linesPerPage ?? 66,
-      commandSet: printerProfile?.dotMatrixCommandSet || "esc_p",
-      endOfJobAction: printerProfile?.endOfJobAction || "stop_immediately",
-      feedLinesForTearOff: printerProfile?.feedLinesForTearOff ?? 0,
-      cpi: printerProfile?.dotMatrixPitch || "10cpi",
-      doubleStrikeCarbon: printerProfile?.doubleStrikeCarbon || false,
-      prePrintedStationery: printerProfile?.prePrintedStationery || false,
-      leftMarginSpaces: printerProfile?.leftMarginSpaces || 0,
-      topMarginLines: printerProfile?.topMarginLines || 0,
-      showHsnSummary,
-      showDoctorPatient,
-      showDrugLicenses,
-      showTerms,
-      isDuplicate,
-      copyMarker: copyMarker === "None" ? undefined : copyMarker,
-      currencyPrefix: "Rs.",
-    };
-    let rawText = "";
-    switch (docType) {
-      case "sales_return":
-      case "credit_note":
-      case "customer_debit_note":
-        rawText = dotMatrixRenderer.renderCreditNote(data as CreditNotePrintData, dotOpts);
-        break;
-      case "purchase_return":
-      case "debit_note":
-        rawText = dotMatrixRenderer.renderDebitNote(data as DebitNotePrintData, dotOpts);
-        break;
-      default:
-        rawText = dotMatrixRenderer.renderInvoice(data as InvoicePrintData, dotOpts);
-        break;
-    }
-    const bytes = dotMatrixRenderer.generateEscPBytes(rawText, dotOpts);
-    return dotMatrixRenderer.formatHexDump(bytes);
+    if (!isOpen || !data || !isDotMatrixPaper(paperSize)) return "";
+    const { text, options } = buildDotMatrix();
+    return dotMatrixRenderer.formatHexDump(dotMatrixRenderer.generateEscPBytes(text, options));
   }, [
     isOpen,
     data,
     paperSize,
     printerProfile,
+    printerCarriageCols,
+    customPaperWidth,
     docType,
     showHsnSummary,
     showDoctorPatient,
@@ -620,7 +577,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       const doc = iframeRef.current.contentDocument;
       if (doc) {
         doc.open();
-        doc.write(renderedHtml);
+        doc.write(withPreviewBackdropRemoved(renderedHtml));
         doc.close();
 
         const updatePreviewDimensions = () => {
@@ -679,6 +636,15 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       }
     }
   }, [isOpen, renderedHtml, onClose]);
+
+  // A wide continuous form starts zoomed out far enough to be seen edge to edge.
+  useEffect(() => {
+    if (!isOpen || !isDotMatrixPaper(paperSize)) return;
+    const available = (canvasRef.current?.clientWidth || 0) - 48;
+    if (available <= 0) return;
+    const fit = Math.floor((available / dotMatrixPreviewWidthPx(previewCols)) * 20) * 5;
+    setZoomScale(Math.max(50, Math.min(100, fit)));
+  }, [isOpen, paperSize, previewCols, isFullscreen]);
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -768,47 +734,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           tearOffMm: printerProfile?.thermalTearOffMm,
         });
       } else if (isDot) {
-        const cols = getDotMatrixColumns(paperSize);
-        const paperWidth = getPaperWidthFromSize(paperSize);
-        const dotOpts: DotMatrixOptions = {
-          columns: cols,
-          printerCarriageColumns: printerCarriageCols,
-          autoCenterPaper: printerProfile?.dotMatrixAutoCenter ?? true,
-          paperWidth,
-          linesPerPage: printerProfile?.linesPerPage ?? 66,
-          commandSet: printerProfile?.dotMatrixCommandSet || "esc_p",
-          endOfJobAction: printerProfile?.endOfJobAction || "stop_immediately",
-          feedLinesForTearOff: printerProfile?.feedLinesForTearOff ?? 0,
-          cpi: printerProfile?.dotMatrixPitch || "10cpi",
-          doubleStrikeCarbon: printerProfile?.doubleStrikeCarbon || false,
-          prePrintedStationery: printerProfile?.prePrintedStationery || false,
-          leftMarginSpaces: printerProfile?.leftMarginSpaces || 0,
-          topMarginLines: printerProfile?.topMarginLines || 0,
-          showHsnSummary,
-          showDoctorPatient,
-          showDrugLicenses,
-          showTerms,
-          isDuplicate,
-          copyMarker: copyMarker === "None" ? undefined : copyMarker,
-          currencyPrefix: "Rs.",
-        };
-
-        let rawText = "";
-        switch (docType) {
-          case "sales_return":
-          case "credit_note":
-          case "customer_debit_note":
-            rawText = dotMatrixRenderer.renderCreditNote(data as CreditNotePrintData, dotOpts);
-            break;
-          case "purchase_return":
-          case "debit_note":
-            rawText = dotMatrixRenderer.renderDebitNote(data as DebitNotePrintData, dotOpts);
-            break;
-          default:
-            rawText = dotMatrixRenderer.renderInvoice(data as InvoicePrintData, dotOpts);
-            break;
-        }
-        rawEscPosBytes = dotMatrixRenderer.generateEscPBytes(rawText, dotOpts);
+        const { text, options } = buildDotMatrix();
+        rawEscPosBytes = dotMatrixRenderer.generateEscPBytes(text, options);
       } else {
         pdfBytes = printingEngine.renderDocumentPdf(docType, data, {
           paperSize,
@@ -958,37 +885,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
       const isDot = isDotMatrixPaper(paperSize);
 
       if (isDot) {
-        const cols = getDotMatrixColumns(paperSize);
-        const paperWidth = getPaperWidthFromSize(paperSize);
-        const dotOpts: DotMatrixOptions = {
-          columns: cols,
-          printerCarriageColumns: printerCarriageCols,
-          autoCenterPaper: printerProfile?.dotMatrixAutoCenter ?? true,
-          paperWidth,
-          linesPerPage: printerProfile?.linesPerPage || 66,
-          isDuplicate,
-          copyMarker: copyMarker === "None" ? undefined : copyMarker,
-          showHsnSummary,
-          showDoctorPatient,
-          showDrugLicenses,
-          showTerms,
-        };
-        let rawText = "";
-        switch (docType) {
-          case "sales_return":
-          case "credit_note":
-          case "customer_debit_note":
-            rawText = dotMatrixRenderer.renderCreditNote(data as CreditNotePrintData, dotOpts);
-            break;
-          case "purchase_return":
-          case "debit_note":
-            rawText = dotMatrixRenderer.renderDebitNote(data as DebitNotePrintData, dotOpts);
-            break;
-          default:
-            rawText = dotMatrixRenderer.renderInvoice(data as InvoicePrintData, dotOpts);
-            break;
-        }
-        const pdfBytes = dotMatrixRenderer.generateMonospacePdf(rawText, dotOpts);
+        const { text, options } = buildDotMatrix();
+        const pdfBytes = dotMatrixRenderer.generateMonospacePdf(text, options);
         const blob = new Blob([pdfBytes.buffer as ArrayBuffer], { type: "application/pdf" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -1089,7 +987,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <div className="flex items-center space-x-2">
                 <h2 className="text-base font-semibold ">{title}</h2>
                 <span className="px-2 py-0.5 text-xs font-semibold bg-accent-soft text-accent border border-accent rounded">
-                  {paperSize.replace("_", " ")}
+                  {PAPER_LABELS[paperSize.replace("80col", "10in").replace("120col", "12in").replace("132col", "15in")] || paperSize.replace(/_/g, " ")}
                 </span>
                 {isDuplicate && (
                   <span className="px-2 py-0.5 text-xs font-semibold bg-warn-bg text-warn border border-warn-line rounded flex items-center gap-1">
@@ -1171,16 +1069,23 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
         <div className="flex flex-1 overflow-hidden bg-canvas">
           
           {/* Document Canvas Preview Container */}
-          <div className="flex-1 flex justify-center items-start p-6 overflow-y-auto overflow-x-auto relative select-none bg-surface-hover">
+          <div
+            ref={canvasRef}
+            className="flex-1 flex items-start p-6 overflow-y-auto overflow-x-auto relative select-none bg-surface-hover"
+            style={{ justifyContent: "safe center" }}
+          >
             <div
               className={`transition-transform duration-100 shrink-0 my-4 flex flex-col items-center ${
-                isThermal || paperSize.startsWith("dot_matrix")
+                isThermal
                   ? "shadow-2xl rounded-sm bg-surface overflow-hidden"
                   : ""
               }`}
               style={{
-                transform: `scale(${zoomScale / 100})`,
-                transformOrigin: "top center",
+                // CSS zoom takes up its real size, so a zoomed form can be scrolled to both edges.
+                // A transform does not, and cut off the left side.
+                ...(isDotMatrixPaper(paperSize)
+                  ? { zoom: zoomScale / 100 }
+                  : { transform: `scale(${zoomScale / 100})`, transformOrigin: "top center" }),
                 width: isThermal
                   ? paperSize === "thermal_58mm"
                     ? "60mm"
@@ -1188,15 +1093,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   : paperSize === "a5"
                   ? "155mm"
                   : isDotMatrixPaper(paperSize)
-                  ? printerCarriageCols >= 125 || paperSize === "dot_matrix_132col"
-                    ? "350mm"
-                    : printerCarriageCols >= 100 || paperSize === "dot_matrix_120col"
-                    ? "320mm"
-                    : printerCarriageCols > 80
-                    ? "260mm"
-                    : paperSize === "dot_matrix_6in" && printerProfile?.dotMatrixAutoCenter === false
-                    ? "175mm"
-                    : "230mm"
+                  ? `${dotMatrixPreviewWidthPx(previewCols)}px`
                   : "215mm",
                 minHeight: isThermal ? undefined : paperSize === "a5" ? "210mm" : "297mm",
               }}
@@ -1384,18 +1281,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                       Paper Size
                     </label>
                     <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { id: "a4", label: "A4 (210×297mm)" },
-                        { id: "a5", label: "A5 (148×210mm)" },
-                        { id: "half_a4", label: "Half-A4 (V-Cut)" },
-                        { id: "thermal_80mm", label: "Thermal 80mm" },
-                        { id: "thermal_58mm", label: "Thermal 58mm" },
-                        { id: "dot_matrix_6in", label: "Dot Matrix 6\" Paper" },
-                        { id: "dot_matrix_10in", label: "Dot Matrix 10\" Paper" },
-                        { id: "dot_matrix_12in", label: "Dot Matrix 12\" Paper" },
-                        { id: "dot_matrix_15in", label: "Dot Matrix 15\" Paper" },
-                        { id: "dot_matrix_custom", label: "Custom Continuous Size" },
-                      ].map((p) => {
+                      {PAPER_CHOICES.map((id) => ({ id, label: PAPER_LABELS[id] })).map((p) => {
                         const isSelected =
                           paperSize === p.id ||
                           (p.id === "dot_matrix_10in" && paperSize === "dot_matrix_80col") ||
@@ -1462,7 +1348,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                             Loaded Paper Width
                           </label>
                           <span className="text-xs font-mono font-semibold text-ok bg-ok-bg px-1.5 py-0.5 rounded">
-                            {deriveDotMatrixColumns(paperSize, printerProfile?.dotMatrixPitch || "10cpi", { customWidthInches: customPaperWidth })} Columns ({getPaperWidthInches(paperSize, customPaperWidth)}&quot; Paper @ {(printerProfile?.dotMatrixPitch || "10cpi").toUpperCase()})
+                            {dotMatrixColumnsFor(paperSize, customPaperWidth)} Columns ({getPaperWidthInches(paperSize, customPaperWidth)}&quot; Paper @ {parseInt(printerProfile?.dotMatrixPitch || "10", 10)} CPI)
                           </span>
                         </div>
                         <div className="grid grid-cols-5 gap-1">
@@ -1485,7 +1371,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                                 onClick={() => setPaperSize(pw.id as PaperSize)}
                                 className={`px-1.5 py-1.5 rounded text-center text-xs font-medium transition ${
                                   isSelected
-                                    ? "bg-surface text-ink font-semibold shadow-xs border border-line"
+                                    ? "bg-accent-soft text-accent font-semibold shadow-sm border border-accent"
                                     : "bg-surface text-ink border border-line hover:bg-ok-bg"
                                 }`}
                                 title={pw.desc}
@@ -1631,7 +1517,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         </div>
                       </div>
 
-                      {centeringOffset > 0 ? (
+                      {carriageWidthCheck.isWider ? (
+                        <div className="text-xs text-warn">
+                          Paper is wider than the printer carriage ({carriageWidthCheck.maxCarriageWidthInches}&quot;)
+                        </div>
+                      ) : centeringOffset > 0 ? (
                         <div className="text-xs bg-ok-bg text-ok px-2 py-1 rounded border border-ok-line flex items-center justify-between">
                           <span>Horizontal Alignment:</span>
                           <strong>
@@ -1644,7 +1534,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                         <div className="text-xs text-ink-3">
                           {printerProfile?.dotMatrixAutoCenter === false && paperSize === "dot_matrix_6in"
                             ? "Left-aligned: tractor margin +5c past holes (Auto-centering disabled)"
-                            : printerCarriageCols > (getDotMatrixColumns(paperSize, printerProfile?.dotMatrixColumns)) && printerProfile?.dotMatrixAutoCenter === false
+                            : printerCarriageCols > dotMatrixColumnsFor(paperSize, customPaperWidth) && printerProfile?.dotMatrixAutoCenter === false
                             ? "Auto-centering disabled; prints from extreme left"
                             : "Paper width matches carriage (0 offset)"}
                         </div>
@@ -1723,7 +1613,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                             onChange={(e) => setShowRuler(e.target.checked)}
                             className="rounded text-ok"
                           />
-                          <span>Show Column Ruler (80/132 Cols)</span>
+                          <span>Show Column Ruler</span>
                         </label>
 
                         <label className="flex items-center space-x-2 text-xs text-ink cursor-pointer">

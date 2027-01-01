@@ -236,7 +236,7 @@ export function isPaperWiderThanPrinter(
   if (!isDotMatrixPaper(paperSize)) {
     return { isWider: false, paperWidthInches: 0, maxCarriageWidthInches: 0 };
   }
-  const paperWidthInches = customWidth || getPaperWidthInches(paperSize);
+  const paperWidthInches = getPaperWidthInches(paperSize, customWidth);
   const maxCarriageWidthInches = getPrinterMaxCarriageWidthInches(printer, profile);
   return {
     isWider: paperWidthInches > maxCarriageWidthInches,

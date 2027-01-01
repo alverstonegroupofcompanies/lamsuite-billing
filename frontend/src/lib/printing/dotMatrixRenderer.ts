@@ -136,6 +136,14 @@ export function resolveDotMatrixColumns(options?: { columns?: number; paperWidth
 const totalLabel = (data: { document_title?: string }) =>
   isCreditNoteDocument(data) ? "CREDIT AMOUNT     : " : "GRAND TOTAL       : ";
 
+/**
+ * Width of the HTML preview for a given number of character columns: the paper body (see its
+ * min-width below), both tractor strips and their border, and the page margin around the form.
+ */
+export function dotMatrixPreviewWidthPx(columns: number): number {
+  return Math.max(480, Math.round(columns * 8.6 + 40)) + 56 + 2 + 16;
+}
+
 export class DotMatrixRenderer {
   /**
    * Pads string to right with spaces (left-aligned text).
@@ -317,6 +325,76 @@ export class DotMatrixRenderer {
   }
 
   /**
+   * One "Label : value" entry wrapped to a column, continuation lines indented under the value,
+   * so a long name is never cut or run into the column beside it.
+   */
+  private metaEntry(label: string, value: string, width: number): string[] {
+    const valueWidth = Math.max(1, width - label.length - 1);
+    return this.wrapText(value, valueWidth).map((part, i) => (i === 0 ? label : " ".repeat(label.length)) + part);
+  }
+
+  /**
+   * Fits an item's description and batch into their columns. The description wraps at word
+   * boundaries; a batch number too long for its column is printed in full underneath.
+   */
+  private itemCells(item: { description: string; batch_no?: string }, descWidth: number, batchWidth: number) {
+    const [first = "", ...rest] = this.wrapText(item.description, descWidth);
+    const batch = item.batch_no || "-";
+    const fits = batch.length <= batchWidth;
+    return {
+      desc: this.padRight(first, descWidth),
+      rest: rest.join(" "),
+      batch: this.padRight(fits ? batch : "", batchWidth),
+      batchNote: fits ? "" : `Batch: ${batch}`,
+    };
+  }
+
+  /**
+   * On 6" paper the batch column grows to hold this bill's longest batch number (up to 8),
+   * taking the room from the description, which wraps.
+   */
+  private narrowWidths(lines: Array<{ batch_no?: string }>, is50Col: boolean) {
+    const longest = Math.max(0, ...lines.map((l) => (l.batch_no || "").length));
+    const batchW = Math.min(8, Math.max(is50Col ? 6 : 7, longest));
+    return { batchW, descW: (is50Col ? 20 : 27) - batchW };
+  }
+
+  /** The indented lines under an item row. */
+  private itemExtraLines(parts: string[], leftMargin: string, cols: number): string[] {
+    return parts
+      .filter(Boolean)
+      .flatMap((part) => this.wrapText(part, cols - 3))
+      .map((part) => `${leftMargin}   ${part}`);
+  }
+
+  /** What was paid and how, then change given and anything still owed. */
+  private paymentFooterLines(
+    data: InvoicePrintData,
+    cols: number,
+    leftMargin: string,
+    curr: string,
+    amountWidth: number
+  ): string[] {
+    const row = (label: string, amount: number) => {
+      const value = `: ${curr} ` + this.padLeft(this.formatAmount(amount), amountWidth);
+      if (label.length + value.length <= cols) {
+        return [leftMargin + this.padLeft(label + value, cols)];
+      }
+      return [...this.wrapText(label, cols).map((l) => leftMargin + l), leftMargin + this.padLeft(value, cols)];
+    };
+
+    const lines: string[] = [];
+    const verb = isCreditNoteDocument(data) ? "Refunded" : "Paid";
+    for (const p of data.payments || []) {
+      lines.push(...row(`${verb} via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}`, p.amount));
+    }
+    if (data.change_due && data.change_due > 0) lines.push(...row("Change Returned   ", data.change_due));
+    if (data.balance_due && data.balance_due > 0) lines.push(...row("Balance (Credit)  ", data.balance_due));
+    if (lines.length) lines.push(leftMargin + "-".repeat(cols));
+    return lines;
+  }
+
+  /**
    * Generates formatted continuous dot-matrix text for a Tax Invoice (6-inch/60C, 10-inch/80C, 12-inch/120C, or 132C).
    */
   /**
@@ -431,37 +509,34 @@ export class DotMatrixRenderer {
     const rightColWidth = cols - leftColWidth;
 
     const leftMeta: string[] = [];
-    leftMeta.push(`Customer : ${(data.customer_name || "Walk-in").substring(0, leftColWidth - 11)}`);
-    leftMeta.push(`Phone    : ${(data.customer_phone || "-").substring(0, leftColWidth - 11)}`);
+    const left = (label: string, value: string) => leftMeta.push(...this.metaEntry(label, value, leftColWidth));
+    left("Customer : ", data.customer_name || "Walk-in");
+    left("Phone    : ", data.customer_phone || "-");
     if (data.customer_gstin) {
-      leftMeta.push(`GSTIN    : ${data.customer_gstin.substring(0, leftColWidth - 11)}`);
+      left("GSTIN    : ", data.customer_gstin);
     }
     if (options?.showDoctorPatient !== false) {
       if (data.patient_name) {
-        const pat = `Patient  : ${data.patient_name}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`;
-        leftMeta.push(pat.substring(0, leftColWidth));
+        left("Patient  : ", `${data.patient_name}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`);
       }
       if (data.doctor_name) {
-        const doc = `Doctor   : ${data.doctor_name}${data.doctor_reg_no ? ` [${data.doctor_reg_no}]` : ""}`;
-        leftMeta.push(doc.substring(0, leftColWidth));
+        left("Doctor   : ", `${data.doctor_name}${data.doctor_reg_no ? ` [${data.doctor_reg_no}]` : ""}`);
       }
     }
 
     const rightMeta: string[] = [];
+    const right = (label: string, value: string) => rightMeta.push(...this.metaEntry(label, value, rightColWidth + 1));
+    const payLabel = isCreditNoteDocument(data) ? "Refund" : is50Col ? "Pay" : "Payment";
     if (is50Col) {
-      rightMeta.push(`Inv No: #${data.invoice_number}`.substring(0, rightColWidth));
-      rightMeta.push(`Date  : ${this.formatInvoiceDate(data.invoice_date)}`.substring(0, rightColWidth));
-      rightMeta.push(`${isCreditNoteDocument(data) ? "Refund: " : "Pay   : "}${data.payment_mode || "Cash"}`.substring(0, rightColWidth));
-      if (data.place_of_supply) {
-        rightMeta.push(`POS   : ${data.place_of_supply}`.substring(0, rightColWidth));
-      }
+      right("Inv No: ", `#${data.invoice_number}`);
+      right("Date  : ", this.formatInvoiceDate(data.invoice_date));
+      right(`${payLabel.padEnd(6)}: `, data.payment_mode || "Cash");
+      if (data.place_of_supply) right("POS   : ", data.place_of_supply);
     } else {
-      rightMeta.push(`Invoice No : #${data.invoice_number}`);
-      rightMeta.push(`Date       : ${this.formatInvoiceDate(data.invoice_date, data.invoice_time)}`);
-      rightMeta.push(`${isCreditNoteDocument(data) ? "Refund     : " : "Payment    : "}${data.payment_mode || "Cash"}`);
-      if (data.place_of_supply) {
-        rightMeta.push(`POS        : ${data.place_of_supply}`);
-      }
+      right("Invoice No : ", `#${data.invoice_number}`);
+      right("Date       : ", this.formatInvoiceDate(data.invoice_date, data.invoice_time));
+      right(`${payLabel.padEnd(11)}: `, data.payment_mode || "Cash");
+      if (data.place_of_supply) right("POS        : ", data.place_of_supply);
     }
 
     const maxMetaRows = Math.max(leftMeta.length, rightMeta.length);
@@ -474,8 +549,7 @@ export class DotMatrixRenderer {
     headerLines.push(divSingle);
 
     // Item Table Header: 50 cols (usable area between tractor perforations) or 60 cols
-    const descW = is50Col ? 14 : 20;
-    const batchW = is50Col ? 6 : 7;
+    const { descW, batchW } = this.narrowWidths(data.lines, is50Col);
     const expW = 5;
     const qtyW = 4;
     const rateW = is50Col ? 6 : 7;
@@ -489,22 +563,20 @@ export class DotMatrixRenderer {
     const itemLines: string[] = [];
     data.lines.forEach((item, idx) => {
       const num = this.padRight(idx + 1, 2);
-      const descFirst = item.description.substring(0, descW).padEnd(descW);
-      const batch = this.padRight((item.batch_no || "-").substring(0, batchW), batchW);
+      const cells = this.itemCells(item, descW, batchW);
       const exp = this.padRight(this.formatExpiry(item.expiry_date), expW);
       const qty = this.padLeft(this.formatQty(item.qty, item.loose_qty), qtyW);
       const rate = this.padLeft(item.rate.toFixed(2), rateW);
       const amt = this.padLeft(this.formatAmount(item.amount), amtW);
 
-      itemLines.push(`${leftMargin}${num} ${descFirst} ${batch} ${exp} ${qty} ${rate} ${amt}`);
+      itemLines.push(`${leftMargin}${num} ${cells.desc} ${cells.batch} ${exp} ${qty} ${rate} ${amt}`);
 
-      // Indented secondary line if description was wrapped or to display HSN/GST
-      if (options?.truncateDescriptions !== true && item.description.length > descW) {
-        const remainingDesc = item.description.substring(descW, descW + 30).trim();
-        const taxNote = item.hsn_code ? ` [HSN:${item.hsn_code} GST:${item.gst_percent}%]` : ` [GST:${item.gst_percent}%]`;
-        const extraLine = ("   " + remainingDesc + taxNote).substring(0, cols);
-        itemLines.push(leftMargin + extraLine);
-      }
+      // Indented lines for the rest of the description with its HSN/GST, and a long batch number
+      const taxNote = item.hsn_code ? `[HSN:${item.hsn_code} GST:${item.gst_percent}%]` : `[GST:${item.gst_percent}%]`;
+      const wrapped = options?.truncateDescriptions !== true && cells.rest;
+      itemLines.push(
+        ...this.itemExtraLines([wrapped ? `${cells.rest} ${taxNote}` : "", cells.batchNote], leftMargin, cols)
+      );
     });
 
     // Build Footer Section
@@ -583,17 +655,7 @@ export class DotMatrixRenderer {
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
 
-    if (data.payments && data.payments.length > 0) {
-      for (const p of data.payments) {
-        const pStr = `${isCreditNoteDocument(data) ? "Refunded" : "Paid"} via ${p.mode}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
-        footerLines.push(leftMargin + this.padLeft(pStr, cols));
-      }
-      if (data.change_due && data.change_due > 0) {
-        const chgStr = `Change Returned   : ${curr} ` + this.padLeft(this.formatAmount(data.change_due), 11);
-        footerLines.push(leftMargin + this.padLeft(chgStr, cols));
-      }
-      footerLines.push(divSingle);
-    }
+    footerLines.push(...this.paymentFooterLines(data, cols, leftMargin, curr, 11));
 
     // Amount in Words
     const words = data.amount_in_words || numberToWordsIndian(data.grand_total);
@@ -628,6 +690,7 @@ export class DotMatrixRenderer {
       linesPerPage,
       cols,
       leftMargin,
+      tableHead: itemTableHead,
       documentNumber: data.invoice_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -700,19 +763,18 @@ export class DotMatrixRenderer {
     const rightColWidth = 38;
 
     const leftMeta: string[] = [];
-    leftMeta.push(`Customer   : ${data.customer_name || "Walk-in Customer"}`);
-    leftMeta.push(`Phone      : ${data.customer_phone || "-"}`);
+    const left = (label: string, value: string) => leftMeta.push(...this.metaEntry(label, value, leftColWidth));
+    left("Customer   : ", data.customer_name || "Walk-in Customer");
+    left("Phone      : ", data.customer_phone || "-");
     if (data.customer_gstin) {
-      leftMeta.push(`Cust GSTIN : ${data.customer_gstin}`);
+      left("Cust GSTIN : ", data.customer_gstin);
     }
     if (options?.showDoctorPatient !== false) {
       if (data.patient_name) {
-        const pat = `Patient    : ${data.patient_name}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`;
-        leftMeta.push(pat);
+        left("Patient    : ", `${data.patient_name}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`);
       }
       if (data.doctor_name) {
-        const doc = `Doctor     : ${data.doctor_name}${data.doctor_reg_no ? ` [${data.doctor_reg_no}]` : ""}`;
-        leftMeta.push(doc);
+        left("Doctor     : ", `${data.doctor_name}${data.doctor_reg_no ? ` [${data.doctor_reg_no}]` : ""}`);
       }
     }
 
@@ -743,25 +805,18 @@ export class DotMatrixRenderer {
     const itemLines: string[] = [];
     data.lines.forEach((item, idx) => {
       const num = this.padRight(idx + 1, 2);
-      const descFirst = item.description.substring(0, 25).padEnd(25);
+      const cells = this.itemCells(item, 25, 8);
       const hsn = this.padRight((item.hsn_code || "-").substring(0, 8), 8);
-      const batch = this.padRight((item.batch_no || "-").substring(0, 8), 8);
       const exp = this.padRight(this.formatExpiry(item.expiry_date), 5);
       const qty = this.padLeft(this.formatQty(item.qty, item.loose_qty), 4);
       const rate = this.padLeft(item.rate.toFixed(2), 7);
       const gst = this.padLeft(`${item.gst_percent}%`, 4);
       const amt = this.padLeft(this.formatAmount(item.amount), 9);
 
-      itemLines.push(`${leftMargin}${num} ${descFirst} ${hsn} ${batch} ${exp} ${qty} ${rate} ${gst} ${amt}`);
-
-      // If description is longer than 25 chars and truncation is disabled, wrap onto indented lines
-      if (!options?.truncateDescriptions && item.description.length > 25) {
-        const remainingDesc = item.description.substring(25);
-        const wrapped = this.wrapText(remainingDesc, 50);
-        wrapped.forEach((w) => {
-          itemLines.push(`${leftMargin}   ${w}`);
-        });
-      }
+      itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${exp} ${qty} ${rate} ${gst} ${amt}`);
+      itemLines.push(
+        ...this.itemExtraLines([options?.truncateDescriptions ? "" : cells.rest, cells.batchNote], leftMargin, cols)
+      );
     });
 
     // Build Footer Section Lines
@@ -838,21 +893,7 @@ export class DotMatrixRenderer {
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
 
-    if (data.payments && data.payments.length > 0) {
-      for (const p of data.payments) {
-        const pStr = `${isCreditNoteDocument(data) ? "Refunded" : "Paid"} via ${p.mode}${p.reference_no ? ` [${p.reference_no}]` : ""}: ${curr} ` + this.padLeft(this.formatAmount(p.amount), 11);
-        footerLines.push(leftMargin + this.padLeft(pStr, cols));
-      }
-      if (data.change_due && data.change_due > 0) {
-        const chgStr = `Change Returned   : ${curr} ` + this.padLeft(this.formatAmount(data.change_due), 11);
-        footerLines.push(leftMargin + this.padLeft(chgStr, cols));
-      }
-      if (data.balance_due && data.balance_due > 0) {
-        const balStr = `Balance (Credit)  : ${curr} ` + this.padLeft(this.formatAmount(data.balance_due), 11);
-        footerLines.push(leftMargin + this.padLeft(balStr, cols));
-      }
-      footerLines.push(divSingle);
-    }
+    footerLines.push(...this.paymentFooterLines(data, cols, leftMargin, curr, 11));
 
     // Amount in Words
     const words = data.amount_in_words || numberToWordsIndian(data.grand_total);
@@ -895,6 +936,7 @@ export class DotMatrixRenderer {
       linesPerPage,
       cols,
       leftMargin,
+      tableHead: itemTableHead,
       documentNumber: data.invoice_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -920,7 +962,7 @@ export class DotMatrixRenderer {
     // 1. Store Details (Centered within 120 columns)
     headerLines.push(leftMargin + this.center(data.store_name.toUpperCase(), cols));
     if (data.store_address) {
-      headerLines.push(leftMargin + this.center(data.store_address, cols));
+      this.wrapText(data.store_address, cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
 
     const subHeaders: string[] = [];
@@ -930,6 +972,7 @@ export class DotMatrixRenderer {
     if (options?.showDrugLicenses !== false && data.drug_license_numbers && data.drug_license_numbers.length > 0) {
       subHeaders.push(`DL: ${data.drug_license_numbers.join(", ")}`);
     }
+    if (data.fssai_no) subHeaders.push(`FSSAI: ${data.fssai_no}`);
     if (subHeaders.length > 0) {
       this.wrapText(subHeaders.join(" | "), cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
@@ -950,22 +993,28 @@ export class DotMatrixRenderer {
     headerLines.push(divSingle);
 
     // 3-Column Meta Grid in 120 columns (42 + 38 + 40 = 120)
-    const p1 = `Customer : ${data.customer_name || "Walk-in Customer"}`.padEnd(42);
-    const p2 = `Invoice No: #${data.invoice_number}`.padEnd(38);
-    const p3 = `Date: ${this.formatInvoiceDate(data.invoice_date, data.invoice_time)}`.padEnd(40);
-    headerLines.push(leftMargin + p1 + p2 + p3);
-
-    const g1 = `Phone    : ${data.customer_phone || "-"}`.padEnd(42);
-    const g2 = `Cust GSTIN: ${data.customer_gstin || "-"}`.padEnd(38);
-    const g3 = `POS : ${data.place_of_supply || "State"}`.padEnd(40);
-    headerLines.push(leftMargin + g1 + g2 + g3);
-
-    if (options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name)) {
-      const d1 = `Patient  : ${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`.padEnd(42);
-      const d2 = `Doctor   : ${data.doctor_name || "-"}`.padEnd(38);
-      const d3 = `${isCreditNoteDocument(data) ? "Refund  : " : "Payment : "}${data.payment_mode || "Cash"}`.padEnd(40);
-      headerLines.push(leftMargin + d1 + d2 + d3);
-    }
+    const metaRow = (first: string[], second: string[], third: string[]) => {
+      for (let i = 0; i < Math.max(first.length, second.length, third.length); i++) {
+        headerLines.push(leftMargin + (first[i] || "").padEnd(42) + (second[i] || "").padEnd(38) + (third[i] || ""));
+      }
+    };
+    metaRow(
+      this.metaEntry("Customer : ", data.customer_name || "Walk-in Customer", 42),
+      this.metaEntry("Invoice No: ", `#${data.invoice_number}`, 38),
+      this.metaEntry("Date: ", this.formatInvoiceDate(data.invoice_date, data.invoice_time), 40)
+    );
+    metaRow(
+      this.metaEntry("Phone    : ", data.customer_phone || "-", 42),
+      this.metaEntry("Cust GSTIN: ", data.customer_gstin || "-", 38),
+      this.metaEntry("POS : ", data.place_of_supply || "State", 40)
+    );
+    const person = options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name);
+    const patient = `${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`;
+    metaRow(
+      person ? this.metaEntry("Patient  : ", patient, 42) : [],
+      person ? this.metaEntry("Doctor   : ", data.doctor_name || "-", 38) : [],
+      this.metaEntry(isCreditNoteDocument(data) ? "Refund  : " : "Payment : ", data.payment_mode || "Cash", 40)
+    );
 
     headerLines.push(divSingle);
 
@@ -978,9 +1027,8 @@ export class DotMatrixRenderer {
     const itemLines: string[] = [];
     data.lines.forEach((item, idx) => {
       const num = this.padRight(idx + 1, 2);
-      const desc = item.description.substring(0, 36).padEnd(36);
+      const cells = this.itemCells(item, 36, 8);
       const hsn = this.padRight((item.hsn_code || "-").substring(0, 8), 8);
-      const batch = this.padRight((item.batch_no || "-").substring(0, 8), 8);
       const exp = this.padRight(this.formatExpiry(item.expiry_date), 5);
       const qty = this.padLeft(this.formatQty(item.qty, item.loose_qty), 5);
       const rate = this.padLeft(item.rate.toFixed(2), 10);
@@ -989,12 +1037,11 @@ export class DotMatrixRenderer {
       const gst = this.padLeft(`${item.gst_percent}%`, 4);
       const amt = this.padLeft(this.formatAmount(item.amount), 15);
 
-      itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${disc} ${taxable} ${gst} ${amt}`);
+      itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${exp} ${qty} ${rate} ${disc} ${taxable} ${gst} ${amt}`);
 
-      if (options?.truncateDescriptions !== true && item.description.length > 36) {
-        const wrap2 = item.description.substring(36, 72).trim();
-        itemLines.push(`${leftMargin}    ${wrap2}`);
-      }
+      itemLines.push(
+        ...this.itemExtraLines([options?.truncateDescriptions === true ? "" : cells.rest, cells.batchNote], leftMargin, cols)
+      );
     });
 
     const footerLines: string[] = [];
@@ -1004,6 +1051,17 @@ export class DotMatrixRenderer {
     if (options?.showHsnSummary !== false) {
       const hsnRows = calculateHsnSummary(data.lines);
       if (hsnRows.length > 0) {
+        if ((data.igst_total || 0) > 0 || hsnRows.some((r) => r.igstAmount > 0)) {
+        const igstHead = `${this.padRight("HSN/SAC", 10)} ${this.padLeft("Taxable Value (Rs)", 22)} ${this.padLeft("IGST Rate", 12)} ${this.padLeft("IGST (Rs)", 16)} ${this.padLeft("Total Tax (Rs)", 22)}`;
+        footerLines.push(leftMargin + igstHead);
+        footerLines.push(divSingle);
+        hsnRows.forEach((h) => {
+          footerLines.push(
+            `${leftMargin}${this.padRight(h.hsnCode, 10)} ${this.padLeft(this.formatAmount(h.taxableValue), 22)} ${this.padLeft(`${h.igstRate}%`, 12)} ${this.padLeft(this.formatAmount(h.igstAmount), 16)} ${this.padLeft(this.formatAmount(h.totalTax), 22)}`
+          );
+        });
+        footerLines.push(divSingle);
+        } else {
         const hsnHead = `${this.padRight("HSN/SAC", 10)} ${this.padLeft("Taxable Value (Rs)", 22)} ${this.padLeft("CGST Rate", 12)} ${this.padLeft("CGST (Rs)", 16)} ${this.padLeft("SGST Rate", 12)} ${this.padLeft("SGST (Rs)", 16)} ${this.padLeft("Total Tax (Rs)", 22)}`;
         footerLines.push(leftMargin + hsnHead);
         footerLines.push(divSingle);
@@ -1018,6 +1076,7 @@ export class DotMatrixRenderer {
           footerLines.push(`${leftMargin}${hCode} ${tVal} ${cRate} ${cAmt} ${sRate} ${sAmt} ${totTax}`);
         });
         footerLines.push(divSingle);
+        }
       }
     }
 
@@ -1025,7 +1084,10 @@ export class DotMatrixRenderer {
     const subtotalStr = `Taxable Subtotal  : ${curr} ` + this.padLeft(this.formatAmount(data.subtotal), 12);
     footerLines.push(leftMargin + this.padLeft(subtotalStr, cols));
 
-    if (data.cgst_total !== undefined && data.sgst_total !== undefined) {
+    if ((data.igst_total || 0) > 0) {
+      const igstStr = `Integrated (IGST) : ${curr} ` + this.padLeft(this.formatAmount(data.igst_total), 12);
+      footerLines.push(leftMargin + this.padLeft(igstStr, cols));
+    } else if (data.cgst_total !== undefined && data.sgst_total !== undefined) {
       const cgstStr = `Central GST (CGST): ${curr} ` + this.padLeft(this.formatAmount(data.cgst_total), 12);
       const sgstStr = `State GST (SGST)  : ${curr} ` + this.padLeft(this.formatAmount(data.sgst_total), 12);
       footerLines.push(leftMargin + this.padLeft(cgstStr, cols));
@@ -1033,6 +1095,11 @@ export class DotMatrixRenderer {
     } else if (data.tax_total > 0) {
       const taxStr = `GST Tax Total     : ${curr} ` + this.padLeft(this.formatAmount(data.tax_total), 12);
       footerLines.push(leftMargin + this.padLeft(taxStr, cols));
+    }
+
+    if (data.cess_total && data.cess_total > 0) {
+      const cessStr = `Cess Total        : ${curr} ` + this.padLeft(this.formatAmount(data.cess_total), 12);
+      footerLines.push(leftMargin + this.padLeft(cessStr, cols));
     }
 
     if (data.round_off && Math.abs(data.round_off) > 0.001) {
@@ -1045,14 +1112,15 @@ export class DotMatrixRenderer {
     const grandTotalStr = `${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 12);
     footerLines.push(leftMargin + this.padLeft(grandTotalStr, cols));
     footerLines.push(divDouble);
+    footerLines.push(...this.paymentFooterLines(data, cols, leftMargin, curr, 12));
 
     const words = data.amount_in_words || numberToWordsIndian(data.grand_total);
-    footerLines.push(leftMargin + `Amount in Words: ${words}`);
+    this.wrapText(`Amount in Words: ${words}`, cols).forEach((l) => footerLines.push(leftMargin + l));
     if (data.upi_vpa) footerLines.push(leftMargin + `UPI ID: ${data.upi_vpa}`);
     if (data.irn) footerLines.push(leftMargin + `IRN: ${data.irn}`);
     if (data.ewb_number) footerLines.push(leftMargin + `EWB: ${data.ewb_number}${data.ewb_valid_until ? ` (valid till ${data.ewb_valid_until})` : ""}`);
     if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
-      footerLines.push(leftMargin + `Terms: ${data.terms_and_conditions}`);
+      this.wrapText(`Terms: ${data.terms_and_conditions}`, cols).forEach((l) => footerLines.push(leftMargin + l));
     }
 
     footerLines.push("");
@@ -1066,6 +1134,7 @@ export class DotMatrixRenderer {
       linesPerPage,
       cols,
       leftMargin,
+      tableHead: itemHead120,
       documentNumber: data.invoice_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -1091,7 +1160,7 @@ export class DotMatrixRenderer {
     // 1. Store Details (Store Name Prominent & Centered at the top)
     headerLines.push(leftMargin + this.center(data.store_name.toUpperCase(), cols));
     if (data.store_address) {
-      headerLines.push(leftMargin + this.center(data.store_address, cols));
+      this.wrapText(data.store_address, cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
 
     const subHeaders: string[] = [];
@@ -1101,6 +1170,7 @@ export class DotMatrixRenderer {
     if (options?.showDrugLicenses !== false && data.drug_license_numbers && data.drug_license_numbers.length > 0) {
       subHeaders.push(`DL: ${data.drug_license_numbers.join(", ")}`);
     }
+    if (data.fssai_no) subHeaders.push(`FSSAI: ${data.fssai_no}`);
     if (subHeaders.length > 0) {
       this.wrapText(subHeaders.join(" | "), cols).forEach((l) => headerLines.push(leftMargin + this.center(l, cols)));
     }
@@ -1121,22 +1191,28 @@ export class DotMatrixRenderer {
     headerLines.push(divSingle);
 
     // 3-Column Meta Grid in 132 columns
-    const p1 = `Customer : ${data.customer_name || "Walk-in Customer"}`.padEnd(46);
-    const p2 = `Invoice No: #${data.invoice_number}`.padEnd(42);
-    const p3 = `Date: ${this.formatInvoiceDate(data.invoice_date, data.invoice_time)}`.padEnd(44);
-    headerLines.push(leftMargin + p1 + p2 + p3);
-
-    const g1 = `Phone    : ${data.customer_phone || "-"}`.padEnd(46);
-    const g2 = `Cust GSTIN: ${data.customer_gstin || "-"}`.padEnd(42);
-    const g3 = `POS : ${data.place_of_supply || "State"}`.padEnd(44);
-    headerLines.push(leftMargin + g1 + g2 + g3);
-
-    if (options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name)) {
-      const d1 = `Patient  : ${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`.padEnd(46);
-      const d2 = `Doctor   : ${data.doctor_name || "-"}`.padEnd(42);
-      const d3 = `${isCreditNoteDocument(data) ? "Refund  : " : "Payment : "}${data.payment_mode || "Cash"}`.padEnd(44);
-      headerLines.push(leftMargin + d1 + d2 + d3);
-    }
+    const metaRow = (first: string[], second: string[], third: string[]) => {
+      for (let i = 0; i < Math.max(first.length, second.length, third.length); i++) {
+        headerLines.push(leftMargin + (first[i] || "").padEnd(46) + (second[i] || "").padEnd(42) + (third[i] || ""));
+      }
+    };
+    metaRow(
+      this.metaEntry("Customer : ", data.customer_name || "Walk-in Customer", 46),
+      this.metaEntry("Invoice No: ", `#${data.invoice_number}`, 42),
+      this.metaEntry("Date: ", this.formatInvoiceDate(data.invoice_date, data.invoice_time), 44)
+    );
+    metaRow(
+      this.metaEntry("Phone    : ", data.customer_phone || "-", 46),
+      this.metaEntry("Cust GSTIN: ", data.customer_gstin || "-", 42),
+      this.metaEntry("POS : ", data.place_of_supply || "State", 44)
+    );
+    const person = options?.showDoctorPatient !== false && (data.patient_name || data.doctor_name);
+    const patient = `${data.patient_name || "-"}${data.patient_age ? ` (${data.patient_age}Y/${data.patient_gender || ""})` : ""}`;
+    metaRow(
+      person ? this.metaEntry("Patient  : ", patient, 46) : [],
+      person ? this.metaEntry("Doctor   : ", data.doctor_name || "-", 42) : [],
+      this.metaEntry(isCreditNoteDocument(data) ? "Refund  : " : "Payment : ", data.payment_mode || "Cash", 44)
+    );
 
     headerLines.push(divSingle);
 
@@ -1149,9 +1225,8 @@ export class DotMatrixRenderer {
     const itemLines: string[] = [];
     data.lines.forEach((item, idx) => {
       const num = this.padRight(idx + 1, 2);
-      const desc = item.description.substring(0, 42).padEnd(42);
+      const cells = this.itemCells(item, 42, 8);
       const hsn = this.padRight((item.hsn_code || "-").substring(0, 8), 8);
-      const batch = this.padRight((item.batch_no || "-").substring(0, 8), 8);
       const exp = this.padRight(this.formatExpiry(item.expiry_date), 5);
       const qty = this.padLeft(this.formatQty(item.qty, item.loose_qty), 6);
       const rate = this.padLeft(item.rate.toFixed(2), 10);
@@ -1160,12 +1235,11 @@ export class DotMatrixRenderer {
       const gst = this.padLeft(`${item.gst_percent}%`, 5);
       const amt = this.padLeft(this.formatAmount(item.amount), 17);
 
-      itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${disc} ${taxable} ${gst} ${amt}`);
+      itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${exp} ${qty} ${rate} ${disc} ${taxable} ${gst} ${amt}`);
 
-      if (!options?.truncateDescriptions && item.description.length > 42) {
-        const rem = this.wrapText(item.description.substring(42), 90);
-        rem.forEach((r) => itemLines.push(`${leftMargin}    ${r}`));
-      }
+      itemLines.push(
+        ...this.itemExtraLines([options?.truncateDescriptions === true ? "" : cells.rest, cells.batchNote], leftMargin, cols)
+      );
     });
 
     const footerLines: string[] = [];
@@ -1224,9 +1298,10 @@ export class DotMatrixRenderer {
     footerLines.push(divDouble);
     footerLines.push(leftMargin + this.padLeft(`${totalLabel(data)}${curr} ` + this.padLeft(this.formatAmount(data.grand_total), 14), cols));
     footerLines.push(divDouble);
+    footerLines.push(...this.paymentFooterLines(data, cols, leftMargin, curr, 14));
 
     const words = data.amount_in_words || numberToWordsIndian(data.grand_total);
-    footerLines.push(leftMargin + `Amount in Words: ${words}`);
+    this.wrapText(`Amount in Words: ${words}`, cols).forEach((l) => footerLines.push(leftMargin + l));
     if (data.upi_vpa) {
       footerLines.push(leftMargin + `UPI ID: ${data.upi_vpa}`);
     }
@@ -1239,7 +1314,7 @@ export class DotMatrixRenderer {
       );
     }
     if (options?.showTerms !== false && data.terms_and_conditions && !isCreditNoteDocument(data)) {
-      footerLines.push(leftMargin + `Terms: ${data.terms_and_conditions}`);
+      this.wrapText(`Terms: ${data.terms_and_conditions}`, cols).forEach((l) => footerLines.push(leftMargin + l));
     }
 
     footerLines.push("");
@@ -1256,6 +1331,7 @@ export class DotMatrixRenderer {
       linesPerPage,
       cols,
       leftMargin,
+      tableHead: itemHead132,
       documentNumber: data.invoice_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -1326,6 +1402,7 @@ export class DotMatrixRenderer {
     const divSingle = leftMargin + "-".repeat(cols);
 
     const headerLines: string[] = [];
+    let tableHead = "";
     // Store Details FIRST
     headerLines.push(leftMargin + this.center(data.store_name.toUpperCase(), cols));
     if (data.store_address) headerLines.push(leftMargin + this.center(data.store_address, cols));
@@ -1339,8 +1416,7 @@ export class DotMatrixRenderer {
       const is50Col = cols <= 55;
       const leftW = is50Col ? 26 : Math.min(32, Math.floor(cols * 0.53));
       const rightW = cols - leftW;
-      const descW = is50Col ? 14 : 20;
-      const batchW = is50Col ? 6 : 7;
+      const { descW, batchW } = this.narrowWidths(data.lines, is50Col);
       const rateW = is50Col ? 6 : 7;
       const amtW = is50Col ? 7 : 9;
 
@@ -1348,10 +1424,13 @@ export class DotMatrixRenderer {
       if (data.original_invoice_number) {
         headerLines.push(leftMargin + this.padRight(`Orig Invoice: #${data.original_invoice_number}`, leftW) + this.padRight(`Inv Date: ${this.formatInvoiceDate(data.original_invoice_date)}`, rightW));
       }
-      headerLines.push(leftMargin + this.padRight(`Customer    : ${(data.customer_name || "").substring(0, leftW - 14)}`, leftW) + this.padRight(`Phone: ${data.customer_phone || "-"}`, rightW));
+      this.metaEntry("Customer    : ", data.customer_name || "", leftW - 1).forEach((part, i) =>
+        headerLines.push(leftMargin + (i === 0 ? this.padRight(part, leftW) + this.padRight(`Phone: ${data.customer_phone || "-"}`, rightW) : part))
+      );
       headerLines.push(divSingle);
 
-      headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight(is50Col ? "Item Desc" : "Item Description", descW)} ${this.padRight("Batch", batchW)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", rateW)} ${this.padLeft("Amount", amtW)}`);
+      tableHead = `${this.padRight("#", 2)} ${this.padRight(is50Col ? "Item Desc" : "Item Description", descW)} ${this.padRight("Batch", batchW)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", rateW)} ${this.padLeft("Amount", amtW)}`;
+      headerLines.push(leftMargin + tableHead);
       headerLines.push(divSingle);
     } else {
       const leftW = cols >= 120 ? 60 : 42;
@@ -1359,57 +1438,63 @@ export class DotMatrixRenderer {
       if (data.original_invoice_number) {
         headerLines.push(leftMargin + `Orig Invoice   : #${data.original_invoice_number}`.padEnd(leftW) + `Inv Date: ${this.formatInvoiceDate(data.original_invoice_date)}`);
       }
-      const cName = this.padRight(`Customer       : ${data.customer_name.substring(0, leftW - 17)}`, leftW);
-      headerLines.push(leftMargin + cName + `Phone: ${data.customer_phone || "-"}`);
+      // A long name wraps under itself instead of running into the column beside it.
+      this.metaEntry("Customer       : ", data.customer_name, leftW - 1).forEach((part, i) =>
+        headerLines.push(leftMargin + (i === 0 ? part.padEnd(leftW) + `Phone: ${data.customer_phone || "-"}` : part))
+      );
       headerLines.push(divSingle);
 
       if (cols >= 120) {
-        headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight("Item Description", 38)} ${this.padRight("HSN/SAC", 8)} ${this.padRight("Batch", 8)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 5)} ${this.padLeft("Rate(Rs)", 10)} ${this.padLeft("Taxable", 11)} ${this.padLeft("GST%", 5)} ${this.padLeft("Amount (Rs.)", 19)}`);
+        tableHead = `${this.padRight("#", 2)} ${this.padRight("Item Description", 38)} ${this.padRight("HSN/SAC", 8)} ${this.padRight("Batch", 8)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 5)} ${this.padLeft("Rate(Rs)", 10)} ${this.padLeft("Taxable", 11)} ${this.padLeft("GST%", 5)} ${this.padLeft("Amount (Rs.)", 19)}`;
+      headerLines.push(leftMargin + tableHead);
       } else {
-        headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight("Item Description", 25)} ${this.padRight("HSN", 8)} ${this.padRight("Batch", 8)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", 7)} ${this.padLeft("GST", 4)} ${this.padLeft("Amount", 9)}`);
+        tableHead = `${this.padRight("#", 2)} ${this.padRight("Item Description", 25)} ${this.padRight("HSN", 8)} ${this.padRight("Batch", 8)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", 7)} ${this.padLeft("GST", 4)} ${this.padLeft("Amount", 9)}`;
+      headerLines.push(leftMargin + tableHead);
       }
       headerLines.push(divSingle);
     }
 
     const itemLines: string[] = [];
     data.lines.forEach((l, idx) => {
+      const { rest, batchNote } = this.itemCells(
+        l,
+        cols <= 65 ? this.narrowWidths(data.lines, cols <= 55).descW : cols >= 120 ? 38 : 25,
+        cols <= 65 ? this.narrowWidths(data.lines, cols <= 55).batchW : 8
+      );
       if (cols <= 65) {
         const is50Col = cols <= 55;
-        const descW = is50Col ? 14 : 20;
-        const batchW = is50Col ? 6 : 7;
+        const { descW, batchW } = this.narrowWidths(data.lines, is50Col);
         const rateW = is50Col ? 6 : 7;
         const amtW = is50Col ? 7 : 9;
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, descW).padEnd(descW);
-        const batch = this.padRight((l.batch_no || "-").substring(0, batchW), batchW);
+        const cells = this.itemCells(l, descW, batchW);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
         const qty = this.padLeft(returnQtyText(l), 4);
         const rate = this.padLeft(l.rate.toFixed(2), rateW);
         const amt = this.padLeft(this.formatAmount(l.amount), amtW);
-        itemLines.push(`${leftMargin}${num} ${desc} ${batch} ${exp} ${qty} ${rate} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${cells.batch} ${exp} ${qty} ${rate} ${amt}`);
       } else if (cols >= 120) {
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, 38).padEnd(38);
+        const cells = this.itemCells(l, 38, 8);
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
-        const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
         const qty = this.padLeft(returnQtyText(l), 5);
         const rate = this.padLeft(l.rate.toFixed(2), 10);
         const taxable = this.padLeft(this.formatAmount(l.amount / (1 + (l.gst_percent || 0) / 100)), 11);
         const gst = this.padLeft(`${l.gst_percent}%`, 5);
         const amt = this.padLeft(this.formatAmount(l.amount), 19);
-        itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
       } else {
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, 25).padEnd(25);
+        const cells = this.itemCells(l, 25, 8);
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
-        const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
         const qty = this.padLeft(returnQtyText(l), 4);
         const rate = this.padLeft(l.rate.toFixed(2), 7);
         const gst = this.padLeft(`${l.gst_percent}%`, 4);
         const amt = this.padLeft(this.formatAmount(l.amount), 9);
-        itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${qty} ${rate} ${gst} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${qty} ${rate} ${gst} ${amt}`);
       }
+      itemLines.push(...this.itemExtraLines([rest, batchNote], leftMargin, cols));
     });
 
     const footerLines: string[] = [];
@@ -1436,6 +1521,7 @@ export class DotMatrixRenderer {
       linesPerPage: options?.linesPerPage !== undefined ? options.linesPerPage : 66,
       cols,
       leftMargin,
+      tableHead,
       documentNumber: data.return_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -1453,6 +1539,7 @@ export class DotMatrixRenderer {
     const divSingle = leftMargin + "-".repeat(cols);
 
     const headerLines: string[] = [];
+    let tableHead = "";
     // Store Details FIRST
     headerLines.push(leftMargin + this.center(data.store_name.toUpperCase(), cols));
     if (data.store_address) headerLines.push(leftMargin + this.center(data.store_address, cols));
@@ -1466,8 +1553,7 @@ export class DotMatrixRenderer {
       const is50Col = cols <= 55;
       const leftW = is50Col ? 26 : Math.min(32, Math.floor(cols * 0.53));
       const rightW = cols - leftW;
-      const descW = is50Col ? 14 : 20;
-      const batchW = is50Col ? 6 : 7;
+      const { descW, batchW } = this.narrowWidths(data.lines, is50Col);
       const rateW = is50Col ? 6 : 7;
       const amtW = is50Col ? 7 : 9;
 
@@ -1475,10 +1561,13 @@ export class DotMatrixRenderer {
       if (data.supplier_invoice_no) {
         headerLines.push(leftMargin + this.padRight(`Supplier Inv: #${data.supplier_invoice_no}`, leftW) + this.padRight(`Purch: ${data.original_purchase_number || "-"}`, rightW));
       }
-      headerLines.push(leftMargin + this.padRight(`Supplier    : ${(data.supplier_name || "").substring(0, leftW - 14)}`, leftW) + this.padRight(`GST: ${data.supplier_gstin || "-"}`, rightW));
+      this.metaEntry("Supplier    : ", data.supplier_name || "", leftW - 1).forEach((part, i) =>
+        headerLines.push(leftMargin + (i === 0 ? this.padRight(part, leftW) + this.padRight(`GST: ${data.supplier_gstin || "-"}`, rightW) : part))
+      );
       headerLines.push(divSingle);
 
-      headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight(is50Col ? "Item Desc" : "Item Description", descW)} ${this.padRight("Batch", batchW)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", rateW)} ${this.padLeft("Amount", amtW)}`);
+      tableHead = `${this.padRight("#", 2)} ${this.padRight(is50Col ? "Item Desc" : "Item Description", descW)} ${this.padRight("Batch", batchW)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", rateW)} ${this.padLeft("Amount", amtW)}`;
+      headerLines.push(leftMargin + tableHead);
       headerLines.push(divSingle);
     } else {
       const leftW = cols >= 120 ? 60 : 42;
@@ -1486,57 +1575,63 @@ export class DotMatrixRenderer {
       if (data.supplier_invoice_no) {
         headerLines.push(leftMargin + `Supplier Inv   : #${data.supplier_invoice_no}`.padEnd(leftW) + `Purch No: ${data.original_purchase_number || "-"}`);
       }
-      const sName = this.padRight(`Supplier       : ${data.supplier_name.substring(0, leftW - 17)}`, leftW);
-      headerLines.push(leftMargin + sName + `GSTIN: ${data.supplier_gstin || "-"}`);
+      // A long name wraps under itself instead of running into the column beside it.
+      this.metaEntry("Supplier       : ", data.supplier_name, leftW - 1).forEach((part, i) =>
+        headerLines.push(leftMargin + (i === 0 ? part.padEnd(leftW) + `GSTIN: ${data.supplier_gstin || "-"}` : part))
+      );
       headerLines.push(divSingle);
 
       if (cols >= 120) {
-        headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight("Item Description", 38)} ${this.padRight("HSN/SAC", 8)} ${this.padRight("Batch", 8)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 5)} ${this.padLeft("Rate(Rs)", 10)} ${this.padLeft("Taxable", 11)} ${this.padLeft("GST%", 5)} ${this.padLeft("Amount (Rs.)", 19)}`);
+        tableHead = `${this.padRight("#", 2)} ${this.padRight("Item Description", 38)} ${this.padRight("HSN/SAC", 8)} ${this.padRight("Batch", 8)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 5)} ${this.padLeft("Rate(Rs)", 10)} ${this.padLeft("Taxable", 11)} ${this.padLeft("GST%", 5)} ${this.padLeft("Amount (Rs.)", 19)}`;
+      headerLines.push(leftMargin + tableHead);
       } else {
-        headerLines.push(leftMargin + `${this.padRight("#", 2)} ${this.padRight("Item Description", 25)} ${this.padRight("HSN", 8)} ${this.padRight("Batch", 8)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", 7)} ${this.padLeft("GST", 4)} ${this.padLeft("Amount", 9)}`);
+        tableHead = `${this.padRight("#", 2)} ${this.padRight("Item Description", 25)} ${this.padRight("HSN", 8)} ${this.padRight("Batch", 8)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", 7)} ${this.padLeft("GST", 4)} ${this.padLeft("Amount", 9)}`;
+      headerLines.push(leftMargin + tableHead);
       }
       headerLines.push(divSingle);
     }
 
     const itemLines: string[] = [];
     data.lines.forEach((l, idx) => {
+      const { rest, batchNote } = this.itemCells(
+        l,
+        cols <= 65 ? this.narrowWidths(data.lines, cols <= 55).descW : cols >= 120 ? 38 : 25,
+        cols <= 65 ? this.narrowWidths(data.lines, cols <= 55).batchW : 8
+      );
       if (cols <= 65) {
         const is50Col = cols <= 55;
-        const descW = is50Col ? 14 : 20;
-        const batchW = is50Col ? 6 : 7;
+        const { descW, batchW } = this.narrowWidths(data.lines, is50Col);
         const rateW = is50Col ? 6 : 7;
         const amtW = is50Col ? 7 : 9;
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, descW).padEnd(descW);
-        const batch = this.padRight((l.batch_no || "-").substring(0, batchW), batchW);
+        const cells = this.itemCells(l, descW, batchW);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
         const qty = this.padLeft(l.qty, 4);
         const rate = this.padLeft(l.rate.toFixed(2), rateW);
         const amt = this.padLeft(this.formatAmount(l.amount), amtW);
-        itemLines.push(`${leftMargin}${num} ${desc} ${batch} ${exp} ${qty} ${rate} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${cells.batch} ${exp} ${qty} ${rate} ${amt}`);
       } else if (cols >= 120) {
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, 38).padEnd(38);
+        const cells = this.itemCells(l, 38, 8);
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
-        const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
         const exp = this.padRight(this.formatExpiry((l as any).expiry_date), 5);
         const qty = this.padLeft(l.qty, 5);
         const rate = this.padLeft(l.rate.toFixed(2), 10);
         const taxable = this.padLeft(this.formatAmount(l.amount / (1 + (l.gst_percent || 0) / 100)), 11);
         const gst = this.padLeft(`${l.gst_percent}%`, 5);
         const amt = this.padLeft(this.formatAmount(l.amount), 19);
-        itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${exp} ${qty} ${rate} ${taxable} ${gst} ${amt}`);
       } else {
         const num = this.padRight(idx + 1, 2);
-        const desc = l.description.substring(0, 25).padEnd(25);
+        const cells = this.itemCells(l, 25, 8);
         const hsn = this.padRight((l.hsn_code || "-").substring(0, 8), 8);
-        const batch = this.padRight((l.batch_no || "-").substring(0, 8), 8);
         const qty = this.padLeft(l.qty, 4);
         const rate = this.padLeft(l.rate.toFixed(2), 7);
         const gst = this.padLeft(`${l.gst_percent}%`, 4);
         const amt = this.padLeft(this.formatAmount(l.amount), 9);
-        itemLines.push(`${leftMargin}${num} ${desc} ${hsn} ${batch} ${qty} ${rate} ${gst} ${amt}`);
+        itemLines.push(`${leftMargin}${num} ${cells.desc} ${hsn} ${cells.batch} ${qty} ${rate} ${gst} ${amt}`);
       }
+      itemLines.push(...this.itemExtraLines([rest, batchNote], leftMargin, cols));
     });
 
     const footerLines: string[] = [];
@@ -1563,6 +1658,7 @@ export class DotMatrixRenderer {
       linesPerPage: options?.linesPerPage !== undefined ? options.linesPerPage : 66,
       cols,
       leftMargin,
+      tableHead,
       documentNumber: data.return_number,
       endOfJobAction: options?.endOfJobAction,
       feedLinesForTearOff: options?.feedLinesForTearOff,
@@ -1580,6 +1676,8 @@ export class DotMatrixRenderer {
     linesPerPage: number;
     cols: number;
     leftMargin: string;
+    /** The item table heading, repeated on every later page. */
+    tableHead: string;
     documentNumber: string;
     endOfJobAction?: DotMatrixEndOfJob;
     feedLinesForTearOff?: number;
@@ -1591,6 +1689,7 @@ export class DotMatrixRenderer {
       linesPerPage,
       cols,
       leftMargin,
+      tableHead,
       documentNumber,
       endOfJobAction = "stop_immediately",
       feedLinesForTearOff = 0,
@@ -1617,14 +1716,10 @@ export class DotMatrixRenderer {
     }
 
     const printableLinesPerPage = Math.max(10, linesPerPage - 2); // Reserve 2 lines for form-feed margins
-    const continuationHead = cols === 132
-      ? `${this.padRight("#", 3)} ${this.padRight("Item Description", 46)} ${this.padRight("HSN Code", 10)} ${this.padRight("Batch No", 10)} ${this.padRight("Expiry", 7)} ${this.padLeft("Qty", 8)} ${this.padLeft("Rate(Rs)", 14)} ${this.padLeft("Disc(Rs)", 10)} ${this.padLeft("Taxable(Rs)", 13)} ${this.padLeft("GST%", 6)} ${this.padLeft("Amount(Rs)", 13)}`
-      : `${this.padRight("#", 2)} ${this.padRight("Item Description", 25)} ${this.padRight("HSN", 8)} ${this.padRight("Batch", 8)} ${this.padRight("Exp", 5)} ${this.padLeft("Qty", 4)} ${this.padLeft("Rate", 7)} ${this.padLeft("GST", 4)} ${this.padLeft("Amount", 9)}`;
-
-    const continuationHeader = [
-      leftMargin + `[ Continued from Page 1 - Document #${documentNumber} ]`,
+    const continuationHeader = (fromPage: number) => [
+      leftMargin + `[ Continued from Page ${fromPage} - Document #${documentNumber} ]`,
       leftMargin + "-".repeat(cols),
-      leftMargin + continuationHead,
+      leftMargin + tableHead,
       leftMargin + "-".repeat(cols),
     ];
     const continuationFooter = [
@@ -1642,7 +1737,7 @@ export class DotMatrixRenderer {
         currentPage.push(...continuationFooter);
         pages.push(trimTrailingEmpty(currentPage));
         pageNum++;
-        currentPage = [...continuationHeader];
+        currentPage = continuationHeader(pageNum - 1);
       }
       currentPage.push(line);
     }
@@ -1733,7 +1828,12 @@ export class DotMatrixRenderer {
 
     // 3. Set Pitch / CPI
     const cols = resolveDotMatrixColumns(options);
-    if (cols >= 125 || options?.columns === 132 || options?.cpi === "17cpi_condensed") {
+    // A wide layout is condensed unless the carriage is known to hold it at the chosen pitch.
+    const pitch = options?.cpi === "12cpi" ? 12 : 10;
+    const fitsCarriage =
+      !!options?.cpi && !!options.printerCarriageColumns && cols / pitch <= options.printerCarriageColumns / 10;
+    const condensed = options?.cpi === "17cpi_condensed" || (cols >= 125 && !fitsCarriage);
+    if (condensed) {
       bytes.push(0x0F); // Condensed mode (17.14 CPI)
     } else if (options?.cpi === "12cpi") {
       bytes.push(0x1B, 0x4D); // 12 CPI Elite
@@ -1779,7 +1879,7 @@ export class DotMatrixRenderer {
     if (options?.doubleStrikeCarbon) {
       bytes.push(0x1B, 0x48); // Cancel double strike (ESC H)
     }
-    if (cols >= 125 || options?.columns === 132 || options?.cpi === "17cpi_condensed") {
+    if (condensed) {
       bytes.push(0x12); // Cancel condensed mode (DC2)
     }
 
@@ -1817,25 +1917,21 @@ export class DotMatrixRenderer {
     let rTens = "";
     let rUnits = "";
     for (let i = 1; i <= rCols; i++) {
+      rTens += " ";
       if (i % 10 === 0) {
-        rTens += String(i / 10);
-      } else {
-        rTens += " ";
+        // The number ends on its own column, so "10" and later do not push the ruler along.
+        const label = String(i / 10);
+        rTens = rTens.slice(0, -label.length) + label;
       }
       rUnits += String(i % 10);
     }
 
+    // No whitespace between these tags: the ruler keeps it, and would print it as blank rows.
+    const gutter = (label: string) => (showLineNumbers ? `<span class="line-no">${label}</span>` : "");
+    const rulerRow = (label: string, kind: string, content: string) =>
+      `<div class="dot-line">${gutter(label)}<span class="line-content ${kind}">${content}</span></div>`;
     const rulerHtml = showRuler
-      ? `<div class="ruler-container select-none mb-3">
-          <div class="dot-line ruler-tens-line text-emerald-400">
-            ${showLineNumbers ? `<span class="line-no text-emerald-600 border-emerald-800">COL</span>` : ""}
-            <span class="line-content ruler-tens font-bold">${rTens}</span>
-          </div>
-          <div class="dot-line ruler-units-line text-emerald-300">
-            ${showLineNumbers ? `<span class="line-no text-emerald-600 border-emerald-800"></span>` : ""}
-            <span class="line-content ruler-units">${rUnits}</span>
-          </div>
-        </div>`
+      ? `<div class="ruler-container">${rulerRow("COL", "ruler-tens", rTens)}${rulerRow("", "ruler-units", rUnits)}</div>`
       : "";
 
     // 2. Render Pages with Tractor Feed Margins
@@ -1941,7 +2037,7 @@ export class DotMatrixRenderer {
       font-size: 13px;
       line-height: 18px;
       background-color: #064e3b;
-      padding: 6px 8px;
+      padding: 6px 0;
       border-radius: 4px;
       margin-bottom: 12px;
       white-space: pre;
@@ -1949,8 +2045,9 @@ export class DotMatrixRenderer {
       box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
       width: 100%;
     }
-    .ruler-tens { font-weight: bold; color: #34d399; }
-    .ruler-units { color: #6ee7b7; opacity: 0.9; }
+    .ruler-container .ruler-tens { font-weight: bold; color: #6ee7b7; }
+    .ruler-container .ruler-units { color: #a7f3d0; }
+    .ruler-container .line-no { color: #6ee7b7; border-color: #065f46; }
 
     .forms-container {
       display: flex;

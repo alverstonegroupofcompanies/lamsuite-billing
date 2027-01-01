@@ -137,6 +137,7 @@ import {
 } from "../lib/data/serverHeldBills";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
+import { parseBillingEntry, billQuantity, canSellLoose, quantityText } from "../lib/billing/quantityPrefix";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 
 /**
@@ -270,6 +271,7 @@ export const PosBillingPage: React.FC = () => {
   const [productBatches, setProductBatches] = useState<ProductBatch[]>([]);
   const [selectedBatchIndex, setSelectedBatchIndex] = useState(0);
   const [pendingPrefixQty, setPendingPrefixQty] = useState<number>(1);
+  const [pendingPrefixLoose, setPendingPrefixLoose] = useState<number>(0);
   // The bill line an open picker is changing. Null keeps the classic behaviour of
   // adding a new line, which is what scanning and Ctrl+B still do.
   const [batchPickerLineId, setBatchPickerLineId] = useState<string | null>(null);
@@ -1445,6 +1447,7 @@ export const PosBillingPage: React.FC = () => {
     setProductBatches(batches);
     setSelectedBatchIndex(currentIdx >= 0 ? currentIdx : fefoIdx >= 0 ? fefoIdx : 0);
     setPendingPrefixQty(1);
+    setPendingPrefixLoose(0);
   };
 
   /** Picking a product settles which product the line is, then asks which batch of it. */
@@ -1710,10 +1713,10 @@ export const PosBillingPage: React.FC = () => {
         scanBufferRef.current = "";
         e.preventDefault();
         e.stopPropagation();
-        const { qty, query } = parseQuantityPrefix(scanned);
+        const { qty, loose, query } = parseBillingEntry(scanned);
         productsStore.findProductByBarcode(query).then(async (matched) => {
           if (matched) {
-            await quickScanAddToCart(matched, qty);
+            await quickScanAddToCart(matched, qty, loose);
           } else {
             setSearchQuery(query);
             if (productEntryStyle === "inline_row") {
@@ -2604,7 +2607,7 @@ export const PosBillingPage: React.FC = () => {
 
   // Search products when query changes
   useEffect(() => {
-    const query = searchQuery.trim();
+    const { query } = parseBillingEntry(searchQuery);
     if (!query) {
       setSearchResults([]);
       setSearchOpen(false);
@@ -2750,12 +2753,12 @@ export const PosBillingPage: React.FC = () => {
       const raw = searchQuery.trim();
       if (!raw) return;
 
-      const { qty, query } = parseQuantityPrefix(raw);
+      const { qty, loose, query } = parseBillingEntry(raw);
 
       // 1. First check if input matches exact barcode
       const productByBarcode = await productsStore.findProductByBarcode(query);
       if (productByBarcode) {
-        await selectProductAndAddToCart(productByBarcode, qty);
+        if (!(await selectProductAndAddToCart(productByBarcode, qty, loose))) return;
         setSearchQuery("");
         setSearchResults([]);
         return;
@@ -2764,13 +2767,13 @@ export const PosBillingPage: React.FC = () => {
       // 2. Otherwise pick selected or first matching search result if available
       if (searchResults.length > 0) {
         const itemToSelect = searchResults[selectedSearchIndex] || searchResults[0];
-        await selectProductAndAddToCart(itemToSelect, qty);
+        if (!(await selectProductAndAddToCart(itemToSelect, qty, loose))) return;
         setSearchQuery("");
         setSearchResults([]);
       } else if (query.length > 0) {
         const found = await productsStore.searchProducts(query);
         if (found.length > 0) {
-          await selectProductAndAddToCart(found[0], qty);
+          if (!(await selectProductAndAddToCart(found[0], qty, loose))) return;
           setSearchQuery("");
           setSearchResults([]);
         } else if (canQuickAddProduct) {
@@ -2784,12 +2787,22 @@ export const PosBillingPage: React.FC = () => {
     }
   };
 
-  const quickScanAddToCart = async (product: ProductItem, qty = 1) => {
+  /** A loose quantity is refused, not quietly billed as packs, for a product sold in packs only. */
+  const refuseLoose = (product: ProductItem, loose: number) => {
+    if (!loose || canSellLoose(product)) return false;
+    showNotification(`${product.name} is not sold loose.`, "warning");
+    return true;
+  };
+
+  const quickScanAddToCart = async (product: ProductItem, qty = 1, looseQty = 0) => {
+    if (refuseLoose(product, looseQty)) return;
     const batches = await productsStore.getBatchesForProduct(product.id, false);
     const unexpired = batches.filter((b) => !isBatchExpired(b.expiry_date));
     const targetBatch = unexpired[0] || batches[0];
+    let added = { packs: qty, loose: looseQty };
     if (targetBatch) {
-      posCartService.addProductToCart(product, targetBatch, qty, 0);
+      added = billQuantity(product, targetBatch, qty, looseQty);
+      posCartService.addProductToCart(product, targetBatch, added.packs, added.loose);
     } else {
       const adhoc: ProductBatch = {
         id: `batch_adhoc_${product.id}_${Date.now()}`,
@@ -2801,10 +2814,11 @@ export const PosBillingPage: React.FC = () => {
         selling_rate: product.sel_rate,
         purchase_rate: product.sel_rate * 0.7,
       };
-      posCartService.addProductToCart(product, adhoc, qty, 0, { isAdhocBatch: true });
+      added = billQuantity(product, adhoc, qty, looseQty);
+      posCartService.addProductToCart(product, adhoc, added.packs, added.loose, { isAdhocBatch: true });
     }
     refreshCartState();
-    setAriaAnnouncement(`Scanned & added ${product.name}, Quantity ${qty}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
+    setAriaAnnouncement(`Scanned & added ${product.name}, Quantity ${quantityText(added.packs, added.loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
     setSearchQuery("");
     setSearchResults([]);
     setEntryDraftProduct(null);
@@ -2834,7 +2848,7 @@ export const PosBillingPage: React.FC = () => {
     showNotification(`${product.name} created and added to the bill.`, "success");
   };
 
-  const handleSelectProductForEntryRow = async (product: ProductItem, prefixQty = 1) => {
+  const handleSelectProductForEntryRow = async (product: ProductItem, prefixQty = 1, prefixLoose = 0) => {
     const batches = await productsStore.getBatchesForProduct(product.id, false);
     const allowSellingOutOfStock = companySettingsService.getSettings().inventory?.allowSellingOutOfStock || "always";
 
@@ -2860,12 +2874,13 @@ export const PosBillingPage: React.FC = () => {
       };
 
       if (addLineMode === "immediate") {
-        const res = posCartService.addProductToCart(product, adhocBatch, prefixQty || 1, 0, {
+        const { packs, loose } = billQuantity(product, adhocBatch, prefixQty, prefixLoose);
+        const res = posCartService.addProductToCart(product, adhocBatch, packs, loose, {
           isAdhocBatch: true,
         });
         refreshCartState();
         setAriaAnnouncement(
-          `Added ${product.name}, Quantity ${prefixQty || 1}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
+          `Added ${product.name}, Quantity ${quantityText(packs, loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
         );
         if (res.line) {
           setJustAddedLineId(res.line.id);
@@ -2887,8 +2902,9 @@ export const PosBillingPage: React.FC = () => {
 
       setEntryDraftProduct(product);
       setEntryDraftBatch(adhocBatch);
-      setEntryPacks(prefixQty);
-      setEntryLoose(0);
+      const typed = billQuantity(product, adhocBatch, prefixQty, prefixLoose);
+      setEntryPacks(typed.packs);
+      setEntryLoose(typed.loose);
       setEntryRate(product.sel_rate || product.mrp);
       setEntryDiscount(0);
       setEntryRateBasis("sel_rate");
@@ -2918,10 +2934,11 @@ export const PosBillingPage: React.FC = () => {
       }
 
       if (addLineMode === "immediate") {
-        const res = posCartService.addProductToCart(product, b, prefixQty || 1, 0);
+        const { packs, loose } = billQuantity(product, b, prefixQty, prefixLoose);
+        const res = posCartService.addProductToCart(product, b, packs, loose);
         refreshCartState();
         setAriaAnnouncement(
-          `Added ${product.name}, Quantity ${prefixQty || 1}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
+          `Added ${product.name}, Quantity ${quantityText(packs, loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
         );
         if (res.line) {
           setJustAddedLineId(res.line.id);
@@ -2943,8 +2960,9 @@ export const PosBillingPage: React.FC = () => {
 
       setEntryDraftProduct(product);
       setEntryDraftBatch(b);
-      setEntryPacks(prefixQty);
-      setEntryLoose(0);
+      const typed = billQuantity(product, b, prefixQty, prefixLoose);
+      setEntryPacks(typed.packs);
+      setEntryLoose(typed.loose);
       setEntryRate(b.selling_rate || product.sel_rate || product.mrp);
       setEntryDiscount(0);
       setEntryRateBasis("sel_rate");
@@ -2959,6 +2977,7 @@ export const PosBillingPage: React.FC = () => {
       setProductBatches(batches);
       setSelectedBatchIndex(0);
       setPendingPrefixQty(prefixQty);
+      setPendingPrefixLoose(prefixLoose);
     }
   };
 
@@ -3020,10 +3039,11 @@ export const PosBillingPage: React.FC = () => {
     }, 40);
   };
 
-  const selectProductAndAddToCart = async (product: ProductItem, prefixQty = 1) => {
+  const selectProductAndAddToCart = async (product: ProductItem, prefixQty = 1, prefixLoose = 0): Promise<boolean> => {
+    if (refuseLoose(product, prefixLoose)) return false;
     if (productEntryStyle === "inline_row") {
-      await handleSelectProductForEntryRow(product, prefixQty);
-      return;
+      await handleSelectProductForEntryRow(product, prefixQty, prefixLoose);
+      return true;
     }
 
     // Retrieve all batches in FEFO order (including out-of-stock batches)
@@ -3034,7 +3054,7 @@ export const PosBillingPage: React.FC = () => {
     if (batches.length === 0) {
       if (allowSellingOutOfStock === "never") {
         showNotification(`No stock batches available for ${product.name} (Selling out-of-stock is disabled)`, "error");
-        return;
+        return true;
       }
 
       // Ad-hoc batch on the fly
@@ -3049,7 +3069,8 @@ export const PosBillingPage: React.FC = () => {
         purchase_rate: product.sel_rate * 0.7,
       };
 
-      const res = posCartService.addProductToCart(product, adhocBatch, prefixQty, 0, { isAdhocBatch: true });
+      const { packs, loose } = billQuantity(product, adhocBatch, prefixQty, prefixLoose);
+      const res = posCartService.addProductToCart(product, adhocBatch, packs, loose, { isAdhocBatch: true });
       refreshCartState();
       setSearchQuery("");
       setSearchResults([]);
@@ -3069,11 +3090,11 @@ export const PosBillingPage: React.FC = () => {
           }
         }, 50);
       }
-      setAriaAnnouncement(`Added ${product.name}, Quantity ${prefixQty}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
+      setAriaAnnouncement(`Added ${product.name}, Quantity ${quantityText(packs, loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
       if (appSettings.inventory?.warnOnNegativeStock ?? true) {
         showNotification(`${product.name} added without existing batch (Stock 0)`, "info");
       }
-      return;
+      return true;
     }
 
     const unexpiredBatches = batches.filter((b) => !isBatchExpired(b.expiry_date));
@@ -3084,15 +3105,16 @@ export const PosBillingPage: React.FC = () => {
 
       if (isOutOfStock && allowSellingOutOfStock === "never") {
         showNotification(`Batch ${b.batch_no} is out of stock`, "error");
-        return;
+        return true;
       }
 
       if (isOutOfStock && allowSellingOutOfStock === "ask") {
         const confirmed = window.confirm(`Batch ${b.batch_no} is out of stock (0 available). Add anyway?`);
-        if (!confirmed) return;
+        if (!confirmed) return true;
       }
 
-      const res = posCartService.addProductToCart(product, b, prefixQty, 0);
+      const { packs, loose } = billQuantity(product, b, prefixQty, prefixLoose);
+      const res = posCartService.addProductToCart(product, b, packs, loose);
       refreshCartState();
       setSearchQuery("");
       setSearchResults([]);
@@ -3112,14 +3134,16 @@ export const PosBillingPage: React.FC = () => {
           }
         }, 50);
       }
-      setAriaAnnouncement(`Added ${product.name}, Quantity ${prefixQty}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
+      setAriaAnnouncement(`Added ${product.name}, Quantity ${quantityText(packs, loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`);
     } else {
       // Multiple batches or expired batch: display batch picker modal
       setSelectedProductForBatch(product);
       setProductBatches(batches);
       setSelectedBatchIndex(0);
       setPendingPrefixQty(prefixQty);
+      setPendingPrefixLoose(prefixLoose);
     }
+    return true;
   };
 
   const addBatchToCart = async (batch: ProductBatch) => {
@@ -3174,13 +3198,16 @@ export const PosBillingPage: React.FC = () => {
       return;
     }
 
+    const typed = billQuantity(selectedProductForBatch, batch, pendingPrefixQty, pendingPrefixLoose);
+
     if (productEntryStyle === "inline_row") {
       if (addLineMode === "immediate") {
-        const res = posCartService.addProductToCart(selectedProductForBatch, batch, pendingPrefixQty || 1, 0);
+        const res = posCartService.addProductToCart(selectedProductForBatch, batch, typed.packs, typed.loose);
         refreshCartState();
         setSelectedProductForBatch(null);
         setSelectedBatchIndex(0);
         setPendingPrefixQty(1);
+        setPendingPrefixLoose(0);
         setSearchQuery("");
         setSearchResults([]);
         if (res.line) {
@@ -3190,7 +3217,7 @@ export const PosBillingPage: React.FC = () => {
           setSelectedRowIndex(targetIdx >= 0 ? targetIdx : newLines.length - 1);
           setFocusContext("cell_edit");
           setAriaAnnouncement(
-            `Added ${selectedProductForBatch.name}, Quantity ${pendingPrefixQty || 1}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
+            `Added ${selectedProductForBatch.name}, Quantity ${quantityText(typed.packs, typed.loose)}. Total: ₹${posCartService.getTotals().grand_total.toFixed(2)}`
           );
           setTimeout(() => {
             const el = (document.getElementById(`qty-input-${res.line!.id}-pack`) ||
@@ -3206,8 +3233,8 @@ export const PosBillingPage: React.FC = () => {
 
       setEntryDraftProduct(selectedProductForBatch);
       setEntryDraftBatch(batch);
-      setEntryPacks(pendingPrefixQty || 1);
-      setEntryLoose(0);
+      setEntryPacks(typed.packs);
+      setEntryLoose(typed.loose);
       setEntryRate(batch.selling_rate || selectedProductForBatch.sel_rate || selectedProductForBatch.mrp);
       setEntryDiscount(0);
       setEntryRateBasis("sel_rate");
@@ -3223,11 +3250,12 @@ export const PosBillingPage: React.FC = () => {
       return;
     }
 
-    const res = posCartService.addProductToCart(selectedProductForBatch, batch, pendingPrefixQty || 1, 0);
+    const res = posCartService.addProductToCart(selectedProductForBatch, batch, typed.packs, typed.loose);
     refreshCartState();
     setSelectedProductForBatch(null);
     setSelectedBatchIndex(0);
     setPendingPrefixQty(1);
+    setPendingPrefixLoose(0);
     setSearchQuery("");
     setSearchResults([]);
     if (res.line) {
@@ -4549,7 +4577,7 @@ export const PosBillingPage: React.FC = () => {
                     setSearchOpen(true);
                   }
                   if (searchQuery.trim().length > 0 && searchResults.length === 0) {
-                    const { query } = parseQuantityPrefix(searchQuery.trim());
+                    const { query } = parseBillingEntry(searchQuery);
                     productsStore.searchProducts(query).then((res) => {
                       setSearchResults(res);
                       setSelectedSearchIndex(0);
@@ -4595,15 +4623,17 @@ export const PosBillingPage: React.FC = () => {
           >
             <ProductSearchDropdown
               results={searchResults}
-              query={searchQuery}
+              query={parseBillingEntry(searchQuery).query}
               selectedIndex={selectedSearchIndex}
               canQuickAdd={canQuickAddProduct}
               onHighlight={(index) => setSelectedSearchIndex(index)}
               onSelect={(prod) => {
-                const { qty } = parseQuantityPrefix(searchQuery);
-                selectProductAndAddToCart(prod, qty);
-                setSearchQuery("");
-                setSearchResults([]);
+                const { qty, loose } = parseBillingEntry(searchQuery);
+                selectProductAndAddToCart(prod, qty, loose).then((handled) => {
+                  if (!handled) return;
+                  setSearchQuery("");
+                  setSearchResults([]);
+                });
               }}
               onQuickAdd={openProductQuickAdd}
             />
@@ -4640,7 +4670,7 @@ export const PosBillingPage: React.FC = () => {
                   setSearchOpen(true);
                 }
                 if (searchQuery.trim().length > 0 && searchResults.length === 0) {
-                  const { query } = parseQuantityPrefix(searchQuery.trim());
+                  const { query } = parseBillingEntry(searchQuery);
                   productsStore.searchProducts(query).then((res) => {
                     setSearchResults(res);
                     setSelectedSearchIndex(0);
