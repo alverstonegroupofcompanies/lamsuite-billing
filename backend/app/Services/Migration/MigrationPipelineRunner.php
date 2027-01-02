@@ -2,6 +2,8 @@
 
 namespace App\Services\Migration;
 
+use App\Services\Stock\StockLedgerService;
+use App\Models\StockLedgerEntry;
 use App\Models\AuditLog;
 use App\Models\CompanySetting;
 use App\Models\CustomerPayment;
@@ -33,6 +35,9 @@ use Throwable;
 class MigrationPipelineRunner
 {
     private array $idMapCache = [];
+
+    /** @var array<string,int> sheet item id => units per pack to turn its pack count into base units */
+    private array $sheetPackScale = [];
 
     /** Per-run memo of the fallback lookups the documents needed (barcodes, names, phones). */
     private array $linkCache = [];
@@ -580,6 +585,15 @@ class MigrationPipelineRunner
             ->pluck('id', 'barcode')
             ->all();
 
+        // A store may already hold these items by name (a names-only import, or typed by hand).
+        // A stock sheet fills those in rather than adding a second item of the same name.
+        $byName = [];
+        if ($this->isStockSheet($sourceData)) {
+            foreach (Product::where('store_id', $storeId)->get(['id', 'name']) as $existing) {
+                $byName[$this->nameKey((string) $existing->name)] = $existing->id;
+            }
+        }
+
         foreach ($products as $p) {
             $oldId = $p['id'] ?? null;
             $name = trim((string)($p['name'] ?? ''));
@@ -587,6 +601,30 @@ class MigrationPipelineRunner
 
             $existingId = $this->getMappedId('product', $oldId);
             $product = $existingId ? Product::find($existingId) : null;
+
+            $matchedId = $product ? null : ($this->getMappedId('product_matched', $oldId) ?? $byName[$this->nameKey($name)] ?? null);
+            $matched = $matchedId ? Product::where('store_id', $storeId)->find($matchedId) : null;
+            if ($matched) {
+                // A pack size the store already set wins over a sheet that states none; the
+                // sheet's count was then of packs, and stock is held in base units.
+                $sheetPack = max(1, (int) ($p['units_per_pack'] ?? 1));
+                if ($sheetPack === 1 && (int) $matched->units_per_pack > 1) {
+                    $this->sheetPackScale[$oldId] = (int) $matched->units_per_pack;
+                }
+                $matched->update(array_filter([
+                    'hsn_sac_code' => $this->clip($this->normalizer->hsnCode($p), 20),
+                    'gst_percent' => $this->normalizer->lineRate($p) ?? 0.0,
+                    'units_per_pack' => $sheetPack > 1 ? $sheetPack : null,
+                    'mrp' => (float) ($p['mrp'] ?? 0) ?: null,
+                    'sel_rate' => (float) ($p['sel_rate'] ?? 0) ?: null,
+                    'brand_id' => $this->resolveRef($p, ['brand_id', 'brand_external_id'], 'brand'),
+                ], static fn ($v) => $v !== null));
+                // Filed under its own type so a rollback leaves the item the store already had.
+                $this->mapId($storeId, $runUuid, 'product_matched', $oldId, $matched->id);
+                $this->idMapCache['product:' . $oldId] = (string) $matched->id;
+                $count++;
+                continue;
+            }
 
             // A legacy product names its masters by the device uuid rather than the panel's row
             // id, so reading `category_id` alone migrated 105 products with no group, brand or unit.
@@ -775,7 +813,7 @@ class MigrationPipelineRunner
 
             // Reading only `stock_qty` is what turned a full shelf into an empty one: the
             // legacy export names the same figure `stock`, `balance` or `in_stock`.
-            $stockQty = (float) $row['stock_qty'];
+            $stockQty = (float) $row['stock_qty'] * ($this->sheetPackScale[(string) $oldProductId] ?? 1);
             $expiryDate = $row['expiry_date'];
             if ($expiryDate === null) {
                 // The column cannot be empty, so a placeholder is unavoidable — but an invented
@@ -814,6 +852,12 @@ class MigrationPipelineRunner
                 $this->mapId($storeId, $runUuid, 'batch', $oldId, $batch->id, $b['external_id'] ?? null);
             }
 
+            // A stock sheet has no bills behind it, so its quantity is the opening stock the
+            // ledger and the stock statement start from.
+            if ($this->isStockSheet($sourceData)) {
+                $this->bookOpeningStock($batch);
+            }
+
             // Flag negative opening stock via stock_adjustments for ledger trace
             if ($stockQty < 0) {
                 StockAdjustment::create([
@@ -838,6 +882,36 @@ class MigrationPipelineRunner
         });
 
         return $count;
+    }
+
+    private function isStockSheet(array $sourceData): bool
+    {
+        return ($sourceData['bundle_kind'] ?? null) === StockSheetReader::BUNDLE_KIND;
+    }
+
+    private function nameKey(string $name): string
+    {
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name)));
+    }
+
+    /** Posts the opening row, or on a re-import the difference the newer sheet makes. */
+    private function bookOpeningStock(ProductBatch $batch): void
+    {
+        $batch->refresh();
+        $ledger = app(StockLedgerService::class);
+        $entries = StockLedgerEntry::where('store_id', $batch->store_id)->where('batch_id', $batch->id);
+
+        if (!$entries->exists()) {
+            $ledger->postOpeningStock($batch);
+
+            return;
+        }
+
+        $explained = (float) $entries->sum('qty_delta');
+        if (abs((float) $batch->stock_qty - $explained) >= 0.005) {
+            $batch->update(['version' => (int) $batch->version + 1]);
+            $ledger->postAdminCorrection($batch, $explained, (float) $batch->stock_qty);
+        }
     }
 
     protected function migrateInvoices(int $storeId, string $runUuid, array $sourceData): int

@@ -26,6 +26,7 @@ import { StockAdjustmentDocumentModal } from "../components/StockAdjustmentDocum
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel } from "../lib/keyboard/centralKeyMap";
 import type { StockAdjustmentPostResult } from "../lib/stock/stockAdjustmentService";
+import { formatStock } from "../lib/units/formatStock";
 
 export const StockLedgerPage: React.FC = () => {
   const navigate = useNavigate();
@@ -359,7 +360,7 @@ export const StockLedgerPage: React.FC = () => {
                     <td className="px-4 py-3 font-mono font-semibold text-warn tabular-nums">
                       {formatExpiryDisplay(b.expiry_date)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums">{b.stock_qty}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums">{formatStock(b.stock_qty, b.units_per_pack || productsMap[b.product_id]?.units_per_pack)}</td>
                     <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">{formatINR(Number(b.mrp || 0))}</td>
                     <td className="px-4 py-3 text-center">
                       {isBatchExpired(b.expiry_date) ? (
@@ -406,7 +407,7 @@ export const StockLedgerPage: React.FC = () => {
                   <tr key={p.id} className="hover:bg-warn-bg transition-colors bg-warn-bg">
                     <td className="px-4 py-3 font-semibold text-ink">{p.name}</td>
                     <td className="px-4 py-3 font-mono text-ink-2 tabular-nums">{p.barcode}</td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-warn tabular-nums">{p.current_stock || 0}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-warn tabular-nums">{formatStock(p.current_stock, p.units_per_pack)}</td>
                     <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">{p.reorder_level}</td>
                     <td className="px-4 py-3 text-center">
                       <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-xs font-semibold text-warn">
@@ -455,9 +456,9 @@ export const StockLedgerPage: React.FC = () => {
                     <td className="px-4 py-3 font-mono text-ink-2 tabular-nums">
                       {formatExpiryDisplay(b.expiry_date)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-semibold text-danger tabular-nums">{b.stock_qty}</td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-danger tabular-nums">{formatStock(b.stock_qty, b.units_per_pack || productsMap[b.product_id]?.units_per_pack)}</td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-danger tabular-nums">
-                      {Math.abs(b.stock_qty || 0)} units short
+                      {formatStock(Math.abs(b.stock_qty || 0), b.units_per_pack || productsMap[b.product_id]?.units_per_pack)} short
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-ink tabular-nums">
                       {formatINR(Number(b.selling_rate || b.mrp || 0))}
@@ -534,7 +535,7 @@ export const StockLedgerPage: React.FC = () => {
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-ink-2">Available to Transfer:</span>
                     <span className="font-mono font-semibold text-accent">
-                      {selectedTrBatch.stock_qty} units
+                      {formatStock(selectedTrBatch.stock_qty, selectedTrBatch.units_per_pack || selectedTrProduct?.units_per_pack)}
                     </span>
                   </div>
                 </div>

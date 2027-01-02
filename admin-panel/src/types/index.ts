@@ -74,6 +74,7 @@ export interface Device {
 
 export interface ProductBatch {
   id: number;
+  units_per_pack?: number | null;
   store_id: number;
   product_id: number;
   batch_no: string;

@@ -276,7 +276,7 @@ class AdminMasterController
     public function batches(Request $request): JsonResponse
     {
         $storeId = $request->get('active_store_id');
-        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code,unit_id,gst_percent'])
+        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code,unit_id,gst_percent,units_per_pack'])
             ->when($storeId, fn($q) => $q->where('store_id', $storeId));
 
         if ($productId = $request->query('product_id')) {

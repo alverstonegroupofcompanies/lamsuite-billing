@@ -15,10 +15,12 @@ import App from "./App";
 import { I18nProvider } from "./lib/i18n/I18nContext";
 import { installCounterRequestIdentity } from "./lib/auth/counterRequestIdentity";
 import { installEnterFlow } from "./lib/keyboard/enterFlow";
+import { installTableArrowNav } from "./lib/keyboard/tableArrowNav";
 import "./index.css";
 
 installCounterRequestIdentity();
 installEnterFlow();
+installTableArrowNav();
 
 const rootElement = document.getElementById("root");
 if (rootElement) {

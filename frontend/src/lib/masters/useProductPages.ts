@@ -99,5 +99,10 @@ function usePages<T extends { id: string }>(query: string, source: ReadPage<T>, 
     setTotal((count) => Math.max(0, count - 1));
   }, []);
 
-  return { rows, total, term, loading, error, hasMore, loadMore, refresh, remove };
+  /** Shows a change to one row without reading the list again. */
+  const patch = useCallback((id: string, changes: Partial<T>) => {
+    setRows((held) => held.map((row) => (row.id === id ? { ...row, ...changes } : row)));
+  }, []);
+
+  return { rows, total, term, loading, error, hasMore, loadMore, refresh, remove, patch };
 }

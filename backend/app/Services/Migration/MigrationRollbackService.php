@@ -14,6 +14,8 @@ use App\Models\ProductBatch;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\StockAdjustment;
+use App\Models\StockLedgerEntry;
+use App\Services\Stock\StockLedgerService;
 use App\Models\StockTransfer;
 use App\Models\Expense;
 use App\Models\CustomerPayment;
@@ -84,12 +86,21 @@ class MigrationRollbackService
             // 2. Batches & Products
             if (isset($mapRows['batch'])) {
                 $bIds = $mapRows['batch']->pluck('new_id')->all();
+                StockLedgerEntry::where('store_id', $storeId)->whereIn('batch_id', $bIds)
+                    ->whereIn('event_type', ['OPENING_STOCK', 'ADMIN_CORRECTION'])->delete();
                 $stats['batches_deleted'] = ProductBatch::whereIn('id', $bIds)->delete();
             }
 
             if (isset($mapRows['product'])) {
                 $prodIds = $mapRows['product']->pluck('new_id')->all();
                 $stats['products_deleted'] = Product::whereIn('id', $prodIds)->delete();
+            }
+
+            // Items the store already had stay; only their stock total is brought back in line.
+            if (isset($mapRows['product_matched'])) {
+                $ledger = app(StockLedgerService::class);
+                Product::where('store_id', $storeId)->whereIn('id', $mapRows['product_matched']->pluck('new_id')->all())
+                    ->each(fn (Product $p) => $ledger->syncProductStock($p));
             }
 
             // 3. Parties

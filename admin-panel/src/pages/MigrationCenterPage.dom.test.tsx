@@ -177,4 +177,35 @@ describe("the admin migration hub asks the server", () => {
 
     expect(await screen.findByText(/Menu & Feature Control/)).toBeInTheDocument();
   });
+
+  it("previews an uploaded stock sheet and migrates it as a bundle", async () => {
+    upload.mockResolvedValue({
+      success: true,
+      data: {
+        bundle_ref: BUNDLE_REF,
+        stock_sheet: {
+          products: 2, batches: 3, already_in_store: 1, issue_count: 1,
+          issues: [{ row: 4, product: "Cetzine 10", message: "No expiry date." }],
+        },
+      },
+    });
+    post.mockResolvedValue({ success: true, data: {} });
+
+    render(<MigrationCenterPage />);
+    fireEvent.change(await screen.findByLabelText("Source"), { target: { value: "sheet" } });
+    fireEvent.change(screen.getByLabelText("Batch-wise stock sheet"), {
+      target: { files: [new File(["x"], "stock.xlsx")] },
+    });
+
+    expect(await screen.findByText(/2 items, 3 batches/)).toBeInTheDocument();
+    expect(screen.getByText(/Row 4 · Cetzine 10: No expiry date./)).toBeInTheDocument();
+    expect(upload.mock.calls[0][0]).toBe("/admin/migrations/stock-sheet");
+
+    fireEvent.click(screen.getByRole("button", { name: /Dry-Run/ }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/admin/migrations/start", {
+        store_id: 7, source_type: "file", config: { bundle_ref: BUNDLE_REF }, is_dry_run: true,
+      })
+    );
+  });
 });

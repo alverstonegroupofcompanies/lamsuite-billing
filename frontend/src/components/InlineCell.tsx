@@ -9,6 +9,8 @@ interface InlineCellProps {
   inputMode?: "text" | "decimal" | "numeric";
   /** Arrow up/down change the number by one. */
   stepper?: boolean;
+  /** Lets the box be cleared; otherwise an empty entry puts the old value back. */
+  allowEmpty?: boolean;
   onFocus?: () => void;
   onEnter?: () => void;
 }
@@ -24,6 +26,7 @@ export const InlineCell: React.FC<InlineCellProps> = ({
   className = "w-20",
   inputMode = "text",
   stepper = false,
+  allowEmpty = false,
   onFocus,
   onEnter,
 }) => {
@@ -34,7 +37,7 @@ export const InlineCell: React.FC<InlineCellProps> = ({
     const typed = text.trim();
     // A refused entry leaves `value` as it was, so the box shows the old value again.
     setText(value);
-    if (typed && typed !== value) onCommit(typed);
+    if ((typed || allowEmpty) && typed !== value) onCommit(typed);
   };
 
   return (

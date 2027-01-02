@@ -97,6 +97,14 @@ const unwrap = <T,>(payload: { success: boolean; data: T; message?: string }): T
  * declare success whatever came back — the reader now accepts only a bundle reference
  * this service issued, and the numbers below come from the run row, not from here.
  */
+type SheetSummary = {
+  products: number;
+  batches: number;
+  already_in_store: number;
+  issue_count: number;
+  issues: { row: number; product: string; message: string }[];
+};
+
 export const MigrationCenterPage: React.FC = () => {
   const { stores, activeStore, setActiveStore } = useAuth();
 
@@ -106,8 +114,9 @@ export const MigrationCenterPage: React.FC = () => {
   const [busyLabel, setBusyLabel] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [sourceType, setSourceType] = useState<"api" | "file" | "device">("file");
+  const [sourceType, setSourceType] = useState<"api" | "file" | "device" | "sheet">("file");
   const [bundle, setBundle] = useState<{ ref: string; entities: Record<string, number> } | null>(null);
+  const [sheet, setSheet] = useState<({ ref: string } & SheetSummary) | null>(null);
   const [apiUrl, setApiUrl] = useState<string>(LEGACY_PANEL_URL);
   const [apiToken, setApiToken] = useState<string>("");
   const [legacyStoreId, setLegacyStoreId] = useState<string>("");
@@ -152,6 +161,8 @@ export const MigrationCenterPage: React.FC = () => {
     setResult(null);
     setRecordPreview(null);
     setRecordResult(null);
+    // A sheet is checked against one store's items, so it is read again for another.
+    setSheet(null);
     void fetchRuns();
   }, [storeId]);
 
@@ -164,7 +175,14 @@ export const MigrationCenterPage: React.FC = () => {
    * The source the server reads. A bundle is uploaded once and referred to by the
    * reference the upload issued — this page cannot name a file on the server.
    */
+  // A stock sheet is turned into a bundle on upload, so the server reads it as a file.
+  const serverSource = sourceType === "sheet" ? "file" : sourceType;
+
   const sourceConfig = (): Record<string, unknown> => {
+    if (sourceType === "sheet") {
+      if (!sheet) throw new ApiError("Choose the stock sheet (.xlsx) first.", 0);
+      return { bundle_ref: sheet.ref };
+    }
     if (sourceType === "file") {
       if (!bundle) throw new ApiError("Choose the exported bundle file first.", 0);
       return { bundle_ref: bundle.ref };
@@ -221,17 +239,30 @@ export const MigrationCenterPage: React.FC = () => {
     setPrecheck(null);
   };
 
+  const uploadSheet = async (file: File) => {
+    const form = new FormData();
+    form.append("sheet", file);
+    form.append("store_id", String(storeId));
+    setSheet(null);
+    setResult(null);
+    setPrecheck(null);
+    const data = await runStep(`Reading ${file.name}`, async () =>
+      unwrap<{ bundle_ref: string; stock_sheet: SheetSummary }>(await api.upload("/admin/migrations/stock-sheet", form))
+    );
+    if (data) setSheet({ ref: data.bundle_ref, ...data.stock_sheet });
+  };
+
   const handlePrecheck = () =>
     runStep("Scanning the source", async () => {
       const config = sourceConfig();
-      setPrecheck(unwrap<PrecheckReport>(await api.post("/admin/migrations/precheck", { store_id: storeId, source_type: sourceType, config })));
+      setPrecheck(unwrap<PrecheckReport>(await api.post("/admin/migrations/precheck", { store_id: storeId, source_type: serverSource, config })));
     });
 
   const handleStart = (isDryRun: boolean) =>
     runStep(isDryRun ? "Running the dry-run" : "Writing the migration", async () => {
       const config = sourceConfig();
       const answer = unwrap<StartResult>(
-        await api.post("/admin/migrations/start", { store_id: storeId, source_type: sourceType, config, is_dry_run: isDryRun })
+        await api.post("/admin/migrations/start", { store_id: storeId, source_type: serverSource, config, is_dry_run: isDryRun })
       );
       setResult(answer);
       setPrecheck(null);
@@ -240,7 +271,7 @@ export const MigrationCenterPage: React.FC = () => {
 
   const recordBody = () => ({
     store_id: storeId,
-    source_type: sourceType,
+    source_type: serverSource,
     config: sourceConfig(),
     record_type: recordType,
     reference: recordRef.trim(),
@@ -333,12 +364,13 @@ export const MigrationCenterPage: React.FC = () => {
               id="migration-source"
               value={sourceType}
               onChange={(e) => {
-                setSourceType(e.target.value as "api" | "file" | "device");
+                setSourceType(e.target.value as "api" | "file" | "device" | "sheet");
                 setPrecheck(null);
               }}
               className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white"
             >
               <option value="file">Exported bundle (.json / .gz)</option>
+              <option value="sheet">Stock sheet (.xlsx)</option>
               <option value="api">Direct legacy panel pull</option>
               <option value="device">Device recovery export (holds / queue)</option>
             </select>
@@ -375,6 +407,51 @@ export const MigrationCenterPage: React.FC = () => {
                       {entity}: {count}
                     </span>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {sourceType === "sheet" && (
+            <div className="md:col-span-2 space-y-2">
+              <label htmlFor="migration-sheet" className="block text-slate-400">Batch-wise stock sheet</label>
+              <input
+                id="migration-sheet"
+                type="file"
+                accept=".xlsx"
+                disabled={actionLoading || !storeId}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void uploadSheet(file);
+                }}
+                className="text-xs text-slate-400 file:mr-3 file:px-3 file:py-1.5 file:rounded file:border-0 file:bg-slate-800 file:text-slate-200"
+              />
+              <p className="text-[11px] text-slate-500">
+                One row per batch, with the columns Product Name, HSN, GST %, Pack Size, Strips, Loose, Batch, EXP, M.R.P.,
+                Purchase Price. Quantities come from Strips and Loose.
+              </p>
+              {sheet && (
+                <div className="border border-slate-800 rounded p-3 space-y-2" data-testid="sheet-preview">
+                  <p className="text-slate-200">
+                    {sheet.products} items, {sheet.batches} batches
+                  </p>
+                  {sheet.already_in_store > 0 && (
+                    <p className="text-amber-300 text-[11px]">
+                      {sheet.already_in_store} items are already in this store by the same name. Their price, GST and HSN will be
+                      updated and the sheet&apos;s batches added to them; a rollback removes the batches but keeps those updates.
+                    </p>
+                  )}
+                  {sheet.issue_count > 0 && (
+                    <details>
+                      <summary className="cursor-pointer text-[11px] text-amber-300">{sheet.issue_count} rows to check</summary>
+                      <ul className="mt-1 max-h-60 overflow-auto text-[11px] text-slate-400">
+                        {sheet.issues.map((issue, i) => (
+                          <li key={i}>Row {issue.row} · {issue.product}: {issue.message}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </div>
               )}
             </div>

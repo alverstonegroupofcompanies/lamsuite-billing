@@ -9,9 +9,11 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import { App } from "./App";
 import { installEnterFlow } from "./utils/enterFlow";
+import { installTableArrowNav } from "./utils/tableArrowNav";
 import "./index.css";
 
 installEnterFlow();
+installTableArrowNav();
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

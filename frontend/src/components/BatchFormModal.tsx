@@ -14,6 +14,7 @@ import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import type { PurchaseLineItemInput } from "../lib/purchases/purchaseService";
 import { GstSelect } from "./ui/GstSelect";
 import { DEFAULT_GST } from "../lib/gstSlabs";
+import { formatStock } from "../lib/units/formatStock";
 
 export interface BatchFormPurchaseContext {
   supplier_name?: string;
@@ -497,7 +498,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
                 <span>
                   Batch <strong>{duplicateBatch.batch_no}</strong> already exists (Stock:{" "}
-                  {duplicateBatch.stock_qty}, Exp: {toMmYy(duplicateBatch.expiry_date)}).
+                  {formatStock(duplicateBatch.stock_qty, duplicateBatch.units_per_pack || Number(unitsPerPack))}, Exp: {toMmYy(duplicateBatch.expiry_date)}).
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -836,6 +837,9 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                     title={editingBatch ? "Change quantity with a stock adjustment" : undefined}
                     className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono read-only:bg-canvas read-only:text-ink-2"
                   />
+                  {Number(unitsPerPack) > 1 && (
+                    <p className="mt-0.5 text-xs text-ink-3">= {formatStock(stockQty, Number(unitsPerPack))} strips.tabs</p>
+                  )}
                 </div>
                 <div>
                   <label className="font-semibold text-ink block mb-1">Pack Size</label>

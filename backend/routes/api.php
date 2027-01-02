@@ -907,6 +907,7 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
     // MIG-01: a bundle is uploaded and referenced, never named by server path, so no
     // caller can point the reader at a file already sitting on this machine.
     Route::post('/migrations/bundle', [MigrationController::class, 'upload']);
+    Route::post('/migrations/stock-sheet', [MigrationController::class, 'stockSheet']);
     Route::get('/migrations', [MigrationController::class, 'index']);
     Route::post('/migrations/precheck', [MigrationController::class, 'precheck']);
     Route::post('/migrations/start', [MigrationController::class, 'start']);

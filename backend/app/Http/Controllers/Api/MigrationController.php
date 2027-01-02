@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\Migration\StockSheetReader;
+use App\Models\Product;
 use App\Http\Controllers\Controller;
 use App\Models\MigrationRun;
 use App\Models\MigrationUnresolvedItem;
@@ -212,6 +214,51 @@ class MigrationController extends Controller
     }
 
     /**
+     * Take a batch-wise stock sheet (.xlsx) and keep it as a migration bundle, so the usual
+     * pre-check, dry run, migrate and rollback run on it. Nothing is written to the store here.
+     */
+    public function stockSheet(Request $request, StockSheetReader $reader): JsonResponse
+    {
+        if ($denied = $this->migrationSwitchedOff($request)) {
+            return $denied;
+        }
+
+        $request->validate(['store_id' => 'nullable', 'sheet' => 'required|file|max:20480']);
+
+        $storeId = $this->resolveStoreId($request, $request->input('store_id'));
+        if (!$storeId) {
+            return response()->json(['success' => false, 'message' => 'Pick the store to migrate into.'], 422);
+        }
+
+        try {
+            ['bundle' => $bundle, 'issues' => $issues] = $reader->read($request->file('sheet')->getRealPath());
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $ref = (string) Str::uuid();
+        Storage::disk('local')->put("migrations/{$ref}.json", json_encode($bundle, JSON_INVALID_UTF8_SUBSTITUTE));
+
+        $key = static fn (string $name): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name)));
+        $existing = Product::where('store_id', $storeId)->pluck('name')->mapWithKeys(fn ($n) => [$key((string) $n) => true]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'bundle_ref' => $ref,
+                'entities' => $this->sourceReader->presentEntities($bundle),
+                'stock_sheet' => [
+                    'products' => count($bundle['products']),
+                    'batches' => count($bundle['product_batches']),
+                    'already_in_store' => count(array_filter($bundle['products'], fn (array $p) => $existing->has($key($p['name'])))),
+                    'issue_count' => count($issues),
+                    'issues' => $issues,
+                ],
+            ],
+        ]);
+    }
+
+    /**
      * Pre-check source data (connectivity, counts, quality diagnostics).
      */
     public function precheck(Request $request): JsonResponse
@@ -308,6 +355,9 @@ class MigrationController extends Controller
             'is_dry_run' => $isDryRun,
             'mapping_config' => $mappingConfig ?: null,
         ]);
+
+        // A full shop's catalog is written in this one request.
+        @set_time_limit(600);
 
         try {
             $sourceData = $this->sourceReader->readSource($validated['source_type'], $config);

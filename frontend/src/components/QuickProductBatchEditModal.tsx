@@ -5,6 +5,7 @@ import type { ProductItem, ProductBatch } from "../lib/masters/productsStore";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import { GstSelect } from "./ui/GstSelect";
+import { formatStock } from "../lib/units/formatStock";
 
 interface QuickProductBatchEditModalProps {
   isOpen: boolean;
@@ -315,6 +316,11 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                     placeholder="0"
                     className="w-full px-2.5 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none text-right"
                   />
+                  {(line.selectedBatch.units_per_pack || line.product.units_per_pack || 1) > 1 && (
+                    <p className="mt-0.5 text-right text-xs text-ink-3">
+                      Type tablets · = {formatStock(stockQty, line.selectedBatch.units_per_pack || line.product.units_per_pack)} strips.tabs
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div>
@@ -325,7 +331,10 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                     title="Stock editing is switched off for this store in Menu & Feature Control. Adjust it in the Stock Ledger."
                     className="px-2.5 py-1.5 bg-canvas border border-line rounded text-xs font-mono text-ink-2 text-right"
                   >
-                    {line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0}
+                    {formatStock(
+                      line.selectedBatch.stock_qty ?? line.product.current_stock,
+                      line.selectedBatch.units_per_pack || line.product.units_per_pack
+                    )}
                   </div>
                 </div>
               )}

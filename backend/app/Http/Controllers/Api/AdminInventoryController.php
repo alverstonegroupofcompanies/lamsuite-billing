@@ -32,7 +32,7 @@ class AdminInventoryController
     {
         $storeId = $request->get('active_store_id');
 
-        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code', 'store:id,name,code'])
+        $query = ProductBatch::with(['product:id,name,barcode,hsn_sac_code,units_per_pack', 'store:id,name,code'])
             ->when($storeId, fn($q) => $q->where('store_id', $storeId));
 
         if ($search = $request->query('search')) {
@@ -129,6 +129,7 @@ class AdminInventoryController
                     'batch_no' => $b->batch_no,
                     'expiry_date' => $b->expiry_date,
                     'stock_qty' => $b->stock_qty,
+                    'units_per_pack' => $b->units_per_pack ?: $b->product?->units_per_pack,
                     'mrp' => $b->mrp,
                     'selling_rate' => $b->selling_rate,
                     'is_expired' => $isExpired,

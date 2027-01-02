@@ -3,6 +3,7 @@ import { formatINR } from "../ui/format";
 import { PackagePlus, SearchX } from "lucide-react";
 import type { ProductItem } from "../../lib/masters/productsStore";
 import { formatExpiryDisplay } from "../../lib/billing/unitConversion";
+import { formatStock } from "../../lib/units/formatStock";
 
 interface ProductSearchDropdownProps {
   results: ProductItem[];
@@ -99,7 +100,7 @@ export const ProductSearchDropdown: React.FC<ProductSearchDropdownProps> = ({
                   !isOutOfStock ? "text-ok" : "text-danger font-semibold"
                 }`}
               >
-                Stock: {prod.current_stock || 0}
+                Stock: {formatStock(prod.current_stock, prod.units_per_pack)}
               </p>
             </div>
           </div>

@@ -298,8 +298,12 @@ class TillMasterController
         $rows = $builder->orderBy('expiry_date')->orderBy('id')->forPage($page, $perPage)->get();
         // A page on screen names its products without the till holding the catalogue.
         if ($request->boolean('names')) {
-            $names = Product::where('store_id', $storeId)->whereIn('id', $rows->pluck('product_id'))->pluck('name', 'id');
-            $rows->each(fn ($row) => $row->setAttribute('product_name', $names[$row->product_id] ?? null));
+            $products = Product::where('store_id', $storeId)->whereIn('id', $rows->pluck('product_id'))
+                ->get(['id', 'name', 'units_per_pack'])->keyBy('id');
+            $rows->each(function ($row) use ($products) {
+                $row->setAttribute('product_name', $products[$row->product_id]->name ?? null);
+                $row->setAttribute('product_units_per_pack', $products[$row->product_id]->units_per_pack ?? null);
+            });
         }
 
         return $this->answer('batches', $rows, $total, $page, $perPage, $started);

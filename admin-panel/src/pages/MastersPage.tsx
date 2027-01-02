@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { marginFromPurchaseRate, purchaseRateFromMargin } from "../utils/margin";
 import { DEFAULT_GST, GST_SLABS, gstOptions } from "../lib/gstSlabs";
+import { formatStock } from "../utils/formatStock";
 
 export type MasterTab =
   | "products"
@@ -1211,7 +1212,7 @@ export const MastersPage: React.FC = () => {
                               : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
-                          {formatIndianNumber(p.current_stock)} units
+                          {formatStock(p.current_stock, p.units_per_pack)}
                         </span>
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           {p.batches?.length || 0} active batch(es)
@@ -1370,7 +1371,7 @@ export const MastersPage: React.FC = () => {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                          {formatIndianNumber(b.stock_qty)}
+                          {formatStock(b.stock_qty, b.units_per_pack || b.product?.units_per_pack)}
                         </td>
                         <td className="px-4 py-3 text-right font-mono">{formatINR(b.mrp)}</td>
                         <td className="px-4 py-3 text-right font-mono font-bold">{formatINR(b.selling_rate)}</td>

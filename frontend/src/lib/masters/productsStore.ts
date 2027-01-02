@@ -151,7 +151,7 @@ export const isBatchNearExpiry = (
   return expiryDate <= limitDate;
 };
 
-export type BatchListRow = ProductBatch & { product_name: string };
+export type BatchListRow = ProductBatch & { product_name: string; product_units_per_pack?: number };
 
 export interface ProductItem {
   id: string;
@@ -429,7 +429,11 @@ export class ProductsStore {
     return {
       rows: answer.rows.map((row) => {
         const batch = toBatch(row);
-        return { ...batch, product_name: String(row.product_name ?? names?.get(batch.product_id) ?? "") };
+        return {
+          ...batch,
+          product_name: String(row.product_name ?? names?.get(batch.product_id) ?? ""),
+          product_units_per_pack: Number(row.product_units_per_pack) || undefined,
+        };
       }),
       total: answer.total,
     };

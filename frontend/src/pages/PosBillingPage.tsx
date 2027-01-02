@@ -140,6 +140,7 @@ import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
 import { parseBillingEntry, billQuantity, canSellLoose, isLooseOnly, quantityText } from "../lib/billing/quantityPrefix";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
+import { formatStock } from "../lib/units/formatStock";
 
 /**
  * Parses prefix multiplier for quantity entry e.g. "3*890123" or "5*Augmentin"
@@ -5439,7 +5440,7 @@ export const PosBillingPage: React.FC = () => {
                               : "bg-ok-bg text-ok"
                           }`}
                         >
-                          {b.stock_qty} in stock
+                          {formatStock(b.stock_qty, b.units_per_pack || selectedProductForBatch.units_per_pack)} in stock
                         </span>
                       </div>
                     </div>

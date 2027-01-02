@@ -95,6 +95,7 @@ import {
   type PharmacistCredential,
 } from "../../lib/billing/pharmacistGate";
 import { DEFAULT_GST } from "../../lib/gstSlabs";
+import { formatStock } from "../../lib/units/formatStock";
 
 interface PurchaseEntryFormProps {
   onClose: () => void;
@@ -2453,7 +2454,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                         MRP: {formatINR((prod.mrp || 0))}
                       </p>
                       <p className="text-xs text-ink-2">
-                        Current Stock: {prod.current_stock || 0}
+                        Current Stock: {formatStock(prod.current_stock, prod.units_per_pack)}
                       </p>
                     </div>
                   </div>

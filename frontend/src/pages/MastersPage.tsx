@@ -27,6 +27,7 @@ import {
   BookOpen,
   Loader2,
   ArrowDownUp,
+  TableProperties,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -39,6 +40,9 @@ import {
 } from "../lib/masters/productsStore";
 import { useRenderWindow } from "../components/ui/useRenderWindow";
 import { useBatchPages, useProductPages } from "../lib/masters/useProductPages";
+import { productCellChange, type ProductCellField } from "../lib/masters/productCell";
+import { InlineCell } from "../components/InlineCell";
+import { handleGridArrowKey } from "../lib/billing/gridArrowNav";
 import { BatchProductFilter } from "../components/BatchProductFilter";
 import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
@@ -77,6 +81,7 @@ import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
 import { GstSelect } from "../components/ui/GstSelect";
 import { DEFAULT_GST } from "../lib/gstSlabs";
+import { formatStock } from "../lib/units/formatStock";
 
 const generateBarcode = () => String(Math.floor(100000000000 + Math.random() * 900000000000));
 
@@ -458,6 +463,55 @@ export const MastersPage: React.FC = () => {
   };
 
   // Save Product
+  // Off each time the screen opens, so a price is never changed by a stray key.
+  const [sheetOn, setSheetOn] = useState(false);
+
+  /** One cell of the products sheet: shown at once, put back if the server refuses it. */
+  const saveProductCell = async (product: ProductItem, field: ProductCellField, text: string) => {
+    const change = productCellChange(product, field, text);
+    if ("error" in change) {
+      showNotification(change.error, "error");
+      return;
+    }
+    const keys = Object.keys(change.changes) as (keyof ProductItem)[];
+    const before = Object.fromEntries(keys.map((key) => [key, product[key]])) as Partial<ProductItem>;
+    productPages.patch(product.id, change.changes);
+    try {
+      await saveProduct({ ...change.changes }, { id: product.id, key: masterWriteKey("product") });
+      await productsStore.upsertProduct({ ...product, ...change.changes });
+    } catch (err: any) {
+      productPages.patch(product.id, before);
+      showNotification(err?.message || "The server refused the change", "error");
+    }
+  };
+
+  /** Spreadsheet keys: Enter goes down the column, arrows move between cells. */
+  const handleSheetKey = (e: React.KeyboardEvent<HTMLTableElement>) => {
+    const from = e.target as HTMLElement;
+    if (from instanceof HTMLTableRowElement && (e.key === "Enter" || e.key === "F2")) {
+      e.preventDefault();
+      from.querySelector<HTMLElement>("td input")?.focus();
+      return;
+    }
+    if (e.key !== "Enter" || !from.matches("input, select") || e.altKey || e.ctrlKey || e.metaKey) {
+      handleGridArrowKey(e);
+      return;
+    }
+    handleGridArrowKey({
+      key: e.shiftKey ? "ArrowUp" : "ArrowDown",
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      target: from,
+      currentTarget: e.currentTarget,
+      preventDefault: () => e.preventDefault(),
+      stopPropagation: () => e.stopPropagation(),
+    });
+    // At the last line there is nowhere to go; leaving the box still saves it.
+    if (document.activeElement === from) from.blur();
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prodForm.name?.trim()) {
@@ -759,6 +813,17 @@ export const MastersPage: React.FC = () => {
   // Deactivate Product (soft delete — hidden from billing, kept for history)
   const canDeleteProducts = counterSessionService.allowsMaster("delete_product");
   const canEditProducts = counterSessionService.allowsMaster("edit_product");
+  const sheet = canEditProducts && sheetOn;
+  const cell = (product: ProductItem, field: ProductCellField, value: string, label: string, width: string) => (
+    <InlineCell
+      label={label}
+      value={value}
+      allowEmpty={field === "hsn_sac_code" || field === "location"}
+      className={width}
+      inputMode={field === "mrp" || field === "sel_rate" ? "decimal" : "text"}
+      onCommit={(text) => void saveProductCell(product, field, text)}
+    />
+  );
   const canEditBatches = counterSessionService.allowsMaster("edit_batch");
   const canAdd =
     activeTab === "products"
@@ -1400,6 +1465,18 @@ export const MastersPage: React.FC = () => {
                 <span>Import Products</span>
               </button>
             )}
+            {activeTab === "products" && canEditProducts && (
+              <button
+                type="button"
+                aria-pressed={sheetOn}
+                onClick={() => setSheetOn((on) => !on)}
+                className={`${secondaryBtn} ${sheetOn ? "!border-accent !bg-accent-soft !text-accent" : ""}`}
+                title="Type straight into the table; each cell saves as you leave it"
+              >
+                <TableProperties className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edit in table</span>
+              </button>
+            )}
             {activeTab === "batches" && (
               <button type="button" onClick={() => setImportEntityId("batches")} className={secondaryBtn}>
                 <Upload className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
@@ -1470,7 +1547,10 @@ export const MastersPage: React.FC = () => {
       {/* Main Content Tables */}
       <div {...tabPanelProps("masters", activeTab)} ref={tablePanelRef} onScroll={handleTableScroll} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
         {activeTab === "products" && (
-          <table className="app-sheet w-full text-left text-xs text-ink-2">
+          <table
+            className="app-sheet w-full text-left text-xs text-ink-2"
+            onKeyDownCapture={sheet ? handleSheetKey : undefined}
+          >
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
@@ -1500,7 +1580,7 @@ export const MastersPage: React.FC = () => {
                   <tr key={p.id} className="hover:bg-canvas transition-colors">
                     <td className="px-4 py-2.5 font-medium text-ink">
                       <div className="flex items-center gap-1.5">
-                        {p.name}
+                        {sheet ? cell(p, "name", p.name, "Product name", "w-full min-w-48 font-sans") : p.name}
                         {p.sync_state === "pending" && (
                           <span
                             className="inline-flex shrink-0 items-center rounded-full bg-warn-bg px-1.5 py-0.5 text-xs font-semibold text-warn"
@@ -1514,13 +1594,27 @@ export const MastersPage: React.FC = () => {
                         <div className="text-xs text-ink-2 italic">{p.generic_name}</div>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{p.barcode || "—"}</td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{p.hsn_sac_code || "—"}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-ink">{formatINR((p.mrp ?? 0))}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-accent">{formatINR((p.sel_rate ?? 0))}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">{p.gst_percent ?? 0}%</td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{sheet ? cell(p, "barcode", p.barcode || "", "Barcode", "w-36") : p.barcode || "—"}</td>
+                    <td className="px-4 py-2.5 font-mono tabular-nums text-ink-2">{sheet ? cell(p, "hsn_sac_code", p.hsn_sac_code || "", "HSN code", "w-24") : p.hsn_sac_code || "—"}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-ink">{sheet ? cell(p, "mrp", (p.mrp ?? 0).toFixed(2), "MRP", "w-24 text-right") : formatINR((p.mrp ?? 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-accent">{sheet ? cell(p, "sel_rate", (p.sel_rate ?? 0).toFixed(2), "Selling rate", "w-24 text-right") : formatINR((p.sel_rate ?? 0))}</td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">
+                      {sheet ? (
+                        <GstSelect
+                          data-enter-cell=""
+                          aria-label={`GST % for ${p.name}`}
+                          value={p.gst_percent ?? 0}
+                          onChange={(rate) => void saveProductCell(p, "gst_percent", String(rate))}
+                          className="rounded border border-line bg-surface px-1 py-1 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent"
+                        />
+                      ) : (
+                        `${p.gst_percent ?? 0}%`
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-ink-2">
-                      {p.rack_location ? `${p.rack_location} / ${p.shelf_location || ""}` : "—"}
+                      {sheet
+                        ? cell(p, "location", [p.rack_location, p.shelf_location].filter(Boolean).join(" / "), "Location (rack / shelf)", "w-28")
+                        : p.rack_location ? `${p.rack_location} / ${p.shelf_location || ""}` : "—"}
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       <span
@@ -1629,7 +1723,7 @@ export const MastersPage: React.FC = () => {
                           negativeStock ? "text-danger" : "text-ink"
                         }`}
                       >
-                        {b.stock_qty}
+                        {formatStock(b.stock_qty, b.units_per_pack || b.product_units_per_pack)}
                         {negativeStock ? " ↓" : ""}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-2">
@@ -2337,7 +2431,7 @@ export const MastersPage: React.FC = () => {
                       Already has:{" "}
                       <span className="font-mono">
                         {productBatches
-                          .map((b) => `${b.batch_no} (${formatExpiryDisplay(b.expiry_date)}, ${b.stock_qty} units)`)
+                          .map((b) => `${b.batch_no} (${formatExpiryDisplay(b.expiry_date)}, ${formatStock(b.stock_qty, b.units_per_pack || prodForm.units_per_pack)})`)
                           .join(" · ")}
                       </span>
                     </p>

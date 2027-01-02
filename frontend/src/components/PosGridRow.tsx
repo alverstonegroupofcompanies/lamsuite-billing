@@ -11,6 +11,7 @@ import { isLooseOnly } from "../lib/billing/quantityPrefix";
 import { resolveBatchUnitsPerPack } from "../lib/masters/productsStore";
 import type { ColumnSetting } from "../lib/settings/companySettingsService";
 import type { RateBasis } from "../lib/tax-engine/taxEngine";
+import { formatStock } from "../lib/units/formatStock";
 
 export type PosRateBasis = "sel_rate" | "mrp" | "ptr" | "pts" | "ptss" | "loose_rate";
 
@@ -683,7 +684,10 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
           case "current_stock":
             return (
               <td key="current_stock" className="px-2 py-0.5 text-right font-mono font-semibold text-ink">
-                {line ? line.selectedBatch.stock_qty ?? line.product.current_stock ?? 0 : <span className="opacity-40">-</span>}
+                {line ? formatStock(
+                  line.selectedBatch.stock_qty ?? line.product.current_stock,
+                  looseOnly ? 1 : line.selectedBatch.units_per_pack || line.product.units_per_pack
+                ) : <span className="opacity-40">-</span>}
               </td>
             );
 

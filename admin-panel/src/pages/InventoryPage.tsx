@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Eye,
 } from "lucide-react";
+import { formatStock } from "../utils/formatStock";
 
 type InspectorRequest = Omit<React.ComponentProps<typeof RecordInspector>, "onClose">;
 
@@ -62,7 +63,7 @@ const inspectBatch = (b: any): InspectorRequest => ({
           value: `${record.days_remaining} days`,
           tone: Number(record.days_remaining) < 0 ? "credit" : undefined,
         },
-    { label: "Stock on hand", value: formatIndianNumber(record.stock_qty), strong: true },
+    { label: "Stock on hand", value: formatStock(record.stock_qty, record.units_per_pack || record.product?.units_per_pack), strong: true },
     { label: "Pack Size", value: record.units_per_pack ? `1×${record.units_per_pack}` : "—" },
     { label: "Status", value: (record.status || "active").toUpperCase() },
     record.status_reason ? { label: "Status Reason", value: record.status_reason } : null,
@@ -624,7 +625,7 @@ export const InventoryPage: React.FC = () => {
                         {formatINR(b.selling_rate)}
                       </td>
                       <td className="px-4 py-3 text-center font-mono font-bold">
-                        {formatIndianNumber(b.stock_qty)} units
+                        {formatStock(b.stock_qty, b.units_per_pack || b.product?.units_per_pack)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1">
@@ -833,7 +834,7 @@ export const InventoryPage: React.FC = () => {
                   <td className="px-4 py-3 font-mono font-semibold">{b.batch_no}</td>
                   <td className="px-4 py-3 font-mono text-rose-500 font-semibold">{formatDate(b.expiry_date)}</td>
                   <td className="px-4 py-3 text-center font-mono font-bold">{b.days_remaining} days</td>
-                  <td className="px-4 py-3 text-center font-mono">{formatIndianNumber(b.stock_qty)}</td>
+                  <td className="px-4 py-3 text-center font-mono">{formatStock(b.stock_qty, b.units_per_pack || b.product?.units_per_pack)}</td>
                   <td className="px-4 py-3 text-center">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1360,7 +1361,7 @@ export const InventoryPage: React.FC = () => {
 
             <form onSubmit={handleReconcileSubmit} className="space-y-4 text-xs">
               <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1">
-                <div>System Ledger Stock: <strong>{reconcileBatch.stock_qty} units</strong></div>
+                <div>System Ledger Stock: <strong>{formatStock(reconcileBatch.stock_qty, reconcileBatch.units_per_pack || reconcileBatch.product?.units_per_pack)}</strong> ({reconcileBatch.stock_qty} units)</div>
                 <div className="text-[11px] text-slate-500">
                   Adjustment difference will automatically record an inventory audit entry.
                 </div>

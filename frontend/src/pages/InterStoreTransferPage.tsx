@@ -50,6 +50,7 @@ import { CsvTransferImportModal } from "../components/CsvTransferImportModal";
 import { TransferReceiptModal } from "../components/TransferReceiptModal";
 import type { InvoicePrintData } from "../lib/printing/printingEngine";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
+import { formatStock } from "../lib/units/formatStock";
 
 export const InterStoreTransferPage: React.FC = () => {
   // Navigation Tabs
@@ -1199,7 +1200,7 @@ export const InterStoreTransferPage: React.FC = () => {
                     </div>
                     <div className="text-right font-mono tabular-nums">
                       <div className="font-semibold text-ink">₹{prod.sel_rate}</div>
-                      <div className="text-xs text-accent font-medium">Stock: {prod.current_stock || 0}</div>
+                      <div className="text-xs text-accent font-medium">Stock: {formatStock(prod.current_stock, prod.units_per_pack)}</div>
                     </div>
                   </div>
                 ))}
@@ -1690,7 +1691,7 @@ export const InterStoreTransferPage: React.FC = () => {
                       <div className="text-xs text-ink-2 font-mono tabular-nums">Exp: {b.expiry_date}</div>
                     </div>
                     <div className="text-right font-mono tabular-nums">
-                      <div className="font-semibold text-accent">Stock: {b.stock_qty} units</div>
+                      <div className="font-semibold text-accent">Stock: {formatStock(b.stock_qty, b.units_per_pack || batchModalProduct.units_per_pack)}</div>
                       <div className="text-xs text-ink-2">MRP: ₹{b.mrp}</div>
                     </div>
                   </div>
