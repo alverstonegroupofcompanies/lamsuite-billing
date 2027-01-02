@@ -39,6 +39,7 @@ import {
   generateWhatsAppShareUrl,
   generateEmailShareUrl,
   type InvoicePrintData,
+  printedRate,
 } from "../lib/printing/printingEngine";
 import { whatsappService } from "../lib/integrations/whatsappService";
 import { isTauri } from "../lib/ipc/ipcBridge";
@@ -570,7 +571,7 @@ export const BillsPage: React.FC = () => {
         loose_qty: it.loose_qty,
         free_qty: (it as any).free_qty || 0,
         free_loose_qty: (it as any).free_loose_qty || 0,
-        rate: isCreditNote ? creditNotePrintRate(it) : it.unit_price,
+        rate: isCreditNote ? creditNotePrintRate(it) : printedRate(it, it.unit_price, Number(it.units_per_pack) || 1),
         gst_percent: it.gst_percent,
         ...(Number(it.igst_amount) > 0 ? { igst_amount: Number(it.igst_amount) } : {}),
         amount: it.total_amount,
@@ -956,7 +957,7 @@ export const BillsPage: React.FC = () => {
       )}
 
       {/* Top Header & Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-3 shadow-2xs">
+      <div className="page-bar flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate("/pos")}
@@ -1153,7 +1154,7 @@ export const BillsPage: React.FC = () => {
       {/* Invoices List Table */}
       <div className="flex-1 rounded border border-line bg-surface shadow-2xs overflow-hidden flex flex-col">
         <div className="overflow-y-auto flex-1">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="sticky top-0 bg-surface-subtle text-ink-2 border-b border-line z-10">
               <tr>
                 <th className="px-4 py-2.5 text-xs font-semibold text-ink-2">Invoice No</th>
@@ -1484,7 +1485,7 @@ export const BillsPage: React.FC = () => {
 
               {/* Items Table */}
               <div className="rounded border border-line overflow-hidden">
-                <table className="w-full text-left">
+                <table className="app-sheet w-full text-left">
                   <thead className="bg-canvas text-ink-2 border-b border-line text-xs font-semibold">
                     <tr>
                       <th className="px-3 py-2">Item & Description</th>
@@ -1577,7 +1578,7 @@ export const BillsPage: React.FC = () => {
                 </div>
 
                 <div className="overflow-hidden rounded border border-line">
-                  <table className="w-full text-left text-xs">
+                  <table className="app-sheet w-full text-left text-xs">
                     <thead className="bg-canvas text-ink-2 border-b border-line font-semibold">
                       <tr>
                         <th className="px-3 py-1.5">Mode</th>

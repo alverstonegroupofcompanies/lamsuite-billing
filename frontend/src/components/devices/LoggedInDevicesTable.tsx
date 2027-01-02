@@ -461,7 +461,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
       ) : (
         <div className="bg-surface border border-line rounded-xl shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="app-sheet w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-surface-subtle border-b border-line text-xs font-semibold text-ink-2 ">
                   <th className="py-3 px-4">Workstation / Counter</th>

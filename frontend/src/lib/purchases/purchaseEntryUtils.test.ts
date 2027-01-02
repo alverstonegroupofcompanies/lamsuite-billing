@@ -4,8 +4,8 @@ import {
   parseQuantityEntry,
   calculateLineMargin,
   isValidHsn,
-  suggestGstForHsn,
-} from "./purchaseEntryUtils";
+  suggestGstForHsn, setLineField } from "./purchaseEntryUtils";
+import { upgradePurchaseColumnOrder } from "../settings/companySettingsService";
 
 describe("Purchase Entry Utils (Expiry, Quantity Shorthand & Margins)", () => {
   describe("parseExpiryInput", () => {
@@ -133,9 +133,9 @@ describe("Purchase Entry Utils (Expiry, Quantity Shorthand & Margins)", () => {
   });
 
   describe("suggestGstForHsn (item 26)", () => {
-    it("suggests 12% for pharma chapters 3003/3004", () => {
-      expect(suggestGstForHsn("30049099")).toBe(12);
-      expect(suggestGstForHsn("3003")).toBe(12);
+    it("suggests 5% for pharma chapters 3003/3004", () => {
+      expect(suggestGstForHsn("30049099")).toBe(5);
+      expect(suggestGstForHsn("3003")).toBe(5);
     });
 
     it("suggests 5% for food and textiles chapters", () => {
@@ -144,14 +144,44 @@ describe("Purchase Entry Utils (Expiry, Quantity Shorthand & Margins)", () => {
       expect(suggestGstForHsn("5208")).toBe(5);
     });
 
-    it("suggests 18% for machinery and 28% for automobiles", () => {
+    it("suggests 18% for machinery and nothing for automobiles", () => {
       expect(suggestGstForHsn("8471")).toBe(18);
-      expect(suggestGstForHsn("8703")).toBe(28);
+      expect(suggestGstForHsn("8703")).toBeNull();
     });
 
     it("returns null when the code is too short or chapter is unknown", () => {
       expect(suggestGstForHsn("30")).toBeNull();
       expect(suggestGstForHsn("9999")).toBeNull();
     });
+  });
+});
+
+describe("setLineField", () => {
+  it("keeps the selling rate on the MRP until it is typed differently", () => {
+    let line = { mrp: 0, selling_rate: 0 };
+    for (const typed of [1, 12, 120]) line = setLineField(line, "mrp", typed);
+    expect(line.selling_rate).toBe(120);
+
+    line = setLineField(line, "selling_rate", 110);
+    line = setLineField(line, "mrp", 130);
+    expect(line.selling_rate).toBe(110);
+  });
+});
+
+describe("upgradePurchaseColumnOrder", () => {
+  const saved = [
+    { id: "mrp", label: "MRP", visible: false, order: 8 },
+    { id: "purchase_rate", label: "Rate", visible: true, order: 12 },
+  ];
+
+  it("reorders an untouched old layout and keeps what was hidden", () => {
+    const result = upgradePurchaseColumnOrder(saved);
+    expect(result.map((c) => c.id)).toEqual(["purchase_rate", "mrp"]);
+    expect(result[1].visible).toBe(false);
+  });
+
+  it("leaves a layout whose columns were moved alone", () => {
+    const moved = saved.map((c, i) => ({ ...c, order: i + 1 }));
+    expect(upgradePurchaseColumnOrder(moved)).toBe(moved);
   });
 });

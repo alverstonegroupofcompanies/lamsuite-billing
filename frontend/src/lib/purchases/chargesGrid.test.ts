@@ -55,9 +55,9 @@ describe("Alt+F charges grid (PUR-007)", () => {
     grid.setCellValue("200");
     expect(grid.activeRow?.amount).toBe(200);
 
-    // Space still walks a GST slab — 0 → 5 → 12 → 18 — for an operator who does not want to type.
+    // Space still walks a GST slab — 0 → 5 → 18 — for an operator who does not want to type.
     goto(grid, "gst_percent");
-    for (let step = 0; step < 3; step++) press(grid, " ");
+    for (let step = 0; step < 2; step++) press(grid, " ");
     expect(grid.activeRow?.gst_percent).toBe(18);
 
     // Treatment is the cell that decides what the money does after it is posted.

@@ -332,6 +332,8 @@ class AdminSettingController
             'freight_is_taxable' => (bool)$freightIsTaxable,
             'batch_required' => (bool)$batchRequired,
             'salesperson_on_bill' => $salespersonOnBill,
+            // Store default for billing pack items in loose units; a product may override it.
+            'sell_loose_only' => (bool) ($settings['sell_loose_only']->value ?? false),
             'enabled_menu_items' => $enabledMenuItems,
             // MIG-02: the switches live on the store row, so a till learns them with
             // the rest of its configuration instead of guessing from a build.
@@ -645,6 +647,7 @@ class AdminSettingController
             'purchase_columns', 'purchase_header_fields', 'active_purchase_preset', 'saved_purchase_presets',
             'enable_pts', 'enable_ptss', 'freight_is_taxable', 'batch_required',
             'salesperson_on_bill', 'enabled_menu_items', 'default_margin_percent',
+            'sell_loose_only',
         ];
 
         foreach ($sections as $key) {

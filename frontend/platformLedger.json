@@ -28,6 +28,7 @@
     "reports/components/ReportViewContainer.tsx": "T3.7 — same"
   },
   "storage": {
+    "lib/data/replicaDisk.ts": "Kept on purpose: the till's copy of products, batches and parties, chosen over ADR 0004 for load speed",
     "components/PrintPreviewModal.tsx": "T3.8 — keeps the last printer in lib/prefs",
     "lib/auth/staffAuthService.ts": "T2.7 — the session lives in memory",
     "lib/auth/storeDeviceService.ts": "T2.7 — token in the OS vault, no mirror",

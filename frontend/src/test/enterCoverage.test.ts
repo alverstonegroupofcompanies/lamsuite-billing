@@ -40,10 +40,13 @@ const KNOWN: Record<string, [number, number]> = {
   "admin-panel/src/pages/UsersPage.tsx": [3, 0],
   "frontend/src/components/BarcodeNotFoundModal.tsx": [0, 1],
   "frontend/src/components/BatchCombobox.tsx": [1, 0],
+  "frontend/src/components/BatchProductFilter.tsx": [1, 0],
   "frontend/src/components/CommandPalette.tsx": [0, 1],
   "frontend/src/components/CustomerCombobox.tsx": [1, 0],
   "frontend/src/components/InlineCell.tsx": [1, 0],
   "frontend/src/components/PosGridRow.tsx": [1, 0],
+  // Amount boxes with their own keys: Enter saves the bill.
+  "frontend/src/components/PosPaymentBar.tsx": [1, 0],
   "frontend/src/components/SalesOrderRecallModal.tsx": [0, 1],
   "frontend/src/components/SalespersonCombobox.tsx": [1, 0],
   "frontend/src/components/SmartQtyInput.tsx": [4, 0],

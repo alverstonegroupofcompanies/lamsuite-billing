@@ -45,7 +45,7 @@ import { saveProduct, updateBatch, listLookups, resolveScannedBarcode, masterWri
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } from "../../lib/settings/companySettingsService";
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
-import { parseQuantityEntry, parseExpiryInput, calculateLineMargin } from "../../lib/purchases/purchaseEntryUtils";
+import { parseQuantityEntry, parseExpiryInput, calculateLineMargin, setLineField } from "../../lib/purchases/purchaseEntryUtils";
 import { SupplierCombobox } from "./SupplierCombobox";
 import { PurchaseGridRow } from "./PurchaseGridRow";
 import { PurchaseShortcutHintBar, type PurchaseFocusContext } from "./PurchaseShortcutHintBar";
@@ -94,6 +94,7 @@ import {
   pharmacistFields,
   type PharmacistCredential,
 } from "../../lib/billing/pharmacistGate";
+import { DEFAULT_GST } from "../../lib/gstSlabs";
 
 interface PurchaseEntryFormProps {
   onClose: () => void;
@@ -324,11 +325,17 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     cellEditBackupRef.current = null;
   };
 
+  // "Enter manually" on a converted bill asks for a blank sell rate; MRP must not fill it.
+  const setSellingAwareField = (line: PurchaseLineItemInput, field: keyof PurchaseLineItemInput, value: any) =>
+    interStoreSeed && sellRateChoice === "manual"
+      ? { ...line, [field]: value }
+      : setLineField(line, field, value);
+
   const updateCommittedLineField = (rowIndex: number, field: keyof PurchaseLineItemInput, value: any) => {
     setLines((prev) => {
       const next = [...prev];
       if (next[rowIndex]) {
-        next[rowIndex] = { ...next[rowIndex], [field]: value };
+        next[rowIndex] = setSellingAwareField(next[rowIndex], field, value);
       }
       return next;
     });
@@ -665,9 +672,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     const initialRate = cached?.rate || entryDraftProduct.ptr || 0;
     const initialMrp = cached?.mrp || entryDraftProduct.mrp || 0;
     const initialUnitsPerPack = cached?.units_per_pack || entryDraftProduct.units_per_pack || 1;
-    const initialSellRate = cached?.selling_rate || entryDraftProduct.sel_rate || initialMrp || 0;
-    const initialDiscount = cached?.discount_percent || 0;
-    const initialGst = cached?.gst_percent ?? entryDraftProduct.gst_percent ?? 12;
+        const initialDiscount = cached?.discount_percent || 0;
+    const initialGst = cached?.gst_percent ?? entryDraftProduct.gst_percent ?? DEFAULT_GST;
 
     const newDraft: PurchaseLineItemInput = {
       product_id: entryDraftProduct.id,
@@ -691,7 +697,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       discount_percent: initialDiscount,
       discount_amount: 0,
       mrp: initialMrp,
-      selling_rate: initialSellRate,
+      selling_rate: initialMrp,
       gst_percent: initialGst,
     };
 
@@ -704,14 +710,16 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           setLastPurchaseMap((prev) => ({ ...prev, [entryDraftProduct.id]: last }));
           setDraftLine((prev) =>
             prev
-              ? {
-                  ...prev,
-                  purchase_rate: prev.purchase_rate || last.rate,
-                  mrp: prev.mrp || last.mrp || 0,
-                  units_per_pack: last.units_per_pack || prev.units_per_pack,
-                  selling_rate: prev.selling_rate || last.selling_rate || 0,
-                  discount_percent: prev.discount_percent || last.discount_percent || 0,
-                }
+              ? setLineField(
+                  {
+                    ...prev,
+                    purchase_rate: prev.purchase_rate || last.rate,
+                    units_per_pack: last.units_per_pack || prev.units_per_pack,
+                    discount_percent: prev.discount_percent || last.discount_percent || 0,
+                  },
+                  "mrp",
+                  prev.mrp || last.mrp || 0
+                )
               : null
           );
         }
@@ -979,12 +987,11 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             setDraftLine((prev) =>
               prev
                 ? {
-                    ...prev,
+                    ...setLineField(prev, "mrp", b.mrp != null ? Number(b.mrp) : prev.mrp),
                     batch_no: String(b.batch_no ?? prev.batch_no),
                     expiry_date: b.expiry_date ? String(b.expiry_date).slice(0, 10) : prev.expiry_date,
-                    mrp: b.mrp != null ? Number(b.mrp) : prev.mrp,
                     purchase_rate: b.purchase_rate != null ? Number(b.purchase_rate) : prev.purchase_rate,
-                    selling_rate: b.selling_rate != null ? Number(b.selling_rate) : prev.selling_rate,
+                    ...(Number(b.selling_rate) > 0 && { selling_rate: Number(b.selling_rate) }),
                     units_per_pack: Number(b.units_per_pack) > 1 ? Number(b.units_per_pack) : prev.units_per_pack,
                   }
                 : prev
@@ -1887,11 +1894,11 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       )}
 
       {/* Top Header Strip: Supplier & Bill Meta (POS layout language) */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-1.5">
+      <div className="m-2 mb-0 flex shrink-0 flex-wrap items-end gap-x-2 gap-y-1.5 rounded border border-line bg-surface p-2">
         <div className="contents">
           {/* Entry Number */}
-          <div className="shrink-0 w-36">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+          <div className="shrink-0 w-32">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Inward Entry No
             </span>
             <input
@@ -1900,15 +1907,15 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               title="The server assigns this number when the bill saves"
               value={entryNumber === "PB-NEW" ? "Assigned on save" : entryNumber}
               readOnly
-              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface px-2.5 py-1 text-accent focus:border-accent focus:outline-none"
+              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface px-2.5 h-8 text-accent focus:border-accent focus:outline-none"
             />
           </div>
 
           <div className="h-6 w-px bg-line hidden sm:block" />
 
           {/* Supplier Combobox with type-ahead & quick add */}
-          <div className="w-64 sm:w-72">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+          <div className="w-64 sm:w-72 [&_input]:h-8">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Supplier * (Alt+S)
             </span>
             <SupplierCombobox
@@ -1924,8 +1931,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           </div>
 
           {/* Supplier Physical Invoice Number */}
-          <div className="w-32">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+          <div className="w-36">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Vendor Bill No * (Alt+B)
             </span>
             <input
@@ -1940,13 +1947,13 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 }
               }}
               placeholder="INV-001"
-              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface px-2.5 py-1 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
+              className="w-full font-mono font-semibold text-xs rounded border border-line bg-surface h-8 px-2.5 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           </div>
 
           {/* Bill Date */}
           <div className="w-28">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Bill Date (Alt+D)
             </span>
             <input
@@ -1960,7 +1967,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   purchaseTypeSelectRef.current?.focus();
                 }
               }}
-              className="w-full font-mono text-xs rounded border border-line bg-surface px-2 py-1 text-ink focus:border-accent focus:outline-none"
+              className="w-full font-mono text-xs rounded border border-line bg-surface h-8 px-2 text-ink focus:border-accent focus:outline-none"
             />
           </div>
 
@@ -2001,7 +2008,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Purchase Type (Cash/Credit) */}
           <div className="w-28">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Type (Alt+T)
             </span>
             <select
@@ -2015,7 +2022,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                   setFocusContext("entry_row");
                 }
               }}
-              className="w-full text-xs font-semibold rounded border border-line bg-surface px-2 py-1 text-ink focus:border-accent focus:outline-none"
+              className="w-full text-xs font-semibold rounded border border-line bg-surface h-8 px-2 text-ink focus:border-accent focus:outline-none"
             >
               <option value="credit">Credit</option>
               <option value="cash">Cash</option>
@@ -2024,11 +2031,11 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Place of Supply / GST Badge */}
           <div className="hidden lg:block">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               GST Tax Mode
             </span>
             <span
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold border ${
+              className={`inline-flex items-center gap-1 h-8 px-2 rounded text-xs font-semibold border ${
                 isInterstate
                   ? "bg-warn-bg text-warn border-warn-line"
                   : "bg-accent-soft text-accent border-accent-soft"
@@ -2040,7 +2047,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {/* Remarks */}
           <div className="w-32 hidden xl:block">
-            <span className="text-xs font-semibold text-ink-2 block mb-0.5">
+            <span className="text-xs text-ink-3 block whitespace-nowrap">
               Remarks
             </span>
             <input
@@ -2048,7 +2055,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="Inward Notes"
-              className="w-full text-xs rounded border border-line bg-surface px-2 py-1 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
+              className="w-full text-xs rounded border border-line bg-surface h-8 px-2 text-ink placeholder-ink-2 focus:border-accent focus:outline-none"
             />
           </div>
         </div>
@@ -2092,9 +2099,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       </div>
 
       {/* Main Grid Workspace */}
-      <div className="m-2 mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line bg-surface">
+      <div className="m-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-line bg-surface">
         <div className="min-h-0 flex-1 overflow-auto">
-          <table role="grid" aria-label="Purchase Inward Items" className="w-full border-separate border-spacing-0 text-left text-sm tabular">
+          <table role="grid" aria-label="Purchase Inward Items" className="pos-sheet w-full border-separate border-spacing-0 text-left text-sm tabular">
             <thead className="sticky top-0 z-10 bg-surface-subtle text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
               <tr>
                 {visibleColumns.map((col) => {
@@ -2120,12 +2127,10 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             <tbody className="divide-y divide-line-soft">
               {lines.length === 0 && !draftLine ? (
                 <tr>
-                  <td colSpan={visibleColumns.length} className="py-12 text-center text-ink-2">
-                    <Barcode className="mx-auto h-7 w-7 text-ink-3 mb-1.5" />
-                    <p className="font-semibold text-xs text-ink">Inward bill items list is empty</p>
-                    <p className="text-xs text-ink-2 mt-0.5">
-                      Scan product barcode or type product name in the row below [F1]
-                    </p>
+                  <td colSpan={visibleColumns.length} className="text-xs text-ink-3">
+                    <span className="sticky left-2">
+                      <span className="font-semibold text-ink-2">Inward bill items list is empty</span> · Scan product barcode or type product name in the row below [F1]
+                    </span>
                   </td>
                 </tr>
               ) : (
@@ -2217,7 +2222,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                 onFieldChange={(field, val) => {
                   // Functional update: one batch pick writes batch_no + expiry + mfg + MRP +
                   // both rates in a single event, so each field must build on the previous one.
-                  setDraftLine((prev) => (prev ? { ...prev, [field]: val } : prev));
+                  setDraftLine((prev) => (prev ? setSellingAwareField(prev, field, val) : prev));
                 }}
                 onCommitDraft={commitEntryRow}
                 onClearDraft={clearDraftLine}
@@ -2267,7 +2272,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
           {chargeRows.length > 0 && (
             <div className="max-h-44 overflow-y-auto">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="sticky top-0 bg-surface-subtle text-xs text-ink-2">
                   <tr>
                     <th className="px-4 py-1 font-semibold">Ledger</th>

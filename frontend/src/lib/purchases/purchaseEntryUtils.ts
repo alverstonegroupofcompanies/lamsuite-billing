@@ -204,11 +204,26 @@ export function suggestGstForHsn(hsn: string | null | undefined): number | null 
   const code = String(hsn || "").replace(/\D/g, "");
   if (code.length < 4) return null;
   const chapter = code.slice(0, 2);
-  if (code.startsWith("3003") || code.startsWith("3004")) return 12;
+  if (code.startsWith("3003") || code.startsWith("3004")) return 5;
   if (["04", "10", "11", "12", "19", "20", "21", "22"].includes(chapter)) return 5;
   if (Number(chapter) >= 50 && Number(chapter) <= 64) return 5;
-  if (["28", "29", "30", "38"].includes(chapter)) return 12;
+  if (chapter === "30") return 5;
   if (["84", "85", "90"].includes(chapter)) return 18;
-  if (["24", "27", "71", "87", "88"].includes(chapter)) return 28;
   return null;
+}
+
+/**
+ * Sets one field on a purchase line. The selling rate follows the MRP while it is blank or still
+ * equal to it; a rate that differs was chosen, and stays.
+ */
+export function setLineField<T extends { mrp?: number; selling_rate?: number }>(
+  line: T,
+  field: keyof T,
+  value: unknown
+): T {
+  const next = { ...line, [field]: value };
+  if (field === "mrp" && (!line.selling_rate || line.selling_rate === line.mrp)) {
+    next.selling_rate = next.mrp;
+  }
+  return next;
 }

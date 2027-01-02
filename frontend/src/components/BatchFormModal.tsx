@@ -12,6 +12,8 @@ import { companySettingsService } from "../lib/settings/companySettingsService";
 import { calculateLineMargin, parseExpiryInput, purchaseRateFromMargin } from "../lib/purchases/purchaseEntryUtils";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 import type { PurchaseLineItemInput } from "../lib/purchases/purchaseService";
+import { GstSelect } from "./ui/GstSelect";
+import { DEFAULT_GST } from "../lib/gstSlabs";
 
 export interface BatchFormPurchaseContext {
   supplier_name?: string;
@@ -156,7 +158,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
   const [unitsPerPack, setUnitsPerPack] = useState("10");
   const [schemeRule, setSchemeRule] = useState("");
   const [discountPercent, setDiscountPercent] = useState("0");
-  const [gstPercent, setGstPercent] = useState("12");
+  const [gstPercent, setGstPercent] = useState(String(DEFAULT_GST));
   const [hsnCode, setHsnCode] = useState("");
   const [mfrName, setMfrName] = useState("");
   const [rackLocation, setRackLocation] = useState("");
@@ -230,7 +232,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
     );
     setSchemeRule(initialLine?.scheme_rule ?? editingBatch?.scheme_rule ?? srcBatch?.scheme_rule ?? "");
     setDiscountPercent(String(initialLine?.discount_percent ?? 0));
-    setGstPercent(String(initialLine?.gst_percent ?? product?.gst_percent ?? 12));
+    setGstPercent(String(initialLine?.gst_percent ?? product?.gst_percent ?? DEFAULT_GST));
     setHsnCode(initialLine?.hsn_code || product?.hsn_sac_code || "");
     setMfrName(
       initialLine?.manufacturer_name ||
@@ -279,7 +281,7 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
     setPtss(price(chosen?.ptss));
     setUnitName(chosen?.unit_name || "STRIP");
     setUnitsPerPack(String(latest?.units_per_pack ?? chosen?.units_per_pack ?? 1));
-    setGstPercent(String(chosen?.gst_percent ?? 12));
+    setGstPercent(String(chosen?.gst_percent ?? DEFAULT_GST));
     setHsnCode(chosen?.hsn_sac_code || "");
     setRackLocation(chosen?.rack_location || "");
     setShelfLocation(chosen?.shelf_location || "");
@@ -619,7 +621,13 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
                 min="0"
                 required
                 value={mrp}
-                onChange={(e) => setMrp(e.target.value)}
+                onChange={(e) => {
+                  // On a purchase the selling rate follows the MRP until it is typed differently.
+                  if (mode !== "masters" && (!Number(sellingRate) || Number(sellingRate) === Number(mrp))) {
+                    setSellingRate(e.target.value);
+                  }
+                  setMrp(e.target.value);
+                }}
                 className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
               />
               <label className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-2 cursor-pointer">
@@ -877,14 +885,12 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
             )}
             <div>
               <label className="font-semibold text-ink block mb-1">GST (%)</label>
-              <input
-                type="number"
-                step="0.01"
+              <GstSelect
                 value={gstPercent}
-                onChange={(e) => setGstPercent(e.target.value)}
-                readOnly={mode === "masters"}
+                onChange={(rate) => setGstPercent(String(rate))}
+                disabled={mode === "masters"}
                 title={mode === "masters" ? "Set on the product" : undefined}
-                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono read-only:bg-canvas read-only:text-ink-2"
+                className="w-full rounded border border-line px-2.5 py-1.5 text-xs font-mono disabled:bg-canvas disabled:text-ink-2"
               />
             </div>
             <div>

@@ -140,7 +140,7 @@ export const InterStoreInboxPage: React.FC = () => {
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="flex items-center justify-between">
+      <div className="page-bar flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Inbox className="h-5 w-5 text-accent" />
           <div>
@@ -198,7 +198,7 @@ export const InterStoreInboxPage: React.FC = () => {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-          <table className="w-full text-left">
+          <table className="app-sheet w-full text-left">
             <thead>
               <tr className="border-b border-line bg-surface-subtle text-xs text-ink-3">
                 <th className="px-3 py-2.5">Status</th>

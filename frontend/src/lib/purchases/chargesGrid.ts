@@ -5,6 +5,7 @@ import type {
   ChargeTreatment,
 } from "../tax-engine/taxEngine";
 import type { PurchaseChargeInput } from "./chargePosting";
+import { GST_SLABS } from "../gstSlabs";
 
 /**
  * CR-C Task 4.8 / PUR-007 — the state behind the Alt+F charges grid.
@@ -39,7 +40,7 @@ export interface ChargeColumnDef {
   hint: string;
 }
 
-export const GST_SLABS = [0, 5, 12, 18, 28];
+export { GST_SLABS };
 
 const TREATMENTS: ChargeTreatment[] = ["add_to_cost", "expense"];
 const SPREADS: ChargeSpreadMethod[] = ["value", "quantity", "weight"];

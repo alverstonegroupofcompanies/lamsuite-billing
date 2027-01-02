@@ -111,7 +111,7 @@ export const ImportExportHubPage: React.FC = () => {
       )}
 
       {/* Page Header */}
-      <div className="flex items-center justify-between pb-6 border-b border-line">
+      <div className="page-bar flex items-center justify-between">
         <div>
           <h1 className="text-lg font-semibold text-ink flex items-center gap-2.5">
             <Layers className="h-6 w-6 text-accent" />

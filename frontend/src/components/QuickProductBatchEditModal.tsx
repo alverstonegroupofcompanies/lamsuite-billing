@@ -4,6 +4,7 @@ import type { PosCartLine } from "../lib/billing/posCartService";
 import type { ProductItem, ProductBatch } from "../lib/masters/productsStore";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
+import { GstSelect } from "./ui/GstSelect";
 
 interface QuickProductBatchEditModalProps {
   isOpen: boolean;
@@ -222,17 +223,11 @@ export const QuickProductBatchEditModal: React.FC<QuickProductBatchEditModalProp
                 <label className="block text-xs font-semibold text-ink-2 mb-1">
                   GST Rate %
                 </label>
-                <select
+                <GstSelect
                   value={gstPercent}
-                  onChange={(e) => setGstPercent(Number(e.target.value))}
+                  onChange={setGstPercent}
                   className="w-full px-2 py-1.5 bg-surface border border-line rounded text-xs font-mono text-ink focus:border-accent focus:outline-none"
-                >
-                  <option value={0}>0% (Exempt)</option>
-                  <option value={5}>5%</option>
-                  <option value={12}>12%</option>
-                  <option value={18}>18%</option>
-                  <option value={28}>28%</option>
-                </select>
+                />
               </div>
             </div>
           </div>

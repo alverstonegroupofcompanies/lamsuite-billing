@@ -417,7 +417,7 @@ export const InterStoreReviewPage: React.FC = () => {
 
       {/* Lines */}
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full text-left">
+        <table className="app-sheet w-full text-left">
           <thead>
             <tr className="border-b border-line bg-surface-subtle text-xs text-ink-3">
               <th className="px-2 py-2.5">#</th>

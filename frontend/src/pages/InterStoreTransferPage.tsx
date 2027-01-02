@@ -864,7 +864,7 @@ export const InterStoreTransferPage: React.FC = () => {
       )}
 
       {/* Main Header & Tab Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+      <div className="page-bar flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded bg-accent text-accent-ink shadow-xs">
             <ArrowRightLeft className="h-5 w-5" />
@@ -1210,7 +1210,7 @@ export const InterStoreTransferPage: React.FC = () => {
           {/* Lines Table Grid */}
           <div className="rounded border border-line bg-surface overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
                   <tr>
                     <th className="px-4 py-3 w-10 text-center">#</th>

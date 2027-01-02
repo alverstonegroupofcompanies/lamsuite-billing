@@ -44,7 +44,7 @@ class StockMovementLedgerReport extends ArrayTillReport
 
         foreach ($entries as $e) {
             $qty = (float) $e->qty_delta;
-            $type = $this->voucherType((string) $e->event_type, $qty);
+            $type = self::voucherType((string) $e->event_type, $qty);
             if ($wanted !== 'all' && $type !== $wanted) {
                 continue;
             }
@@ -70,7 +70,7 @@ class StockMovementLedgerReport extends ArrayTillReport
         return $rows;
     }
 
-    private function voucherType(string $event, float $qty): string
+    public static function voucherType(string $event, float $qty): string
     {
         $event = strtolower($event);
 

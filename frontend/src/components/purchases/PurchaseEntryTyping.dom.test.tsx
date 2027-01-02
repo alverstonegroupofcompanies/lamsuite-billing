@@ -76,7 +76,7 @@ const orderedCols = () =>
     .filter((c) => c.visible !== false)
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 
-const NUMBER_CELLS = ["expiry_date", "qty", "free_qty", "mrp", "ptr", "purchase_rate", "discount", "gst", "hsn", "selling_rate"];
+const NUMBER_CELLS = ["expiry_date", "qty", "free_qty", "mrp", "ptr", "purchase_rate", "discount", "hsn", "selling_rate"];
 
 async function editCommittedCell(container: HTMLElement, colId: string) {
   const row = await waitFor(() => {

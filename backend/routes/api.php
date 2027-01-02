@@ -342,6 +342,8 @@ Route::middleware(['counter.auth', 'counter.profile', 'app.version'])->group(fun
     // T3.1 / ONL-013 — the masters a counter reads, and the lookup rules it applies.
     // One door for the list and the type-ahead: the screens page it, typing narrows it.
     Route::get('/till/masters/products', [TillMasterController::class, 'products']);
+    // The till's own copy of products, batches and parties: what changed since its cursor.
+    Route::get('/till/masters/changes', [TillMasterController::class, 'changes']);
     Route::get('/till/masters/parties', [TillMasterController::class, 'parties']);
     // T3.1: the party directory a till keeps — customers, suppliers, doctors,
     // patients — is the server's table, written through the panel's own rules.
@@ -613,6 +615,8 @@ Route::middleware(['auth:sanctum', 'ip.allowlist', 'scope.store'])->prefix('admi
 
     Route::get('/batches', [AdminMasterController::class, 'batches'])->middleware('rbac:masters,view');
     Route::put('/batches/{id}', [AdminMasterController::class, 'updateBatch'])->middleware('rbac:masters,edit');
+    Route::get('/batches/{id}/opening-stock', [AdminMasterController::class, 'openingStock'])->middleware('rbac:masters,view');
+    Route::put('/batches/{id}/opening-stock', [AdminMasterController::class, 'correctOpeningStock'])->middleware('rbac:masters,edit');
     Route::delete('/batches/{id}', [AdminMasterController::class, 'deleteBatch'])->middleware('rbac:masters,delete');
 
     Route::get('/lookups', [AdminMasterController::class, 'lookups'])->middleware('rbac:masters,view');

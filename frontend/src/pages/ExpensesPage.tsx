@@ -160,7 +160,7 @@ export const ExpensesPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="page-bar flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-ink flex items-center gap-2">
             <ReceiptText className="w-5 h-5 text-ok" />
@@ -247,7 +247,7 @@ export const ExpensesPage: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="text-ink-2">
                 <tr className="border-b border-line">
                   <th className="px-4 py-2 font-semibold">Date</th>

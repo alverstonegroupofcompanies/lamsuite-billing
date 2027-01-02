@@ -2,6 +2,7 @@ import { toStoreDateString, addDaysToDateString } from "../dateTimeUtils";
 import { memoryCache } from "../data/memoryCache";
 import {
   fetchProduct,
+  listBatchPage,
   listBatches,
   listProducts,
   MASTER_CACHE_KEYS,
@@ -150,6 +151,8 @@ export const isBatchNearExpiry = (
   return expiryDate <= limitDate;
 };
 
+export type BatchListRow = ProductBatch & { product_name: string };
+
 export interface ProductItem {
   id: string;
   name: string;
@@ -171,6 +174,8 @@ export interface ProductItem {
   unit_name?: string;
   sub_unit_name?: string;
   allow_loose_sale?: boolean;
+  /** Billed in loose units only; null or absent follows the store setting. */
+  loose_only?: boolean | null;
   loose_selling_rate?: number;
   loose_mrp?: number;
   precision?: number;
@@ -230,6 +235,7 @@ function toProduct(row: Record<string, unknown>): ProductItem {
     unit_name: text(row.unit_name),
     sub_unit_name: text(row.sub_unit_name),
     allow_loose_sale: isActive(row.allow_loose_sale) && row.allow_loose_sale !== undefined,
+    loose_only: row.loose_only === null || row.loose_only === undefined ? null : isActive(row.loose_only),
     loose_selling_rate: row.loose_selling_rate === undefined ? undefined : num(row.loose_selling_rate),
     loose_mrp: row.loose_mrp === undefined ? undefined : num(row.loose_mrp),
     precision: row.precision === undefined ? undefined : num(row.precision),
@@ -408,7 +414,28 @@ export class ProductsStore {
       .sort((a, b) => (a.expiry_date || "").localeCompare(b.expiry_date || ""));
   }
 
-  /** The store's whole batch register — what the masters screen counts and pages. */
+  /** One page of the batch register, searched by batch number, with product names. */
+  async getBatchPage(params: {
+    q?: string;
+    productId?: string;
+    page: number;
+    page_size: number;
+  }): Promise<{ rows: BatchListRow[]; total: number }> {
+    const answer = await listBatchPage(params);
+    // A server not yet updated sends no names: take them from the catalogue, as the screen used to.
+    const names = answer.rows.some((row) => row.product_name === undefined)
+      ? new Map((await this.getAllProducts()).map((p) => [p.id, p.name]))
+      : null;
+    return {
+      rows: answer.rows.map((row) => {
+        const batch = toBatch(row);
+        return { ...batch, product_name: String(row.product_name ?? names?.get(batch.product_id) ?? "") };
+      }),
+      total: answer.total,
+    };
+  }
+
+  /** The store's whole batch register — for the screens that total over every batch. */
   async getAllBatches(force = false): Promise<ProductBatch[]> {
     return (await listBatches({ force })).map(toBatch);
   }

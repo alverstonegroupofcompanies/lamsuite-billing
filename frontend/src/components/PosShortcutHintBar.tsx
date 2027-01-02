@@ -49,7 +49,7 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
         { key: shortcutLabel("focusSalesperson", "pos"), label: "Salesperson" },
         { key: shortcutLabel("billDiscount", "pos"), label: "Bill Disc" },
         { key: "Alt+R", label: "Round-off" },
-        { key: "F12", label: "Checkout", highlight: true, onClick: onCheckout },
+        { key: "F12", label: "Save & Print", highlight: true, onClick: onCheckout },
         { key: shortcutLabel("holdBill", "pos"), label: "Hold Bill", onClick: onHold },
         { key: shortcutLabel("recallBill", "pos"), label: "Recall", onClick: onRecall },
         { key: "Ctrl+N", label: "New Bill", onClick: onNewBill },
@@ -71,7 +71,7 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
         { key: shortcutLabel("batchEdit", "pos"), label: "Edit Product" },
         { key: shortcutLabel("packaging", "pos"), label: "Packaging" },
         { key: "F1", label: "Entry Row", onClick: onFocusSearch },
-        { key: "F12", label: "Checkout", highlight: true, onClick: onCheckout },
+        { key: "F12", label: "Save & Print", highlight: true, onClick: onCheckout },
       ];
       break;
 
@@ -81,7 +81,7 @@ export const PosShortcutHintBar: React.FC<PosShortcutHintBarProps> = ({
         { key: "Tab / +", label: "Loose Qty" },
         { key: "Esc", label: "Remove Just-Added Line" },
         { key: "↑ / ↓", label: "Adjust Step" },
-        { key: "F12", label: "Quick Checkout", highlight: true, onClick: onCheckout },
+        { key: "F12", label: "Save & Print", highlight: true, onClick: onCheckout },
       ];
       break;
 

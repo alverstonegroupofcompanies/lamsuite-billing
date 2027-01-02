@@ -501,6 +501,26 @@ export function resolvePrintColumns(options?: PrintRenderOptions, isPharmacy: bo
   }).sort((a, b) => a.order - b.order);
 }
 
+/**
+ * The rate printed beside a quantity. A line billed wholly in loose units ("20L") quotes
+ * the price of one unit, so a strip price is never read against a tablet count.
+ */
+export function printedRate(
+  line: { qty: number | string; loose_qty?: number | string; rate_basis?: string },
+  price: number,
+  unitsPerPack: number
+): number {
+  const wholly = !Number(line.qty) && Number(line.loose_qty) > 0;
+  if (!wholly || line.rate_basis === "loose_rate" || !(unitsPerPack > 1)) return price;
+  return Math.round((price / unitsPerPack) * 100) / 100;
+}
+
+/** "2", "2+5L", or "20L" for a line billed wholly in loose units. */
+export function billedQtyText(qty: number | string, looseQty?: number | string, separator = "+"): string {
+  if (!Number(looseQty)) return String(qty);
+  return Number(qty) ? `${qty}${separator}${looseQty}L` : `${looseQty}L`;
+}
+
 export function formatFreeQtySuffix(l: { free_qty?: number | string; free_loose_qty?: number | string }): string {
   const freePacks = Number(l.free_qty) || 0;
   const freeLoose = Number(l.free_loose_qty) || 0;
@@ -532,7 +552,7 @@ export function formatColumnCellHtml(colId: string, item: any, itemNumber: numbe
       content = formatExpiryDisplay(item.expiry_date);
       break;
     case "qty":
-      content = `${item.qty}${item.loose_qty ? ` + ${item.loose_qty}L` : ""}${formatFreeQtySuffix(item)}`;
+      content = `${billedQtyText(item.qty, item.loose_qty, " + ")}${formatFreeQtySuffix(item)}`;
       break;
     case "mrp":
       content = `₹ ${(item.mrp || 0).toFixed(2)}`;
@@ -747,7 +767,7 @@ export function calculateInvoicePageChunks(
           case "expiry":
             return formatExpiryDisplay(l.expiry_date);
           case "qty":
-            return `${l.qty}${l.loose_qty ? ` + ${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}`;
+            return `${billedQtyText(l.qty, l.loose_qty, " + ")}${formatFreeQtySuffix(l)}`;
           case "mrp":
             return `₹ ${((l as any).mrp || 0).toFixed(2)}`;
           case "rate":
@@ -1651,7 +1671,7 @@ export class PrintingEngine {
           <div style="margin-bottom: 4px; border-bottom: 1px dotted #cbd5e1; padding-bottom: 3px;">
             <div style="font-weight: 700; word-break: break-word;">${i + 1}. ${l.description}</div>
             <div style="display: flex; justify-content: space-between; font-size: 9px; color: #334155;">
-              <span>${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)} × ₹${l.rate.toFixed(2)} (${l.gst_percent}%)</span>
+              <span>${billedQtyText(l.qty, l.loose_qty)}${formatFreeQtySuffix(l)} × ₹${l.rate.toFixed(2)} (${l.gst_percent}%)</span>
               <span style="font-weight: 700; color: #000;">₹${l.amount.toFixed(2)}</span>
             </div>
             ${l.batch_no ? `<div style="font-size: 8px; color: #64748b;">B: ${l.batch_no} ${l.expiry_date ? `Exp: ${formatExpiryDisplay(l.expiry_date)}` : ""}</div>` : ""}
@@ -1665,7 +1685,7 @@ export class PrintingEngine {
           </div>
           <div style="display: flex; justify-content: space-between; font-size: 9.5px; color: #475569;">
             <span>${l.batch_no ? `B: ${l.batch_no}` : ""}${l.expiry_date ? ` | Exp: ${formatExpiryDisplay(l.expiry_date)}` : ""}${l.hsn_code ? ` | HSN: ${l.hsn_code}` : ""}</span>
-            <span style="font-variant-numeric: tabular-nums;">${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)} @ ₹${l.rate.toFixed(2)} (${l.gst_percent}% GST)</span>
+            <span style="font-variant-numeric: tabular-nums;">${billedQtyText(l.qty, l.loose_qty)}${formatFreeQtySuffix(l)} @ ₹${l.rate.toFixed(2)} (${l.gst_percent}% GST)</span>
           </div>
         </div>`;
       })
@@ -1852,7 +1872,7 @@ export class PrintingEngine {
           <td style="padding: 3px 4px; border-bottom: 1px solid #cbd5e1; font-weight: 700;">${l.description}</td>
           <td style="padding: 3px 4px; text-align: center; border-bottom: 1px solid #cbd5e1;">${l.batch_no || "-"}</td>
           <td style="padding: 3px 4px; text-align: center; border-bottom: 1px solid #cbd5e1;">${formatExpiryDisplay(l.expiry_date)}</td>
-          <td style="padding: 3px 4px; text-align: right; border-bottom: 1px solid #cbd5e1;">${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}</td>
+          <td style="padding: 3px 4px; text-align: right; border-bottom: 1px solid #cbd5e1;">${billedQtyText(l.qty, l.loose_qty)}${formatFreeQtySuffix(l)}</td>
           <td style="padding: 3px 4px; text-align: right; border-bottom: 1px solid #cbd5e1;">₹${l.rate.toFixed(2)}</td>
           <td style="padding: 3px 4px; text-align: right; border-bottom: 1px solid #cbd5e1;">${l.gst_percent}%</td>
           <td style="padding: 3px 4px; text-align: right; border-bottom: 1px solid #cbd5e1; font-weight: 700;">₹${l.amount.toFixed(2)}</td>
@@ -2093,7 +2113,7 @@ export class PrintingEngine {
           case "expiry":
             return formatExpiryDisplay(l.expiry_date);
           case "qty":
-            return `${l.qty}${l.loose_qty ? ` + ${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}`;
+            return `${billedQtyText(l.qty, l.loose_qty, " + ")}${formatFreeQtySuffix(l)}`;
           case "mrp":
             return `₹ ${((l as any).mrp || 0).toFixed(2)}`;
           case "rate":
@@ -2531,7 +2551,7 @@ export class PrintingEngine {
         l.description,
         l.batch_no || "-",
         formatExpiryDisplay(l.expiry_date),
-        `${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}`,
+        `${billedQtyText(l.qty, l.loose_qty)}${formatFreeQtySuffix(l)}`,
         `₹${l.rate.toFixed(2)}`,
         `${l.gst_percent}%`,
         `₹${l.amount.toFixed(2)}`,
@@ -4360,7 +4380,7 @@ export class PrintingEngine {
 
     for (const l of data.lines) {
       const desc = l.description.substring(0, is58 ? 16 : 20).padEnd(is58 ? 16 : 20);
-      const qtyStr = `${l.qty}${l.loose_qty ? `+${l.loose_qty}L` : ""}${formatFreeQtySuffix(l)}`.padStart(5);
+      const qtyStr = `${billedQtyText(l.qty, l.loose_qty)}${formatFreeQtySuffix(l)}`.padStart(5);
       const amtStr = `Rs.${l.amount.toFixed(2)}`.padStart(is58 ? 9 : 10);
       if (is58) {
         pushStr(`${desc} ${qtyStr} ${amtStr}\n`);

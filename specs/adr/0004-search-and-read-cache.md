@@ -1,7 +1,10 @@
 # ADR 0004: Server Search Only — No Read Cache in Phase 1
 
 ## Status
-Accepted (measurement re-run on staging MySQL still owed before release sign-off)
+Superseded 2027-01-02 for products, batches and parties: the till keeps a copy in IndexedDB
+(`frontend/src/lib/data/masterReplica.ts`), brought up to date from
+`GET /api/till/masters/changes`. It is used only while it has synced within the last minute; the
+server remains the only writer. The sections below record the original decision.
 
 ## Context
 The 2026-12-04 online-only change request makes the server the only writer of

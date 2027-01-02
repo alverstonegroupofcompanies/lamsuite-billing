@@ -8,7 +8,6 @@ import {
   Trash2,
   PauseCircle,
   PlayCircle,
-  CreditCard,
   Printer,
   Plus,
   Minus,
@@ -59,6 +58,7 @@ import {
   generateEmailShareUrl,
   generateQrCodeSvg,
   type InvoicePrintData,
+  printedRate,
 } from "../lib/printing/printingEngine";
 import { whatsappService } from "../lib/integrations/whatsappService";
 import { isTauri } from "../lib/ipc/ipcBridge";
@@ -74,6 +74,7 @@ import { WhatsAppDispatchDialog } from "../components/WhatsAppDispatchDialog";
 import { counterSessionService } from "../lib/auth/counterSessionService";
 import { companySettingsService, DEFAULT_COLUMNS, DEFAULT_PAYMENT_MODES, type ColumnSetting, type HeaderFieldSetting, type PaymentModeConfig } from "../lib/settings/companySettingsService";
 import { enabledTenderModes, resolveTenderMode } from "../lib/billing/tenderModeKeys";
+import { BAR_TENDER_MODES, PosPaymentBar } from "../components/PosPaymentBar";
 import type { InvoiceTotals } from "../lib/billing/billingCalculations";
 import {
   invoiceManagementService,
@@ -137,7 +138,7 @@ import {
 } from "../lib/data/serverHeldBills";
 import { posSalesReturnService } from "../lib/billing/posSalesReturnService";
 import { unitsStore } from "../lib/masters/unitsStore";
-import { parseBillingEntry, billQuantity, canSellLoose, quantityText } from "../lib/billing/quantityPrefix";
+import { parseBillingEntry, billQuantity, canSellLoose, isLooseOnly, quantityText } from "../lib/billing/quantityPrefix";
 import { useModalEscape } from "../lib/ui/modalEscapeManager";
 
 /**
@@ -524,6 +525,14 @@ export const PosBillingPage: React.FC = () => {
     { id: "pay_1", mode: "Cash", amount: 0, status: "received" },
   ]);
   const [activeTenderIndex, setActiveTenderIndex] = useState<number>(0);
+  // Until a payment is typed or picked the whole bill is cash, whatever the total becomes.
+  const [paymentTouched, setPaymentTouchedState] = useState(false);
+  const paymentTouchedRef = useRef(false);
+  const setPaymentTouched = (touched: boolean) => {
+    paymentTouchedRef.current = touched;
+    setPaymentTouchedState(touched);
+  };
+  const lastCheckoutRef = useRef(0);
   const [expandedTenderExtras, setExpandedTenderExtras] = useState<Record<number, boolean>>({});
 
   // Coupons & loyalty redemption (applied as bill discount before settlement)
@@ -611,6 +620,7 @@ export const PosBillingPage: React.FC = () => {
   const tenderAmountInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const handleAddPaymentLine = (mode: string = "Cash") => {
+    setPaymentTouched(true);
     const currentRemaining = billingTenderService.calculateTenderBalance(totals.grand_total, tenders).balanceDue;
     const remaining = currentRemaining > 0 ? currentRemaining : 0;
     const newLine: PaymentTenderLine = {
@@ -631,11 +641,13 @@ export const PosBillingPage: React.FC = () => {
 
   const handleRemovePaymentLine = (index: number) => {
     if (tenders.length <= 1) return;
+    setPaymentTouched(true);
     setTenders((prev) => prev.filter((_, i) => i !== index));
     setActiveTenderIndex((prev) => Math.max(0, prev - 1));
   };
 
   const handleUpdatePaymentLine = (index: number, updates: Partial<PaymentTenderLine>) => {
+    setPaymentTouched(true);
     setTenders((prev) => {
       const next = [...prev];
       let current: PaymentTenderLine = next[index] || { mode: "Cash", amount: 0 };
@@ -674,8 +686,54 @@ export const PosBillingPage: React.FC = () => {
 
   const handleSplitHalf = () => {
     const split = billingTenderService.splitEvenly(totals.grand_total, ["Cash", "UPI"]);
+    setPaymentTouched(true);
     setTenders(split);
     setActiveTenderIndex(0);
+  };
+
+  const cashTender = (amount: number): PaymentTenderLine => ({
+    id: `pay_${Date.now()}_0`,
+    mode: "Cash",
+    amount: Math.round((amount + Number.EPSILON) * 100) / 100,
+    status: "received",
+  });
+
+  const resetPayment = () => {
+    setPaymentTouched(false);
+    setTenders([cashTender(posCartService.getTotals().grand_total || 0)]);
+    setActiveTenderIndex(0);
+    setExpandedTenderExtras({});
+  };
+
+  /** An amount typed into the totals bar. A mode holds one line there; zero removes it. */
+  const handleBarAmount = (mode: string, amount: number) => {
+    const typed = paymentTouchedRef.current;
+    setPaymentTouched(true);
+    setTenders((prev) => {
+      const base = typed ? prev : [];
+      const existing = base.find((t) => t.mode === mode);
+      const line: PaymentTenderLine = existing
+        ? { ...existing, amount }
+        : { id: `pay_${Date.now()}_${mode}`, mode, amount, status: "received" };
+      const next = !existing
+        ? [...base, line]
+        : base.flatMap((t) => (t === existing ? [line] : t.mode === mode ? [] : [t]));
+      const kept = next.filter((t) => t.amount > 0);
+      if (kept.length > 0) return kept;
+      // Everything cleared: back to the whole bill in cash.
+      setPaymentTouched(false);
+      return [cashTender(totals.grand_total)];
+    });
+    setActiveTenderIndex(0);
+  };
+
+  /** Ctrl+1..3: the whole bill on one of the bar's modes. */
+  const payWholeBillBy = (mode: string) => {
+    const due = cashTender(posCartService.getTotals().grand_total || 0).amount;
+    setPaymentTouched(mode !== "Cash");
+    setTenders([{ id: `pay_${Date.now()}_0`, mode, amount: due, status: "received" }]);
+    setActiveTenderIndex(0);
+    setTimeout(() => (document.getElementById(`pay-${mode}`) as HTMLInputElement | null)?.focus(), 0);
   };
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -1471,6 +1529,8 @@ export const PosBillingPage: React.FC = () => {
     const line = lines[selectedRowIndex];
     const upp = resolveBatchUnitsPerPack(line.product, line.selectedBatch);
     if (upp <= 1) return;
+    // A loose-only line is already quoted per unit; there is no pack rate to switch to.
+    if (isLooseOnly(line.product) && line.rate_basis !== "loose_rate") return;
     const nextBasis = line.rate_basis === "loose_rate" ? "sel_rate" : "loose_rate";
     const newPrice = nextBasis === "loose_rate"
       ? calculateDerivedLooseRate(line.selectedBatch.selling_rate || line.product.sel_rate, upp, line.product.loose_selling_rate)
@@ -1978,10 +2038,29 @@ export const PosBillingPage: React.FC = () => {
         return;
       }
 
-      // F12 or Ctrl+Enter or Cmd+Enter or Alt+Enter: Open Checkout / Settlement
+      // Ctrl+1..3: the whole bill on Cash, UPI or Credit
+      if (isCmdOrCtrl && !e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(code) && lines.length > 0 && !editingInvoice) {
+        const configured = companySettingsService.getSettings().payments?.modes;
+        const enabled = enabledTenderModes(configured?.length ? configured : DEFAULT_PAYMENT_MODES);
+        const mode = BAR_TENDER_MODES.filter((m) => enabled.includes(m))[Number(code.slice(-1)) - 1];
+        if (mode) {
+          e.preventDefault();
+          payWholeBillBy(mode);
+          return;
+        }
+      }
+
+      // Ctrl+S: save without printing
+      if (isCmdOrCtrl && !e.altKey && !e.shiftKey && code === "KeyS") {
+        e.preventDefault();
+        checkout(false);
+        return;
+      }
+
+      // F12 or Ctrl+Enter or Cmd+Enter or Alt+Enter: Save & Print
       if (e.key === "F12" || (isCmdOrCtrl && e.key === "Enter") || (e.altKey && e.key === "Enter")) {
         e.preventDefault();
-        openTenderModal();
+        if (!e.repeat) checkout();
         return;
       }
 
@@ -2309,6 +2388,8 @@ export const PosBillingPage: React.FC = () => {
     tenderCalc,
     activeTenderIndex,
     printFormat,
+    approvalPrompt,
+    pharmacistPrompt,
   ]);
 
   // Central shortcut registrations for the POS screen. Screen scope wins over
@@ -2345,7 +2426,7 @@ export const PosBillingPage: React.FC = () => {
       return true;
     },
     checkout: () => {
-      openTenderModal();
+      checkout();
       return true;
     },
     focusEntry: () => {
@@ -3443,13 +3524,36 @@ export const PosBillingPage: React.FC = () => {
   useEffect(() => {
     const previous = tenderTotalRef.current;
     tenderTotalRef.current = totals.grand_total;
-    if (!isTenderModalOpen || previous === totals.grand_total) return;
+    if (!paymentTouchedRef.current) {
+      setTenders([cashTender(totals.grand_total)]);
+      return;
+    }
+    if (previous === totals.grand_total) return;
+    // A whole bill put on one non-cash mode follows the total; typed cash is what was handed over.
     setTenders((rows) =>
-      rows.length === 1 && rows[0].amount === previous ? [{ ...rows[0], amount: totals.grand_total }] : rows
+      rows.length === 1 && rows[0].mode !== "Cash" && rows[0].amount === previous
+        ? [{ ...rows[0], amount: totals.grand_total }]
+        : rows
     );
-  }, [totals.grand_total, isTenderModalOpen]);
+  }, [totals.grand_total]);
 
-  const openTenderModal = () => {
+  // A payment belongs to the bill it was typed for.
+  const cartGeneration = posCartService.getCartGeneration();
+  const isCartEmpty = lines.length === 0;
+  useEffect(() => {
+    resetPayment();
+  }, [cartGeneration, isCartEmpty]);
+
+  /** F12 and the Save & Print button: check the bill, then save it with the payment shown. */
+  const checkout = (shouldPrint = true) => {
+    // The key reaches here twice (screen listener and shortcut registry); one press saves once.
+    if (isFinalizingRef.current || Date.now() - lastCheckoutRef.current < 400) return;
+    // F12 saves at once now, so it must not reach through another open dialog.
+    if (approvalPrompt || pharmacistPrompt || isWhatsAppDialogOpen || document.querySelector('[aria-modal="true"]')) {
+      return;
+    }
+    lastCheckoutRef.current = Date.now();
+
     const currentActiveStore = storeRegistryService.getActiveStore();
     if (currentActiveStore && currentActiveStore.is_active === false) {
       showNotification("Cannot open checkout: Store has been disabled by Admin. Billing is prohibited.", "error");
@@ -3483,16 +3587,12 @@ export const PosBillingPage: React.FC = () => {
       return;
     }
 
-    const t = posCartService.getTotals();
-    const gTotal = Math.round(((t.grand_total || 0) + Number.EPSILON) * 100) / 100;
-    setTenders([{ id: `pay_${Date.now()}_0`, mode: "Cash", amount: gTotal, status: "received" }]);
+    void handleFinalizeAndPrint(shouldPrint);
+  };
+
+  const openPaymentOptions = () => {
     setActiveTenderIndex(0);
-    setExpandedTenderExtras({});
     setIsTenderModalOpen(true);
-    setTimeout(() => {
-      tenderAmountInputRefs.current[0]?.focus();
-      tenderAmountInputRefs.current[0]?.select();
-    }, 100);
   };
 
   const handleSaveEditedInvoice = async () => {
@@ -3696,7 +3796,7 @@ export const PosBillingPage: React.FC = () => {
         loose_qty: l.loose_qty,
         free_qty: l.free_qty || 0,
         free_loose_qty: l.free_loose_qty || 0,
-        rate: l.unit_price,
+        rate: printedRate(l, l.unit_price, resolveBatchUnitsPerPack(l.product, l.selectedBatch)),
         ptr: l.product.ptr,
         pts: l.product.pts,
         gst_percent: lineGst(l),
@@ -3874,7 +3974,7 @@ export const PosBillingPage: React.FC = () => {
       const appSettings = companySettingsService.getSettings();
 
       // DEF-03 Fix: Auto-commit in-progress tender inputs from focused DOM fields prior to balance calculation & validation
-      let effectiveTenders = [...tenders];
+      let effectiveTenders = paymentTouchedRef.current ? [...tenders] : [cashTender(totalsSnapshot.grand_total)];
 
       // Identify focused tender input field
       const activeEl = typeof document !== "undefined" ? (document.activeElement as HTMLInputElement | null) : null;
@@ -3940,6 +4040,12 @@ export const PosBillingPage: React.FC = () => {
         showNotification(validation.error || "Payment validation failed", "error");
         if (validation.focusIndex !== undefined) {
           setActiveTenderIndex(validation.focusIndex);
+          // A missing reference is typed under More, so show it.
+          const line = effectiveTenders[validation.focusIndex];
+          const config = appSettings.payments?.modes?.find((m) => m.name === line?.mode);
+          if (config?.referenceRequirement === "required" && !line?.reference?.trim()) {
+            setIsTenderModalOpen(true);
+          }
         }
         return;
       }
@@ -4068,6 +4174,7 @@ export const PosBillingPage: React.FC = () => {
         posCartService.clearCart();
         refreshCartState();
         setIsTenderModalOpen(false);
+        resetPayment();
 
         // Mark the source quotation (if any) as converted
         let convertedQuotationNo: string | null = null;
@@ -4656,10 +4763,12 @@ export const PosBillingPage: React.FC = () => {
             .sort((a: ColumnSetting, b: ColumnSetting) => (a.order || 0) - (b.order || 0));
 
           // Quantity is drawn as three columns, so full-width rows span two more.
-          const gridColSpan = visibleCols.length + (visibleCols.some((c) => c.id === "qty") ? 2 : 0);
+          const singleQty = Boolean(appSettingsState.sell_loose_only);
+          const gridColSpan = visibleCols.length + (!singleQty && visibleCols.some((c) => c.id === "qty") ? 2 : 0);
 
           const renderInlineEntryRow = () => (
             <PosGridRow
+              singleQty={singleQty}
               idx={lines.length}
               line={draftLine}
               isDraft={true}
@@ -4760,7 +4869,7 @@ export const PosBillingPage: React.FC = () => {
                 <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2">
                   <tr>
                     {visibleCols.map((col: ColumnSetting) => {
-                      if (col.id === "qty") {
+                      if (col.id === "qty" && !singleQty) {
                         return (
                           <React.Fragment key="qty">
                             {([["Pack", 116], ["Conv.", 52], ["Loose", 116]] as const).map(([label, width]) => (
@@ -4820,6 +4929,7 @@ export const PosBillingPage: React.FC = () => {
                     lines.map((line, idx) => (
                       <PosGridRow
                         key={line.id}
+                        singleQty={singleQty}
                         idx={idx}
                         line={line}
                         isJustAdded={line.id === justAddedLineId}
@@ -4927,7 +5037,7 @@ export const PosBillingPage: React.FC = () => {
 
           {salesChargeRows.length > 0 && (
             <div className="max-h-44 overflow-y-auto">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="sticky top-0 bg-surface-subtle text-xs text-ink-2">
                   <tr>
                     <th className="px-4 py-1 font-semibold">Ledger</th>
@@ -5129,7 +5239,24 @@ export const PosBillingPage: React.FC = () => {
             </div>
           </dl>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-end justify-end gap-4">
+            {!editingInvoice && (() => {
+              const configured = companySettingsService.getSettings().payments?.modes;
+              return (
+                <PosPaymentBar
+                  modes={enabledTenderModes(configured?.length ? configured : DEFAULT_PAYMENT_MODES)}
+                  tenders={tenders}
+                  touched={paymentTouched}
+                  due={displayTotals.grand_total}
+                  calc={tenderCalc}
+                  disabled={isFinalizing || (lines.length === 0 && !draftLine)}
+                  onAmount={handleBarAmount}
+                  onSubmit={() => checkout()}
+                  onLeave={handleFocusSearch}
+                  onShowQr={openPaymentOptions}
+                />
+              );
+            })()}
             <button
               type="button"
               tabIndex={-1}
@@ -5146,14 +5273,28 @@ export const PosBillingPage: React.FC = () => {
             <Button
               variant="primary"
               size="lg"
-              icon={CreditCard}
+              icon={Printer}
               shortcut="F12"
-              onClick={openTenderModal}
-              disabled={(lines.length === 0 && !draftLine) || Boolean(activeStore && activeStore.is_active === false)}
-              aria-label="Checkout & Pay (F12)"
+              onClick={() => checkout()}
+              disabled={
+                isFinalizing ||
+                (lines.length === 0 && !draftLine) ||
+                Boolean(activeStore && activeStore.is_active === false)
+              }
+              aria-label={editingInvoice ? "Review changes (F12)" : "Save & Print (F12)"}
             >
-              Checkout &amp; pay
+              {editingInvoice ? "Review changes" : isFinalizing ? "Saving..." : <>Save &amp; Print</>}
             </Button>
+            {!editingInvoice && (
+              <Button
+                size="lg"
+                onClick={openPaymentOptions}
+                disabled={isFinalizing || lines.length === 0}
+                title="Split, other modes, coupons, points, WhatsApp, email, print choice"
+              >
+                More
+              </Button>
+            )}
           </div>
         </div>
 
@@ -5162,7 +5303,7 @@ export const PosBillingPage: React.FC = () => {
           context={activeHintContext}
           onOpenShortcutsModal={() => setIsShortcutsModalOpen(true)}
           onFocusSearch={handleFocusSearch}
-          onCheckout={openTenderModal}
+          onCheckout={() => checkout()}
           onHold={handleHoldBill}
           onRecall={openRecallModal}
           onNewBill={cancelEditingMode}
@@ -5392,7 +5533,7 @@ export const PosBillingPage: React.FC = () => {
         );
       })()}
 
-      {/* Tender / Settlement Modal (F12) */}
+      {/* Payment options (More): a panel above the totals bar */}
       {isTenderModalOpen && (() => {
         const appSettings = companySettingsService.getSettings();
         const rawModes: PaymentModeConfig[] = appSettings.payments?.modes?.length ? appSettings.payments.modes : DEFAULT_PAYMENT_MODES;
@@ -5410,13 +5551,13 @@ export const PosBillingPage: React.FC = () => {
         const availableModes = enabledTenderModes(rawModes);
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 select-none font-sans">
-            <div className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded bg-surface shadow-dialog overflow-hidden border border-line">
+          <div className="fixed inset-0 z-40 select-none font-sans" onMouseDown={(e) => e.target === e.currentTarget && setIsTenderModalOpen(false)}>
+            <div className="absolute bottom-28 right-3 flex w-[min(48rem,calc(100vw-1.5rem))] max-h-[calc(100vh-9rem)] flex-col rounded bg-surface shadow-dialog overflow-hidden border border-line">
               {/* Modal Header */}
               <div className="flex items-center justify-between border-b border-line-soft px-5 py-3 shrink-0">
                 <div>
                   <div className="flex items-center gap-2 mb-0.5">
-                    <h3 className="text-lg font-semibold text-ink">Bill Settlement (F12)</h3>
+                    <h3 className="text-lg font-semibold text-ink">Payment options</h3>
                     {(() => {
                       const activeStore = storeRegistryService.getActiveStore();
                       if (!activeStore) return null;

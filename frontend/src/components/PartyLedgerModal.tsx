@@ -87,7 +87,7 @@ export const PartyLedgerModal: React.FC<PartyLedgerModalProps> = ({ party, onClo
         </div>
 
         <div className="mt-4 max-h-80 overflow-y-auto rounded border border-line">
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 border-b border-line bg-canvas text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-3 py-2">Date</th>

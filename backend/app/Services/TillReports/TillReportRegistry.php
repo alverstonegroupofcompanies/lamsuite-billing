@@ -20,6 +20,7 @@ final class TillReportRegistry
         'supplier-ageing' => SupplierAgeingReport::class,
         'supplier-ledger' => SupplierLedgerReport::class,
         'stock-summary' => StockSummaryReport::class,
+        'stock-statement' => StockStatementReport::class,
         'low-stock-reorder' => LowStockReorderReport::class,
         'near-expiry' => NearExpiryReport::class,
         'slow-dead-stock' => SlowDeadStockReport::class,

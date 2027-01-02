@@ -8,6 +8,7 @@ import { StaleEditModal } from "../components/StaleEditModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CopyProductsModal } from "../components/masters/CopyProductsModal";
 import { NamesOnlyImportForm } from "../components/masters/NamesOnlyImportForm";
+import { OpeningStockSection } from "../components/masters/OpeningStockSection";
 import { PartyLedgerModal } from "../components/PartyLedgerModal";
 import { GST_STATE_OPTIONS, isStateCode, stateCodeFromGstin } from "../lib/gstStates";
 import {
@@ -40,6 +41,7 @@ import {
   Copy as CopyIcon,
 } from "lucide-react";
 import { marginFromPurchaseRate, purchaseRateFromMargin } from "../utils/margin";
+import { DEFAULT_GST, GST_SLABS, gstOptions } from "../lib/gstSlabs";
 
 export type MasterTab =
   | "products"
@@ -57,7 +59,7 @@ export type MasterTab =
   | "banks";
 
 export const MastersPage: React.FC = () => {
-  const { activeStore, hasPermission, isAllStores } = useAuth();
+  const { activeStore, hasPermission, isAllStores, user } = useAuth();
   const [activeTab, setActiveTab] = useState<MasterTab>("products");
 
   const [isLoading, setIsLoading] = useState(true);
@@ -162,7 +164,7 @@ export const MastersPage: React.FC = () => {
   // Bulk Edit Modal
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
   const [bulkAction, setBulkAction] = useState<string>("set_gst");
-  const [bulkValue, setBulkValue] = useState<string>("12");
+  const [bulkValue, setBulkValue] = useState<string>(String(DEFAULT_GST));
 
   // Merge Modal
   const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
@@ -734,7 +736,7 @@ export const MastersPage: React.FC = () => {
         hsn_sac_code: parts[2] || "30049099",
         mrp: Number(parts[3]) || 0,
         sel_rate: Number(parts[4]) || 0,
-        gst_percent: parts[5] && Number.isFinite(Number(parts[5])) ? Number(parts[5]) : 12,
+        gst_percent: parts[5] && Number.isFinite(Number(parts[5])) ? Number(parts[5]) : DEFAULT_GST,
         current_stock: Number(parts[6]) || 0,
       };
     });
@@ -787,7 +789,7 @@ export const MastersPage: React.FC = () => {
         ptr: 0,
         pts: 0,
         ptss: 0,
-        gst_percent: 12,
+        gst_percent: DEFAULT_GST,
         units_per_pack: 1,
         reorder_level: 10,
         is_active: true,
@@ -1949,14 +1951,16 @@ export const MastersPage: React.FC = () => {
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     GST Percent (%) *
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
+                  <select
                     required
-                    value={editingProduct.gst_percent ?? 12}
+                    value={String(editingProduct.gst_percent ?? DEFAULT_GST)}
                     onChange={(e) => setEditingProduct({ ...editingProduct, gst_percent: Number(e.target.value) })}
                     className="w-full px-3 py-2 font-mono rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
+                  >
+                    {gstOptions(editingProduct.gst_percent ?? DEFAULT_GST).map((rate) => (
+                      <option key={rate} value={String(rate)}>{rate}%</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -2274,6 +2278,20 @@ export const MastersPage: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {editingBatch.id && ["super_admin", "store_owner", "admin"].includes(String(user?.role)) && (
+              <OpeningStockSection
+                batchId={editingBatch.id}
+                onError={(message) => showToast(message, "error")}
+                onSaved={() => {
+                  // Closed, so the form's older stock figure cannot be saved over the correction.
+                  showToast(`Opening stock of batch "${editingBatch.batch_no}" updated.`);
+                  setIsBatchModalOpen(false);
+                  setEditingBatch(null);
+                  void fetchData();
+                }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -3004,7 +3022,10 @@ export const MastersPage: React.FC = () => {
                 </label>
                 <select
                   value={bulkAction}
-                  onChange={(e) => setBulkAction(e.target.value)}
+                  onChange={(e) => {
+                    setBulkAction(e.target.value);
+                    setBulkValue(e.target.value === "set_gst" ? String(DEFAULT_GST) : "");
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="set_gst">Set GST Rate (%)</option>
@@ -3017,14 +3038,27 @@ export const MastersPage: React.FC = () => {
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                   New Value
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={bulkValue}
-                  onChange={(e) => setBulkValue(e.target.value)}
-                  placeholder="e.g. 18 for GST or 5 for +5%"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
+                {bulkAction === "set_gst" ? (
+                  <select
+                    aria-label="GST rate"
+                    value={bulkValue}
+                    onChange={(e) => setBulkValue(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    {GST_SLABS.map((rate) => (
+                      <option key={rate} value={String(rate)}>{rate}%</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={bulkValue}
+                    onChange={(e) => setBulkValue(e.target.value)}
+                    placeholder="e.g. 5 for +5%"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

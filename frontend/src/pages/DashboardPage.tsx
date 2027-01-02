@@ -90,7 +90,7 @@ export const DashboardPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Top Action & Period Control Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-4 shadow-2xs">
+      <div className="page-bar flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -318,7 +318,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="flex-1 overflow-x-auto max-h-[380px]">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="sticky top-0 bg-canvas text-ink-2 border-b border-line z-10">
                 <tr>
                   <th className="px-4 py-2.5 text-xs font-semibold ">Document No</th>

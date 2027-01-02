@@ -464,9 +464,9 @@ export const SettingsPage: React.FC = () => {
       )}
 
       {/* Header bar */}
-      <div className="flex items-center justify-between rounded border border-line bg-surface p-4 shadow-xs">
+      <div className="page-bar flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded bg-accent-soft text-accent">
+          <div className="flex h-7 w-7 items-center justify-center rounded bg-accent-soft text-accent">
             <Settings className="h-5 w-5" />
           </div>
           <div>
@@ -866,6 +866,24 @@ export const SettingsPage: React.FC = () => {
                 />
                 <p className="mt-1 text-xs text-ink-3">
                   Fills a new batch's purchase rate from its selling rate (before GST). Can be changed on each batch.
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="sell_loose_only"
+                    checked={Boolean(settings.sell_loose_only)}
+                    onChange={(e) => setSettings({ ...settings, sell_loose_only: e.target.checked })}
+                    className="rounded border-line text-accent focus:ring-accent"
+                  />
+                  <label htmlFor="sell_loose_only" className="text-xs font-medium text-ink cursor-pointer">
+                    Bill in loose units only
+                  </label>
+                </div>
+                <p className="mt-1 text-xs text-ink-3">
+                  Quantities on a bill count tablets or pieces, not strips or boxes. An item can override this in Masters.
                 </p>
               </div>
 
@@ -1315,7 +1333,7 @@ export const SettingsPage: React.FC = () => {
 
                   {/* Accounts Table */}
                   <div className="overflow-x-auto rounded-xl border border-line">
-                    <table className="w-full text-xs text-left">
+                    <table className="app-sheet w-full text-xs text-left">
                       <thead className="bg-surface-subtle text-xs font-semibold text-ink-3 border-b border-line">
                         <tr>
                           <th className="px-3 py-2.5">Default</th>
@@ -2564,7 +2582,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="overflow-x-auto max-h-72 overflow-y-auto border border-line rounded-lg">
-                    <table className="w-full text-left text-xs">
+                    <table className="app-sheet w-full text-left text-xs">
                       <thead className="bg-surface-subtle text-ink-2 uppercase font-semibold sticky top-0 border-b border-line">
                         <tr>
                           <th className="p-2">Timestamp</th>

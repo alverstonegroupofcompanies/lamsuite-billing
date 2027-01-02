@@ -91,7 +91,7 @@ export const ReportTableGrid: React.FC<ReportTableGridProps> = ({
     <div className="flex flex-col flex-1 overflow-hidden bg-surface">
       {/* Table Area */}
       <div className="flex-1 overflow-auto border-b border-line">
-        <table className="w-full text-left border-collapse min-w-[700px]">
+        <table className="app-sheet w-full text-left border-collapse min-w-[700px]">
           <thead className="bg-surface-subtle sticky top-0 z-10 border-b border-line">
             <tr>
               {activeColumns.map((col) => {

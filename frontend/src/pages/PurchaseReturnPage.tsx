@@ -449,7 +449,7 @@ export const PurchaseReturnPage: React.FC = () => {
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="page-bar flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-semibold text-ink ">
             <ArrowUpFromLine className="h-5 w-5 text-accent" />
@@ -515,7 +515,7 @@ export const PurchaseReturnPage: React.FC = () => {
           <span className="text-xs text-ink-2 font-mono tabular-nums">{filteredReturns.length} Records</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="border-b border-line bg-canvas text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Return No</th>
@@ -750,7 +750,7 @@ export const PurchaseReturnPage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="overflow-x-auto rounded-lg border border-line">
-                      <table className="w-full text-xs">
+                      <table className="app-sheet w-full text-xs">
                         <thead className="border-b border-line bg-canvas text-ink-2">
                           <tr>
                             <th className="px-3 py-2 w-6"></th>

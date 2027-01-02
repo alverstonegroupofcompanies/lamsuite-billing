@@ -314,7 +314,7 @@ export const PurchasesPage: React.FC = () => {
       )}
 
       {/* Top Action & Navigation Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-line bg-surface p-3 shadow-2xs">
+      <div className="page-bar flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate("/pos")}
@@ -492,7 +492,7 @@ export const PurchasesPage: React.FC = () => {
           {/* Table */}
           <div className="rounded border border-line bg-surface shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="border-b border-line bg-canvas text-ink-2 font-semibold text-xs">
                   <tr>
                     <th className="px-4 py-3">Bill Number</th>
@@ -651,7 +651,7 @@ export const PurchasesPage: React.FC = () => {
           )}
 
           <div className="rounded border border-line bg-surface shadow-2xs overflow-hidden">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                 <tr>
                   <th className="px-4 py-3">PO Number</th>
@@ -827,7 +827,7 @@ export const PurchasesPage: React.FC = () => {
               )}
 
               <div className="flex-1 overflow-x-auto max-h-80 overflow-y-auto">
-                <table className="w-full text-left text-xs">
+                <table className="app-sheet w-full text-left text-xs">
                   <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line sticky top-0">
                     <tr>
                       <th className="px-3 py-2">Date</th>
@@ -888,7 +888,7 @@ export const PurchasesPage: React.FC = () => {
               Supplier Payables Ageing Analysis (Days Overdue)
             </h3>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                   <tr>
                     <th className="px-3 py-2.5">Supplier Name</th>

@@ -6,6 +6,8 @@ import { purchaseOrderService, type POLineItemInput } from "../../lib/purchases/
 import { supplierLedgerService, type SupplierMaster } from "../../lib/purchases/supplierLedgerService";
 import { productsStore, type ProductItem } from "../../lib/masters/productsStore";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
+import { GstSelect } from "../ui/GstSelect";
+import { DEFAULT_GST } from "../../lib/gstSlabs";
 
 interface PurchaseOrderModalProps {
   isOpen: boolean;
@@ -34,7 +36,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
       product_name: "",
       ordered_qty: 10,
       purchase_rate: 0,
-      gst_percent: 12,
+      gst_percent: DEFAULT_GST,
     },
   ]);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +85,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
         product_name: "",
         ordered_qty: 10,
         purchase_rate: 0,
-        gst_percent: 12,
+        gst_percent: DEFAULT_GST,
       },
     ]);
   };
@@ -108,7 +110,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
         product_name: p.name,
         hsn_code: p.hsn_sac_code,
         purchase_rate: p.ptr || 0,
-        gst_percent: p.gst_percent || 12,
+        gst_percent: p.gst_percent ?? DEFAULT_GST,
       });
     }
   };
@@ -249,7 +251,7 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
             </p>
           )}
           <div className="rounded border border-line overflow-hidden">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                 <tr>
                   <th className="px-2.5 py-2">Product Description</th>
@@ -300,17 +302,11 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
                         />
                       </td>
                       <td className="px-2 py-1.5 text-center">
-                        <select
+                        <GstSelect
                           value={l.gst_percent}
-                          onChange={(e) => updateLine(idx, { gst_percent: Number(e.target.value) || 0 })}
+                          onChange={(rate) => updateLine(idx, { gst_percent: rate })}
                           className="rounded border border-line px-1 py-1 text-xs font-mono bg-surface text-ink"
-                        >
-                          <option value={0}>0%</option>
-                          <option value={5}>5%</option>
-                          <option value={12}>12%</option>
-                          <option value={18}>18%</option>
-                          <option value={28}>28%</option>
-                        </select>
+                        />
                       </td>
                       <td className="px-2.5 py-1.5 text-right font-semibold font-mono text-ink tabular-nums">
                         {formatINR(total)}

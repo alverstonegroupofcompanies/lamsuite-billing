@@ -418,6 +418,8 @@ export interface CompanySettings {
   default_margin_percent?: number;
   /** GAP-01 / SPR-006: does a bill have to name the person who sold it. */
   salesperson_on_bill?: "off" | "optional" | "required";
+  /** Bill pack items in loose units. A product's own `loose_only` overrides it. */
+  sell_loose_only?: boolean;
   purchase_columns?: ColumnSetting[];
   purchase_header_fields?: HeaderFieldSetting[];
   active_purchase_preset?: string;
@@ -511,29 +513,47 @@ export const DEFAULT_PURCHASE_COLUMNS: ColumnSetting[] = [
   { id: "idx", label: "#", visible: true, width: 40, order: 1, required: true },
   { id: "product_name", label: "Product", visible: true, width: 240, order: 2, required: true },
   { id: "unit", label: "Unit", visible: true, width: 95, order: 3 },
-  { id: "brand_mfr", label: "Mfr / Brand", visible: true, width: 130, order: 4 },
-  { id: "batch_no", label: "Batch", visible: true, width: 105, order: 5, required: true },
-  { id: "expiry_date", label: "Expiry (MM/YY)", visible: true, width: 95, order: 4, required: true },
-  { id: "mfg_date", label: "Mfg Date", visible: false, width: 95, order: 5 },
-  { id: "qty", label: "Quantity", visible: true, width: 140, order: 6, required: true },
-  { id: "free_qty", label: "Free Qty", visible: true, width: 80, order: 7 },
-  { id: "mrp", label: "MRP (₹)", visible: true, width: 85, order: 8 },
-  { id: "ptr", label: "PTR (₹)", visible: false, width: 80, order: 9 },
-  { id: "pts", label: "PTS (₹)", visible: false, width: 80, order: 10 },
-  { id: "ptss", label: "PTSS (₹)", visible: false, width: 80, order: 11 },
-  { id: "purchase_rate", label: "Pur. Rate (₹)", visible: true, width: 95, order: 12, required: true },
-  { id: "discount", label: "Disc %/₹", visible: true, width: 75, order: 13 },
-  { id: "discount_amount", label: "Disc (₹)", visible: false, width: 75, order: 14 },
-  { id: "scheme", label: "Scheme", visible: false, width: 75, order: 15 },
-  { id: "gst", label: "GST %", visible: true, width: 70, order: 16 },
-  { id: "hsn", label: "HSN", visible: false, width: 85, order: 17 },
-  { id: "selling_rate", label: "Selling Rate / pack (₹)", visible: true, width: 95, order: 18 },
-  { id: "margin", label: "Margin %", visible: true, width: 80, order: 19 },
-  { id: "taxable_value", label: "Taxable (₹)", visible: true, width: 90, order: 20 },
-  { id: "tax", label: "Tax (₹)", visible: true, width: 85, order: 21 },
-  { id: "total", label: "Total (₹)", visible: true, width: 100, order: 22, required: true },
-  { id: "actions", label: "Action", visible: true, width: 60, order: 23, required: true },
+  { id: "batch_no", label: "Batch", visible: true, width: 105, order: 4, required: true },
+  { id: "expiry_date", label: "Expiry (MM/YY)", visible: true, width: 95, order: 5, required: true },
+  { id: "mfg_date", label: "Mfg Date", visible: false, width: 95, order: 6 },
+  { id: "qty", label: "Quantity", visible: true, width: 140, order: 7, required: true },
+  { id: "free_qty", label: "Free Qty", visible: true, width: 80, order: 8 },
+  { id: "purchase_rate", label: "Pur. Rate (₹)", visible: true, width: 95, order: 9, required: true },
+  { id: "mrp", label: "MRP (₹)", visible: true, width: 85, order: 10 },
+  { id: "discount", label: "Disc %/₹", visible: true, width: 75, order: 11 },
+  { id: "discount_amount", label: "Disc (₹)", visible: false, width: 75, order: 12 },
+  { id: "scheme", label: "Scheme", visible: false, width: 75, order: 13 },
+  { id: "ptr", label: "PTR (₹)", visible: false, width: 80, order: 14 },
+  { id: "pts", label: "PTS (₹)", visible: false, width: 80, order: 15 },
+  { id: "ptss", label: "PTSS (₹)", visible: false, width: 80, order: 16 },
+  { id: "brand_mfr", label: "Mfr / Brand", visible: true, width: 130, order: 17 },
+  { id: "gst", label: "GST %", visible: true, width: 70, order: 18 },
+  { id: "hsn", label: "HSN", visible: false, width: 85, order: 19 },
+  { id: "selling_rate", label: "Selling Rate / pack (₹)", visible: true, width: 95, order: 20 },
+  { id: "margin", label: "Margin %", visible: true, width: 80, order: 21 },
+  { id: "taxable_value", label: "Taxable (₹)", visible: true, width: 90, order: 22 },
+  { id: "tax", label: "Tax (₹)", visible: true, width: 85, order: 23 },
+  { id: "total", label: "Total (₹)", visible: true, width: 100, order: 24, required: true },
+  { id: "actions", label: "Action", visible: true, width: 60, order: 25, required: true },
 ];
+
+/** The order numbers the purchase grid shipped with up to v3.3.20. */
+const LEGACY_PURCHASE_ORDER: Record<string, number> = {
+  idx: 1, product_name: 2, unit: 3, brand_mfr: 4, batch_no: 5, expiry_date: 4, mfg_date: 5, qty: 6, free_qty: 7,
+  mrp: 8, ptr: 9, pts: 10, ptss: 11, purchase_rate: 12, discount: 13, discount_amount: 14, scheme: 15, gst: 16,
+  hsn: 17, selling_rate: 18, margin: 19, taxable_value: 20, tax: 21, total: 22, actions: 23,
+};
+
+/**
+ * A layout saved only to show or hide a column still carries the old order, and would hide the new
+ * one for good. It takes the new order and keeps its own visibility and widths. A layout whose
+ * columns were moved is the operator's own and is left alone.
+ */
+export function upgradePurchaseColumnOrder(columns: ColumnSetting[]): ColumnSetting[] {
+  if (!columns.every((c) => c.order === LEGACY_PURCHASE_ORDER[c.id])) return columns;
+  const order = new Map(DEFAULT_PURCHASE_COLUMNS.map((c) => [c.id, c.order]));
+  return columns.map((c) => ({ ...c, order: order.get(c.id)! })).sort((a, b) => a.order! - b.order!);
+}
 
 export const DEFAULT_PURCHASE_HEADER_FIELDS: HeaderFieldSetting[] = [
   { id: "entry_no", label: "Entry No", visible: true, required: true, order: 1 },
@@ -890,6 +910,7 @@ export const DEFAULT_SETTINGS: CompanySettings = {
   default_mrp_includes_tax: true,
   default_margin_percent: 0,
   salesperson_on_bill: "required",
+  sell_loose_only: false,
   purchase_columns: [...DEFAULT_PURCHASE_COLUMNS],
   purchase_header_fields: [...DEFAULT_PURCHASE_HEADER_FIELDS],
   active_purchase_preset: "pharmacy_inward",
@@ -1194,7 +1215,8 @@ export class CompanySettingsService {
   }
 
   getPurchaseColumns(): ColumnSetting[] {
-    const mergeDefaults = (columns: ColumnSetting[]) => {
+    const mergeDefaults = (saved: ColumnSetting[]) => {
+      const columns = upgradePurchaseColumnOrder(saved);
       const known = new Set(columns.map((c) => c.id));
       return [...columns, ...DEFAULT_PURCHASE_COLUMNS.filter((c) => !known.has(c.id))];
     };
@@ -1252,7 +1274,7 @@ export class CompanySettingsService {
     const presets = this.getPurchasePresets();
     const preset = presets.find((p) => p.id === presetId) || BUILTIN_PURCHASE_PRESETS[0];
 
-    const columns = [...preset.columns];
+    const columns = upgradePurchaseColumnOrder([...preset.columns]);
     const headerFields = [...preset.headerFields];
 
     await this.setPurchaseColumns(columns, persistStore);
@@ -1744,6 +1766,7 @@ export class CompanySettingsService {
       batch_required: payload.batch_required !== undefined ? Boolean(payload.batch_required) : this.currentSettings.batch_required,
       default_margin_percent: payload.default_margin_percent !== undefined ? Number(payload.default_margin_percent) || 0 : this.currentSettings.default_margin_percent,
       salesperson_on_bill: payload.salesperson_on_bill !== undefined ? payload.salesperson_on_bill : this.currentSettings.salesperson_on_bill,
+      sell_loose_only: payload.sell_loose_only !== undefined ? Boolean(payload.sell_loose_only) : this.currentSettings.sell_loose_only,
       enabled_menu_items: Array.isArray(payload.enabled_menu_items) && payload.enabled_menu_items.length > 0
         ? payload.enabled_menu_items
         : this.currentSettings.enabled_menu_items,

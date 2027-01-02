@@ -310,6 +310,7 @@ class ProductController
             'ptss' => 'sometimes|nullable|numeric',
             'units_per_pack' => 'sometimes|nullable|integer',
             'allow_loose_sale' => 'sometimes|boolean',
+            'loose_only' => 'sometimes|nullable|boolean',
             'loose_mrp' => 'sometimes|nullable|numeric',
             'loose_selling_rate' => 'sometimes|nullable|numeric',
             'rack_location' => 'sometimes|nullable|string',

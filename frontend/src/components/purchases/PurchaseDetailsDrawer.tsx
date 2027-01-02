@@ -296,7 +296,7 @@ export const PurchaseDetailsDrawer: React.FC<PurchaseDetailsDrawerProps> = ({
               </div>
 
               <div className="rounded border border-line overflow-hidden">
-                <table className="w-full text-left text-xs">
+                <table className="app-sheet w-full text-left text-xs">
                   <thead className="bg-canvas text-ink-2 font-semibold text-xs border-b border-line">
                     <tr>
                       <th className="px-3 py-2">Item / Batch</th>

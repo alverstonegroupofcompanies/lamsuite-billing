@@ -3,9 +3,8 @@ import { advanceAfterPick } from "../lib/keyboard/enterFlow";
 import { Plus, Minus } from "lucide-react";
 import {
   normalizePackLoose,
-  type UnitConversionConfig,
 } from "../lib/billing/unitConversion";
-import { parseQuantityInput, sanitizeQuantityText } from "../lib/units/quantityInput";
+import { parseQuantityInput, sanitizeQuantityText, type StrictQuantityConfig } from "../lib/units/quantityInput";
 
 interface SmartQtyInputProps {
   packs: number;
@@ -27,6 +26,11 @@ interface SmartQtyInputProps {
    * control. The parent must be a <tr>.
    */
   asCells?: boolean;
+  /**
+   * One box counting loose units, reported as `packs`; with `asCells` it spans
+   * the Pack, Conv. and Loose columns. Give `unitsPerPack={1}` and `allowLoose={false}` with it.
+   */
+  looseOnly?: boolean;
   /** Content of the Conv. cell; only used with `asCells`. */
   conversionCell?: React.ReactNode;
 }
@@ -48,6 +52,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
   className = "",
   asCells = false,
   conversionCell,
+  looseOnly = false,
 }) => {
   const upp = Math.max(1, Number(unitsPerPack) || 1);
   const isLooseAllowed = allowLoose && upp > 1;
@@ -78,11 +83,13 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
     }
   }, [packs, loose, isFocused]);
 
-  const config: UnitConversionConfig = {
+  const config: StrictQuantityConfig = {
     units_per_pack: upp,
     pack_unit_name: packName,
     loose_unit_name: looseName,
     allow_loose_sale: isLooseAllowed,
+    // Tablets and pieces are counted whole.
+    allowDecimal: looseOnly ? false : undefined,
   };
 
   const totalBaseUnits = Math.round((packs * upp + loose) * 1000) / 1000;
@@ -388,6 +395,10 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
       </div>
     );
     if (!asCells) return singleControl;
+    // A loose-only line has nothing to say about packs: one box across all three columns.
+    if (looseOnly) {
+      return <td colSpan={3} className="px-1 py-0 text-center" onClick={stop}>{singleControl}</td>;
+    }
     return (
       <>
         <td className="px-1 py-0 text-center" onClick={stop}>{singleControl}</td>

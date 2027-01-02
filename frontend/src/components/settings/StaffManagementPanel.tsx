@@ -316,7 +316,7 @@ export function StaffManagementPanel() {
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="bg-surface-subtle text-xs uppercase text-ink-3">
               <tr>
                 <th className="px-3 py-2">Staff</th>

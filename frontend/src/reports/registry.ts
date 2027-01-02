@@ -26,6 +26,7 @@ import { lowStockReorderReport } from "./inventory/low-stock-reorder";
 import { slowDeadStockReport } from "./inventory/slow-dead-stock";
 import { fastMovingStockReport } from "./inventory/fast-moving-stock";
 import { stockMovementLedgerReport } from "./inventory/stock-movement-ledger";
+import { stockStatementReport } from "./inventory/stock-statement";
 
 // 4. Purchases & Procurement
 import { purchaseRegisterReport } from "./purchase/purchase-register";
@@ -136,6 +137,7 @@ export class ReportRegistry {
     this.register(slowDeadStockReport);
     this.register(fastMovingStockReport);
     this.register(stockMovementLedgerReport);
+    this.register(stockStatementReport);
 
     // 4. Purchases
     this.register(purchaseRegisterReport);

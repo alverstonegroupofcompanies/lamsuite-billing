@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { X, Plus, Trash2, FileText, FileCheck2, Loader2 } from "lucide-react";
 import { api } from "../../services/api";
 import { formatINR } from "../../utils/formatters";
+import { gstOptions } from "../../lib/gstSlabs";
 
 export type DocumentKind = "quotation" | "purchase_order";
 
@@ -426,15 +427,15 @@ export const DocumentEditorModal: React.FC<DocumentEditorModalProps> = ({
                         />
                       </td>
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          max="50"
-                          step="0.01"
+                        <select
                           value={line.gst_percent}
                           onChange={(e) => updateLine(index, { gst_percent: e.target.value })}
                           className="w-full px-2 py-1.5 bg-transparent border border-transparent focus:border-slate-300 dark:focus:border-slate-600 rounded-lg text-right font-mono"
-                        />
+                        >
+                          {gstOptions(line.gst_percent).map((rate) => (
+                            <option key={rate} value={String(rate)}>{rate}%</option>
+                          ))}
+                        </select>
                       </td>
                       <td className="px-3 py-1.5 text-right font-mono font-semibold text-slate-700 dark:text-slate-200">
                         {formatINR(amount)}

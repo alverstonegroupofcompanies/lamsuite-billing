@@ -464,7 +464,7 @@ export const PurchaseChargesModal: React.FC<PurchaseChargesModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table role="grid" aria-label="Supplier bill charges" className="w-full text-left text-xs">
+          <table role="grid" aria-label="Supplier bill charges" className="app-sheet w-full text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-line bg-surface-subtle text-ink-2">
               <tr>
                 <th className="w-10 px-2.5 py-2 text-center text-xs font-semibold ">#</th>

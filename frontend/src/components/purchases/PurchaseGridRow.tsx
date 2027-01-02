@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { formatINR } from "../ui/format";
-import { Trash2, AlertTriangle, AlertCircle, ArrowUpRight, Search, Barcode, Check } from "lucide-react";
+import { Trash2, AlertTriangle, AlertCircle, ArrowUpRight, Check } from "lucide-react";
 import { companySettingsService, type ColumnSetting } from "../../lib/settings/companySettingsService";
 import type { PurchaseLineItemInput } from "../../lib/purchases/purchaseService";
 import { parseExpiryInput, calculateLineMargin, isValidHsn, suggestGstForHsn } from "../../lib/purchases/purchaseEntryUtils";
@@ -8,6 +8,8 @@ import { purchaseService } from "../../lib/purchases/purchaseService";
 import { BatchCombobox } from "../BatchCombobox";
 import { SmartQtyInput } from "../SmartQtyInput";
 import type { ProductBatch } from "../../lib/masters/productsStore";
+import { GstSelect } from "../ui/GstSelect";
+import { DEFAULT_GST } from "../../lib/gstSlabs";
 
 export interface PurchaseGridRowProps {
   idx: number;
@@ -87,7 +89,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   const mrpInputRef = useRef<HTMLInputElement>(null);
   const rateInputRef = useRef<HTMLInputElement>(null);
   const discInputRef = useRef<HTMLInputElement>(null);
-  const gstInputRef = useRef<HTMLInputElement>(null);
+  const gstInputRef = useRef<HTMLSelectElement>(null);
   const hsnInputRef = useRef<HTMLInputElement>(null);
   const sellRateInputRef = useRef<HTMLInputElement>(null);
 
@@ -220,7 +222,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
     return cls;
   };
 
-  const handleCellKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleCellKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -248,7 +250,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             }}
           >
             {isDraft ? (
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent">
+              <span className="text-sm font-semibold text-accent">
                 +
               </span>
             ) : (
@@ -272,8 +274,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             }}
           >
             {isDraft && (!line || !line.product_name) ? (
-              <div className="relative flex min-w-[17rem] items-center">
-                <Search className="absolute left-2.5 h-3.5 w-3.5 text-ink-3 pointer-events-none" />
+              <div className="min-w-[19rem]">
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -282,16 +283,13 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   onFocus={onSearchFocus}
                   onBlur={onSearchBlur}
                   onKeyDown={onSearchKeyDown}
-                  placeholder="Scan barcode or type product name [F1]..."
-                  className="w-full rounded border border-line bg-surface pl-8 pr-16 py-1 text-xs font-semibold text-ink placeholder-ink-2 focus:border-accent focus:outline-none shadow-2xs"
+                  aria-haspopup="listbox"
+                  placeholder="Scan barcode or type product name [F1]"
+                  className="w-full text-sm text-ink placeholder-ink-3 focus:outline-none"
                 />
-                <div className="absolute right-2 flex items-center gap-1 text-xs text-ink-2 pointer-events-none">
-                  <Barcode className="h-3 w-3 opacity-60" />
-                  <span>Scan</span>
-                </div>
               </div>
             ) : line ? (
-              <div>
+              <div className="min-w-[15rem]">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-semibold text-xs text-ink">{line.product_name}</span>
                   {(line.units_per_pack || 1) > 1 && (
@@ -1100,29 +1098,27 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
             }}
           >
             {isDraft && line ? (
-              <input
+              <GstSelect
                 ref={gstInputRef}
-                type="number"
-                value={line.gst_percent ?? 12}
-                onChange={(e) => onFieldChange?.("gst_percent", parseFloat(e.target.value) || 0)}
+                aria-label="GST %"
+                value={line.gst_percent ?? DEFAULT_GST}
+                onChange={(rate) => onFieldChange?.("gst_percent", rate)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
                     focusNextEntryField(e.currentTarget);
                   }
                 }}
-                className="w-12 text-center font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
+                className="w-16 text-center font-mono text-xs rounded border border-line bg-surface px-1 py-1 text-ink focus:border-accent focus:outline-none"
               />
             ) : isCellEditing && line ? (
-              <input
-                type="number"
-                step="1"
+              <GstSelect
                 autoFocus
-                onFocus={(e) => e.currentTarget.select()}
+                aria-label="GST %"
                 value={line.gst_percent ?? 0}
-                onChange={(e) => onFieldChange?.("gst_percent", parseFloat(e.target.value) || 0)}
+                onChange={(rate) => onFieldChange?.("gst_percent", rate)}
                 onKeyDown={handleCellKeyDown}
-                className="w-14 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
+                className="w-16 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
               />
             ) : line ? (
               <span className="font-mono text-xs text-ink-2">

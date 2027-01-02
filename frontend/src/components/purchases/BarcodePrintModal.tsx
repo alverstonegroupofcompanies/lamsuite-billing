@@ -197,7 +197,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
 
             {/* Item-wise label count */}
             <div className="rounded-lg border border-line overflow-hidden">
-              <table className="w-full text-left text-xs">
+              <table className="app-sheet w-full text-left text-xs">
                 <thead className="bg-canvas text-ink border-b border-line">
                   <tr>
                     <th className="px-3 py-2">Product Name</th>

@@ -23,6 +23,7 @@ import { Windows7PrereqModal } from "./components/Windows7PrereqModal";
 import { API_BASE_URL } from "./config/env";
 import { deviceSessionService } from "./lib/devices/deviceSessionService";
 import { productsStore } from "./lib/masters/productsStore";
+import { masterReplica, replicaScope } from "./lib/data/masterReplica";
 import { unitsStore } from "./lib/masters/unitsStore";
 import { ModalStackProvider } from "./lib/modal/CentralModalManager";
 import { DesktopMenuBridge } from "./components/DesktopMenuBridge";
@@ -82,6 +83,17 @@ export const App: React.FC = () => {
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [win7Status, setWin7Status] = useState<Windows7PrereqStatus | null>(null);
   const [showWin7Modal, setShowWin7Modal] = useState<boolean>(false);
+
+  // The till's own copy of products, batches and parties, for whichever store is open.
+  useEffect(() => {
+    masterReplica.start({
+      scope: () => {
+        const id = storeRegistryService.getActiveStore()?.id;
+        return id ? replicaScope(API_BASE_URL, id) : null;
+      },
+    });
+    return () => masterReplica.stop();
+  }, []);
 
   useEffect(() => {
     initWorkspaceSettings();

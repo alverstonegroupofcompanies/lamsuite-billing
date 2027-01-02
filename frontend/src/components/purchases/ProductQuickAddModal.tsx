@@ -5,6 +5,8 @@ import { saveProduct, listLookups, createLookup, masterWriteKey, type ServerLook
 import { unitsStore } from "../../lib/masters/unitsStore";
 import { companySettingsService } from "../../lib/settings/companySettingsService";
 import { useModalEscape } from "../../lib/ui/modalEscapeManager";
+import { GstSelect } from "../ui/GstSelect";
+import { DEFAULT_GST } from "../../lib/gstSlabs";
 
 interface ProductQuickAddModalProps {
   isOpen: boolean;
@@ -46,7 +48,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
   const [mrp, setMrp] = useState("");
   const [purchaseRate, setPurchaseRate] = useState("");
   const [selRate, setSelRate] = useState("");
-  const [gstRate, setGstRate] = useState("12");
+  const [gstRate, setGstRate] = useState(String(DEFAULT_GST));
   const [unit, setUnit] = useState("STRIP");
   const [subUnit, setSubUnit] = useState("TABLET");
   const [packSize, setPackSize] = useState("10");
@@ -72,7 +74,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
     setMrp(initialMrp !== undefined && initialMrp !== null && initialMrp !== "" ? String(initialMrp) : "");
     setPurchaseRate("");
     setSelRate("");
-    setGstRate(initialGstPercent !== undefined && initialGstPercent !== null && initialGstPercent !== "" ? String(initialGstPercent) : "12");
+    setGstRate(initialGstPercent !== undefined && initialGstPercent !== null && initialGstPercent !== "" ? String(initialGstPercent) : String(DEFAULT_GST));
     setUnit(initialUnit?.trim().toUpperCase() || "STRIP");
     setSubUnit(initialSubUnit?.trim().toUpperCase() || "TABLET");
     setPackSize(initialPackSize !== undefined && initialPackSize !== null && initialPackSize !== "" ? String(initialPackSize) : "10");
@@ -160,7 +162,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
           mrp: numMrp,
           ptr: numPurchaseRate,
           sel_rate: numSelRate,
-          gst_percent: Number(gstRate) || 12,
+          gst_percent: Number(gstRate),
           units_per_pack: Number(packSize) || 1,
           unit_name: cleanUnit,
           sub_unit_name: cleanSubUnit,
@@ -180,7 +182,7 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
         mrp: numMrp,
         ptr: numPurchaseRate,
         sel_rate: numSelRate,
-        gst_percent: Number(gstRate) || 12,
+        gst_percent: Number(gstRate),
         unit_name: cleanUnit,
         sub_unit_name: cleanSubUnit,
         manufacturer_id: manufacturerId,
@@ -355,21 +357,12 @@ export const ProductQuickAddModal: React.FC<ProductQuickAddModalProps> = ({
             </div>
             <div>
               <label htmlFor="product-quick-add-gst" className="font-semibold text-ink block mb-1">GST Slab (%)</label>
-              <select
+              <GstSelect
                 id="product-quick-add-gst"
                 value={gstRate}
-                onChange={(e) => setGstRate(e.target.value)}
+                onChange={(rate) => setGstRate(String(rate))}
                 className="w-full rounded border border-line px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
-              >
-                <option value="0">0% (Nil)</option>
-                <option value="5">5% (Essential)</option>
-                <option value="12">12% (Standard Pharma)</option>
-                <option value="18">18% (Supplements/Devices)</option>
-                <option value="28">28% (Luxury)</option>
-                {!["0", "5", "12", "18", "28"].includes(gstRate) && (
-                  <option value={gstRate}>{gstRate}%</option>
-                )}
-              </select>
+              />
             </div>
           </div>
 

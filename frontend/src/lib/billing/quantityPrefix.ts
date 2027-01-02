@@ -1,5 +1,6 @@
 import { resolveBatchUnitsPerPack, type ProductItem, type ProductBatch } from "../masters/productsStore";
 import { normalizePackLoose } from "./unitConversion";
+import { companySettingsService } from "../settings/companySettingsService";
 
 export interface QuantityEntry {
   qty: number;
@@ -37,8 +38,22 @@ export function canSellLoose(product: ProductItem): boolean {
   return unitsPerPack > 1 && (product.allow_loose_sale ?? true);
 }
 
-/** The typed quantity against a batch: loose units that fill a pack become a pack. */
+/** Billed by the loose unit: the product's own choice, else the store setting. */
+export function isLooseOnly(product: ProductItem): boolean {
+  if (!canSellLoose(product)) return false;
+  return product.loose_only ?? Boolean(companySettingsService.getSettings().sell_loose_only);
+}
+
+/**
+ * The typed quantity against a batch: loose units that fill a pack become a pack.
+ * A loose-only product counts everything in loose units and never makes packs, so
+ * "10*" is ten tablets; "2+4*" still names two packs and four.
+ */
 export function billQuantity(product: ProductItem, batch: ProductBatch, qty: number, loose: number) {
+  if (isLooseOnly(product)) {
+    const units = qty && loose ? qty * resolveBatchUnitsPerPack(product, batch) + loose : qty + loose;
+    return { packs: 0, loose: units };
+  }
   if (!loose) return { packs: qty, loose: 0 };
   const result = normalizePackLoose(qty, loose, resolveBatchUnitsPerPack(product, batch));
   return { packs: result.packs, loose: result.loose };

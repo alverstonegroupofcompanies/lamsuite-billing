@@ -99,7 +99,7 @@ export const ImportHistoryModal: React.FC<ImportHistoryModalProps> = ({ isOpen, 
             <div className="py-12 text-center text-xs text-ink-3 italic">No import history found.</div>
           ) : (
             <div className="border border-line rounded-xl overflow-hidden shadow-xs">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="app-sheet w-full text-left text-xs border-collapse">
                 <thead className="bg-surface-subtle border-b border-line font-semibold text-ink">
                   <tr>
                     <th className="px-4 py-2.5">Date & Time</th>

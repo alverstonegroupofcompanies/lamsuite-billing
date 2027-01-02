@@ -172,6 +172,13 @@ export const ReportsHub: React.FC = () => {
     }
   };
 
+  /** The category list and search bring the directory back; open tabs stay in the bar. */
+  const showDirectory = () => {
+    if (!activeTabId) return;
+    setActiveTabId("");
+    setSearchParams({});
+  };
+
   // Keyboard shortcut listener (Ctrl+W, Ctrl+Tab)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -223,7 +230,10 @@ export const ReportsHub: React.FC = () => {
               type="text"
               placeholder="Search reports (Ctrl+K)..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                showDirectory();
+              }}
               className="w-full text-xs pl-8 pr-2.5 py-1.5 border border-line rounded bg-surface focus:border-accent focus:outline-none text-ink placeholder-ink-3/60"
             />
           </div>
@@ -233,7 +243,10 @@ export const ReportsHub: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
           <button
             type="button"
-            onClick={() => setSelectedCategory("all")}
+            onClick={() => {
+              setSelectedCategory("all");
+              showDirectory();
+            }}
             className={`w-full flex items-center justify-between px-3 py-2 rounded text-xs font-medium transition-colors ${
               selectedCategory === "all"
                 ? "bg-accent-soft text-accent font-semibold"
@@ -261,7 +274,10 @@ export const ReportsHub: React.FC = () => {
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => setSelectedCategory(cat.id)}
+                onClick={() => {
+                  setSelectedCategory(cat.id);
+                  showDirectory();
+                }}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded text-xs font-medium transition-colors ${
                   selectedCategory === cat.id
                     ? "bg-accent-soft text-accent font-semibold"
@@ -336,10 +352,7 @@ export const ReportsHub: React.FC = () => {
             {/* Quick Add Tab / Open Report Browser */}
             <button
               type="button"
-              onClick={() => {
-                setActiveTabId("");
-                setSearchParams({});
-              }}
+              onClick={showDirectory}
               title="Browse all available reports"
               className={`p-1.5 rounded hover:bg-canvas text-ink-2 hover:text-ink transition-colors ml-1 ${
                 activeTabId === "" ? "bg-accent-soft text-accent" : ""

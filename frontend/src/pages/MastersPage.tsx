@@ -38,7 +38,8 @@ import {
   type ProductBatch,
 } from "../lib/masters/productsStore";
 import { useRenderWindow } from "../components/ui/useRenderWindow";
-import { useProductPages } from "../lib/masters/useProductPages";
+import { useBatchPages, useProductPages } from "../lib/masters/useProductPages";
+import { BatchProductFilter } from "../components/BatchProductFilter";
 import { saveProduct, saveBatch, updateBatch, deleteProduct, saveParty, masterWriteKey, countMasters } from "../lib/data/serverMasters";
 import { BatchFormModal, type BatchFormSubmitData } from "../components/BatchFormModal";
 import { EMPTY_OPENING_BATCH, openingBatchRate, readOpeningBatch } from "../lib/masters/openingBatch";
@@ -74,6 +75,8 @@ import { isClinicalSupported } from "../lib/settings/storeTypePresets";
 import { companySettingsService } from "../lib/settings/companySettingsService";
 import { shortcutDispatcher } from "../lib/keyboard/shortcutDispatcher";
 import { shortcutLabel, type ShortcutAction } from "../lib/keyboard/centralKeyMap";
+import { GstSelect } from "../components/ui/GstSelect";
+import { DEFAULT_GST } from "../lib/gstSlabs";
 
 const generateBarcode = () => String(Math.floor(100000000000 + Math.random() * 900000000000));
 
@@ -215,7 +218,6 @@ export const MastersPage: React.FC = () => {
   const [notification, setNotification] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [importEntityId, setImportEntityId] = useState<string | null>(null);
   const [exportEntityId, setExportEntityId] = useState<string | null>(null);
-  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Products state
   const [products, setProducts] = useState<ProductItem[]>([]);
@@ -241,22 +243,24 @@ export const MastersPage: React.FC = () => {
   }, [isProductModalOpen, editingProduct?.id]);
 
   // The table pages through the whole catalogue; `products` above is only the
-  // held list the batch forms pick from.
+  // list the batch form picks from, read when that form is opened.
   const productPages = useProductPages(searchQuery);
   const tablePanelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (tablePanelRef.current) tablePanelRef.current.scrollTop = 0;
   }, [productPages.term]);
-  const handleTableScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (activeTab !== "products") return tableWindow.onScroll(e);
-    if (productPages.error) return;
-    const el = e.currentTarget;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) productPages.loadMore();
-  };
-
   // Batches state
+  // Only the batch form needs every batch (it warns of a number already used).
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [selectedProductIdForBatches, setSelectedProductIdForBatches] = useState<string>("");
+  const batchPages = useBatchPages(searchQuery, selectedProductIdForBatches, activeTab === "batches");
+  const handleTableScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (activeTab !== "products" && activeTab !== "batches") return tableWindow.onScroll(e);
+    const pages = activeTab === "batches" ? batchPages : productPages;
+    if (pages.error) return;
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) pages.loadMore();
+  };
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   useModalEscape(isBatchModalOpen, () => setIsBatchModalOpen(false));
   const [editingBatch, setEditingBatch] = useState<ProductBatch | null>(null);
@@ -325,7 +329,7 @@ export const MastersPage: React.FC = () => {
     ptr: 0,
     pts: 0,
     ptss: 0,
-    gst_percent: 12,
+    gst_percent: DEFAULT_GST,
     units_per_pack: 1,
     generic_name: "",
     rack_location: "",
@@ -377,21 +381,9 @@ export const MastersPage: React.FC = () => {
 
   const loadData = async (forceSync = false) => {
     productPages.refresh();
+    // On the first visit the tab reads itself; after a save it reads again.
+    if (isLoaded) batchPages.refresh();
     try {
-      // T3.1 / ONL-013: the catalogue, its batches and the party directory are the
-      // doors' answers held for this visit. A save re-reads with `force`, so a
-      // product edited in the panel is on this screen before the next bill.
-      let prods = await productsStore.getAllProducts(forceSync);
-      if (prods.length === 0) {
-        setIsSyncing(true);
-        await productsStore.ensureCatalogPopulated();
-        prods = await productsStore.getAllProducts(true);
-        setIsSyncing(false);
-      }
-      setProducts(prods);
-
-      setBatches(await productsStore.getAllBatches(forceSync));
-
       setParties(await partiesStore.getAllParties(forceSync));
 
       const rules = await discountSchemaEngine.loadRules();
@@ -403,7 +395,6 @@ export const MastersPage: React.FC = () => {
       setChargeHeads(await chargeHeadsStore.getAllHeads(true));
     } catch (err) {
       console.error("Error loading master data:", err);
-      setIsSyncing(false);
     } finally {
       setIsLoaded(true);
     }
@@ -423,12 +414,6 @@ export const MastersPage: React.FC = () => {
   }, []);
 
   // Filtered lists
-  const filteredBatches = batches.filter((b) => {
-    if (selectedProductIdForBatches && b.product_id !== selectedProductIdForBatches) return false;
-    if (!searchQuery) return true;
-    return b.batch_no?.toLowerCase().includes(searchQuery.toLowerCase()) ?? false;
-  });
-
   const filteredParties = parties.filter((p) => {
     if (partyTypeFilter !== "all" && p.type !== partyTypeFilter) return false;
     if (!searchQuery) return true;
@@ -440,8 +425,10 @@ export const MastersPage: React.FC = () => {
     );
   });
 
-  // Batches and parties are held whole; only the rows drawn grow with the scroll.
-  const tableRows = activeTab === "batches" ? filteredBatches.length : activeTab === "parties" ? filteredParties.length : 0;
+  const pagedTable = activeTab === "products" ? productPages : activeTab === "batches" ? batchPages : null;
+
+  // Parties are held whole; only the rows drawn grow with the scroll.
+  const tableRows = activeTab === "parties" ? filteredParties.length : 0;
   const tableWindow = useRenderWindow(tableRows, `${activeTab}|${searchQuery}|${partyTypeFilter}|${selectedProductIdForBatches}`);
 
   const filteredUnits = units.filter((u) => {
@@ -518,6 +505,7 @@ export const MastersPage: React.FC = () => {
           units_per_pack: Number(prodForm.units_per_pack) || 1,
           allow_loose_sale:
             prodForm.allow_loose_sale ?? (Number(prodForm.units_per_pack) || 1) > 1,
+          loose_only: prodForm.loose_only ?? null,
           generic_name: prodForm.generic_name || "",
           schedule_code: prodForm.schedule_type || "NONE",
           // The labels the bill prints and the scanner reads: a pack saved without
@@ -554,6 +542,7 @@ export const MastersPage: React.FC = () => {
       units_per_pack: Number(prodForm.units_per_pack) || 1,
       allow_loose_sale:
         prodForm.allow_loose_sale ?? (Number(prodForm.units_per_pack) || 1) > 1,
+      loose_only: prodForm.loose_only ?? null,
       unit_name: prodForm.unit_name?.trim() || undefined,
       sub_unit_name: prodForm.sub_unit_name?.trim() || undefined,
       generic_name: prodForm.generic_name || "",
@@ -785,7 +774,6 @@ export const MastersPage: React.FC = () => {
       productPages.remove(product.id);
       refreshCounts();
       showNotification(`Product "${product.name}" deactivated`);
-      setProducts(await productsStore.getAllProducts(false));
     } catch (err: any) {
       showNotification(err.message || "Failed to deactivate product", "error");
     }
@@ -1091,8 +1079,8 @@ export const MastersPage: React.FC = () => {
 
   const counts: Record<MastersTab, number | null> = isLoaded
     ? {
-        products: serverTotals.products ?? products.length,
-        batches: serverTotals.batches ?? batches.length,
+        products: serverTotals.products ?? productPages.total,
+        batches: serverTotals.batches ?? batchPages.total,
         parties: serverTotals.parties ?? parties.length,
         discounts: discountRules.length,
         units: units.length,
@@ -1144,7 +1132,7 @@ export const MastersPage: React.FC = () => {
       sel_rate: 0,
       ptr: 0,
       pts: 0,
-      gst_percent: 12,
+      gst_percent: DEFAULT_GST,
       units_per_pack: 1,
       generic_name: "",
       rack_location: "",
@@ -1156,7 +1144,29 @@ export const MastersPage: React.FC = () => {
     setIsProductModalOpen(true);
   };
 
-  const openAddBatch = () => {
+  const holdForBatchForm = async (): Promise<boolean> => {
+    try {
+      const [allProducts, allBatches] = await Promise.all([
+        productsStore.getAllProducts(),
+        productsStore.getAllBatches(),
+      ]);
+      setProducts(allProducts);
+      setBatches(allBatches);
+      return true;
+    } catch (err: any) {
+      showNotification(err?.message || "The product list could not be read", "error");
+      return false;
+    }
+  };
+
+  const openEditBatch = async (batch: ProductBatch) => {
+    if (!(await holdForBatchForm())) return;
+    setEditingBatch(batch);
+    setBatchForm({ ...batch });
+    setIsBatchModalOpen(true);
+  };
+
+  const openAddBatch = async () => {
     if (!counterSessionService.allowsMaster("add_batch")) {
       showNotification("This counter is not allowed to add batches", "error");
       return;
@@ -1173,7 +1183,7 @@ export const MastersPage: React.FC = () => {
       rack_location: "",
       shelf_location: "",
     });
-    setIsBatchModalOpen(true);
+    if (await holdForBatchForm()) setIsBatchModalOpen(true);
   };
 
   const openAddParty = () => {
@@ -1313,9 +1323,9 @@ export const MastersPage: React.FC = () => {
       )}
 
       {/* Header: what this screen is, and the import/export menu */}
-      <div className="flex items-center justify-between gap-4 rounded border border-line bg-surface px-5 py-4 shadow-xs">
+      <div className="page-bar flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-accent-soft text-accent">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-accent-soft text-accent">
             <Database className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
@@ -1361,17 +1371,7 @@ export const MastersPage: React.FC = () => {
             </div>
 
             {activeTab === "batches" && (
-              <select
-                aria-label="Filter batches by product"
-                value={selectedProductIdForBatches}
-                onChange={(e) => setSelectedProductIdForBatches(e.target.value)}
-                className="rounded-input border border-line bg-surface px-3 py-2 text-sm text-ink shadow-2xs focus:border-accent focus:outline-none"
-              >
-                <option value="">All Products</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
+              <BatchProductFilter value={selectedProductIdForBatches} onChange={setSelectedProductIdForBatches} />
             )}
 
             {activeTab === "parties" && (
@@ -1470,7 +1470,7 @@ export const MastersPage: React.FC = () => {
       {/* Main Content Tables */}
       <div {...tabPanelProps("masters", activeTab)} ref={tablePanelRef} onScroll={handleTableScroll} tabIndex={-1} className="min-h-0 flex-1 overflow-auto focus:outline-none">
         {activeTab === "products" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
@@ -1573,30 +1573,8 @@ export const MastersPage: React.FC = () => {
           </div>
         )}
 
-        {activeTab === "products" && (productPages.rows.length > 0 || productPages.error) && (
-          <div className="flex items-center justify-center gap-3 border-t border-line px-4 py-3 text-xs text-ink-2">
-            {productPages.error ? (
-              <>
-                <span role="alert" className="text-danger">{productPages.error}</span>
-                <button type="button" onClick={productPages.refresh} className={secondaryBtn}>Retry</button>
-              </>
-            ) : (
-              <>
-                <span className="tabular-nums">
-                  Showing {productPages.rows.length.toLocaleString("en-IN")} of {productPages.total.toLocaleString("en-IN")}
-                </span>
-                {productPages.hasMore && (
-                  <button type="button" onClick={productPages.loadMore} disabled={productPages.loading} className={secondaryBtn}>
-                    {productPages.loading ? "Loading…" : "Load more"}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
         {activeTab === "batches" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Product</th>
@@ -1610,10 +1588,10 @@ export const MastersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-line/50 font-sans">
-              {!isLoaded || filteredBatches.length === 0 ? (
+              {batchPages.rows.length === 0 && !batchPages.error ? (
                 <StateRow
                   colSpan={8}
-                  loading={!isLoaded}
+                  loading={batchPages.loading}
                   noun={tabMeta("batches").searchNoun}
                   message={tabMeta("batches").emptyMessage}
                   filtered={searchQuery !== "" || selectedProductIdForBatches !== ""}
@@ -1621,15 +1599,14 @@ export const MastersPage: React.FC = () => {
                   onAdd={addActions.batches}
                 />
               ) : (
-                filteredBatches.slice(0, tableWindow.count).map((b) => {
-                  const product = products.find((p) => p.id === b.product_id);
+                batchPages.rows.map((b) => {
                   const expired = isBatchExpired(b.expiry_date);
                   const expiringSoon = !expired && isBatchExpiringSoon(b.expiry_date);
                   const negativeStock = Number(b.stock_qty) < 0;
                   return (
                     <tr key={b.id} className="hover:bg-canvas transition-colors">
                       <td className="px-4 py-2.5 font-medium text-ink">
-                        {product ? product.name : b.product_id}
+                        {b.product_name || b.product_id}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-semibold text-ink">{b.batch_no}</td>
                       <td className="px-4 py-2.5 font-mono tabular-nums">
@@ -1667,7 +1644,7 @@ export const MastersPage: React.FC = () => {
                       <td className="px-4 py-2.5 text-center">
                         <button
                           onClick={() =>
-                            setLabelBatch({ batch: b, productName: product ? product.name : b.product_id })
+                            setLabelBatch({ batch: b, productName: b.product_name || b.product_id })
                           }
                           className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           title="Print Barcode Labels"
@@ -1676,11 +1653,7 @@ export const MastersPage: React.FC = () => {
                         </button>
                         {canEditBatches && (
                           <button
-                            onClick={() => {
-                              setEditingBatch(b);
-                              setBatchForm({ ...b });
-                              setIsBatchModalOpen(true);
-                            }}
+                            onClick={() => void openEditBatch(b)}
                             className="rounded p-1 text-ink-2 hover:bg-canvas hover:text-accent transition-colors"
                           >
                             <Edit2 className="h-4 w-4" />
@@ -1695,8 +1668,30 @@ export const MastersPage: React.FC = () => {
           </table>
         )}
 
+        {pagedTable && (pagedTable.rows.length > 0 || pagedTable.error) && (
+          <div className="flex items-center justify-center gap-3 border-t border-line px-4 py-3 text-xs text-ink-2">
+            {pagedTable.error ? (
+              <>
+                <span role="alert" className="text-danger">{pagedTable.error}</span>
+                <button type="button" onClick={pagedTable.refresh} className={secondaryBtn}>Retry</button>
+              </>
+            ) : (
+              <>
+                <span className="tabular-nums">
+                  Showing {pagedTable.rows.length.toLocaleString("en-IN")} of {pagedTable.total.toLocaleString("en-IN")}
+                </span>
+                {pagedTable.hasMore && (
+                  <button type="button" onClick={pagedTable.loadMore} disabled={pagedTable.loading} className={secondaryBtn}>
+                    {pagedTable.loading ? "Loading…" : "Load more"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {activeTab === "parties" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Party Name</th>
@@ -1795,7 +1790,7 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "discounts" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Rule Name</th>
@@ -1873,7 +1868,7 @@ export const MastersPage: React.FC = () => {
         )}
 
         {activeTab === "units" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Unit Name</th>
@@ -1960,7 +1955,7 @@ export const MastersPage: React.FC = () => {
           </table>
         )}
         {activeTab === "charge_heads" && (
-          <table className="w-full text-left text-xs text-ink-2">
+          <table className="app-sheet w-full text-left text-xs text-ink-2">
             <thead className="sticky top-0 bg-canvas text-xs font-semibold text-ink-2 border-b border-line">
               <tr>
                 <th className="px-4 py-3">Charge Head</th>
@@ -2138,17 +2133,11 @@ export const MastersPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-ink-2">GST Rate (%)</label>
-                  <select
-                    value={prodForm.gst_percent ?? 12}
-                    onChange={(e) => setProdForm({ ...prodForm, gst_percent: Number(e.target.value) })}
+                  <GstSelect
+                    value={prodForm.gst_percent ?? DEFAULT_GST}
+                    onChange={(rate) => setProdForm({ ...prodForm, gst_percent: rate })}
                     className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none"
-                  >
-                    <option value={0}>0% (Exempt)</option>
-                    <option value={5}>5%</option>
-                    <option value={12}>12%</option>
-                    <option value={18}>18%</option>
-                    <option value={28}>28%</option>
-                  </select>
+                  />
                 </div>
               </div>
 
@@ -2211,6 +2200,22 @@ export const MastersPage: React.FC = () => {
                       : `Sell individual ${prodForm.sub_unit_name?.trim() || "units"} from an opened ${prodForm.unit_name?.trim() || "pack"}`}
                   </span>
                 </label>
+                <div className="mt-2 flex items-center gap-2 text-xs">
+                  <label htmlFor="product-billing-unit" className="font-semibold text-ink">Billing unit</label>
+                  <select
+                    id="product-billing-unit"
+                    value={prodForm.loose_only == null ? "" : prodForm.loose_only ? "loose" : "packs"}
+                    disabled={(prodForm.units_per_pack || 1) <= 1 || prodForm.allow_loose_sale === false}
+                    onChange={(e) =>
+                      setProdForm({ ...prodForm, loose_only: e.target.value === "" ? null : e.target.value === "loose" })
+                    }
+                    className="rounded-input border border-line bg-surface p-1.5 text-xs text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+                  >
+                    <option value="">Store default</option>
+                    <option value="loose">Loose only</option>
+                    <option value="packs">Packs + loose</option>
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-5 gap-4">
@@ -2985,20 +2990,14 @@ export const MastersPage: React.FC = () => {
                   <label className="block text-xs font-semibold text-ink-2">
                     Applicable GST %
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={0.01}
+                  <GstSelect
                     value={chargeHeadForm.gst_percent ?? 0}
-                    onChange={(e) =>
-                      setChargeHeadForm({ ...chargeHeadForm, gst_percent: e.target.value === "" ? 0 : Number(e.target.value) })
-                    }
+                    onChange={(rate) => setChargeHeadForm({ ...chargeHeadForm, gst_percent: rate })}
                     disabled={chargeHeadForm.include_in_assessable === true}
                     className="mt-1 w-full rounded-input border border-line bg-surface p-2 text-xs font-mono text-ink shadow-2xs focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:bg-canvas disabled:text-ink-2"
                   />
                   <p className="mt-1 text-xs text-ink-2">
-                    The charge line's own tax rate (0, 5, 12, 18, 28…).
+                    The charge line's own tax rate.
                   </p>
                 </div>
               </div>

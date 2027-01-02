@@ -304,8 +304,11 @@ html[data-compact] .compact-narrow {
   max-width: 170px;
 }
 
-/* Billing items drawn as a spreadsheet: ruled cells, and the value boxes are the cells.
-   Unlayered on purpose, so it wins over the inputs' own utility classes. */
+/* The POS sheet, shared by every screen: accent header and ruled cells.
+   `.app-sheet` is a list table; `.pos-sheet` is an entry grid whose value boxes are the cells.
+   Unlayered on purpose, so it wins over the utility classes on each table. */
+.app-sheet th,
+.app-sheet td,
 .pos-sheet th,
 .pos-sheet td {
   border-right: 1px solid var(--line);
@@ -314,6 +317,11 @@ html[data-compact] .compact-narrow {
 .pos-sheet tr > :first-child {
   border-left: 1px solid var(--line);
 }
+/* List tables sit in a bordered card, which already draws the outer edges. */
+.app-sheet tr > :last-child {
+  border-right: 0;
+}
+.app-sheet thead th,
 .pos-sheet thead th {
   background: var(--accent);
   color: #fff;
@@ -322,6 +330,16 @@ html[data-compact] .compact-narrow {
   height: 26px;
   padding: 0 6px;
   font-weight: 600;
+}
+.app-sheet thead th button,
+.app-sheet thead th span,
+.app-sheet thead th svg,
+.app-sheet thead th label {
+  color: inherit;
+}
+.app-sheet tbody td {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 .pos-sheet td {
   height: 32px;
@@ -333,6 +351,12 @@ html[data-compact] .compact-narrow {
 }
 .pos-sheet td button {
   padding: 0;
+}
+.pos-sheet td select {
+  height: 22px;
+  border-color: transparent;
+  border-radius: 0;
+  background-color: transparent;
 }
 /* The product search is the whole cell, so its focus outline is the cell's. */
 .pos-sheet td input[aria-haspopup="listbox"] {
@@ -399,4 +423,23 @@ html[data-compact] .compact-narrow {
 }
 .pos-sheet .sheet-single > span {
   margin-top: 0;
+}
+
+/* Screen title bar: one compact strip, like the billing header. */
+.page-bar {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 6px 8px;
+  box-shadow: none;
+}
+.page-bar h1,
+.page-bar h2 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+.page-bar h1 + p,
+.page-bar h2 + p {
+  display: none;
 }

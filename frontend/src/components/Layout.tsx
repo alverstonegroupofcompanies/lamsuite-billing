@@ -33,6 +33,7 @@ import { requestKeyboardNavigation } from "../lib/keyboard/navigationGuard";
 import { useI18n } from "../lib/i18n/I18nContext";
 import { ConnectionBanner } from "./ConnectionBanner";
 import { ConnectionIndicator } from "./ConnectionIndicator";
+import { RefreshDataButton } from "./RefreshDataButton";
 import { ConnectionMonitor } from "../lib/data/connectionBackoff";
 import { probeServer } from "../lib/data/serverHealth";
 import { Button, IconButton } from "./ui/Button";
@@ -388,6 +389,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, onOpenGateway, onAddNe
             <span className="compact-hide hidden xl:inline-flex"><Kbd keys="Ctrl+K" /></span>
           </button>
           <ConnectionIndicator />
+          <RefreshDataButton />
           {/* The counter is the identity here — no person signs in at the till. */}
           <span className="hidden lg:flex">
             <CounterIdentityChip

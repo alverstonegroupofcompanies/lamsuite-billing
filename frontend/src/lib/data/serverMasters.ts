@@ -1,5 +1,6 @@
 import { apiRequest, ServerRefusal, type ApiRequestOptions } from "./transport";
 import { memoryCache, type CacheScope } from "./memoryCache";
+import { masterReplica } from "./masterReplica";
 import type { MasterKind } from "./types";
 
 /**
@@ -353,6 +354,15 @@ async function readMasters<T>(
     PAGED_ENTITIES.has(entity) && params.page === undefined && params.page_size === undefined && !params.barcode;
 
   return memoryCache.load(key, async () => {
+    // The till's own copy first; the server when it cannot answer.
+    if (entity === "lookup" && params.type && params.page === undefined && params.page_size === undefined && !params.q) {
+      const local = await masterReplica.lookups(params.type);
+      if (local) return local as T[];
+    }
+    if (entity === "product" || entity === "batch" || entity === "party") {
+      const local = await masterReplica.answer(entity, params);
+      if (local) return local as T[];
+    }
     if (!whole) return (await readOne(params.page, params.page_size)).rows;
 
     const first = await readOne(1, DOOR_PAGE_MAX);
@@ -383,6 +393,9 @@ export async function countMasters(
   entity: Exclude<MasterEntity, "lookup" | "salesperson">,
   params: Pick<MasterReadParams, "fetchFn" | "identity" | "signal" | "timeoutMs"> = {},
 ): Promise<number> {
+  const local = await masterReplica.page(entity, { page: 1, page_size: 1 });
+  if (local) return local.total;
+
   const response = await apiRequest<Record<string, unknown>>({
     method: "GET",
     path: `/api/till/masters/${COLLECTIONS[entity]}`,
@@ -416,6 +429,14 @@ export interface ProductPageParams extends Pick<MasterReadParams, "fetchFn" | "i
 export async function listProductPage(
   params: ProductPageParams,
 ): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  const local = await masterReplica.page("product", {
+    q: params.q,
+    match: params.q ? "contains" : undefined,
+    page: params.page,
+    page_size: params.page_size,
+  });
+  if (local && (local.total > 0 || !params.q)) return local;
+
   const response = await apiRequest<Record<string, unknown>>({
     method: "GET",
     path: "/api/till/masters/products",
@@ -440,6 +461,36 @@ export async function listProductPage(
   return { rows: rows as Record<string, unknown>[], total };
 }
 
+/** One page of the batch register, each row naming its product. */
+export async function listBatchPage(params: {
+  q?: string;
+  productId?: string | number;
+  page: number;
+  page_size: number;
+}): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  const query = { q: params.q || undefined, match: params.q ? ("contains" as const) : undefined };
+  const local = await masterReplica.page("batch", {
+    ...query,
+    productId: params.productId,
+    page: params.page,
+    page_size: params.page_size,
+    names: true,
+  });
+  if (local && (local.total > 0 || !params.q)) return local;
+
+  const response = await apiRequest<Record<string, unknown>>({
+    method: "GET",
+    path: "/api/till/masters/batches",
+    query: { ...query, product_id: params.productId, page: params.page, page_size: params.page_size, names: 1 },
+  });
+  const rows = response.body?.batches;
+  const total = Number(response.body?.total_count);
+  if (!Array.isArray(rows) || !Number.isFinite(total)) {
+    throw new Error("The server answered the batch list without a list in it.");
+  }
+  return { rows: rows as Record<string, unknown>[], total };
+}
+
 /**
  * One product by id. The masters door is a list door, and a catalogue longer than
  * a page means a row can be named by an id the held list does not carry — a batch
@@ -450,6 +501,9 @@ export async function fetchProduct(
   id: string | number,
   params: MasterReadParams = {},
 ): Promise<Record<string, unknown> | null> {
+  const local = await masterReplica.product(id);
+  if (local) return local;
+
   let body: Record<string, unknown>;
   try {
     const response = await apiRequest<Record<string, unknown>>({

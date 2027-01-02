@@ -39,8 +39,8 @@ export const SummaryStrip: React.FC<{ items: SummaryItem[]; className?: string; 
     {items.map((item) => {
       const body = (
         <>
-          <dt className="text-xs text-ink-2">{item.label}</dt>
-          <dd className={cx("text-lg font-medium leading-6 tabular", toneText[item.tone ?? "default"])}>{item.value}</dd>
+          <dt className="text-xs text-ink-3">{item.label}</dt>
+          <dd className={cx("text-base font-semibold tabular", toneText[item.tone ?? "default"])}>{item.value}</dd>
           {item.hint && <dd className="text-xs text-ink-3">{item.hint}</dd>}
         </>
       );
@@ -50,12 +50,12 @@ export const SummaryStrip: React.FC<{ items: SummaryItem[]; className?: string; 
           type="button"
           onClick={item.onClick}
           title={item.title}
-          className="ui-focus flex min-w-[160px] flex-1 flex-col px-4 py-2 text-left hover:bg-surface-hover"
+          className="ui-focus flex min-w-[160px] flex-1 flex-wrap items-baseline gap-x-2 px-3 py-1.5 text-left hover:bg-surface-hover"
         >
           {body}
         </button>
       ) : (
-        <div key={item.id} title={item.title} className="flex min-w-[160px] flex-1 flex-col px-4 py-2">
+        <div key={item.id} title={item.title} className="flex min-w-[160px] flex-1 flex-wrap items-baseline gap-x-2 px-3 py-1.5">
           {body}
         </div>
       );

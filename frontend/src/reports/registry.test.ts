@@ -5,7 +5,7 @@ import { canAccessReport } from "./permissions";
 describe("ReportRegistry & Pluggable Modules", () => {
   it("registers all modern ERP report modules across all 8 business categories", () => {
     const all = reportRegistry.getAll();
-    expect(all.length).toBe(32);
+    expect(all.length).toBe(33);
 
     const ids = all.map((r) => r.id);
 
@@ -26,7 +26,8 @@ describe("ReportRegistry & Pluggable Modules", () => {
     expect(ids).toContain("gst-slab-report");
     expect(ids).toContain("tax-reconciliation");
 
-    // 3. Inventory & Warehouse (6)
+    // 3. Inventory & Warehouse (7)
+    expect(ids).toContain("stock-statement");
     expect(ids).toContain("stock-summary");
     expect(ids).toContain("near-expiry");
     expect(ids).toContain("low-stock-reorder");

@@ -197,6 +197,9 @@ final class CounterActionRegistry
         'PUT till/masters/parties/{id}' => ['action' => 'customer.manage'],
         'DELETE till/masters/parties/{id}' => ['action' => 'customer.manage'],
         'GET till/masters/batches' => ['action' => 'catalog.view'],
+        // The same rows as the three lists, by what moved; parties are left out for a
+        // counter that may not see customers (TillMasterController::changes).
+        'GET till/masters/changes' => ['action' => 'catalog.view'],
         'GET till/masters/salespeople' => ['action' => 'salesperson.view'],
         'GET till/masters/lookups' => ['action' => 'catalog.view'],
         'GET till/masters/lookups/{id}/references' => ['action' => 'catalog.view'],

@@ -89,11 +89,18 @@ describe("The counter's launch lock (PRF-005)", () => {
     await launch.applyContext(context(false));
     expect(launch.state().isLocked).toBe(false);
 
-    // An idle lock on a counter without a PIN is left as it was.
-    launch.lock();
-    await launch.applyContext(context(false));
-    expect(launch.state().isLocked).toBe(true);
-    expect(launch.state().lockReason).toBe("idle");
+    // Nor can it be locked again by idle time.
+    expect(launch.lock()).toBe(false);
+    expect(launch.state().isLocked).toBe(false);
+  });
+
+  it("opens an idle lock once the server says the PIN is gone", async () => {
+    const till = new CounterLockingService();
+    await till.applyContext(context());
+    expect(till.lock()).toBe(true);
+
+    await till.applyContext(context(false));
+    expect(till.state().isLocked).toBe(false);
   });
 
   it("asks for the PIN on the launch lock screen", async () => {

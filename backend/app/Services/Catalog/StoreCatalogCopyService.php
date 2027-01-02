@@ -34,6 +34,7 @@ class StoreCatalogCopyService
         'gst_percent',
         'units_per_pack',
         'allow_loose_sale',
+        'loose_only',
     ];
 
     private const LOOKUP_FIELDS = ['category_id', 'brand_id', 'manufacturer_id', 'unit_id'];

@@ -60,6 +60,14 @@ export class MemoryCache {
   private drops = 0;
   private readonly now: () => number;
 
+  /** Told of every drop that says held data is wrong; `null` means all of it. */
+  private listeners = new Set<(tag: string | null) => void>();
+
+  onInvalidate(listener: (tag: string | null) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
   constructor(options: MemoryCacheOptions = {}) {
     this.now = options.now ?? (() => Date.now());
   }
@@ -134,7 +142,8 @@ export class MemoryCache {
     return this.forget(key);
   }
 
-  dropTag(tag: string): number {
+  dropTag(tag: string, options: { silent?: boolean } = {}): number {
+    if (!options.silent) for (const listener of this.listeners) listener(tag);
     // A read still on its way was asked before the change: later callers ask again.
     for (const [key, running] of [...this.inFlight]) {
       if (running.tags.includes(tag)) this.inFlight.delete(key);
@@ -155,6 +164,7 @@ export class MemoryCache {
   }
 
   clear(): void {
+    for (const listener of this.listeners) listener(null);
     this.generation += 1;
     this.entries.clear();
     this.inFlight.clear();

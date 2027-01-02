@@ -421,7 +421,7 @@ export const SalesSheetImportModal: React.FC<Props> = ({ isOpen, onClose }) => {
                   </div>
 
                   <div className="overflow-auto rounded-xl border border-line">
-                    <table className="w-full text-xs">
+                    <table className="app-sheet w-full text-xs">
                       <thead className="sticky top-0 bg-canvas text-left text-ink-3">
                         <tr>
                           <th className="p-2"><input type="checkbox" checked={excluded.size === 0} onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(bills.map((b) => b.key)))} /></th>
@@ -525,7 +525,7 @@ export const SalesSheetImportModal: React.FC<Props> = ({ isOpen, onClose }) => {
                     product with the sheet's MRP, rate and GST.
                   </p>
                   <div className="overflow-auto rounded-xl border border-line">
-                    <table className="w-full text-xs">
+                    <table className="app-sheet w-full text-xs">
                       <thead className="bg-canvas text-left text-ink-3">
                         <tr>
                           <th className="p-2">Name on the sheet</th>
@@ -557,7 +557,7 @@ export const SalesSheetImportModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
               {tab === "customers" && (
                 <div className="overflow-auto rounded-xl border border-line">
-                  <table className="w-full text-xs">
+                  <table className="app-sheet w-full text-xs">
                     <thead className="bg-canvas text-left text-ink-3">
                       <tr>
                         <th className="p-2">Name on the sheet</th>
@@ -591,7 +591,7 @@ export const SalesSheetImportModal: React.FC<Props> = ({ isOpen, onClose }) => {
                     How each column heading was understood. If a heading was read wrongly, change it here — every sheet with that heading is re-read.
                   </p>
                   <div className="overflow-auto rounded-xl border border-line">
-                    <table className="w-full text-xs">
+                    <table className="app-sheet w-full text-xs">
                       <thead className="bg-canvas text-left text-ink-3">
                         <tr>
                           <th className="p-2">Heading</th>

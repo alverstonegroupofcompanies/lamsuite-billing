@@ -86,7 +86,7 @@ const today = storeToday();
 const startOfMonth = `${today.slice(0, 7)}-01`;
 
 /** Standard GST slabs, pre-seeded so an empty period still prints the familiar rate table. */
-const SLABS = [0, 5, 12, 18, 28];
+const SLABS = [0, 5, 12, 18, 28, 40];
 
 const slabRow = (rate: number): GstSlabRow => ({
   rate_label: rate === 0 ? "0% (Nil / Exempt)" : `${rate}%`,
@@ -127,7 +127,7 @@ const atSlab = (slabMap: Map<number, GstSlabRow>, rate: number): GstSlabRow => {
 export const gstSlabReport: ReportModule<any, GstSlabRow> = {
   id: "gst-slab-report",
   title: "GST Rate Slab-wise Tax Analysis",
-  description: "Comparative GST slab breakdown (0%, 5%, 12%, 18%, 28%) analyzing Output tax collected against Input tax paid, with each bill's supplier charges placed on their own slab beside its goods.",
+  description: "Comparative GST slab breakdown (0%, 5%, 12%, 18%, 28%, 40%) analyzing Output tax collected against Input tax paid, with each bill's supplier charges placed on their own slab beside its goods.",
   category: "gst",
   permission: "reports.gst.view",
   menuVisibilityKey: "reports",

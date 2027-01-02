@@ -1,4 +1,6 @@
 import "./lib/platform/polyfills";
+// Before the app: its key listener has to be registered ahead of every other.
+import "./lib/auth/lockInputGuard";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource/ibm-plex-sans/latin-400.css";

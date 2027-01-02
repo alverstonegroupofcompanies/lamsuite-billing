@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { api } from "../../services/api";
+import { GST_SLABS } from "../../lib/gstSlabs";
 
 /** One request per this many names, so a long list neither times out nor locks the catalog. */
 export const NAMES_PER_REQUEST = 500;
@@ -101,7 +102,7 @@ export const NamesOnlyImportForm: React.FC<{
           <span>GST rate for all</span>
           <select value={gst} onChange={(e) => setGst(e.target.value)} className={fieldClass}>
             <option value="">Choose…</option>
-            {[0, 5, 12, 18, 28].map((rate) => (
+            {GST_SLABS.map((rate) => (
               <option key={rate} value={rate}>
                 {rate}%
               </option>

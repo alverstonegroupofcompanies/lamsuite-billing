@@ -181,6 +181,7 @@ export class CounterLockingService {
     };
 
     const minutesChanged = row.idle_lock_minutes !== this.current.idleLockMinutes;
+    const pinChanged = row.pin_set !== this.current.pinSet;
 
     this.current = {
       ...this.current,
@@ -194,10 +195,9 @@ export class CounterLockingService {
     };
     this.notify();
 
-    // A launch lock asks for a PIN the counter does not have only when the
-    // server says so plainly; then there is nothing to ask for, so it opens.
-    // An idle or manual lock keeps its existing behaviour.
-    if (!row.pin_set && this.current.isLocked && this.current.lockReason === "launch") {
+    // A lock asks for a PIN the counter does not have only when the server says
+    // so plainly; then there is nothing to ask for, so it opens.
+    if (!row.pin_set && this.current.isLocked) {
       this.current = { ...this.current, isLocked: false, lockReason: null };
       this.notify();
       if (this.stopWatch) this.armIdleTimer();
@@ -206,7 +206,8 @@ export class CounterLockingService {
     // A context read after the watch started is usually the owner's own minutes
     // arriving for the first time, or a change to them. Waiting for the next
     // keystroke would let a till idle past the lock the owner just asked for.
-    if (minutesChanged && this.stopWatch) this.armIdleTimer();
+    // A PIN set after the idle time ran out starts the count again too.
+    if ((minutesChanged || pinChanged) && this.stopWatch && !this.current.isLocked) this.armIdleTimer();
 
     return this.state();
   }
@@ -250,9 +251,9 @@ export class CounterLockingService {
     this.armIdleTimer();
   }
 
-  /** A counter with no PIN cannot be locked by hand: the lock screen could only offer "Log out". */
+  /** A counter with no PIN is never locked, idle or by hand: the lock screen could only offer "Log out". */
   lock(reason: "idle" | "manual" = "idle"): boolean {
-    if (reason === "manual" && !this.current.pinSet) return false;
+    if (!this.current.pinSet) return false;
     this.closeLock(reason);
     return true;
   }

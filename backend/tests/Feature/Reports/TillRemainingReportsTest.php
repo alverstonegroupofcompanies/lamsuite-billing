@@ -106,7 +106,7 @@ class TillRemainingReportsTest extends ReportTestCase
     /** Every report answers an empty store and sorts by each column it advertises. */
     public function test_every_report_answers_and_accepts_its_own_sort_columns(): void
     {
-        $this->assertCount(32, TillReportRegistry::keys());
+        $this->assertCount(33, TillReportRegistry::keys());
 
         foreach (TillReportRegistry::keys() as $key) {
             $this->report($key)->assertOk()->assertJsonPath('report', $key);

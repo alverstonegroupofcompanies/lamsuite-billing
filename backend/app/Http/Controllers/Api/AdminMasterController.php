@@ -14,6 +14,7 @@ use App\Services\Gst\PartyStateResolver;
 use App\Services\Masters\MasterSyncNotifier;
 use App\Services\Masters\UnitDefaultsService;
 use App\Services\Masters\ChargeHeadDefaultsService;
+use App\Services\Stock\OpeningStockService;
 use App\Services\Stock\StockLedgerService;
 use App\Support\DrugSchedule;
 use App\Support\GstStateCodes;
@@ -313,6 +314,42 @@ class AdminMasterController
         return response()->json($query->paginate($perPage)->toArray() + [
             'default_margin_percent' => (float) ($margin ?? 0),
         ]);
+    }
+
+    public function openingStock(Request $request, string $id, OpeningStockService $opening): JsonResponse
+    {
+        return response()->json($opening->read($this->batchForOpeningStock($request, $id)));
+    }
+
+    public function correctOpeningStock(Request $request, string $id, OpeningStockService $opening): JsonResponse
+    {
+        $batch = $this->batchForOpeningStock($request, $id);
+
+        $validated = $request->validate([
+            'opening_qty' => 'required|numeric|min:0',
+            'opening_date' => 'required|date_format:Y-m-d|before_or_equal:today',
+            'current_qty' => 'required|numeric',
+        ]);
+
+        $old = $opening->read($batch);
+        $new = $opening->correct($batch, (float) $validated['opening_qty'], $validated['opening_date'],
+            (float) $validated['current_qty'], $request->user());
+
+        AuditLog::log('correct_opening_stock', 'ProductBatch', (string) $batch->id, $old, $new, (int) $batch->store_id);
+
+        return response()->json($new);
+    }
+
+    /** Backdating stock rewrites past months' figures, so only the owner side may. */
+    private function batchForOpeningStock(Request $request, string $id): ProductBatch
+    {
+        abort_unless(
+            in_array($request->user()?->role, ['super_admin', 'store_owner', 'admin'], true),
+            403,
+            'Only an admin or store owner can change opening stock.'
+        );
+
+        return ProductBatch::where('store_id', $this->requireStoreId($request))->findOrFail($id);
     }
 
     /**

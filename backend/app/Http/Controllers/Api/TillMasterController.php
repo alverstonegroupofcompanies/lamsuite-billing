@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Middleware\AuthenticateCounterProfile;
 use App\Models\MasterLookup;
 use App\Models\Party;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\Store;
+use App\Services\Counter\CounterProfilePolicy;
 use App\Services\Masters\ChargeHeadDefaultsService;
 use App\Services\Masters\UnitDefaultsService;
 use App\Services\Parties\PartyStatementService;
@@ -34,6 +36,16 @@ class TillMasterController
     private const DEFAULT_PAGE_SIZE = 1000;
 
     private const MAX_PAGE_SIZE = 2000;
+
+    /** Rows of one kind a delta may carry before the till is told to read everything again. */
+    private const MAX_CHANGED_ROWS = 5000;
+
+    /**
+     * How far behind the cursor a delta looks. `updated_at` is stamped when a row is
+     * written and the row is seen only when its transaction commits, so a strict
+     * "newer than" would step over a save that was still open at the last ask.
+     */
+    private const CHANGE_OVERLAP_SECONDS = 120;
 
     public function products(Request $request): JsonResponse
     {
@@ -70,6 +82,99 @@ class TillMasterController
         return $this->answer('products', $rows, $total, $page, $perPage, $started);
     }
 
+    /**
+     * What a till holding its own copy of products, batches and parties needs to
+     * bring it up to date. Without `since` it answers only the cursor and counts:
+     * the till takes them first and then reads the lists whole.
+     *
+     * Deletions are not listed. Rows are removed by cascades and bulk queries that
+     * no model event sees, so the answer carries how many rows the store holds; a
+     * till holding more asks for the `ids` of that kind and drops the rest.
+     */
+    public function changes(Request $request, CounterProfilePolicy $policy): JsonResponse
+    {
+        $storeId = RequestTenant::requireStoreId($request);
+        $started = hrtime(true);
+        // Read before the rows, so a write landing meanwhile is asked for again.
+        $cursor = now()->getTimestamp();
+
+        $sets = [
+            'product' => fn () => Product::where('store_id', $storeId),
+            'batch' => fn () => ProductBatch::where('store_id', $storeId),
+            'party' => fn () => $this->storeParties($storeId),
+        ];
+        // The directory answers to its own permission, here as at its list door.
+        $profile = AuthenticateCounterProfile::profile($request);
+        if ($profile !== null && !($policy->decide($profile, 'customer.view')['allowed'] ?? false)) {
+            $sets['party'] = fn () => Party::query()->whereRaw('1 = 0');
+        }
+
+        $counts = array_map(fn ($set) => $set()->count(), $sets);
+        $answer = [
+            'success' => true, 'store_id' => $storeId, 'cursor' => $cursor,
+            'full' => false, 'counts' => $counts,
+            // Units, charge heads and the like are few: the till re-reads a list when this moves.
+            'lookups_version' => MasterLookup::where('store_id', $storeId)->count()
+                .':'.MasterLookup::where('store_id', $storeId)->max('updated_at'),
+        ];
+
+        $wanted = array_intersect(explode(',', (string) $request->query('ids', '')), array_keys($sets));
+        if ($wanted !== []) {
+            foreach ($wanted as $kind) {
+                $answer['ids'][$kind] = $sets[$kind]()->pluck('id');
+            }
+
+            return response()->json($answer);
+        }
+
+        $since = (int) $request->query('since', 0);
+        if ($since <= 0) {
+            return response()->json($answer);
+        }
+        // A cursor from the future is another server's, or a restored one's.
+        if ($since > $cursor) {
+            return response()->json(['full' => true] + $answer);
+        }
+
+        $from = now()->setTimestamp($since - self::CHANGE_OVERLAP_SECONDS);
+        $limit = self::MAX_CHANGED_ROWS + 1;
+
+        $batches = $sets['batch']()->where('updated_at', '>=', $from)->limit($limit)->get();
+        $parties = $sets['party']()->where('updated_at', '>=', $from)->limit($limit)->get();
+        // A batch moving changes its product's `batches_in_stock`, so that row travels too.
+        $products = $sets['product']()
+            ->where(fn ($q) => $q->where('updated_at', '>=', $from)
+                ->orWhereIn('id', $batches->pluck('product_id')->unique()->values()))
+            ->withCount(['batches as batches_in_stock' => fn ($q) => $q->where('stock_qty', '>', 0)])
+            ->limit($limit)
+            ->get();
+
+        if (max($products->count(), $batches->count(), $parties->count()) > self::MAX_CHANGED_ROWS) {
+            return response()->json(['full' => true] + $answer);
+        }
+
+        $ms = round((hrtime(true) - $started) / 1_000_000, 2);
+
+        return response()->json($answer + [
+            'products' => $products,
+            'batches' => $batches,
+            'parties' => $parties,
+            'took_ms' => $ms,
+        ])->header('X-Search-Time-Ms', (string) $ms);
+    }
+
+    /** The parties a till of this store lists: no doctors or patients unless it sells medicines. */
+    private function storeParties(int $storeId)
+    {
+        $builder = Party::where('store_id', $storeId);
+        $store = Store::find($storeId);
+        if ($store && $store->store_type !== 'pharmacy') {
+            $builder->whereNotIn('type', ['doctor', 'patient']);
+        }
+
+        return $builder;
+    }
+
     public function parties(Request $request): JsonResponse
     {
         $storeId = RequestTenant::requireStoreId($request);
@@ -78,16 +183,9 @@ class TillMasterController
 
         $started = hrtime(true);
 
-        $builder = Party::where('store_id', $storeId);
-        if ($type !== '') {
-            $builder->where('type', $type);
-        } else {
-            // A store that sells no medicines has no doctors and no patients either.
-            $store = Store::find($storeId);
-            if ($store && $store->store_type !== 'pharmacy') {
-                $builder->whereNotIn('type', ['doctor', 'patient']);
-            }
-        }
+        $builder = $type !== ''
+            ? Party::where('store_id', $storeId)->where('type', $type)
+            : $this->storeParties($storeId);
         $this->prefix($builder, $term, ['name', 'phone', 'gstin', 'reg_no']);
 
         // An empty customer box opens on the customers this store bills most. The
@@ -189,10 +287,20 @@ class TillMasterController
         if ($productId !== null && $productId !== '') {
             $builder->where('product_id', (int) $productId);
         }
-        $this->prefix($builder, $term, ['batch_no']);
+        // The batch register searches the middle of a number too; a scan-style read stays a prefix.
+        if ($request->query('match') === 'contains' && $term !== '') {
+            $builder->where('batch_no', 'like', "%{$term}%");
+        } else {
+            $this->prefix($builder, $term, ['batch_no']);
+        }
 
         $total = (clone $builder)->count();
         $rows = $builder->orderBy('expiry_date')->orderBy('id')->forPage($page, $perPage)->get();
+        // A page on screen names its products without the till holding the catalogue.
+        if ($request->boolean('names')) {
+            $names = Product::where('store_id', $storeId)->whereIn('id', $rows->pluck('product_id'))->pluck('name', 'id');
+            $rows->each(fn ($row) => $row->setAttribute('product_name', $names[$row->product_id] ?? null));
+        }
 
         return $this->answer('batches', $rows, $total, $page, $perPage, $started);
     }

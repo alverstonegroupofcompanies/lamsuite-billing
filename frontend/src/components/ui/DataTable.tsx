@@ -170,7 +170,7 @@ export function DataTable<Row>({
       <table
         aria-label={label}
         aria-rowcount={rows.length + 1}
-        className="w-full table-fixed border-separate border-spacing-0 text-sm text-ink"
+        className="app-sheet w-full table-fixed border-separate border-spacing-0 text-sm text-ink"
       >
         <colgroup>
           {columns.map((c) => (

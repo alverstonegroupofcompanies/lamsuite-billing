@@ -319,7 +319,7 @@ export class DotMatrixRenderer {
    */
   formatQty(qty: number, looseQty?: number): string {
     if (looseQty && looseQty > 0) {
-      return `${qty}+${looseQty}L`;
+      return qty ? `${qty}+${looseQty}L` : `${looseQty}L`;
     }
     return String(qty);
   }

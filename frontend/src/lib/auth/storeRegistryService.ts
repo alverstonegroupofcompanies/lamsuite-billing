@@ -1,5 +1,7 @@
 import { invokeCommand } from "../ipc/ipcBridge";
 import { memoryCache } from "../data";
+import { masterReplica, replicaScope } from "../data/masterReplica";
+import { API_BASE_URL } from "../../config/env";
 import { companySettingsService } from "../settings/companySettingsService";
 import { posCartService } from "../billing/posCartService";
 import { printerManagerService } from "../printing/printerManagerService";
@@ -633,6 +635,7 @@ export class StoreRegistryService {
     await invokeCommand("secure_store_delete", { key: `store:${storeId}:device_token` }).catch(() => {});
     await invokeCommand("secure_store_delete", { key: `store:${storeId}:refresh_token` }).catch(() => {});
     await invokeCommand("secure_store_delete", { key: `store:${storeId}:profile` }).catch(() => {});
+    await masterReplica.forget(replicaScope(API_BASE_URL, storeId)).catch(() => {});
 
     if (deleteData) {
       // In mock/localStorage, clear tables

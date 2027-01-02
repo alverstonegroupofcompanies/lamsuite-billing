@@ -579,7 +579,7 @@ export const ImportWizardModal: React.FC<ImportWizardModalProps> = ({
 
               {/* Mapping Table */}
               <div className="border border-line rounded-xl overflow-hidden shadow-xs max-h-[380px] overflow-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="app-sheet w-full text-left text-xs border-collapse">
                   <thead className="bg-surface-subtle border-b border-line font-semibold text-ink sticky top-0">
                     <tr>
                       <th className="px-4 py-2.5">Spreadsheet Column (Source)</th>

@@ -208,7 +208,7 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
         {/* Lines Verification Table */}
         <div className="p-6 overflow-y-auto flex-1">
           <div className="rounded-xl border border-line overflow-hidden shadow-2xs">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="bg-canvas text-ink font-semibold border-b border-line">
                 <tr>
                   <th className="p-3 w-10">#</th>

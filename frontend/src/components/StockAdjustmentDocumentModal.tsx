@@ -441,7 +441,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="app-sheet w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-xs font-semibold text-ink-2">
               <tr>
                 <th className="w-10 px-2 py-2 text-center">#</th>

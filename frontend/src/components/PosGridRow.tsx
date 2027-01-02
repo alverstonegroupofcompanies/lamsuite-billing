@@ -7,6 +7,8 @@ import { RowWarnings } from "./RowWarnings";
 import { formatExpiryDisplay, calculateDerivedLooseRate } from "../lib/billing/unitConversion";
 import { lineGst, PosCartLine } from "../lib/billing/posCartService";
 import { GstSelect } from "./ui/GstSelect";
+import { isLooseOnly } from "../lib/billing/quantityPrefix";
+import { resolveBatchUnitsPerPack } from "../lib/masters/productsStore";
 import type { ColumnSetting } from "../lib/settings/companySettingsService";
 import type { RateBasis } from "../lib/tax-engine/taxEngine";
 
@@ -22,6 +24,8 @@ export interface PosGridRowProps {
   idx: number;
   line: PosCartLine | null;
   isDraft?: boolean;
+  /** One Qty column in place of Pack, Conv. and Loose: the store bills in loose units. */
+  singleQty?: boolean;
   isJustAdded?: boolean;
   isSelected?: boolean;
   visibleCols: ColumnSetting[];
@@ -65,6 +69,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   idx,
   line,
   isDraft = false,
+  singleQty = false,
   isJustAdded = false,
   isSelected = false,
   visibleCols,
@@ -101,6 +106,9 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   const rawBatchMrp = Number(line?.selectedBatch?.mrp ?? line?.product?.mrp ?? 0);
   const unitsPerPack = line?.product?.units_per_pack || 1;
   const isLoose = line?.rate_basis === "loose_rate";
+  // A loose-only line shows one box counting loose units, whatever it holds as packs.
+  const looseOnly = line ? isLooseOnly(line.product) : false;
+  const lineUpp = line ? resolveBatchUnitsPerPack(line.product, line.selectedBatch) : 1;
   const sellingRate = Number(line?.selectedBatch?.selling_rate || line?.product?.sel_rate || 0);
   const activeTradeBasis = line && isTradeRateBasis(line.rate_basis) ? line.rate_basis : null;
   const unitLabel = isLoose
@@ -118,6 +126,13 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
 
   const isRateAboveMrp = Boolean(line && line.unit_price > applicableMrp + 0.01);
 
+  // A loose-only line quotes rate and MRP per loose unit. The line itself keeps the pack
+  // price, so its total is worked out exactly as before.
+  const perUnit = looseOnly && !isLoose ? lineUpp : 1;
+  const shownRate = (line?.unit_price ?? 0) / perUnit;
+  const shownMrp = applicableMrp / perUnit;
+  const priceUnit = looseOnly ? line?.product?.sub_unit_name || "tabl" : unitLabel;
+
   // Everything worth warning about on this line, shown behind the icon after the name.
   const needsDoctor = Boolean(line && ["H", "H1", "X"].includes(line.product.schedule_type || "") && !doctorName.trim());
   const warnings: string[] = [];
@@ -131,7 +146,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
       );
     }
     if (isRateAboveMrp) {
-      warnings.push(`Selling rate ₹${line.unit_price.toFixed(2)} is higher than MRP ₹${applicableMrp.toFixed(2)}.`);
+      warnings.push(`Selling rate ₹${(line.unit_price / (looseOnly && !isLoose ? lineUpp : 1)).toFixed(2)} is higher than MRP ₹${(applicableMrp / (looseOnly && !isLoose ? lineUpp : 1)).toFixed(2)}.`);
     }
   }
 
@@ -354,11 +369,24 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
             );
 
           case "qty":
-            // Three columns: Pack | Conv. (pieces per pack) | Loose.
-            return line ? (
+            // Three columns: Pack | Conv. (pieces per pack) | Loose. A store billing in
+            // loose units has the one Qty column instead.
+            if (!line) {
+              return (
+                <React.Fragment key="qty">
+                  {(singleQty ? ["qty"] : ["pack", "conv", "loose"]).map((part) => (
+                    <td key={part} className="px-1 py-0.5 text-center">
+                      <span className="opacity-40">-</span>
+                    </td>
+                  ))}
+                </React.Fragment>
+              );
+            }
+            {
+              const control = (
               <SmartQtyInput
                 key="qty"
-                asCells
+                asCells={!singleQty}
                 conversionCell={
                   onConversionCommit ? (
                   <InlineCell
@@ -388,26 +416,32 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                   )
                 }
                 inputId={isDraft ? "qty-input-draft" : `qty-input-${line.id}`}
-                packs={line.qty}
-                loose={line.loose_qty || 0}
-                unitsPerPack={line.product.units_per_pack || 1}
-                packName={line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")}
+                looseOnly={looseOnly}
+                packs={looseOnly ? line.qty * lineUpp + (line.loose_qty || 0) : line.qty}
+                loose={looseOnly ? 0 : line.loose_qty || 0}
+                unitsPerPack={looseOnly ? 1 : line.product.units_per_pack || 1}
+                packName={
+                  looseOnly
+                    ? line.product.sub_unit_name || "tabl"
+                    : line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")
+                }
                 looseName={line.product.sub_unit_name || (line.product.units_per_pack > 1 ? "tabl" : "pc")}
-                allowLoose={line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1)}
+                allowLoose={!looseOnly && (line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1))}
                 autoFocusPackOnMount={isDraft}
                 onFocusInput={onSelectRow}
                 onEnter={isDraft ? onCommitDraft : onQtyEnter}
-                onChange={(newPacks, newLoose) => onQtyChange?.(newPacks, newLoose)}
+                onChange={(newPacks, newLoose) =>
+                  looseOnly ? onQtyChange?.(0, newPacks) : onQtyChange?.(newPacks, newLoose)
+                }
               />
-            ) : (
-              <React.Fragment key="qty">
-                {["pack", "conv", "loose"].map((part) => (
-                  <td key={part} className="px-1 py-0.5 text-center">
-                    <span className="opacity-40">-</span>
-                  </td>
-                ))}
-              </React.Fragment>
-            );
+              );
+              if (!singleQty) return control;
+              return (
+                <td key="qty" className="px-1 py-0 text-center" onClick={(e) => e.stopPropagation()}>
+                  {control}
+                </td>
+              );
+            }
 
           case "mrp":
             return (
@@ -420,19 +454,20 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         label="MRP"
                         className="w-20 text-right"
                         inputMode="decimal"
-                        value={applicableMrp.toFixed(2)}
+                        value={shownMrp.toFixed(2)}
                         onFocus={onSelectRow}
                         onCommit={(text) => {
                           const next = Number(text);
                           if (!Number.isFinite(next) || next < 0) return;
                           // The batch keeps MRP per pack, also on a line billed loose.
-                          onMrpCommit?.(isLoose && unitsPerPack > 1 ? Number((next * unitsPerPack).toFixed(2)) : next);
+                          const packs = isLoose && unitsPerPack > 1 ? unitsPerPack : perUnit;
+                          onMrpCommit?.(packs > 1 ? Number((next * packs).toFixed(2)) : next);
                         }}
                       />
                       ) : (
-                        formatINR(applicableMrp)
+                        formatINR(shownMrp)
                       )}
-                      <span className="text-xs text-ink-2 ml-0.5 font-normal">/{unitLabel}</span>
+                      <span className="text-xs text-ink-2 ml-0.5 font-normal">/{priceUnit}</span>
                     </span>
                   </div>
                 ) : (
@@ -452,15 +487,16 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         className="w-20 text-right"
                         inputMode="decimal"
                         stepper
-                        value={line.unit_price.toFixed(2)}
+                        value={shownRate.toFixed(2)}
                         onFocus={onSelectRow}
                         onEnter={isDraft ? onCommitDraft : undefined}
                         onCommit={(text) => {
                           const next = Number(text);
-                          if (Number.isFinite(next) && next >= 0) onRateChange?.(next, line.rate_basis);
+                          if (!Number.isFinite(next) || next < 0) return;
+                          onRateChange?.(perUnit > 1 ? Number((next * perUnit).toFixed(2)) : next, line.rate_basis);
                         }}
                       />
-                      {unitsPerPack > 1 ? (
+                      {unitsPerPack > 1 && !looseOnly ? (
                       <button
                         type="button"
                         tabIndex={-1}
@@ -479,7 +515,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         <ArrowLeftRight aria-hidden="true" className="h-3 w-3" />
                       </button>
                       ) : (
-                        <span className="text-xs text-ink-2 ml-0.5 font-normal">/{unitLabel}</span>
+                        <span className="text-xs text-ink-2 ml-0.5 font-normal">/{priceUnit}</span>
                       )}
                     </span>
 
@@ -614,15 +650,22 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 {line ? (
                   <SmartQtyInput
                     inputId={isDraft ? "free-qty-input-draft" : `free-qty-input-${line.id}`}
-                    packs={line.free_qty || 0}
-                    loose={line.free_loose_qty || 0}
-                    unitsPerPack={line.product.units_per_pack || 1}
-                    packName={line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")}
+                    looseOnly={looseOnly}
+                    packs={looseOnly ? (line.free_qty || 0) * lineUpp + (line.free_loose_qty || 0) : line.free_qty || 0}
+                    loose={looseOnly ? 0 : line.free_loose_qty || 0}
+                    unitsPerPack={looseOnly ? 1 : line.product.units_per_pack || 1}
+                    packName={
+                      looseOnly
+                        ? line.product.sub_unit_name || "tabl"
+                        : line.product.unit_name || (line.product.units_per_pack > 1 ? "strip" : "pc")
+                    }
                     looseName={line.product.sub_unit_name || (line.product.units_per_pack > 1 ? "tabl" : "pc")}
-                    allowLoose={line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1)}
+                    allowLoose={!looseOnly && (line.product.allow_loose_sale ?? ((line.product.units_per_pack || 1) > 1))}
                     onFocusInput={onSelectRow}
                     onEnter={() => (document.activeElement as HTMLElement | null)?.blur()}
-                    onChange={(newPacks, newLoose) => onFreeQtyChange?.(newPacks, newLoose)}
+                    onChange={(newPacks, newLoose) =>
+                      looseOnly ? onFreeQtyChange?.(0, newPacks) : onFreeQtyChange?.(newPacks, newLoose)
+                    }
                   />
                 ) : (
                   <span className="opacity-40">-</span>

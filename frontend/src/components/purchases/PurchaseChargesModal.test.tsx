@@ -95,9 +95,9 @@ describe("PurchaseChargesModal keyboard-only entry (PUR-007)", () => {
     await waitFor(() => expect(document.querySelector('[data-cell-edit="0-amount"]')).toBeNull());
     expect(await cellText("amount")).toBe("200");
 
-    // GST is a slab walk, not free text: 0 → 5 → 12 → 18.
+    // GST is a slab walk, not free text: 0 → 5 → 18.
     await goto("gst_percent");
-    for (let step = 0; step < 3; step++) press(" ");
+    for (let step = 0; step < 2; step++) press(" ");
     expect(await cellText("gst_percent")).toBe("18");
 
     // Treatment and spread came off the Freight head's own presets.
@@ -222,7 +222,7 @@ describe("PurchaseChargesModal per-field controls (PUR-007)", () => {
 
     const select = (await openCell("gst_percent")) as HTMLSelectElement;
     expect(select.tagName).toBe("SELECT");
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(["0", "5", "12", "18", "28"]);
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(["0", "5", "18", "40"]);
 
     fireEvent.change(select, { target: { value: "18" } });
     press("Enter");

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, KeyRound, Lock, LogOut, RefreshCw } from "lucide-react";
 import { counterLockingService } from "../lib/auth/counterLockingService";
 import { staffAuthService } from "../lib/auth/staffAuthService";
@@ -20,8 +21,38 @@ export const LockOverlay: React.FC = () => {
   const [isBusy, setIsBusy] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => counterLockingService.subscribe(setState), []);
+
+  // Everything else on the page is made inert: it cannot be focused, typed into
+  // or clicked, including dialogs and dropdowns that open after the lock.
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    if (!state.isLocked || !overlay) return;
+
+    const previous = document.activeElement;
+    if (previous instanceof HTMLElement) previous.blur();
+
+    const made = new Set<Element>();
+    const seal = () => {
+      for (const el of Array.from(document.body.children)) {
+        if (el === overlay || el.hasAttribute("inert")) continue;
+        el.setAttribute("inert", "");
+        made.add(el);
+      }
+    };
+    seal();
+    const observer = new MutationObserver(seal);
+    observer.observe(document.body, { childList: true });
+
+    return () => {
+      observer.disconnect();
+      made.forEach((el) => el.removeAttribute("inert"));
+      // An open bill carries on from the field it was locked in.
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [state.isLocked]);
 
   useEffect(() => {
     setPin("");
@@ -75,10 +106,11 @@ export const LockOverlay: React.FC = () => {
     }
   };
 
-  return (
+  return createPortal(
     <div
+      ref={overlayRef}
       data-lock-overlay="true"
-      className="fixed inset-0 z-50 bg-scrim flex flex-col items-center justify-center p-4 font-sans text-ink select-none"
+      className="fixed inset-0 z-[2147483647] bg-scrim flex flex-col items-center justify-center p-4 font-sans text-ink select-none"
     >
       <div className="max-w-sm w-full bg-surface border border-line rounded p-6 sm:p-8 shadow-dialog text-center space-y-5">
         <div className="mx-auto w-16 h-16 rounded bg-surface-subtle border border-line flex items-center justify-center text-accent">
@@ -165,6 +197,7 @@ export const LockOverlay: React.FC = () => {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

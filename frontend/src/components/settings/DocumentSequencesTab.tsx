@@ -88,7 +88,7 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
           <span className="text-xs font-semibold text-ink">Store numbering defaults</span>
           <span className="ml-2 text-xs text-ink-3">the live series every counter numbers from</span>
         </div>
-        <table className="w-full text-xs">
+        <table className="app-sheet w-full text-xs">
           <thead className="bg-canvas text-left text-ink-2">
             <tr>
               <th className="px-3 py-1.5 font-semibold">Series</th>

@@ -169,7 +169,7 @@ export const StockLedgerPage: React.FC = () => {
       )}
 
       {/* Header Actions */}
-      <div className="flex items-center justify-between">
+      <div className="page-bar flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-ink ">Stock & Inventory Ledger</h2>
           <p className="text-xs text-ink-2 mt-0.5">
@@ -267,7 +267,7 @@ export const StockLedgerPage: React.FC = () => {
       {activeTab === "ledger" && (
         <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="app-sheet w-full text-left text-xs">
               <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
                 <tr>
                   <th className="px-4 py-3">Time</th>
@@ -330,7 +330,7 @@ export const StockLedgerPage: React.FC = () => {
       {/* Tab 2: Near Expiry Batches */}
       {activeTab === "expiry" && (
         <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
@@ -383,7 +383,7 @@ export const StockLedgerPage: React.FC = () => {
       {/* Tab 3: Low Stock Reorder Alerts */}
       {activeTab === "low_stock" && (
         <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>
@@ -424,7 +424,7 @@ export const StockLedgerPage: React.FC = () => {
       {/* Tab 4: Negative Stock (Shortages / Oversold Batches) */}
       {activeTab === "negative_stock" && (
         <div className="rounded border border-line bg-surface shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
+          <table className="app-sheet w-full text-left text-xs">
             <thead className="bg-canvas border-b border-line text-xs font-semibold text-ink-2">
               <tr>
                 <th className="px-4 py-3">Product Name</th>

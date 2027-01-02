@@ -91,7 +91,7 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
 
       {/* Grid Container */}
       <div className="flex-1 overflow-auto border border-line rounded-lg bg-surface shadow-inner max-h-[360px]">
-        <table className="w-full border-collapse text-xs text-left">
+        <table className="app-sheet w-full border-collapse text-xs text-left">
           <thead className="bg-canvas sticky top-0 z-10 border-b border-line">
             <tr>
               <th className="px-2.5 py-2 w-12 text-center font-semibold text-ink-2 border-r border-line">

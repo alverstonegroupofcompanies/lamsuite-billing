@@ -117,7 +117,7 @@ export const itemsDefinition: EntityDefinition = {
       required: true,
       defaultValue: 12,
       example: 12,
-      description: "Standard statutory GST rate (0, 5, 12, 18, 28)",
+      description: "GST rate (0, 5, 18, 40)",
       aliases: ["gst", "gst_rate", "tax_percent", "tax_rate", "vat"],
       options: [
         { value: "0", label: "0% (Exempt / Nil)" },

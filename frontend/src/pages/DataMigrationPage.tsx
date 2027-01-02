@@ -555,7 +555,7 @@ export const DataMigrationPage: React.FC = () => {
                 No migration run has been recorded for this branch yet.
               </div>
             ) : (
-              <table className="w-full text-xs text-left">
+              <table className="app-sheet w-full text-xs text-left">
                 <thead className="bg-surface-subtle border-b text-ink-2 font-semibold">
                   <tr>
                     <th className="p-2">Run</th>
@@ -711,7 +711,7 @@ export const DataMigrationPage: React.FC = () => {
             These are the correspondences the server pipeline applies. Nothing is written until you run it.
           </p>
 
-          <table className="w-full text-xs text-left border rounded">
+          <table className="app-sheet w-full text-xs text-left border rounded">
             <thead className="bg-surface-subtle border-b text-ink-2 font-semibold">
               <tr>
                 <th className="p-2.5">Source Entity</th>
