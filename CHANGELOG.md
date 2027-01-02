@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.3.24 — 2027-01-02
+
+- Purchase bills no longer take loose quantity: Quantity and Free Qty are whole packs.
+- After a product is picked on a purchase bill, the cursor starts at the first column and Enter follows the column order. It no longer jumps to Batch.
+- The purchase unit popup is now three fields (parent unit, contains qty, base unit) that Enter walks through. "Also save to the product master" is a tick box, off unless you tick it.
+
 ## 3.3.23 — 2027-01-02
 
 - Fixed: the server could not save an uploaded stock sheet or migration bundle, so the upload failed with a server error.

@@ -65,7 +65,6 @@ export const PurchaseShortcutHintBar: React.FC<PurchaseShortcutHintBarProps> = (
         { key: "F1", label: "Product Entry", onClick: onFocusEntryRow },
         { key: "Enter", label: "Next Field / Confirm" },
         { key: "MMYY", label: "Expiry Mask" },
-        { key: "Tab / +", label: "Loose Qty" },
         { key: "Ctrl+N", label: "New Product" },
         { key: "Esc", label: "Clear Draft" },
         { key: "↑", label: "Grid Lines" },

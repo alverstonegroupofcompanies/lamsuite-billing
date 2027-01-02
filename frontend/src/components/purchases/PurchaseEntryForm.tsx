@@ -47,7 +47,7 @@ import { companySettingsService, type ColumnSetting, type HeaderFieldSetting } f
 import { parseQuantityPrefix } from "../../pages/PosBillingPage";
 import { parseQuantityEntry, parseExpiryInput, calculateLineMargin, setLineField } from "../../lib/purchases/purchaseEntryUtils";
 import { SupplierCombobox } from "./SupplierCombobox";
-import { PurchaseGridRow } from "./PurchaseGridRow";
+import { PurchaseGridRow, focusEntryFieldAfter } from "./PurchaseGridRow";
 import { PurchaseShortcutHintBar, type PurchaseFocusContext } from "./PurchaseShortcutHintBar";
 import { PurchasePostSummaryModal, type PostValidationCheckSummary } from "./PurchasePostSummaryModal";
 import { PurchasePostSuccessModal } from "./PurchasePostSuccessModal";
@@ -59,7 +59,7 @@ import { BarcodeNotFoundModal } from "../BarcodeNotFoundModal";
 import { PurchaseDraftsModal } from "./PurchaseDraftsModal";
 import { BarcodePrintModal } from "./BarcodePrintModal";
 import { PrintPreviewModal } from "../PrintPreviewModal";
-import { ConversionModal } from "../ConversionModal";
+import { UnitPackDialog } from "./UnitPackDialog";
 import { BillDiscountModal } from "../BillDiscountModal";
 import { RoundOffModal } from "../RoundOffModal";
 import { SupplierPaymentModal } from "./SupplierPaymentModal";
@@ -276,13 +276,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     setFocusContext("cell_edit");
   };
 
-  /** The batch dialog has closed: carry on along the entry row, at the quantity. */
-  const focusDraftQuantity = () => {
-    setTimeout(() => {
-      const box = document.getElementById(`purchase-qty-${lines.length}-pack`) as HTMLInputElement | null;
-      box?.focus();
-      box?.select();
-    }, 40);
+  /** The batch dialog has closed: carry on along the entry row, at the column after Batch. */
+  const focusDraftAfterBatch = () => {
+    setTimeout(() => focusEntryFieldAfter(`purchase-batch-${lines.length}`), 40);
   };
 
   /** Enter saves the box and opens the next one on the line, then the next line. */
@@ -1138,6 +1134,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         return;
       }
 
+      // The unit popup is its own little form: nothing behind it moves while it is open.
+      if (isConversionModalOpen) return;
+
       // ? : Keyboard shortcuts cheatsheet modal
       if (e.key === "?" && !isCmdOrCtrl) {
         const activeTag = (document.activeElement?.tagName || "").toLowerCase();
@@ -1409,6 +1408,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
     chargeHeads,
     placeOfSupply,
     isChargesModalOpen,
+    isConversionModalOpen,
     toggleChargesSection,
     manualRoundOff,
     focusContext,
@@ -2735,7 +2735,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             setLines((prev) => prev.map((l, i) => (i === idx ? applyExisting(l) : l)));
           }
           setBatchModalState((prev) => ({ ...prev, isOpen: false }));
-          if (batchModalState.target === "draft") focusDraftQuantity();
+          if (batchModalState.target === "draft") focusDraftAfterBatch();
         }}
         onSubmit={(data: BatchFormSubmitData) => {
           const applyData = (l: PurchaseLineItemInput): PurchaseLineItemInput => ({
@@ -2766,13 +2766,12 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
           });
           if (batchModalState.target === "draft") {
             setDraftLine((prev) => (prev ? applyData(prev) : prev));
-            setTimeout(() => entryProductInputRef.current?.focus(), 60);
           } else {
             const idx = batchModalState.target;
             setLines((prev) => prev.map((l, i) => (i === idx ? applyData(l) : l)));
           }
           setBatchModalState((prev) => ({ ...prev, isOpen: false }));
-          if (batchModalState.target === "draft") focusDraftQuantity();
+          if (batchModalState.target === "draft") focusDraftAfterBatch();
         }}
       />
 
@@ -2828,42 +2827,25 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
         }}
       />
 
-      {/* Packaging & Unit Conversion Modal (F4) */}
+      {/* Unit and pack size (F4) */}
       {selectedLineForConversion && (
-        <ConversionModal
-          isOpen={isConversionModalOpen}
-          defaultPersistMaster={false}
+        <UnitPackDialog
+          open={isConversionModalOpen}
+          productName={selectedLineForConversion.product_name}
+          unitName={selectedLineForConversion.unit_name || "STRIP"}
+          unitsPerPack={selectedLineForConversion.units_per_pack || 1}
+          baseUnitName={selectedLineForConversion.sub_unit_name || "TABLET"}
           onClose={() => {
             setIsConversionModalOpen(false);
             setSelectedLineForConversion(null);
           }}
-          line={
-            {
-              id: selectedLineForConversion.product_id,
-              product: {
-                id: selectedLineForConversion.product_id,
-                name: selectedLineForConversion.product_name,
-                units_per_pack: selectedLineForConversion.units_per_pack || 1,
-                unit_name: selectedLineForConversion.unit_name || "STRIP",
-                sub_unit_name: selectedLineForConversion.sub_unit_name || "TABLET",
-              } as any,
-              qty: selectedLineForConversion.pack_qty,
-              loose_qty: selectedLineForConversion.loose_qty,
-              unit_price: selectedLineForConversion.purchase_rate,
-            } as any
-          }
-          onSave={async (
-            lineId: string,
-            unitsPerPack: number,
-            packName: string,
-            looseName: string,
-            persistMaster: boolean,
-            allowLoose: boolean
-          ) => {
+          onSave={async ({ unitsPerPack, packName, looseName, persistMaster }) => {
+            const lineId = selectedLineForConversion.product_id;
             const targetBatchNo = selectedLineForConversion.batch_no;
             const cleanPackName = packName.trim().toUpperCase();
             const cleanLooseName = looseName.trim().toUpperCase();
-            if (draftLine && selectedLineForConversion === draftLine) {
+            const fromEntryRow = Boolean(draftLine && selectedLineForConversion === draftLine);
+            if (draftLine && fromEntryRow) {
               setDraftLine({
                 ...draftLine,
                 units_per_pack: unitsPerPack,
@@ -2917,6 +2899,10 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
                 const existing = await productsStore.getProductById(lineId);
                 if (existing) {
+                  // A product already set to whole packs only stays that way.
+                  const allowLoose =
+                    unitsPerPack > 1 &&
+                    !((existing.units_per_pack || 1) > 1 && existing.allow_loose_sale === false);
                   const unitPayload: Record<string, unknown> = {
                     unit_name: packName,
                     sub_unit_name: looseName,
@@ -2952,6 +2938,8 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
 
             setIsConversionModalOpen(false);
             setSelectedLineForConversion(null);
+            // After the dialog has handed focus back, move on from the Unit column.
+            if (fromEntryRow) setTimeout(() => focusEntryFieldAfter(`purchase-unit-${lines.length}`), 40);
           }}
         />
       )}

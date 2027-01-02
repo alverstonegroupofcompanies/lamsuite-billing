@@ -50,6 +50,36 @@ export interface PurchaseGridRowProps {
   onOpenBatchModal?: (batchNo?: string) => void;
 }
 
+function entryFieldsOf(row: Element | null): HTMLElement[] {
+  if (!row) return [];
+  return Array.from(
+    row.querySelectorAll<HTMLElement>('input, select, textarea, [role="combobox"]')
+  ).filter(
+    (el) =>
+      el.getAttribute("tabindex") !== "-1" &&
+      !(el as HTMLInputElement).disabled &&
+      (el as HTMLInputElement).type !== "hidden" &&
+      !el.closest('[data-entry-skip="true"]')
+  );
+}
+
+function focusEntryField(el: HTMLElement) {
+  el.focus();
+  if (el instanceof HTMLInputElement && el.type !== "checkbox") el.select();
+}
+
+/**
+ * After a popup closes, carry on along the entry row from the field it belongs to, in column
+ * order. With that column switched off, start at the row's first field.
+ */
+export function focusEntryFieldAfter(anchorId: string) {
+  const anchor = document.getElementById(anchorId);
+  const row = anchor?.closest("tr") ?? document.querySelector("tfoot tr");
+  const fields = entryFieldsOf(row);
+  const next = fields[anchor ? fields.indexOf(anchor) + 1 : 0] ?? anchor;
+  if (next) focusEntryField(next);
+}
+
 export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   idx,
   line,
@@ -99,23 +129,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   // the columns are laid out. A hidden column is simply not in the row, so Enter never stops on it,
   // and Enter on the last field adds the line to the bill.
   const rowRef = useRef<HTMLTableRowElement>(null);
-  const entryFields = (): HTMLElement[] => {
-    const row = rowRef.current;
-    if (!row) return [];
-    return Array.from(
-      row.querySelectorAll<HTMLElement>('input, select, textarea, [role="combobox"]')
-    ).filter(
-      (el) =>
-        el.getAttribute("tabindex") !== "-1" &&
-        !(el as HTMLInputElement).disabled &&
-        (el as HTMLInputElement).type !== "hidden" &&
-        !el.closest('[data-entry-skip="true"]')
-    );
-  };
-  const focusEntryField = (el: HTMLElement) => {
-    el.focus();
-    if (el instanceof HTMLInputElement && el.type !== "checkbox") el.select();
-  };
+  const entryFields = (): HTMLElement[] => entryFieldsOf(rowRef.current);
   const focusNextEntryField = (from: Element | null = document.activeElement) => {
     const fields = entryFields();
     const at = from ? fields.findIndex((f) => f === from || f.contains(from)) : -1;
@@ -343,6 +357,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
               isDraft ? (
                 <div className="flex items-center gap-1">
                   <input
+                    id={`purchase-unit-${idx}`}
                     type="text"
                     value={line.unit_name || ""}
                     onChange={(e) => onFieldChange?.("unit_name", e.target.value.toUpperCase())}
@@ -458,7 +473,6 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   // The picker's search box sits in a popup outside the row, so step on from the cell.
                   focusNextEntryField(document.getElementById(`purchase-batch-${idx}`));
                 }}
-                autoFocus={!line.batch_no}
                 required={batchRequired}
                 placeholder={batchRequired ? "Batch..." : "Batch (optional)"}
                 className="min-w-[130px]"
@@ -666,7 +680,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 unitsPerPack={line.units_per_pack || 1}
                 packName={(line.units_per_pack || 1) > 1 ? "strip" : "pc"}
                 looseName={(line.units_per_pack || 1) > 1 ? "tabl" : "pc"}
-                allowLoose={(line.units_per_pack || 1) > 1}
+                allowLoose={false}
                 onFocusInput={onSelectRow}
                 onChange={(packs, loose) => {
                   onFieldChange?.("pack_qty", packs);
@@ -716,7 +730,9 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 packs={line.free_qty || 0}
                 loose={line.free_loose_qty || 0}
                 unitsPerPack={line.units_per_pack || 1}
-                allowLoose={(line.units_per_pack || 1) > 1}
+                packName={(line.units_per_pack || 1) > 1 ? "strip" : "pc"}
+                allowLoose={false}
+                minPacks={0}
                 onChange={(packs, loose) => {
                   onFieldChange?.("free_qty", packs);
                   onFieldChange?.("free_loose_qty", loose);
@@ -737,7 +753,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                   title="Free packs"
                   className="w-12 font-mono text-xs rounded border border-accent bg-surface px-1.5 py-0.5 text-ink text-center focus:outline-none shadow-2xs"
                 />
-                {(line.units_per_pack || 1) > 1 && (
+                {Boolean(line.free_loose_qty) && (
                   <input
                     type="number"
                     min="0"

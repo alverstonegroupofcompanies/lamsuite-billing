@@ -2180,7 +2180,7 @@ dependencies = [
 
 [[package]]
 name = "lamsuite-billing"
-version = "3.3.23"
+version = "3.3.24"
 dependencies = [
  "cc",
  "chrono",

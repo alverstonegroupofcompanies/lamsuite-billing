@@ -13,6 +13,8 @@ interface SmartQtyInputProps {
   packName?: string;
   looseName?: string;
   allowLoose?: boolean;
+  /** Floor of the stepper in the single box; free quantity goes down to 0. */
+  minPacks?: number;
   disabled?: boolean;
   autoFocusPackOnMount?: boolean;
   inputId?: string;
@@ -42,6 +44,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
   packName = "pack",
   looseName = "pc",
   allowLoose = true,
+  minPacks = 1,
   disabled = false,
   autoFocusPackOnMount = false,
   inputId,
@@ -314,8 +317,8 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
           <button
             type="button"
             tabIndex={-1}
-            disabled={disabled || packs <= 1}
-            onClick={() => handlePackChange(Math.max(1, packs - 1))}
+            disabled={disabled || packs <= minPacks}
+            onClick={() => handlePackChange(Math.max(minPacks, packs - 1))}
             className="sheet-step px-1.5 py-1 text-ink-3 hover:text-ink hover:bg-canvas disabled:opacity-30 transition-colors"
             title="Decrease Quantity"
           >
@@ -367,7 +370,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
                 handlePackChange(packs + 1);
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
-                handlePackChange(Math.max(1, packs - 1));
+                handlePackChange(Math.max(minPacks, packs - 1));
               }
             }}
             className="w-12 text-center font-semibold text-ink text-xs py-1 px-1 outline-none bg-transparent"

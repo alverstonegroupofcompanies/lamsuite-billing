@@ -59,11 +59,11 @@ const SYRUP = {
 const HIDDEN = new Set(["batch_no", "expiry_date", "free_qty", "discount", "brand_mfr"]);
 const SHOWN = new Set(["hsn"]);
 
-function setup() {
+function setup(hidden: Set<string> = HIDDEN) {
   const real = companySettingsService.getPurchaseColumns();
   const columns: ColumnSetting[] = real.map((c) => ({
     ...c,
-    visible: HIDDEN.has(c.id) ? false : SHOWN.has(c.id) ? true : c.visible,
+    visible: hidden.has(c.id) ? false : SHOWN.has(c.id) ? true : c.visible,
   }));
   vi.spyOn(companySettingsService, "getPurchaseColumns").mockReturnValue(columns);
   const settings = companySettingsService.getSettings();
@@ -123,6 +123,16 @@ describe("Purchase entry row Enter loop", () => {
     // Enter on Sell added the line: two rows on the bill, an empty entry row ready for the next scan.
     await waitFor(() => expect(container.querySelectorAll("tbody tr[role='row']").length).toBe(2));
     expect(container.querySelector("tfoot input[placeholder='Sell']")).toBeNull();
+  });
+
+  it("starts at the first column after a pick, and Batch does not take the cursor out of turn", async () => {
+    const { container } = setup(new Set());
+    await pickSyrup(container);
+    // Past the batch box's own focus timer and the row's.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(document.activeElement?.id).toBe("purchase-unit-1");
+    fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement?.id).toBe("purchase-batch-1"));
   });
 
   it("counts the picked product in the totals before Enter adds it", async () => {
