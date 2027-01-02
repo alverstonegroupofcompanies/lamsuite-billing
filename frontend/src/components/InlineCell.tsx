@@ -11,8 +11,6 @@ interface InlineCellProps {
   stepper?: boolean;
   onFocus?: () => void;
   onEnter?: () => void;
-  /** Enter walking a line passes over this box. */
-  skipOnEnter?: boolean;
 }
 
 /**
@@ -28,7 +26,6 @@ export const InlineCell: React.FC<InlineCellProps> = ({
   stepper = false,
   onFocus,
   onEnter,
-  skipOnEnter = false,
 }) => {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
@@ -43,7 +40,6 @@ export const InlineCell: React.FC<InlineCellProps> = ({
   return (
     <input
       type="text"
-      data-enter-skip={skipOnEnter ? "" : undefined}
       inputMode={inputMode}
       value={text}
       aria-label={label}

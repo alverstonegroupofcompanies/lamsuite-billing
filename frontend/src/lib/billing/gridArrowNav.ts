@@ -3,7 +3,8 @@
  * row; Left/Right move along the row once the caret is at that end of the value.
  */
 
-const CELL = 'td input:not([disabled]), td button[id^="disc-input-"]';
+/** Value boxes, and the cells that are buttons (batch, expiry, discount…): `data-enter-cell`. */
+const CELL = "td input:not([disabled]), td button[data-enter-cell], td select[data-enter-cell]";
 
 const cellsOf = (row: Element) => Array.from(row.querySelectorAll<HTMLElement>(CELL));
 
@@ -65,9 +66,9 @@ export function handleGridArrowKey(e: GridKeyEvent): void {
   if (next) focusCell(next);
 }
 
-/** The value boxes Enter walks, row after row. Buttons and the product search are not stops. */
+/** What Enter walks, row after row: every editable cell. The product search is not a stop. */
 const enterCells = (grid: Element) =>
-  Array.from(grid.querySelectorAll<HTMLElement>("td input:not([disabled]):not([readonly])")).filter(
+  Array.from(grid.querySelectorAll<HTMLElement>("td input:not([disabled]):not([readonly]), td button[data-enter-cell]:not([disabled]), td select[data-enter-cell]:not([disabled])")).filter(
     (el) => el.getAttribute("aria-haspopup") !== "listbox" && !el.closest("[data-enter-skip]"),
   );
 
@@ -77,11 +78,7 @@ export function moveGridCell(from: HTMLElement, step: 1 | -1): boolean {
   if (!grid) return false;
   const cells = enterCells(grid);
   let index = cells.indexOf(from);
-  if (index === -1) {
-    // A skipped box (pieces per pack): carry on from where it sits.
-    const after = cells.findIndex((el) => from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    index = (after === -1 ? cells.length : after) - (step === 1 ? 1 : 0);
-  }
+  if (index === -1) return false;
   const next = cells[index + step];
   if (!next) return false;
   focusCell(next);
@@ -95,7 +92,9 @@ export function moveGridCell(from: HTMLElement, step: 1 | -1): boolean {
 export function handleGridEnterKey(e: GridKeyEvent, onEnd: () => void): void {
   if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = e.target as HTMLElement;
-  if (!(from instanceof HTMLInputElement) || !from.closest("td")) return;
+  // On a button or dropdown cell Enter moves on; Space or a click opens it.
+  if (!(from instanceof HTMLInputElement) && !from.matches("[data-enter-cell]")) return;
+  if (!from.closest("td")) return;
   if (from.getAttribute("aria-haspopup") === "listbox") return;
   if (!e.shiftKey && (from.closest("#pos-inline-entry-row") || from.id.startsWith("qty-input-"))) return;
 
@@ -103,7 +102,7 @@ export function handleGridEnterKey(e: GridKeyEvent, onEnd: () => void): void {
   e.stopPropagation();
   if (moveGridCell(from, e.shiftKey ? -1 : 1)) return;
   if (!e.shiftKey) {
-    from.blur(); // leaving the box is what saves it
+    from.blur(); // leaving a box is what saves it
     onEnd();
   }
 }

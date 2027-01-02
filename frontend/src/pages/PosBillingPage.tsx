@@ -37,7 +37,7 @@ import {
   ClipboardList,
   Gift,
 } from "lucide-react";
-import { posCartService, type PosCartLine } from "../lib/billing/posCartService";
+import { posCartService, lineGst, type PosCartLine } from "../lib/billing/posCartService";
 import { posDraftService } from "../lib/billing/posDraftService";
 import { priceListService } from "../lib/billing/priceListService";
 import { salesOrderService, type SalesOrderDetail } from "../lib/sales/salesOrderService";
@@ -788,6 +788,10 @@ export const PosBillingPage: React.FC = () => {
         if (it.unit_price !== undefined) {
           posCartService.updateLinePrice(line.id, Number(it.unit_price));
         }
+        // A revised bill keeps the rate it was billed at.
+        if (it.gst_percent != null && Number(it.gst_percent) !== Number(prodItem.gst_percent)) {
+          posCartService.updateLineGst(line.id, Number(it.gst_percent));
+        }
         if (Number(it.discount_percent) > 0 || Number(it.discount_amount) > 0) {
           posCartService.updateLineDiscount(
             line.id,
@@ -948,7 +952,7 @@ export const PosBillingPage: React.FC = () => {
           unit_price: l.unit_price,
           discount_percent: l.discount_percent,
           discount_amount: l.discount_amount,
-          gst_percent: l.product.gst_percent,
+          gst_percent: lineGst(l),
         })),
         taxMode,
         {
@@ -1003,7 +1007,7 @@ export const PosBillingPage: React.FC = () => {
           unit_price: l.unit_price,
           discount_percent: l.discount_percent,
           discount_amount: l.discount_amount,
-          gst_percent: l.product.gst_percent,
+          gst_percent: lineGst(l),
         })),
       });
 
@@ -3695,7 +3699,7 @@ export const PosBillingPage: React.FC = () => {
         rate: l.unit_price,
         ptr: l.product.ptr,
         pts: l.product.pts,
-        gst_percent: l.product.gst_percent,
+        gst_percent: lineGst(l),
         ...(l.calculated.igst_amount > 0 ? { igst_amount: l.calculated.igst_amount } : {}),
         amount: l.calculated.total_amount,
       })),
@@ -4849,6 +4853,10 @@ export const PosBillingPage: React.FC = () => {
                         onExpiryCommit={line.isAdhocBatch ? (text) => void handleLineExpiry(line, text) : undefined}
                         onConversionCommit={(upp) => void handleLineConversion(line, upp)}
                         onMrpCommit={(mrp) => void handleLineMrp(line.id, mrp)}
+                        onGstChange={(rate) => {
+                          posCartService.updateLineGst(line.id, rate);
+                          refreshCartState();
+                        }}
                         onChangeProduct={() => {
                           setSelectedRowIndex(idx);
                           setProductPickerLineId(line.id);

@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { handleGridArrowKey, handleGridEnterKey } from "./gridArrowNav";
+import { handleGridArrowKey, handleGridEnterKey, moveGridCell } from "./gridArrowNav";
 
 function setup() {
   const cellKeys = vi.fn();
@@ -103,4 +103,19 @@ describe("billing grid Enter", () => {
     enter("rate2");
     expect(end).toHaveBeenCalledTimes(1);
   });
+});
+
+it("stops on button cells as well as boxes, without pressing them", () => {
+  const table = document.createElement("table");
+  table.innerHTML =
+    '<tbody><tr><td><input id="a"></td><td><button id="b" data-enter-cell="">expiry</button></td><td><input id="c"></td></tr></tbody>';
+  document.body.appendChild(table);
+  const [a, b, c] = ["a", "b", "c"].map((id) => document.getElementById(id) as HTMLElement);
+  expect(moveGridCell(a, 1)).toBe(true);
+  expect(document.activeElement).toBe(b);
+  expect(moveGridCell(b, 1)).toBe(true);
+  expect(document.activeElement).toBe(c);
+  expect(moveGridCell(c, -1)).toBe(true);
+  expect(document.activeElement).toBe(b);
+  table.remove();
 });

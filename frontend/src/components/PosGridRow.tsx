@@ -5,7 +5,8 @@ import { SmartQtyInput } from "./SmartQtyInput";
 import { InlineCell } from "./InlineCell";
 import { RowWarnings } from "./RowWarnings";
 import { formatExpiryDisplay, calculateDerivedLooseRate } from "../lib/billing/unitConversion";
-import type { PosCartLine } from "../lib/billing/posCartService";
+import { lineGst, PosCartLine } from "../lib/billing/posCartService";
+import { GstSelect } from "./ui/GstSelect";
 import type { ColumnSetting } from "../lib/settings/companySettingsService";
 import type { RateBasis } from "../lib/tax-engine/taxEngine";
 
@@ -48,6 +49,8 @@ export interface PosGridRowProps {
   onExpiryCommit?: (text: string) => void;
   onConversionCommit?: (unitsPerPack: number) => void;
   onMrpCommit?: (mrp: number) => void;
+  /** Bills this line at another GST rate. */
+  onGstChange?: (rate: number) => void;
   /** Opens the product picker for this line. Omitted where there is no line to change. */
   onChangeProduct?: () => void;
   /** Opens the batch picker for this line. Falls back to the Alt+E editor when unset. */
@@ -84,6 +87,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
   onExpiryCommit,
   onConversionCommit,
   onMrpCommit,
+  onGstChange,
   onChangeProduct,
   onChangeBatch,
   onEditConversion,
@@ -285,6 +289,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         (onChangeBatch ?? onEditProductBatch)?.();
                       }}
                       className="ui-focus font-semibold flex items-center gap-1.5 hover:underline hover:text-accent cursor-pointer"
+                      data-enter-cell=""
                       title="Click to change this line's batch"
                     >
                       <span>{line.selectedBatch.batch_no}</span>
@@ -334,6 +339,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         (onChangeBatch ?? onEditProductBatch)?.();
                       }}
                       className="ui-focus font-semibold flex items-center gap-1.5 hover:underline hover:text-accent cursor-pointer"
+                      data-enter-cell=""
                       title="Click to change this line's batch"
                     >
                       <span>{formatExpiryDisplay(line.selectedBatch.expiry_date)}</span>
@@ -356,7 +362,6 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 conversionCell={
                   onConversionCommit ? (
                   <InlineCell
-                    skipOnEnter
                     label="Pieces per pack"
                     className="w-12 text-center"
                     inputMode="numeric"
@@ -375,6 +380,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                         onEditConversion?.();
                       }}
                       className="ui-focus rounded px-2 py-0.5 font-medium tabular text-ink-2 hover:text-accent"
+                      data-enter-cell=""
                       aria-label={`Conversion: ${unitsPerPack} per pack`}
                     >
                       {unitsPerPack}
@@ -547,12 +553,13 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                   <button
                     type="button"
                     id={`disc-input-${line.id}`}
+                    data-enter-cell=""
                     className={`group inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-semibold cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-warn ${
                       line.discount_percent > 0 || line.discount_amount > 0
                         ? "bg-warn-bg text-warn hover:opacity-90 border border-warn-line"
                         : "text-ink-2 hover:bg-canvas hover:text-ink"
                     }`}
-                    title="Click or press Alt+I to edit item discount"
+                    title="Click, Space or Alt+I to edit item discount"
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
@@ -577,7 +584,20 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
           case "gst":
             return (
               <td key="gst" className="px-2 py-0.5 text-center font-mono text-ink-2">
-                {line ? `${line.product.gst_percent}%` : <span className="opacity-40">-</span>}
+                {line && onGstChange ? (
+                  <GstSelect
+                    data-enter-cell=""
+                    aria-label={`GST % for ${line.product.name}`}
+                    value={lineGst(line)}
+                    onChange={onGstChange}
+                    onClick={(e) => e.stopPropagation()}
+                    className="rounded border border-line bg-surface px-1 py-0.5 font-mono text-xs text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent"
+                  />
+                ) : line ? (
+                  `${lineGst(line)}%`
+                ) : (
+                  <span className="opacity-40">-</span>
+                )}
               </td>
             );
 

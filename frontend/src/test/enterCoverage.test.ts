@@ -60,6 +60,7 @@ const KNOWN: Record<string, [number, number]> = {
   "frontend/src/components/settings/SoftwareUpdatesTab.tsx": [1, 0],
   "frontend/src/components/settings/StaffManagementPanel.tsx": [1, 0],
   "frontend/src/components/ui/DatePicker.tsx": [1, 0],
+  "frontend/src/components/ui/GstSelect.tsx": [1, 0],
   "frontend/src/components/ui/Input.tsx": [4, 0],
   "frontend/src/components/ui/Select.tsx": [1, 0],
   "frontend/src/dev/UiGallery.tsx": [0, 1],

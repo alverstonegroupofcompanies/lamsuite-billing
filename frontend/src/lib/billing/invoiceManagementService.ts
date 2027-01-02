@@ -5,7 +5,7 @@ import type { ServerBillHistoryEntry, ServerBillLine, ServerInvoiceCharge } from
 import { ServerRefusal, apiRequest } from "../data/transport";
 import { parseBusinessRuleError, formatBusinessRuleError } from "../errors/businessRuleError";
 import type { SaveOutcome, ServerDocument } from "../data/types";
-import type { PosCartLine } from "./posCartService";
+import { lineGst, type PosCartLine } from "./posCartService";
 import { resolveBatchUnitsPerPack } from "../masters/productsStore";
 import { calculateInvoiceTotals, type BillingLineInput, type InvoiceTotals } from "./billingCalculations";
 import type { InvoicePaymentRecord, PaymentTenderLine } from "./billingTenderService";
@@ -563,7 +563,7 @@ export class InvoiceManagementService {
       mrp: l.product.mrp,
       discount_percent: l.discount_percent,
       discount_amount: l.discount_amount,
-      gst_percent: l.product.gst_percent,
+      gst_percent: lineGst(l),
       rate_basis: l.rate_basis,
     }));
 
@@ -603,7 +603,7 @@ export class InvoiceManagementService {
       mrp: line.product.mrp,
       discount_percent: line.discount_percent,
       discount_amount: line.discount_amount,
-      gst_percent: line.product.gst_percent,
+      gst_percent: lineGst(line),
       rate_basis: line.rate_basis,
       taxable_amount: line.calculated.taxable_amount,
       cgst_amount: line.calculated.cgst_amount,

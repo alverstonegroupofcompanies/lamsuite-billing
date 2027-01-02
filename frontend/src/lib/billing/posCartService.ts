@@ -54,7 +54,13 @@ export interface PosCartLine {
   availableStockSnapshot?: number;
   price_list_applied?: boolean;
   price_list_name?: string;
+  /** The rate picked on this bill's line; unset bills at the product's own. Never saved to the product. */
+  gst_percent?: number;
 }
+
+/** The GST rate a line is billed at. */
+export const lineGst = (line: Pick<PosCartLine, "product" | "gst_percent">): number =>
+  line.gst_percent ?? line.product.gst_percent;
 
 export interface PosPrescriptionMeta {
   patient_id?: string;
@@ -356,7 +362,7 @@ export class PosCartService {
       pts: line.product.pts,
       discount_percent: line.discount_percent,
       discount_amount: line.discount_amount,
-      gst_percent: line.product.gst_percent,
+      gst_percent: lineGst(line),
       rate_basis: line.rate_basis,
     };
     const active = this.getActiveTaxMode();
@@ -586,6 +592,13 @@ export class PosCartService {
     }
   }
 
+  updateLineGst(lineId: string, rate: number) {
+    const line = this.lines.find((l) => l.id === lineId);
+    if (!line) return;
+    line.gst_percent = Math.max(0, Number(rate) || 0);
+    line.calculated = this.calculateLine(line);
+  }
+
   updateLineDiscount(lineId: string, percent?: number, amount?: number) {
     const index = this.lines.findIndex((l) => l.id === lineId);
     if (index >= 0) {
@@ -699,6 +712,11 @@ export class PosCartService {
     if (index >= 0) {
       const line = this.lines[index];
 
+      // A rate changed on the product replaces the one picked for this line.
+      if (productUpdates.gst_percent !== undefined && productUpdates.gst_percent !== line.product.gst_percent) {
+        delete line.gst_percent;
+      }
+
       // Merge product updates
       const updatedProduct: ProductItem = {
         ...line.product,
@@ -755,6 +773,7 @@ export class PosCartService {
     if (index < 0) return;
 
     const line = this.lines[index];
+    if (String(line.product.id) !== String(product.id)) delete line.gst_percent;
     line.product = product;
     line.selectedBatch = batch;
     // A rate the cashier typed by hand belongs to the old product as much as the new
@@ -959,7 +978,7 @@ export class PosCartService {
       pts: l.product.pts,
       discount_percent: l.discount_percent,
       discount_amount: l.discount_amount,
-      gst_percent: l.product.gst_percent,
+      gst_percent: lineGst(l),
       rate_basis: l.rate_basis,
     }));
 
@@ -1143,7 +1162,7 @@ export class PosCartService {
           mrp: line.product.mrp,
           discount_percent: line.discount_percent,
           discount_amount: line.discount_amount,
-          gst_percent: line.product.gst_percent,
+          gst_percent: lineGst(line),
           rate_basis: line.rate_basis,
         })),
       },
