@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 3.3.21 — 2027-01-02
+
+Update the server before the tills.
+
+### Till
+
+- Cash, UPI and Credit amounts are typed in the billing totals bar, and F12 saves and prints at once. The other payment choices are under "More".
+- The till keeps its own copy of products, batches and parties, so search, barcode scans and the Masters, stock and purchase screens answer much faster. A refresh button reads them again from the server.
+- Enter moves through every form field and line-item cell, and the GST rate can be chosen on a sales line.
+- Items can be billed in loose units only, for the whole store or for one item, with a single quantity box.
+- A counter with no unlock PIN no longer locks when idle; set a PIN in the admin panel to lock it again. Keys typed on the lock screen no longer reach the screen behind it.
+- With a report open, choosing a category or searching reports shows the report list.
+- Lists and entry grids share one table style.
+
+### Stock and tax
+
+- The owner or an admin can correct a batch's opening stock in the admin panel, and a new stock statement report shows opening and closing stock.
+- The 24% GST rate in the dropdowns and the GST slab report is replaced by 40%.
+
 ## 3.3.20 — 2027-01-01
 
 - "Add batch" has Purchase rate and Margin boxes. The rate is filled from the product, or worked out from the default margin, and typing either one updates the other.
