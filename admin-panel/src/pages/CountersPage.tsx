@@ -1285,7 +1285,7 @@ export const CountersPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={async () => {
                   try {

@@ -448,7 +448,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div data-enter-scope className="flex h-full flex-col gap-4">
       {/* Toast Alert */}
       {notification && (
         <div
@@ -475,7 +475,7 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <button
+        <button data-enter-primary
           onClick={() => handleSaveAllSettings()}
           className="flex items-center gap-1.5 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-colors"
         >

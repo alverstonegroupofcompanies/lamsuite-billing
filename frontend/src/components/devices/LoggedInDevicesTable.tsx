@@ -728,7 +728,7 @@ export const LoggedInDevicesTable: React.FC<LoggedInDevicesTableProps> = ({
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={handleSaveRename}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-surface hover:bg-surface-hover text-ink shadow-xs border border-line"

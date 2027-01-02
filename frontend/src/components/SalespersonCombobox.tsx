@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { advanceAfterPick } from "../lib/keyboard/enterFlow";
 import { Search, Users, X } from "lucide-react";
 import { salespersonStore, type SalespersonMaster } from "../lib/masters/salespersonStore";
 
@@ -75,6 +76,7 @@ export function SalespersonCombobox({
       if (open && results[highlight]) {
         event.preventDefault();
         choose(results[highlight]);
+        advanceAfterPick(event.currentTarget);
       } else {
         setOpen(false);
       }

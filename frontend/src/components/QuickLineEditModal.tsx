@@ -159,7 +159,7 @@ export const QuickLineEditModal: React.FC<QuickLineEditModalProps> = ({
           >
             Cancel (Esc)
           </button>
-          <button
+          <button data-enter-primary
             type="button"
             onClick={handleSave}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-accent text-xs font-semibold text-accent-ink hover:opacity-90 shadow-2xs transition-opacity cursor-pointer"

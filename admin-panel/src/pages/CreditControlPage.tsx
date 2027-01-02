@@ -237,7 +237,7 @@ export function CreditControlPage() {
       )}
 
       {tab === 'settings' && settings && (
-        <div className="rounded-xl border bg-white p-6 space-y-4">
+        <div data-enter-scope className="rounded-xl border bg-white p-6 space-y-4">
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 font-semibold">
               <input
@@ -325,7 +325,7 @@ export function CreditControlPage() {
             >
               Preview Impact
             </button>
-            <button
+            <button data-enter-primary
               type="button"
               disabled={saving}
               onClick={handleSaveSettings}

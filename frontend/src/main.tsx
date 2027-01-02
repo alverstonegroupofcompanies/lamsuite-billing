@@ -12,9 +12,11 @@ import "@fontsource/noto-sans-malayalam/malayalam-600.css";
 import App from "./App";
 import { I18nProvider } from "./lib/i18n/I18nContext";
 import { installCounterRequestIdentity } from "./lib/auth/counterRequestIdentity";
+import { installEnterFlow } from "./lib/keyboard/enterFlow";
 import "./index.css";
 
 installCounterRequestIdentity();
+installEnterFlow();
 
 const rootElement = document.getElementById("root");
 if (rootElement) {

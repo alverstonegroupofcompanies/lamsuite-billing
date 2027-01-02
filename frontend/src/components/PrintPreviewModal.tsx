@@ -2061,7 +2061,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                   Cancel
                 </button>
 
-                <button
+                <button data-enter-primary
                   type="button"
                   onClick={handleExecutePrint}
                   disabled={isPrinting}

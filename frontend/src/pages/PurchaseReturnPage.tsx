@@ -942,7 +942,7 @@ export const PurchaseReturnPage: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 {formStep === "line_selection" ? (
-                  <button
+                  <button data-enter-primary
                     onClick={() => {
                       if (selectedLines.length === 0) {
                         showToast("Select at least one item to return", "error");
@@ -955,7 +955,7 @@ export const PurchaseReturnPage: React.FC = () => {
                     Next: Settlement →
                   </button>
                 ) : formStep === "settlement" ? (
-                  <button
+                  <button data-enter-primary
                     onClick={handleSave}
                     disabled={saving}
                     className="flex items-center gap-2 rounded-lg bg-surface px-5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-60 border border-line"

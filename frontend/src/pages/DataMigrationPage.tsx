@@ -350,7 +350,7 @@ export const DataMigrationPage: React.FC = () => {
       {/* Step 1: Source Setup */}
       {currentStep === 1 && (
         <>
-          <div className="bg-surface border rounded-lg p-6 space-y-5 shadow-sm">
+          <div data-enter-scope className="bg-surface border rounded-lg p-6 space-y-5 shadow-sm">
             <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
               <Server className="h-4 w-4 text-accent" /> Choose Migration Source
             </h2>
@@ -531,7 +531,7 @@ export const DataMigrationPage: React.FC = () => {
               <span className="text-xs text-ink-3">
                 The store is decided by this terminal's claim — nothing here names a branch.
               </span>
-              <button
+              <button data-enter-primary
                 type="button"
                 disabled={loading}
                 onClick={handleRunPrecheck}

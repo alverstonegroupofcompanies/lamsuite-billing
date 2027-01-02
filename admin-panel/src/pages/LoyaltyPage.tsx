@@ -414,7 +414,7 @@ export const LoyaltyPage: React.FC = () => {
       </div>
 
       {/* Program configuration */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
+      <div data-enter-scope className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <Gift className="w-4 h-4 text-brand-500" />
@@ -481,7 +481,7 @@ export const LoyaltyPage: React.FC = () => {
           </label>
         </div>
         <div className="mt-3 flex justify-end">
-          <button
+          <button data-enter-primary
             type="button"
             onClick={saveProgram}
             disabled={!canEdit || programSaving}
@@ -833,7 +833,7 @@ export const LoyaltyPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={saveCoupon}
                 disabled={couponSaving}
@@ -903,7 +903,7 @@ export const LoyaltyPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={saveAdjust}
                 disabled={adjustSaving}

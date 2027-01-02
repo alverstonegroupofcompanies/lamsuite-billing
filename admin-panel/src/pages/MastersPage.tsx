@@ -3213,7 +3213,7 @@ export const MastersPage: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
+                <button data-enter-primary
                   onClick={handleCommitImport}
                   disabled={!importPreview || importPreview.valid_count === 0}
                   className="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-bold rounded-xl shadow-sm disabled:opacity-50"

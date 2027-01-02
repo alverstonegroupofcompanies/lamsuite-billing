@@ -1088,8 +1088,9 @@ export const SalesReturnPage: React.FC = () => {
                                 );
                                 next?.focus();
                               };
+                              // Enter in the line's own boxes moves on; only the row itself ticks.
                               if (event.key === "Enter" || event.key === " ") {
-                                if (line.max_returnable === 0) return;
+                                if (event.target !== event.currentTarget || line.max_returnable === 0) return;
                                 event.preventDefault();
                                 toggleLine(idx);
                               } else if (event.key === "ArrowDown") {
@@ -1298,7 +1299,7 @@ export const SalesReturnPage: React.FC = () => {
                   </span>
                 )}
                 {formStep === "line_selection" ? (
-                  <button
+                  <button data-enter-primary
                     onClick={() => {
                       if (selectedLines.length === 0) {
                         showToast("Select at least one item to return", "error");
@@ -1311,7 +1312,7 @@ export const SalesReturnPage: React.FC = () => {
                     Next: Payment →
                   </button>
                 ) : formStep === "payment" ? (
-                  <button
+                  <button data-enter-primary
                     onClick={handleSave}
                     disabled={saving}
                     className="flex items-center gap-2 rounded-lg bg-danger px-5 py-2 text-xs font-semibold text-accent-ink hover:bg-danger disabled:opacity-60"

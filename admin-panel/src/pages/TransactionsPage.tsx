@@ -2458,7 +2458,7 @@ export const TransactionsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <button
+                <button data-enter-primary
                   onClick={handleIssueApproval}
                   disabled={isIssuingApproval || !approvalUserId}
                   className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold disabled:opacity-50"

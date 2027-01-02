@@ -398,7 +398,7 @@ export const PortalAccessPage: React.FC = () => {
                     ))}
                   </select>
                 </div>
-                <button
+                <button data-enter-primary
                   type="button"
                   onClick={generateLink}
                   disabled={!canManage || busy || !selected.is_active}

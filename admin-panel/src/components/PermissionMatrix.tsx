@@ -45,7 +45,8 @@ export const PermissionMatrix: React.FC<PermissionMatrixProps> = ({ value, onCha
   };
 
   return (
-    <div className="space-y-4">
+    // Enter passes over the grid: a hundred boxes would stand between the form and Save.
+    <div data-enter-skip className="space-y-4">
       <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-[11px] text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
         <div>

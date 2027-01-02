@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within, waitFor } from "@testing-library/react";
 import { BatchFormModal } from "./BatchFormModal";
 
 vi.mock("../lib/settings/companySettingsService", () => ({
@@ -69,7 +69,7 @@ describe("BatchFormModal, product chosen inside the dialog", () => {
     expect(screen.getByText("No products match")).toBeTruthy();
   });
 
-  it("Enter picks the highlighted match and advances to Batch No", () => {
+  it("Enter picks the highlighted match and advances to Batch No", async () => {
     render(
       <BatchFormModal
         isOpen
@@ -86,10 +86,12 @@ describe("BatchFormModal, product chosen inside the dialog", () => {
       />
     );
     const picker = screen.getByLabelText("Product *") as HTMLInputElement;
+    // The dialog places the cursor shortly after it opens; type once it has.
+    await waitFor(() => expect(document.activeElement).toBe(picker));
     fireEvent.change(picker, { target: { value: "dolo" } });
     fireEvent.keyDown(picker, { key: "Enter" });
 
     expect(picker.value).toBe("Dolo 1.5G");
-    expect(document.activeElement?.id).toBe("batch-modal-batch-no");
+    await waitFor(() => expect(document.activeElement?.id).toBe("batch-modal-batch-no"));
   });
 });

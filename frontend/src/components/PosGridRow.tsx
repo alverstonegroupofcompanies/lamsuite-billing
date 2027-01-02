@@ -356,6 +356,7 @@ export const PosGridRow: React.FC<PosGridRowProps> = ({
                 conversionCell={
                   onConversionCommit ? (
                   <InlineCell
+                    skipOnEnter
                     label="Pieces per pack"
                     className="w-12 text-center"
                     inputMode="numeric"

@@ -245,7 +245,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
             >
               Cancel
             </button>
-            <button
+            <button data-enter-primary
               onClick={async () => {
                 await printerManagerService.executePrintJob({
                   printerName: "Default",

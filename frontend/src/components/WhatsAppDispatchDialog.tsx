@@ -178,7 +178,7 @@ export const WhatsAppDispatchDialog: React.FC<WhatsAppDispatchDialogProps> = ({
           >
             Cancel (Esc)
           </button>
-          <button
+          <button data-enter-primary
             type="button"
             onClick={() => void handleSend()}
             disabled={busy || !valid}

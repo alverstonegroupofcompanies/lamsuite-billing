@@ -664,6 +664,7 @@ export const CompliancePage: React.FC = () => {
                     onChange={(e) => setSearch(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
+                        e.preventDefault();
                         setSearchTerm(search.trim());
                         setPage(1);
                       }
@@ -906,7 +907,7 @@ export const CompliancePage: React.FC = () => {
 
       {irnTarget && (
         <Modal title={`Record IRN · ${irnTarget.invoice_number}`} onClose={() => setIrnTarget(null)}>
-          <div className="space-y-3">
+          <div data-enter-scope className="space-y-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Paste the IRN generated on the IRP portal. {irnTarget.irn_applicable ? "" : "This invoice is outside the configured applicability rules; tick Force to store a reference anyway."}
             </p>
@@ -968,7 +969,7 @@ export const CompliancePage: React.FC = () => {
       {ewbTarget && (
         <Modal title={`Record E-Way Bill · ${ewbTarget.invoice_number}`} onClose={() => setEwbTarget(null)}>
           <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div data-enter-scope className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="E-Way bill number (12 digits)">
                 <input
                   value={ewbForm.ewb_number}
@@ -1051,7 +1052,7 @@ export const CompliancePage: React.FC = () => {
 
       {partBTarget && (
         <Modal title={`Update Part-B · ${partBTarget.invoice_number}`} onClose={() => setPartBTarget(null)}>
-          <div className="space-y-3">
+          <div data-enter-scope className="space-y-3">
             <Field label="Vehicle number">
               <input
                 value={partBForm.vehicle_number}
@@ -1092,7 +1093,7 @@ export const CompliancePage: React.FC = () => {
           title={`Cancel ${cancelTarget.kind === "irn" ? "IRN" : "E-Way Bill"} · ${cancelTarget.invoice.invoice_number}`}
           onClose={() => setCancelTarget(null)}
         >
-          <div className="space-y-3">
+          <div data-enter-scope className="space-y-3">
             {cancelTarget.kind === "irn" && (
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 IRNs can only be cancelled within 24 hours of acknowledgement, and only after cancelling any linked
@@ -1226,7 +1227,7 @@ export const CompliancePage: React.FC = () => {
 
       {showSettings && (
         <Modal title="Compliance settings" onClose={() => setShowSettings(false)}>
-          <div className="space-y-4">
+          <div data-enter-scope className="space-y-4">
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
               <input
                 type="checkbox"
@@ -1440,6 +1441,7 @@ const ModalActions: React.FC<{
       Close
     </button>
     <button
+      data-enter-primary={danger ? undefined : true}
       onClick={onSubmit}
       disabled={busy || disabled}
       className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg text-white transition disabled:opacity-50 ${

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { moveGridCell } from "../lib/billing/gridArrowNav";
 
 interface InlineCellProps {
   value: string;
@@ -10,6 +11,8 @@ interface InlineCellProps {
   stepper?: boolean;
   onFocus?: () => void;
   onEnter?: () => void;
+  /** Enter walking a line passes over this box. */
+  skipOnEnter?: boolean;
 }
 
 /**
@@ -25,6 +28,7 @@ export const InlineCell: React.FC<InlineCellProps> = ({
   stepper = false,
   onFocus,
   onEnter,
+  skipOnEnter = false,
 }) => {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
@@ -39,6 +43,7 @@ export const InlineCell: React.FC<InlineCellProps> = ({
   return (
     <input
       type="text"
+      data-enter-skip={skipOnEnter ? "" : undefined}
       inputMode={inputMode}
       value={text}
       aria-label={label}
@@ -56,9 +61,14 @@ export const InlineCell: React.FC<InlineCellProps> = ({
         if (e.key === "Enter") {
           e.preventDefault();
           e.stopPropagation();
-          // Leaving the box is what saves, so Enter only leaves it.
-          e.currentTarget.blur();
-          onEnter?.();
+          // Leaving the box is what saves: go on to the next one, or to the screen's action.
+          const box = e.currentTarget;
+          if (onEnter) {
+            box.blur();
+            onEnter();
+          } else if (!moveGridCell(box, 1)) {
+            box.blur();
+          }
         } else if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();

@@ -558,7 +558,7 @@ export const StockLedgerPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 onClick={handleDispatchTransfer}
                 className="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-xs hover:bg-accent-hover transition-opacity"
               >

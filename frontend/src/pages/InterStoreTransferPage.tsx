@@ -955,7 +955,7 @@ export const InterStoreTransferPage: React.FC = () => {
 
       {/* TAB 1: NEW / EDIT TRANSFER WORKSPACE */}
       {activeTab === "new_transfer" && (
-        <div className="space-y-4">
+        <div data-enter-scope className="space-y-4">
           {/* Header Card: Store Routing & Transfer Meta */}
           <div className="rounded border border-line bg-surface p-5 shadow-xs space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

@@ -64,3 +64,46 @@ export function handleGridArrowKey(e: GridKeyEvent): void {
   e.stopPropagation();
   if (next) focusCell(next);
 }
+
+/** The value boxes Enter walks, row after row. Buttons and the product search are not stops. */
+const enterCells = (grid: Element) =>
+  Array.from(grid.querySelectorAll<HTMLElement>("td input:not([disabled]):not([readonly])")).filter(
+    (el) => el.getAttribute("aria-haspopup") !== "listbox" && !el.closest("[data-enter-skip]"),
+  );
+
+/** Focus the value box after (or before) this one. False at either end of the grid. */
+export function moveGridCell(from: HTMLElement, step: 1 | -1): boolean {
+  const grid = from.closest("table");
+  if (!grid) return false;
+  const cells = enterCells(grid);
+  let index = cells.indexOf(from);
+  if (index === -1) {
+    // A skipped box (pieces per pack): carry on from where it sits.
+    const after = cells.findIndex((el) => from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    index = (after === -1 ? cells.length : after) - (step === 1 ? 1 : 0);
+  }
+  const next = cells[index + step];
+  if (!next) return false;
+  focusCell(next);
+  return true;
+}
+
+/**
+ * Enter moves along the line and on to the next one, Shift+Enter back. The entry
+ * row and the quantity boxes keep their own Enter (it adds or confirms the line).
+ */
+export function handleGridEnterKey(e: GridKeyEvent, onEnd: () => void): void {
+  if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
+  const from = e.target as HTMLElement;
+  if (!(from instanceof HTMLInputElement) || !from.closest("td")) return;
+  if (from.getAttribute("aria-haspopup") === "listbox") return;
+  if (!e.shiftKey && (from.closest("#pos-inline-entry-row") || from.id.startsWith("qty-input-"))) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  if (moveGridCell(from, e.shiftKey ? -1 : 1)) return;
+  if (!e.shiftKey) {
+    from.blur(); // leaving the box is what saves it
+    onEnd();
+  }
+}

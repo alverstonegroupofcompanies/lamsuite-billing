@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { handleGridArrowKey } from "./gridArrowNav";
+import { handleGridArrowKey, handleGridEnterKey } from "./gridArrowNav";
 
 function setup() {
   const cellKeys = vi.fn();
@@ -60,5 +60,47 @@ describe("billing grid arrow keys", () => {
     box("rate1").setSelectionRange(2, 2);
     fireEvent.keyDown(box("rate1"), { key: "ArrowRight" });
     expect(box("rate1")).toHaveFocus();
+  });
+});
+
+describe("billing grid Enter", () => {
+  function grid() {
+    const end = vi.fn();
+    render(
+      <table onKeyDownCapture={(e) => handleGridEnterKey(e, end)}>
+        <tbody>
+          {[1, 2].map((n) => (
+            <tr key={n}>
+              <td>
+                <input aria-label={`mrp${n}`} />
+                <input aria-label={`per-pack${n}`} data-enter-skip="" />
+              </td>
+              <td>
+                <input aria-label={`rate${n}`} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+    const box = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+    const enter = (name: string, shiftKey = false) => {
+      box(name).focus();
+      fireEvent.keyDown(box(name), { key: "Enter", shiftKey });
+    };
+    return { box, enter, end };
+  }
+
+  it("walks the boxes of a line, then the next line, and back with Shift", () => {
+    const { box, enter, end } = grid();
+    enter("mrp1");
+    expect(box("rate1")).toHaveFocus();
+    enter("rate1");
+    expect(box("mrp2")).toHaveFocus();
+    enter("mrp2", true);
+    expect(box("rate1")).toHaveFocus();
+    expect(end).not.toHaveBeenCalled();
+    enter("rate2");
+    expect(end).toHaveBeenCalledTimes(1);
   });
 });

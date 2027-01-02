@@ -246,7 +246,7 @@ export const CsvTransferImportModal: React.FC<CsvTransferImportModalProps> = ({
           >
             Cancel
           </button>
-          <button
+          <button data-enter-primary
             type="button"
             onClick={handleApply}
             disabled={!parsedResult || parsedResult.validLines.length === 0}

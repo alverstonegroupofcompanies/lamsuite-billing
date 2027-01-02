@@ -352,7 +352,7 @@ export const StoreGatewayPage: React.FC<StoreGatewayPageProps> = ({
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={handleSaveEdit}
                 className="px-3.5 py-1.5 rounded bg-accent text-accent-ink hover:bg-accent-hover text-xs font-semibold"

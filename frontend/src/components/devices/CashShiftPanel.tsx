@@ -134,7 +134,7 @@ export const CashShiftPanel: React.FC = () => {
   const card = "rounded border border-line bg-surface p-4 shadow-2xs";
 
   return (
-    <div className={card}>
+    <div data-enter-scope className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
@@ -195,7 +195,7 @@ export const CashShiftPanel: React.FC = () => {
               className="mt-1 block w-40 rounded border border-line bg-surface px-2.5 py-1.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </label>
-          <button
+          <button data-enter-primary
             onClick={handleOpenShift}
             disabled={isBusy}
             className="rounded bg-surface px-3.5 py-2 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 transition-colors cursor-pointer border border-line"
@@ -233,7 +233,7 @@ export const CashShiftPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-2.5">
+            <div data-enter-scope className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-2.5">
               <div className="text-xs font-medium text-ink-2">
                 <span className="flex items-center gap-1">
                   {movementType === "cash_in" ? (
@@ -270,7 +270,7 @@ export const CashShiftPanel: React.FC = () => {
                     placeholder="Reason"
                     className="w-32 rounded border border-line bg-surface px-2 py-1.5 text-xs text-ink"
                   />
-                  <button
+                  <button data-enter-primary
                     onClick={handleMovement}
                     disabled={isBusy}
                     className="rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50 cursor-pointer"
@@ -282,7 +282,7 @@ export const CashShiftPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-line p-2.5">
+          <div data-enter-scope className="space-y-2 rounded-lg border border-line p-2.5">
             <div className="text-xs font-semibold text-ink flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-ink-2" />
               Close Shift
@@ -321,7 +321,7 @@ export const CashShiftPanel: React.FC = () => {
                 <span>{money(Math.abs(variance))}</span>
               </div>
             )}
-            <button
+            <button data-enter-primary
               onClick={handleCloseShift}
               disabled={isBusy || countedCash.trim() === ""}
               className="w-full rounded bg-surface px-3.5 py-2 text-xs font-semibold text-ink shadow-xs hover:bg-surface-hover disabled:opacity-50 transition-colors cursor-pointer"

@@ -109,7 +109,7 @@ export const LockOverlay: React.FC = () => {
         )}
 
         {state.pinSet ? (
-          <form onSubmit={handleUnlock} className="space-y-4">
+          <form data-enter-last="submit" onSubmit={handleUnlock} className="space-y-4">
             <div>
               <label
                 htmlFor="counter-unlock-pin"

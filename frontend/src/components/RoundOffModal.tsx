@@ -241,7 +241,7 @@ export const RoundOffModal: React.FC<RoundOffModalProps> = ({
           >
             Cancel (Esc)
           </button>
-          <button
+          <button data-enter-primary
             type="button"
             onClick={handleApply}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-accent hover:opacity-90 text-xs font-semibold text-accent-ink shadow-xs transition-opacity cursor-pointer"

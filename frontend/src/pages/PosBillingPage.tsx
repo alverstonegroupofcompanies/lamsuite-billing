@@ -95,7 +95,7 @@ import { CustomerCombobox } from "../components/CustomerCombobox";
 import { SalespersonCombobox } from "../components/SalespersonCombobox";
 import { SmartQtyInput } from "../components/SmartQtyInput";
 import { PosGridRow, type PosRateBasis } from "../components/PosGridRow";
-import { handleGridArrowKey } from "../lib/billing/gridArrowNav";
+import { handleGridArrowKey, handleGridEnterKey, moveGridCell } from "../lib/billing/gridArrowNav";
 import { ProductSearchDropdown } from "../components/pos/ProductSearchDropdown";
 import { ProductQuickAddModal } from "../components/purchases/ProductQuickAddModal";
 import { BillingColumnsModal } from "../components/BillingColumnsModal";
@@ -1306,10 +1306,14 @@ export const PosBillingPage: React.FC = () => {
   };
 
   const handleQtyEnterAdvance = (currentIdx: number) => {
-    // If this line was freshly added, confirm it by clearing justAddedLineId
-    const currentLine = lines[currentIdx];
-    if (currentLine && justAddedLineId === currentLine.id) {
-      setJustAddedLineId(null);
+    // Confirm a freshly added line.
+    if (lines[currentIdx] && justAddedLineId === lines[currentIdx].id) setJustAddedLineId(null);
+
+    // Enter walks on through the line's other boxes, new line or old.
+    const box = document.activeElement;
+    if (box instanceof HTMLInputElement && box.closest("table")) {
+      if (!moveGridCell(box, 1)) handleFocusSearch();
+      return;
     }
 
     if (currentIdx < lines.length - 1) {
@@ -4237,7 +4241,7 @@ export const PosBillingPage: React.FC = () => {
       />
 
       {/* Header Strip: Customer & Bill Meta */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded border border-line bg-surface px-3 py-1.5">
+      <div data-enter-scope className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded border border-line bg-surface px-3 py-1.5">
         <div className="contents">
           {posHeaders.find((h) => h.id === "invoice_no")?.visible !== false && (
             <DocumentNumberBadge savedNumber={lastIssuedNumber} />
@@ -4745,7 +4749,10 @@ export const PosBillingPage: React.FC = () => {
 
           return (
             <div className="min-h-0 flex-1 overflow-auto">
-              <table role="grid" aria-label="POS Billing Items" onKeyDownCapture={handleGridArrowKey} className="pos-sheet w-full border-separate border-spacing-0 text-left text-sm tabular">
+              <table role="grid" aria-label="POS Billing Items" onKeyDownCapture={(e) => {
+                handleGridArrowKey(e);
+                handleGridEnterKey(e, handleFocusSearch);
+              }} className="pos-sheet w-full border-separate border-spacing-0 text-left text-sm tabular">
                 <thead className="sticky top-0 z-[1] bg-surface-subtle text-ink-2">
                   <tr>
                     {visibleCols.map((col: ColumnSetting) => {
@@ -6163,7 +6170,7 @@ export const PosBillingPage: React.FC = () => {
                     <Save className="h-3.5 w-3.5 text-ink-2" />
                     <span>{isFinalizing ? "Saving..." : "Save (Ctrl+S)"}</span>
                   </button>
-                  <button
+                  <button data-enter-primary
                     type="button"
                     disabled={isFinalizing || tenderCalc.nonCashOverpaid}
                     onClick={() => handleFinalizeAndPrint(true)}
@@ -6420,7 +6427,7 @@ export const PosBillingPage: React.FC = () => {
               >
                 Back to Editing (Esc)
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 disabled={isFinalizing}
                 onClick={handleSaveEditedInvoice}

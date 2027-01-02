@@ -410,7 +410,7 @@ export const DayClosePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-4 space-y-3">
+            <div data-enter-scope className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-4 space-y-3">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Cash Drawer</h2>
               <div className="space-y-1.5 text-xs">
                 {[
@@ -470,9 +470,9 @@ export const DayClosePage: React.FC = () => {
                 </label>
               </div>
 
-              <div className="flex flex-col gap-2">
+              <div data-enter-scope className="flex flex-col gap-2">
                 {status === "open" && (
-                  <button
+                  <button data-enter-primary
                     onClick={() => runAction("close")}
                     disabled={busy !== null}
                     className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-700 text-white shadow-sm disabled:opacity-50 transition"
@@ -501,7 +501,7 @@ export const DayClosePage: React.FC = () => {
                       placeholder="Reason for reopening (audited)"
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                     />
-                    <button
+                    <button data-enter-primary
                       onClick={() => runAction("reopen")}
                       disabled={busy !== null}
                       className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50 transition"

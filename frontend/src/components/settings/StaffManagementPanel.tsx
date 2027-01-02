@@ -518,7 +518,7 @@ export function StaffManagementPanel() {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
@@ -559,7 +559,7 @@ export function StaffManagementPanel() {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 onClick={handleResetPin}
                 disabled={isSaving || newPin.length < 4}

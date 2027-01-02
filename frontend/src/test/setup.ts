@@ -1,3 +1,4 @@
+import { installEnterFlow } from "../lib/keyboard/enterFlow";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -75,3 +76,6 @@ afterEach(() => {
   cleanup();
   document.body.innerHTML = "";
 });
+
+// Same Enter handling as the running app.
+if (typeof window !== "undefined") installEnterFlow();

@@ -1192,7 +1192,7 @@ export const CustomerDebitNotePage: React.FC = () => {
                   Close
                 </button>
 
-                <button
+                <button data-enter-primary
                   type="button"
                   onClick={handleSaveDebitNote}
                   disabled={saving}
@@ -1259,7 +1259,7 @@ export const CustomerDebitNotePage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 onClick={async () => {
                   try {
                     await customerDebitNoteService.approveDebitNote(selectedDn.id, {

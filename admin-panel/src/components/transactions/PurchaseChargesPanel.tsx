@@ -231,7 +231,7 @@ export const PurchaseChargesPanel: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col lg:flex-row lg:items-end gap-3">
+      <div data-enter-scope className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col lg:flex-row lg:items-end gap-3">
         <div className="flex flex-wrap items-end gap-2 flex-1">
           <label className="flex flex-col gap-1">
             <span className={labelClass}>Search</span>

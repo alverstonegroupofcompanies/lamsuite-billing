@@ -930,7 +930,7 @@ export const SalesOrdersPage: React.FC = () => {
                   >
                     Cancel
                   </button>
-                  <button
+                  <button data-enter-primary
                     onClick={saveOrder}
                     disabled={saving}
                     className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60"
@@ -1234,7 +1234,7 @@ export const SalesOrdersPage: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
+                <button data-enter-primary
                   onClick={submitDispatch}
                   disabled={saving}
                   className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"

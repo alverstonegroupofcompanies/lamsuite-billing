@@ -248,7 +248,7 @@ export const LineMappingModal: React.FC<LineMappingModalProps> = ({ documentId, 
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 onClick={handleSave}
                 disabled={saving || !picked}
                 className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-ink shadow-xs hover:bg-accent-hover disabled:opacity-50"

@@ -137,7 +137,7 @@ export const InvoiceApprovalDialog: React.FC<InvoiceApprovalDialogProps> = ({
       ariaLabel={title}
       className="fixed inset-0 flex items-center justify-center bg-scrim p-4 font-sans"
     >
-      <form
+      <form data-enter-last="submit"
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded border border-line bg-surface p-5 shadow-dialog space-y-3.5"
       >

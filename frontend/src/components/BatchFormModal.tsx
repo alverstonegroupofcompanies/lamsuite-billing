@@ -432,21 +432,6 @@ export const BatchFormModal: React.FC<BatchFormModalProps> = ({
       submitForm();
       return;
     }
-    if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "BUTTON") {
-      e.preventDefault();
-      const focusable = Array.from(
-        formRef.current?.querySelectorAll<HTMLElement>(
-          'input:not([disabled]):not([readonly]), select:not([disabled]), button[type="submit"]'
-        ) ?? []
-      );
-      const idx = focusable.indexOf(e.target as HTMLElement);
-      if (idx >= 0 && idx < focusable.length - 1) {
-        focusable[idx + 1].focus();
-        if (focusable[idx + 1] instanceof HTMLInputElement) {
-          (focusable[idx + 1] as HTMLInputElement).select();
-        }
-      }
-    }
   };
 
   const purchaseRef =

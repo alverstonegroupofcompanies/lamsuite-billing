@@ -241,7 +241,7 @@ export const BillDiscountModal: React.FC<BillDiscountModalProps> = ({
             >
               Cancel (Esc)
             </button>
-            <button
+            <button data-enter-primary
               type="button"
               onClick={handleApply}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-accent text-xs font-semibold text-accent-ink shadow-xs hover:opacity-90 transition-opacity cursor-pointer"

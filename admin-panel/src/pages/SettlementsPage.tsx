@@ -259,7 +259,7 @@ export const SettlementsPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-5 space-y-4">
+        <div data-enter-scope className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm p-5 space-y-4">
           <div className="flex items-center gap-2">
             <FileUp className="w-4 h-4 text-brand-600" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Import Statement</h2>
@@ -355,7 +355,7 @@ export const SettlementsPage: React.FC = () => {
           )}
 
           <div className="flex items-center justify-end gap-2">
-            <button
+            <button data-enter-primary
               onClick={handlePreview}
               disabled={isPreviewing || !csvText.trim()}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition"

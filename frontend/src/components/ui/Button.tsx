@@ -66,6 +66,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-enter-primary={variant === "primary" ? "" : undefined}
       aria-keyshortcuts={shortcut}
       className={cx(base, variants[variant], sizes[size], block && "w-full", className)}
       {...rest}

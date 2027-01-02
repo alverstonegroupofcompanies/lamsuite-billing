@@ -16,6 +16,13 @@ interface ShortcutGroup {
 }
 
 /** Every shortcut from the central key map, grouped by where it works. Opens with "?" anywhere. */
+/** Handled by lib/keyboard/enterFlow on every form. */
+const FORM_KEYS = [
+  ["Next field (on the last one, go to Save)", "Enter"],
+  ["Previous field", "Shift+Enter"],
+  ["Save the form", "Ctrl+Enter"],
+] as const;
+
 export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen, onClose }) => {
   const toShortcuts = (scope: Parameters<typeof shortcutsForScope>[0]) =>
     shortcutsForScope(scope).map((s) => ({ keys: s.keys, description: s.label }));
@@ -53,6 +60,19 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ 
       }
     >
       <div className="columns-1 gap-6 md:columns-2 xl:columns-3">
+        <section className="mb-4 break-inside-avoid">
+          <h3 className="mb-1 border-b border-line-soft pb-1 text-sm font-medium text-ink-2">Filling forms</h3>
+          <dl>
+            {FORM_KEYS.map(([label, key]) => (
+              <div key={key} className="flex items-center justify-between gap-3 py-0.5 text-sm">
+                <dt className="text-ink">{label}</dt>
+                <dd className="shrink-0">
+                  <Kbd keys={key} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
         {groups.map((group) => (
           <section key={group.category} className="mb-4 break-inside-avoid">
             <h3 className="mb-1 border-b border-line-soft pb-1 text-sm font-medium text-ink-2">{group.category}</h3>

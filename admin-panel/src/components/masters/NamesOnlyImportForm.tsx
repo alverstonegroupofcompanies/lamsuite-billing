@@ -82,7 +82,7 @@ export const NamesOnlyImportForm: React.FC<{
   };
 
   return (
-    <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+    <div data-enter-scope className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
       <p>Paste one product name per line, for example a column copied from Excel.</p>
       <textarea
         aria-label="Product names"
@@ -142,7 +142,7 @@ export const NamesOnlyImportForm: React.FC<{
       )}
 
       <div className="flex justify-end gap-2">
-        <button
+        <button data-enter-primary
           type="button"
           disabled={!ready}
           onClick={() => send(true)}

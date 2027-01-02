@@ -336,7 +336,7 @@ export const InterStoreReviewPage: React.FC = () => {
   const preview = payload?.buyer_preview ?? null;
 
   return (
-    <div className="space-y-4 text-xs">
+    <div data-enter-scope className="space-y-4 text-xs">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -575,7 +575,7 @@ export const InterStoreReviewPage: React.FC = () => {
             >
               Reject
             </button>
-            <button
+            <button data-enter-primary
               onClick={handleSaveDecision}
               disabled={busy}
               title="Save partial decision (Ctrl+Enter)"

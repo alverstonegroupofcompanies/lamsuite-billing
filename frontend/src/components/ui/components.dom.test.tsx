@@ -280,7 +280,7 @@ describe("FormFlow", () => {
     expect(done).toHaveBeenCalled();
   });
 
-  it("leaves Enter to an open dropdown", async () => {
+  it("lets an open dropdown pick with Enter, then moves on", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -292,7 +292,7 @@ describe("FormFlow", () => {
     screen.getByRole("combobox").focus();
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(onChange).toHaveBeenCalledWith("card");
-    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Amount")));
   });
 });
 

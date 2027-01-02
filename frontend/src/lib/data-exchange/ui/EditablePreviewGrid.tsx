@@ -45,6 +45,7 @@ export const EditablePreviewGrid: React.FC<EditablePreviewGridProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
+      e.preventDefault();
       handleCommitEdit();
     } else if (e.key === "Escape") {
       setEditingCell(null);

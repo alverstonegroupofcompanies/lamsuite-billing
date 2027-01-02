@@ -443,7 +443,7 @@ export const TradingDocumentsPage: React.FC = () => {
             {actionError && <Banner message={actionError} />}
             <div className="flex justify-end gap-2">
               <button onClick={() => setAction(null)} className="px-3 py-2 rounded-xl border border-slate-300">Close</button>
-              <button disabled={!reassignTo} onClick={() => void run(action.doc, "reassign", { to_store_id: Number(reassignTo) })} className="px-3 py-2 rounded-xl bg-brand-600 text-white font-semibold disabled:opacity-50">Reassign</button>
+              <button data-enter-primary disabled={!reassignTo} onClick={() => void run(action.doc, "reassign", { to_store_id: Number(reassignTo) })} className="px-3 py-2 rounded-xl bg-brand-600 text-white font-semibold disabled:opacity-50">Reassign</button>
             </div>
           </div>
         </div>

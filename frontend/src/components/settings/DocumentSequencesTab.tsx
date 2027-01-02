@@ -134,7 +134,7 @@ export const DocumentSequencesTab: React.FC<DocumentSequencesTabProps> = ({ sequ
                 </span>
               </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-2">
+              <div data-enter-scope className="mt-2 grid grid-cols-2 gap-2">
                 <div>
                   <span className={labelClass}>Prefix</span>
                   <input

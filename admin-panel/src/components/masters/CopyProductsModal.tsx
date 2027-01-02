@@ -451,7 +451,7 @@ export const CopyProductsModal: React.FC<CopyProductsModalProps> = ({ initialPro
           </button>
           {!copiedRun && (
             <>
-              <button
+              <button data-enter-primary
                 onClick={handlePreview}
                 disabled={!canAct || isCopying}
                 className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed dark:border-slate-600 dark:text-slate-200"

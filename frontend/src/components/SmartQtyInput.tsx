@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { advanceAfterPick } from "../lib/keyboard/enterFlow";
 import { Plus, Minus } from "lucide-react";
 import {
   normalizePackLoose,
@@ -158,6 +159,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
       const num = parseFloat(packText) || 0;
       onChange(num, loose);
       if (onEnter) onEnter();
+      else advanceAfterPick(e.currentTarget);
       return;
     }
 
@@ -253,6 +255,7 @@ export const SmartQtyInput: React.FC<SmartQtyInputProps> = ({
       setLooseText(norm.loose.toString());
       onChange(norm.packs, norm.loose);
       if (onEnter) onEnter();
+      else advanceAfterPick(e.currentTarget);
       return;
     }
 

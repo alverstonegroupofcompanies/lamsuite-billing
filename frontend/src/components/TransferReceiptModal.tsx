@@ -376,7 +376,7 @@ export const TransferReceiptModal: React.FC<TransferReceiptModalProps> = ({
                 Variances detected will be auto-reconciled and posted to ledger
               </span>
             )}
-            <button
+            <button data-enter-primary
               type="button"
               onClick={handleApplyReceipt}
               className="rounded bg-accent hover:opacity-90 px-6 py-2 text-xs font-semibold text-accent-ink shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer"

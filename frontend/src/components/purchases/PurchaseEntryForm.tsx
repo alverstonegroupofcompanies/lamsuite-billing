@@ -256,6 +256,9 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       .filter((id) => (id === "pts" ? appSettings.enable_pts : id === "ptss" ? appSettings.enable_ptss : true));
   }, [purchaseColumns, EDITABLE_PURCHASE_COLS, appSettings.enable_pts, appSettings.enable_ptss]);
 
+  // True when Enter brought the cursor here, as against the user opening the cell.
+  const [walkedIntoCell, setWalkedIntoCell] = useState(false);
+
   const startCellEdit = (rowIndex: number, colId: string) => {
     if (!lines[rowIndex]) return;
     if (colId === "product_name") {
@@ -264,16 +267,47 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
       return;
     }
     cellEditBackupRef.current = { ...lines[rowIndex] };
+    setWalkedIntoCell(false);
     setSelectedRowIndex(rowIndex);
     setSelectedCellCol(colId);
     setIsEditingCell(true);
     setFocusContext("cell_edit");
   };
 
-  const saveCellEdit = () => {
+  /** The batch dialog has closed: carry on along the entry row, at the quantity. */
+  const focusDraftQuantity = () => {
+    setTimeout(() => {
+      const box = document.getElementById(`purchase-qty-${lines.length}-pack`) as HTMLInputElement | null;
+      box?.focus();
+      box?.select();
+    }, 40);
+  };
+
+  /** Enter saves the box and opens the next one on the line, then the next line. */
+  const saveCellEdit = (step: 1 | -1 = 1) => {
+    // Product opens a dialog and a few columns have no box; Enter passes over both.
+    const cols = getNavigableCols().filter((id) => id !== "product_name");
+    let row = selectedRowIndex ?? -1;
+    let col = cols.indexOf(selectedCellCol) + step;
+    if (col >= cols.length) {
+      row += 1;
+      col = 0;
+    } else if (col < 0) {
+      row -= 1;
+      col = cols.length - 1;
+    }
+    if (row >= 0 && row < lines.length && cols[col]) {
+      startCellEdit(row, cols[col]);
+      setWalkedIntoCell(true);
+      return;
+    }
     setIsEditingCell(false);
     setFocusContext("grid");
     cellEditBackupRef.current = null;
+    if (step === 1) {
+      setFocusContext("entry_row");
+      setTimeout(() => entryProductInputRef.current?.focus(), 20);
+    }
   };
 
   const cancelCellEdit = () => {
@@ -2120,6 +2154,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
                       startCellEdit(idx, colId);
                     }}
                     onCellEditSave={saveCellEdit}
+                    walkedIntoCell={walkedIntoCell}
                     onCellEditCancel={cancelCellEdit}
                     onFieldChange={(field, val) => updateCommittedLineField(idx, field, val)}
                     onRemoveLine={() => removeCommittedLine(idx)}
@@ -2694,6 +2729,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             setLines((prev) => prev.map((l, i) => (i === idx ? applyExisting(l) : l)));
           }
           setBatchModalState((prev) => ({ ...prev, isOpen: false }));
+          if (batchModalState.target === "draft") focusDraftQuantity();
         }}
         onSubmit={(data: BatchFormSubmitData) => {
           const applyData = (l: PurchaseLineItemInput): PurchaseLineItemInput => ({
@@ -2730,6 +2766,7 @@ export const PurchaseEntryForm: React.FC<PurchaseEntryFormProps> = ({
             setLines((prev) => prev.map((l, i) => (i === idx ? applyData(l) : l)));
           }
           setBatchModalState((prev) => ({ ...prev, isOpen: false }));
+          if (batchModalState.target === "draft") focusDraftQuantity();
         }}
       />
 

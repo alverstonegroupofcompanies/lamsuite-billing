@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { advanceAfterPick } from "../../lib/keyboard/enterFlow";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cx } from "./cx";
 import { fieldBase, fieldSizes } from "./Input";
@@ -193,6 +194,7 @@ export function Select<T extends string>({
           e.preventDefault();
           const o = options[active];
           if (o && !o.disabled) pick(o);
+          if (e.key === "Enter") advanceAfterPick(e.currentTarget);
         } else if (e.key === " ") {
           e.preventDefault();
           openList();
@@ -341,7 +343,10 @@ export function Combobox<T extends string>({
         if (open) {
           e.preventDefault();
           const o = shown[active];
-          if (o && !o.disabled) pick(o);
+          if (o && !o.disabled) {
+            pick(o);
+            advanceAfterPick(e.currentTarget);
+          }
           else if (shown.length === 0 && onCreate && query.trim()) {
             onCreate(query.trim());
             setOpen(false);

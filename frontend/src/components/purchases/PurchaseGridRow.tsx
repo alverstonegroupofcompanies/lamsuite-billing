@@ -36,7 +36,9 @@ export interface PurchaseGridRowProps {
   onSelectRow?: () => void;
   onCellClick?: (colId: string) => void;
   onCellDoubleClick?: (colId: string) => void;
-  onCellEditSave?: () => void;
+  onCellEditSave?: (step?: 1 | -1) => void;
+  /** Enter is passing through: a picker must not open and pick for itself. */
+  walkedIntoCell?: boolean;
   onCellEditCancel?: () => void;
   onCommitDraft?: () => void;
   onClearDraft?: () => void;
@@ -70,6 +72,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
   onCellClick,
   onCellDoubleClick,
   onCellEditSave,
+  walkedIntoCell,
   onCellEditCancel,
   onCommitDraft,
   onClearDraft,
@@ -221,7 +224,7 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
-      onCellEditSave?.();
+      onCellEditSave?.(e.shiftKey ? -1 : 1);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -463,21 +466,30 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
                 className="min-w-[130px]"
               />
             ) : isCellEditing && line ? (
-              <BatchCombobox
-                id={`purchase-batch-edit-${idx}`}
-                value={selectedBatchId}
-                productId={line.product_id}
-                allowCustomValue
-                customValue={line.batch_no || ""}
-                onCustomValueChange={(text) => onFieldChange?.("batch_no", text.toUpperCase())}
-                onChange={applyBatchSelection}
-                onEnter={onCellEditSave}
-                autoFocus
-                autoOpen
-                required={batchRequired}
-                placeholder={batchRequired ? "Batch..." : "Batch (optional)"}
-                className="min-w-[130px]"
-              />
+              <div
+                onKeyDownCapture={(ev) => {
+                  if (ev.key !== "Enter" || !ev.shiftKey) return;
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  onCellEditSave?.(-1);
+                }}
+              >
+                <BatchCombobox
+                  id={`purchase-batch-edit-${idx}`}
+                  value={selectedBatchId}
+                  productId={line.product_id}
+                  allowCustomValue
+                  customValue={line.batch_no || ""}
+                  onCustomValueChange={(text) => onFieldChange?.("batch_no", text.toUpperCase())}
+                  onChange={applyBatchSelection}
+                  onEnter={() => onCellEditSave?.()}
+                  autoFocus
+                  autoOpen={!walkedIntoCell}
+                  required={batchRequired}
+                  placeholder={batchRequired ? "Batch..." : "Batch (optional)"}
+                  className="min-w-[130px]"
+                />
+              </div>
             ) : line ? (
               <button
                 type="button"
@@ -1339,6 +1351,20 @@ export const PurchaseGridRow: React.FC<PurchaseGridRowProps> = ({
       className={rowClass}
       role="row"
       aria-selected={isSelected}
+      onKeyDownCapture={
+        isDraft && line
+          ? (e) => {
+              // Shift+Enter steps back along the entry row, before a field's own Enter runs.
+              if (e.key !== "Enter" || !e.shiftKey) return;
+              const fields = entryFields();
+              const at = fields.findIndex((f) => f === e.target || f.contains(e.target as Node));
+              if (at <= 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              focusEntryField(fields[at - 1]);
+            }
+          : undefined
+      }
       onKeyDown={
         isDraft && line
           ? (e) => {

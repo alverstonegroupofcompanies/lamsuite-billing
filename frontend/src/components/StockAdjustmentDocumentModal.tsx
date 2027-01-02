@@ -587,7 +587,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
             >
               Cancel
             </button>
-            <button
+            <button data-enter-primary
               type="button"
               onClick={() => void handlePost()}
               disabled={isSubmitting || engine.rows.length === 0}
@@ -666,7 +666,7 @@ export const StockAdjustmentDocumentModal: React.FC<StockAdjustmentDocumentModal
             >
               Cancel
             </button>
-            <button
+            <button data-enter-primary
               type="button"
               onClick={applyCsvRows}
               disabled={!csvResult || csvResult.validLines.length === 0}

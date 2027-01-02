@@ -1018,7 +1018,7 @@ export const ReportPrintPreviewModal: React.FC<ReportPrintPreviewModalProps> = (
               <span>{isSavingPdf ? "Saving PDF..." : "Save PDF"}</span>
             </button>
 
-            <button
+            <button data-enter-primary
               type="button"
               onClick={handleExecutePrint}
               disabled={isPrinting || isSavingPdf}

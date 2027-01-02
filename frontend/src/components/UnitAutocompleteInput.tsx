@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { advanceAfterPick } from "../lib/keyboard/enterFlow";
 import { Scale, Check, Plus } from "lucide-react";
 import type { UnitMaster } from "../lib/masters/unitsStore";
 
@@ -83,9 +84,11 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
       if (highlightedIndex >= 0 && highlightedIndex < filteredUnits.length) {
         e.preventDefault();
         handleSelect(filteredUnits[highlightedIndex].name);
+        advanceAfterPick(e.currentTarget);
       } else if (highlightedIndex === filteredUnits.length && !exactMatch && cleanQuery) {
         e.preventDefault();
         handleSelect(value.trim());
+        advanceAfterPick(e.currentTarget);
       } else {
         setIsOpen(false);
       }
@@ -108,6 +111,8 @@ export const UnitAutocompleteInput: React.FC<UnitAutocompleteInputProps> = ({
           setHighlightedIndex(0);
         }}
         onFocus={() => setIsOpen(true)}
+        // Leaving by Enter or Tab closes the list; picking with the mouse keeps focus here.
+        onBlur={() => setIsOpen(false)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         autoComplete="off"

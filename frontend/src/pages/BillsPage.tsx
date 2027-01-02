@@ -1981,7 +1981,7 @@ export const BillsPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 disabled={isSubmittingReceipt || receiptAmount <= 0}
                 onClick={handleRecordReceipt}
@@ -2092,7 +2092,7 @@ export const BillsPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 type="button"
                 disabled={isSendingToStore || sendTargetId === null}
                 onClick={() => void handleConfirmSendToStore()}

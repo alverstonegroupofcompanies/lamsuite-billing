@@ -122,7 +122,7 @@ export const StoreSetupPage: React.FC<StoreSetupPageProps> = ({ onSetupComplete,
               </div>
             </div>
           ) : (
-            <form onSubmit={handleStartSetup} className="space-y-4">
+            <form data-enter-last="submit" onSubmit={handleStartSetup} className="space-y-4">
               <div>
                 <label
                   htmlFor="counter-activation-code"

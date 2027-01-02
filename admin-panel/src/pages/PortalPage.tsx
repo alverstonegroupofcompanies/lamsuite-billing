@@ -381,7 +381,7 @@ export const PortalPage: React.FC = () => {
   if (!token) {
     return (
       <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
+        <div data-enter-scope className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center">
               <Building2 className="w-5 h-5" />
@@ -406,7 +406,7 @@ export const PortalPage: React.FC = () => {
               {error}
             </div>
           )}
-          <button
+          <button data-enter-primary
             type="button"
             onClick={() => setToken(tokenInput)}
             disabled={!tokenInput}
@@ -684,7 +684,10 @@ export const PortalPage: React.FC = () => {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") loadCatalog();
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        loadCatalog();
+                      }
                     }}
                     placeholder="Search products by name, barcode or HSN"
                     className={`${INPUT_CLASS} pl-9`}
@@ -735,7 +738,7 @@ export const PortalPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 h-fit lg:sticky lg:top-4">
+            <div data-enter-scope className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 h-fit lg:sticky lg:top-4">
               <div className="flex items-center gap-2 mb-3">
                 <ShoppingCart className="w-4 h-4 text-slate-500" />
                 <span className="text-sm font-semibold text-slate-900 dark:text-white">Order cart</span>
@@ -810,7 +813,7 @@ export const PortalPage: React.FC = () => {
                     rows={2}
                     className={INPUT_CLASS}
                   />
-                  <button
+                  <button data-enter-primary
                     type="button"
                     onClick={submitOrder}
                     disabled={ordering}

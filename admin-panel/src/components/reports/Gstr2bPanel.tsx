@@ -537,7 +537,7 @@ export const Gstr2bPanel: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 onClick={submitImport}
                 disabled={!canImport || isSubmitting}
                 className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-bold"

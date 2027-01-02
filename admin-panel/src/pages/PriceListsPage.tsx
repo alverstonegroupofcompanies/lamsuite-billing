@@ -613,7 +613,7 @@ export const PriceListsPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button
+              <button data-enter-primary
                 onClick={saveForm}
                 disabled={saving}
                 className="flex items-center gap-1 px-3 py-2 text-sm font-semibold rounded-lg bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50"
@@ -768,7 +768,7 @@ export const PriceListsPage: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
+                <button data-enter-primary
                   onClick={savePricing}
                   disabled={saving || !canEdit}
                   className="flex items-center gap-1 px-3 py-2 text-sm font-semibold rounded-lg bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50"
@@ -854,7 +854,7 @@ export const PriceListsPage: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
+                <button data-enter-primary
                   onClick={saveAssignments}
                   disabled={saving || !canEdit}
                   className="flex items-center gap-1 px-3 py-2 text-sm font-semibold rounded-lg bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-50"

@@ -302,7 +302,7 @@ export const MigrationCenterPage: React.FC = () => {
       )}
 
       {/* Migration Run Launcher */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div data-enter-scope className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-semibold text-white flex items-center gap-2">
           <Play className="h-4 w-4 text-blue-400" /> Launch Store Migration Run
         </h2>
@@ -432,7 +432,7 @@ export const MigrationCenterPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap justify-end gap-3 pt-2">
-          <button
+          <button data-enter-primary
             type="button"
             disabled={actionLoading || !storeId}
             onClick={handlePrecheck}
@@ -461,7 +461,7 @@ export const MigrationCenterPage: React.FC = () => {
       </div>
 
       {/* Single-record migration: one document and whatever it needs, no stock movement */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4" data-testid="single-record-card">
+      <div data-enter-scope className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4" data-testid="single-record-card">
         <div>
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <Search className="h-4 w-4 text-blue-400" /> Migrate a single record
@@ -507,7 +507,7 @@ export const MigrationCenterPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap justify-end gap-3">
-          <button
+          <button data-enter-primary
             type="button"
             disabled={actionLoading || !storeId}
             onClick={handleRecordPreview}

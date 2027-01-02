@@ -296,7 +296,7 @@ export const SendToStoreModal: React.FC<Props> = ({ invoiceId, invoiceNumber, on
             {existing || targets.length === 0 ? "Close" : "Cancel"}
           </button>
           {!existing && targets.length > 0 && (
-            <button
+            <button data-enter-primary
               onClick={() => void send()}
               disabled={!toStoreId || sending}
               className="px-3.5 py-2 rounded-xl bg-brand-600 text-white font-semibold text-sm disabled:opacity-50"

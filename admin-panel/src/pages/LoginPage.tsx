@@ -168,7 +168,7 @@ export const LoginPage: React.FC = () => {
           )}
 
           {mode === "login" && (
-            <form onSubmit={handleLogin} className="space-y-4">
+            <form data-enter-last="submit" onSubmit={handleLogin} className="space-y-4">
               {!requires2fa ? (
                 <>
                   <div>
@@ -258,7 +258,7 @@ export const LoginPage: React.FC = () => {
           )}
 
           {mode === "forgot" && (
-            <form onSubmit={handleForgot} className="space-y-4">
+            <form data-enter-last="submit" onSubmit={handleForgot} className="space-y-4">
               <div className="flex items-center gap-2 text-brand-400 text-xs font-bold">
                 <Mail className="w-4 h-4" />
                 <span>{t("auth.forgot_title")}</span>
@@ -303,7 +303,7 @@ export const LoginPage: React.FC = () => {
           )}
 
           {mode === "reset" && (
-            <form onSubmit={handleReset} className="space-y-4">
+            <form data-enter-last="submit" onSubmit={handleReset} className="space-y-4">
               <div className="flex items-center gap-2 text-brand-400 text-xs font-bold">
                 <Lock className="w-4 h-4" />
                 <span>{t("auth.reset_title")}</span>
