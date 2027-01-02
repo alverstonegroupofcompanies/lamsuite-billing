@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 3.3.23 — 2027-01-02
+
+- Fixed: the server could not save an uploaded stock sheet or migration bundle, so the upload failed with a server error.
+- Fixed: a stock sheet row with loose units and no pack size no longer takes the number at the end of the item name as the pack size. Its loose units are listed for checking and not imported.
+
 ## 3.3.22 — 2027-01-02
 
 - Masters → Products has "Edit in table", for changing name, barcode, HSN, MRP, selling rate, GST and location in the cells. Each cell saves as you leave it. A new selling rate does not change the rates already on batches.

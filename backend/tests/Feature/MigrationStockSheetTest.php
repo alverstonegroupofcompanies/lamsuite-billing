@@ -41,15 +41,15 @@ class MigrationStockSheetTest extends TestCase
         $this->assertSame([], $issues);
     }
 
-    public function test_a_pack_read_from_the_name_applies_to_every_batch_of_the_item(): void
+    public function test_a_number_at_the_end_of_a_name_is_not_read_as_a_pack_size(): void
     {
         $bundle = $this->sheet([
-            ['Vita 10', '3004', '5', '', '2', '0', 'V1', '01-Jan-28', '50', '40'],
-            ['Vita 10', '3004', '5', '', '1', '3', 'V2', '01-Jan-28', '50', '40'],
+            ['Vita SR 200', '3004', '5', '', '2', '0', 'V1', '01-Jan-28', '50', '40'],
+            ['Vita SR 200', '3004', '5', '', '1', '3', 'V2', '01-Jan-28', '50', '40'],
         ])['bundle'];
 
-        $this->assertSame(10, $bundle['products'][0]['units_per_pack']);
-        $this->assertSame([20.0, 13.0], array_column($bundle['product_batches'], 'stock_qty'));
+        $this->assertSame(1, $bundle['products'][0]['units_per_pack']);
+        $this->assertSame([2.0, 1.0], array_column($bundle['product_batches'], 'stock_qty'));
     }
 
     public function test_import_books_opening_stock_and_can_be_repeated_and_rolled_back(): void

@@ -64,8 +64,11 @@ COPY --from=vendor --chown=www-data:www-data /app/vendor /var/www/html/vendor
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 
 # Generate optimized autoload and prepare storage permissions
+# storage/app is not in git. Unless the image creates it, Docker makes it as root when it
+# mounts the volumes inside it, and the app cannot write there.
 RUN php artisan package:discover --ansi && \
-    mkdir -p /var/www/html/storage/framework/{sessions,views,cache} /var/www/html/storage/logs /var/www/html/bootstrap/cache && \
+    mkdir -p /var/www/html/storage/framework/{sessions,views,cache} /var/www/html/storage/logs /var/www/html/bootstrap/cache \
+        /var/www/html/storage/app/public /var/www/html/storage/app/migrations && \
     chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache && \
     chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 

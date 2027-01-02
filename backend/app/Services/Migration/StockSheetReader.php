@@ -39,22 +39,12 @@ class StockSheetReader
         $products = $batches = $brands = $suppliers = $issues = [];
 
         // One item has one pack size, so a row that leaves it blank takes it from its siblings.
-        // A row with loose units and no stated pack takes the count at the end of its name, and
-        // that has to hold for the item's other batches too.
-        $packs = $fromName = $derived = [];
+        // One item has one pack size, so a row that leaves it blank takes it from its siblings.
+        // It is never guessed from the name: a trailing "200" is a strength, not a count.
+        $packs = [];
         foreach ($rows as $row) {
             $name = mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) ($row[$columns['product name']] ?? ''))));
             $packs[$name] = max($packs[$name] ?? 0, (int) ($row[$columns['pack size']] ?? 0));
-            $loose = abs((float) ($row[$columns['loose']] ?? 0));
-            if ($loose > 0 && preg_match('/\s(\d+)$/', $name, $m) && (int) $m[1] > $loose) {
-                $fromName[$name] = max($fromName[$name] ?? 0, (int) $m[1]);
-            }
-        }
-        foreach ($fromName as $name => $pack) {
-            if ($packs[$name] <= 1) {
-                $packs[$name] = $pack;
-                $derived[$name] = true;
-            }
         }
 
         foreach ($rows as $number => $row) {
@@ -81,9 +71,6 @@ class StockSheetReader
             $key = 'sheet:'.md5(mb_strtolower($name));
             $loose = (float) $get('loose');
             $pack = (int) $get('pack size') ?: ($packs[mb_strtolower($name)] ?? 0);
-            if (isset($derived[mb_strtolower($name)]) && $loose != 0.0) {
-                $note("Pack size was blank; {$pack} taken from the end of the name.");
-            }
             $strips = (float) $get('strips');
 
             if ($loose != 0.0 && $pack <= 1) {
