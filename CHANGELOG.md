@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 3.3.22 — 2027-01-02
+
+- Masters → Products has "Edit in table", for changing name, barcode, HSN, MRP, selling rate, GST and location in the cells. Each cell saves as you leave it. A new selling rate does not change the rates already on batches.
+- Arrow keys move between the cells of tables.
+- Stock of items packed in strips is shown as strips.tablets: 145 tablets in strips of 15 reads "9.10".
+- The admin panel's Migration Hub can import a stock sheet (.xlsx) with items, batches and opening stock, with a dry run first and rollback.
+
 ## 3.3.21 — 2027-01-02
 
 Update the server before the tills.
